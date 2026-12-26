@@ -117,6 +117,35 @@ function bufferedSeconds(ranges, at) {
     return 0;
 }
 
+// WebKit can report zero through canplaythrough for a local MP3 and
+// later supply the duration without dispatching another durationchange.
+function watchDuration(publish) {
+    const deadline = clock() + START_TIMEOUT_SECONDS;
+    let timer, stopped;
+    let delay = START_CHECK_MS;
+    const check = () => {
+        if (stopped) return;
+        clearTimeout(timer);
+        if (music.error) return;
+        const seconds = music.duration;
+        if (Number.isFinite(seconds) && seconds > 0) {
+            publish(seconds);
+            return;
+        }
+        const remaining = deadline - clock();
+        if (remaining > 0) {
+            timer = setTimeout(check, Math.min(delay, timerDelay(remaining)));
+            delay *= 2;
+        }
+    };
+    music.ondurationchange = music.onloadeddata = music.oncanplay = music.onplaying = check;
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+        music.ondurationchange = music.onloadeddata = music.oncanplay = music.onplaying = null;
+    };
+}
+
 // Keep a short lookahead in output time. Re-seeking or changing rate cancels already queued tones.
 export class Mixer extends EventTarget {
     #audio;
@@ -136,6 +165,7 @@ export class Mixer extends EventTarget {
     #dismissNotice;
     #starting;
     #deferredMusicSeek = false;
+    #stopDuration;
     #settling;
     #video = new VideoSync();
     #movieState;
@@ -247,8 +277,12 @@ export class Mixer extends EventTarget {
         this.#muted.delete(music);
         this.#issues.delete("music");
         this.#dismissNotice?.();
-        // A rejected play request can leave the decoder intact.
-        if (!music.error && Number.isFinite(music.duration)) return;
+        // An intact decoder will not send another header after a rejected
+        // play request. Reattach its duration observer without reloading.
+        if (!music.error && Number.isFinite(music.duration) && music.duration > 0) {
+            music.onloadedmetadata?.();
+            return;
+        }
         asset.reopening = true;
         try {
             music.load();
@@ -504,6 +538,8 @@ export class Mixer extends EventTarget {
     clear(keep = []) {
         ++this.#generation;
         this.pause();
+        this.#stopDuration?.();
+        this.#stopDuration = undefined;
         this.#dismissNotice?.();
         this.#dismissNotice = undefined;
         this.#issues.clear();
@@ -641,23 +677,29 @@ export class Mixer extends EventTarget {
                     this.#analyze(asset, generation, peaks);
                     this.#recoverMusic(asset, original);
                 };
+                let reported;
                 music.onloadedmetadata = () => {
                     if (generation !== this.#generation) return;
                     if (asset.confirmRecovery) {
                         this.#mediaNotice("recovered");
                         asset.confirmRecovery = false;
                     }
-                    if (Number.isFinite(music.duration)) {
-                        const trim = retainedPadding(asset.mp3, music.duration);
+                    this.#stopDuration?.();
+                    this.#stopDuration = watchDuration((seconds) => {
+                        const trim = retainedPadding(asset.mp3, seconds);
                         asset.start = trim?.start ?? 0;
                         asset.end = trim?.duration ?? info.musicEnd ?? Infinity;
-                        asset.duration = Math.min(music.duration, asset.end);
-                        duration(asset.duration);
-                    }
-                    if (asset.reopening) {
-                        asset.reopening = false;
-                        if (this.#starting && this.#state?.playing) this.#syncTrack(music, this.#state, true);
-                    }
+                        asset.duration = Math.min(seconds, asset.end);
+                        if (reported !== asset.duration) {
+                            reported = asset.duration;
+                            duration(reported);
+                        }
+                        if (asset.reopening) {
+                            asset.reopening = false;
+                            if (this.#starting && this.#state?.playing) this.#syncTrack(music, this.#state, true);
+                        }
+                    });
+                    music.ondurationchange();
                     this.#analyze(asset, generation, peaks);
                 };
                 // A newly selected chart has a fresh transport and timeline. Give it the
@@ -893,6 +935,8 @@ export class Mixer extends EventTarget {
         this.#muted.add(track);
         track.pause();
         if (track === music) {
+            this.#stopDuration?.();
+            this.#stopDuration = undefined;
             this.#deferredMusicSeek = false;
             const asset = this.#assets.get("music");
             if (asset) asset.reopening = false;

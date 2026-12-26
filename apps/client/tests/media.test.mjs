@@ -85,6 +85,88 @@ test("waveform decoding waits for the media stream to open, even across an early
     assert.equal(peaks.length, 1);
 });
 
+test("a late duration without a second media event extends a short chart exactly once", async (test) => {
+    const { mixer, ready } = mediaTest(test);
+    const durations = [], peaks = [];
+    const receive = (v) => durations.push(v);
+    await mixer.load({ media: { music: "no-index.mp3" } }, { music: new Uint8Array(9) },
+        receive, (data) => peaks.push(data));
+    music.duration = 0;
+    music.onloadedmetadata();
+    music.onloadeddata?.();
+    music.oncanplay?.();
+    assert.deepEqual(durations, []);
+    ready.resolve({ numberOfChannels: 1, getChannelData: () => [1], duration: 4.049 });
+    await new Promise(setImmediate);
+    assert.equal(peaks.length, 1);
+    const pending = setTimeout.mock.calls.at(-1).arguments[0];
+    music.duration = 4.049;
+    pending();
+    assert.deepEqual(durations, [4.049]);
+    music.ondurationchange();
+    music.oncanplay();
+    assert.deepEqual(durations, [4.049]);
+    music.duration = 4.5;
+    music.ondurationchange();
+    assert.deepEqual(durations, [4.049, 4.5]);
+    assert.equal(peaks.length, 1);
+});
+
+test("an unknown duration stops polling at the startup deadline but still accepts media events", async (test) => {
+    const { mixer } = mediaTest(test);
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    const durations = [];
+    await mixer.load({ media: { music: "unknown.mp3" } }, { music: new Uint8Array(9) },
+        (v) => durations.push(v), () => {});
+    music.duration = NaN;
+    music.onloadedmetadata();
+    const timeouts = setTimeout.mock;
+    const before = timeouts.callCount();
+    const [check, delay] = timeouts.calls.at(-1).arguments;
+    now = delay;
+    check();
+    assert.ok(timeouts.calls.at(-1).arguments[1] > delay);
+    now = 3000;
+    check();
+    music.oncanplay();
+    assert.equal(timeouts.callCount(), before + 1);
+    assert.deepEqual(durations, []);
+    music.duration = 12;
+    music.onplaying();
+    assert.deepEqual(durations, [12]);
+    music.error = { code: 3 };
+    music.onerror();
+    music.duration = 14;
+    delete music.error;
+    check();
+    assert.deepEqual(durations, [12]);
+});
+
+test("a pending duration cannot update the old difficulty or revive a cleared song", async (test) => {
+    const { mixer } = mediaTest(test);
+    const info = { media: { music: "no-index.mp3" } };
+    const received = [];
+    await mixer.load(info, { music: new Uint8Array(9) }, () => assert.fail("old chart"), () => {});
+    music.duration = Infinity;
+    music.onloadedmetadata();
+    const previous = music.ondurationchange;
+    const poll = setTimeout.mock.calls.at(-1).arguments[0];
+    await mixer.load(info, {}, (v) => received.push(v), () => {}, ["music"]);
+    const latest = music.oncanplay;
+    music.duration = 10;
+    previous();
+    poll();
+    assert.deepEqual(received, []);
+    latest();
+    assert.deepEqual(received, [10]);
+    mixer.clear();
+    music.duration = 12;
+    latest();
+    assert.deepEqual(received, [10]);
+    assert.equal(music.ondurationchange, null);
+});
+
 test("waveform peaks stop at the media end without stretching or including the cut tail", async (test) => {
     const { mixer, ready } = mediaTest(test);
     const media = { music: "cut.m4a" };
@@ -118,6 +200,8 @@ test("waveform peaks stop at the media end without stretching or including the c
     assert.equal(Math.max(...data.peaks), 0.75);
     // The media element can extend its duration while playing the discarded tail.
     music.duration = 3.4;
+    music.ondurationchange();
+    assert.deepEqual(durations, [2.6]);
     mixer.sync({ ...frame, position: 2.5 }, true);
     assert.equal(music.paused, false);
     music.currentTime = 2.61;
@@ -756,7 +840,9 @@ test("a stalled retry stops holding the clock and cannot play on late metadata",
 
 test("a rejected play retries the intact decoder only on a new unmuted gesture", async (test) => {
     const { mixer } = mediaTest(test);
-    await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) }, () => {}, () => {});
+    const durations = [];
+    await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) },
+        (v) => durations.push(v), () => {});
     music.duration = 10;
     music.onloadedmetadata();
     const load = test.mock.method(music, "load");
@@ -776,6 +862,9 @@ test("a rejected play retries the intact decoder only on a new unmuted gesture",
     mixer.sync(frame, true);
     assert.equal(music.paused, false);
     assert.equal(load.mock.callCount(), 0);
+    music.duration = 11;
+    music.ondurationchange?.();
+    assert.deepEqual(durations, [10, 11]);
 });
 
 test("cue failure and decoder failure both remain visible before a retry", async (test) => {

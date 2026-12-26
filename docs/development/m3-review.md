@@ -1044,6 +1044,12 @@ Canvas 2D 下每轮约 8 秒，三轮分别为 58.1、58.3、57.8。兼容模式
 - Chromium 的 14 份文件和 Firefox 的 10 份文件在两种独立解码中均保留了原有的 4 秒。另 4 份低于 32 kHz 的单声道变码率文件在 Firefox 中原生时长是 4 秒，但 Web Audio 的结果为 3.95 至 3.99 秒，最后一个脉冲可能丢失或提前。没有拉伸波形或补造采样。
 - 以 RPE 样谱分别检查原件、临时 WAV、变码率和无标签文件。定位到 1.6 秒时 WebKit 的 44.1 kHz 原件读数为 1.625057 秒，22.05 kHz 原件读数为 1.650113 秒，临时 WAV 和无标签文件仍为 1.6 秒。另两种浏览器四组均为 1.6 秒。[回归测试](../../apps/client/tests/mp3.test.mjs)还覆盖同包复用、缓冲读数、解码器各自保留填充和截断的元数据。
 
+#### 网页音乐时长晚到
+
+- 从 RPE 样谱保留一个音符，谱面预览在 2.495 秒结束。使用 11.025、16、22.05、24、44.1 和 48 kHz 的四秒合成 MP3，关闭 Xing 写入。Linux WebKit 在 `loadedmetadata` 甚至 `canplaythrough` 时可能仍给出零秒，稍后可读到 4.032 至 4.127 秒，未必再有 `durationchange`。
+- 修改前打开 36 次，等待 240 ms 后仍有 12 次时间轴只到 2.495 秒。选择其中四次从 1.6 秒播放，都在谱尾提前停止。按 [D546](../decisions/501-600.md#d546) 复查后重新打开 72 次，28 次初报零秒，72 次时间轴均已延长。抽查四次初报零秒的播放，音乐和时间轴均越过 3.2 秒。
+- [混音器回归测试](../../apps/client/tests/media.test.mjs)覆盖无事件更新、重复通知、三秒到期后才有可播放事件、剪辑后时长不变、共享音乐换谱、移除和失败后重试。手机系统节流时仍待验证。
+
 ### 离线文件回读
 
 `5200c7d` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342) 首次在 WebKit 断网重开时报告 `FetchEvent.respondWith` 的 `TypeError: Load failed`，重跑通过。Linux 本机新建 8 份空配置，分别下载、退出和断网重启，均取得包含 48 项的缓存并读到首页。主动移除旧版缓存中的首页能在 WebKit 26.5 复现同样的错误。远端第一次失败时没有保存缓存状态，不能断定是哪项数据丢失。
@@ -1228,6 +1234,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `92f6e6c` 的[流式短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51998360515)五项通过。macOS Arm64 再次因托管运行器容量不足而未能开始。
 
 `d83bff9` 的[音乐窗口与 AAC 重复定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52000177998)四项通过。macOS Arm64 因托管运行器容量不足未启动。覆盖率任务在安装依赖时，下载 Mesa Vulkan 驱动后约 13 分钟没有新日志，下一批推送按分支并发设置接替了这次运行，尚未执行覆盖率测试。
+
+`fa1cb4d` 的[两端 M4A 音乐时间检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52002548855)六项均通过，包含上一批未完成的 macOS Arm64 和覆盖率。覆盖率任务通过 2,291 项常规测试、两项隔离音频测试和八项图形与视频测试。
 
 ## 待验证范围
 
