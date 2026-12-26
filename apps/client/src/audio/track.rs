@@ -1,7 +1,6 @@
 //! Feed an overlapping PCM window to the preview mixer, retaining the compressed file for random access.
 
 mod cache;
-mod mp4;
 mod recording;
 #[cfg(test)]
 mod tests;
@@ -68,7 +67,7 @@ impl Stream {
             .context("invalid sample rate")?;
         let base = params.time_base.unwrap_or_else(|| TimeBase::new(1, rate.get()));
         ensure!(base.numer != 0 && base.denom != 0, "invalid audio time base");
-        let edit = mp4::edit(&bytes, track.id, params, rate);
+        let edit = crate::mp4::edit(&bytes, track.id, params, rate);
         let length = edit.as_ref().map(|range| range.len()).or_else(|| {
             params
                 .n_frames

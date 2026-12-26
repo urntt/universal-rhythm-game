@@ -37,6 +37,7 @@
 - [网页音乐结束与重新播放](development/m3-review.md#网页音乐结束与重新播放)按 [D527](decisions/501-600.md#d527) 修复 WebKit 中临时 WAV 跳到谱面结尾后无法重播。继续重复曲库操作时，第 119 次打开 ADX 触发 `stalled`，45 秒仍未读到元数据。
 - [网页音乐首次读取停滞](development/m3-review.md#网页音乐首次读取停滞)按 [D528](decisions/501-600.md#d528) 在加载元数据之前对本机音源重读一次。连续停滞才转为临时 WAV 或不带音乐的预览，同包共享音源不重复尝试。 Linux WebKit 连续打开 250 次均收到元数据，其中 ADX 和 PEZ 各有一次停滞后成功重读原件。
 - [网页音乐输出恢复](development/m3-review.md#网页音乐输出恢复)按 [D535](decisions/501-600.md#d535) 允许在输出恢复后暂停再播放，重试已读过的音乐。Firefox 空输出下已核对连续拖动、暂停、换谱和等待超时。
+- [网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)按 [D544](decisions/501-600.md#d544) 在单轨 MP4 声明裁短时约束播放、波形和临时 WAV，防止 Firefox 在音乐结束后播出被裁去的部分。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无音乐时仍可直接播放。Firefox 短循环能播到接近终点。
@@ -200,7 +201,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页音乐解码与时间轴。** 用同一份合成信号分别测试 Chromium、Firefox 和 WebKit 的媒体元素、波形和临时 WAV 恢复。对照 [M4A 音乐起止位置](development/m3-review.md#m4a-音乐起止位置)检查是否存在固定偏移，避免对已经去掉填充的音轨重复处理。
+**继续在 `feat/player` 核对网页音乐的起点。** [网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)已限制。Linux WebKit 26.5 的 Web Audio 解码结果相对原件早约一个 AAC 包，MP3 另有延后。用同一组有时间标记的信号区分实际播放、波形与临时 WAV，先查明解码语义，避免按浏览器名或编码格式硬套固定偏移。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 

@@ -1,11 +1,13 @@
-//! Map a single, normal-speed AAC edit onto the underlying MP4 track.
+//! Map a single, normal-speed edit onto the underlying MP4 audio track.
 //!
 //! Symphonia 0.5 uses the media header as the track duration. It does not
 //! expose the edit list that a muxer can use to skip encoder priming.
+//! Browsers can apply the start but still decode past the end of an edit.
 
 use std::num::NonZeroU32;
 use std::ops::Range;
 
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters};
 
 fn read<const N: usize>(data: &[u8], offset: usize) -> Option<[u8; N]> {
@@ -74,6 +76,59 @@ fn presentation(list: &[u8], movie_rate: NonZeroU32, rate: u32, frames: u64) -> 
     (count > 0).then_some(usize::try_from(start).ok()?..usize::try_from(start + count).ok()?)
 }
 
+fn media_ticks(header: &[u8]) -> Option<u64> {
+    // An all-ones duration means that the actual duration is unknown.
+    let (duration, unknown) = match header.first()? {
+        0 => (u64::from(u32::from_be_bytes(read(header, 16)?)), u64::from(u32::MAX)),
+        1 => (u64::from_be_bytes(read(header, 24)?), u64::MAX),
+        _ => return None,
+    };
+    (duration != unknown).then_some(duration)
+}
+
+struct Edit<'a> {
+    frames: u64,
+    list: &'a [u8],
+    movie_rate: NonZeroU32,
+    rate: NonZeroU32,
+}
+
+fn audio(bytes: &[u8], track: Option<u32>) -> Option<Edit<'_>> {
+    let movie = child(bytes, b"moov")?;
+    if child(movie, b"mvex").is_some() {
+        return None;
+    }
+    // Symphonia numbers tracks in trak order. The web player cannot tell
+    // which track a browser chose, so require exactly one track there.
+    let mut tracks = boxes(movie).filter(|(name, _)| name == b"trak");
+    let (_, selected) = tracks.nth(track.unwrap_or(0) as usize)?;
+    if track.is_none() && tracks.next().is_some() {
+        return None;
+    }
+    let media = child(selected, b"mdia")?;
+    if &read::<4>(child(media, b"hdlr")?, 8)? != b"soun" {
+        return None;
+    }
+    let header = child(media, b"mdhd")?;
+    Some(Edit {
+        frames: media_ticks(header)?,
+        list: child(child(selected, b"edts")?, b"elst")?,
+        movie_rate: scale(child(movie, b"mvhd")?)?,
+        rate: scale(header)?,
+    })
+}
+
+// Browser decoders already remove priming. Bound only a declared cut at the
+// end, so an ordinary encoder delay cannot shorten the music a second time.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn audio_end(bytes: &[u8]) -> Option<f64> {
+    let edit = audio(bytes, None)?;
+    let frames = edit.frames;
+    let range = presentation(edit.list, edit.movie_rate, edit.rate.get(), frames)?;
+    (u64::try_from(range.end).ok()? < frames).then(|| range.len() as f64 / f64::from(edit.rate.get()))
+}
+
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub(super) fn edit(bytes: &[u8], track: u32, params: &CodecParameters, rate: NonZeroU32) -> Option<Range<usize>> {
     let base = params.time_base?;
     if params.codec != CODEC_TYPE_AAC
@@ -85,24 +140,17 @@ pub(super) fn edit(bytes: &[u8], track: u32, params: &CodecParameters, rate: Non
     {
         return None;
     }
-    let movie = child(bytes, b"moov")?;
-    if child(movie, b"mvex").is_some() {
+    let edit = audio(bytes, Some(track))?;
+    let frames = edit.frames;
+    if edit.rate != rate || frames != params.n_frames? {
         return None;
     }
-    // Symphonia numbers tracks in trak order, independently of the tkhd identifier.
-    let (_, selected) = boxes(movie).filter(|(name, _)| name == b"trak").nth(track as usize)?;
-    let media = child(selected, b"mdia")?;
-    if &read::<4>(child(media, b"hdlr")?, 8)? != b"soun" || scale(child(media, b"mdhd")?)? != rate {
-        return None;
-    }
-    let list = child(child(selected, b"edts")?, b"elst")?;
-    presentation(list, scale(child(movie, b"mvhd")?)?, rate.get(), params.n_frames?)
+    presentation(edit.list, edit.movie_rate, rate.get(), frames)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use symphonia::core::units::TimeBase;
 
     fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let size = (body.len() as u32 + 8).to_be_bytes();
@@ -117,14 +165,15 @@ mod tests {
         bytes
     }
 
-    fn movie(edit_list: &[u8]) -> Vec<u8> {
+    fn movie(edit_list: &[u8], video: bool) -> Vec<u8> {
         let mut header = vec![0; 12];
         header.extend(1000_u32.to_be_bytes());
         let movie = atom(b"mvhd", &header);
-        let video = atom(b"trak", &[]);
+        let video = if video { atom(b"trak", &[]) } else { Vec::new() };
         let mut header = vec![0; 20];
         header[0] = 1;
         header.extend(44_100_u32.to_be_bytes());
+        header.extend(200_000_u64.to_be_bytes());
         let handler = atom(b"hdlr", b"\0\0\0\0\0\0\0\0soun");
         let media = atom(b"mdia", &[atom(b"mdhd", &header), handler].concat());
         let edits = atom(b"edts", &atom(b"elst", edit_list));
@@ -133,8 +182,24 @@ mod tests {
     }
 
     #[test]
+    fn web_audio_only_limits_unambiguous_edits_that_discard_a_tail() {
+        assert_eq!(audio_end(&movie(&list(2600, 27_484), false)), Some(2.6));
+        assert_eq!(audio_end(&movie(&list(2600, 27_484), true)), None);
+        assert_eq!(audio_end(&movie(&list(4000, 23_600), false)), None);
+        assert_eq!(audio_end(&movie(&list(5000, 0), false)), None);
+        let mut header = vec![0; 16];
+        header.extend(88_200_u32.to_be_bytes());
+        assert_eq!(media_ticks(&header), Some(88_200));
+        header[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(media_ticks(&header), None);
+    }
+
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    #[test]
     fn select_the_audio_track_and_keep_existing_gapless_compensation() {
-        let bytes = movie(&list(2000, 512));
+        use symphonia::core::units::TimeBase;
+
+        let bytes = movie(&list(2000, 512), true);
         let rate = NonZeroU32::new(44_100).unwrap();
         let mut params = CodecParameters::new();
         params.codec = CODEC_TYPE_AAC;

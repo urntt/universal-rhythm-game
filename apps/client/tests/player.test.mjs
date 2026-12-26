@@ -716,6 +716,50 @@ test("discarding a preview cancels the startup timer as well as the play attempt
     assert.equal(music.paused, true);
 });
 
+test("an MP4 edit ends only the music without waiting for a frame or the worker", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    await player.mixer.load({ media: { music: "edit.m4a" }, musicEnd: 6.25 }, { music: new Uint8Array(7) });
+    music.duration = 8;
+    movie.src = "video";
+    movie.duration = 9;
+    tick(4000);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(4499);
+    assert.equal(music.paused, false);
+    assert.equal(calls.length, 1);
+    music.muted = false;
+    music.currentTime = 6.21;
+    tick(4501);
+    assert.equal(music.paused, false);
+    assert.equal(calls.length, 1);
+    player.mixer.sync({ ...frame, position: 6.252, at: 6.21 });
+    assert.equal(music.paused, false);
+    // Even if the media clock stalls, only one short tail can be pending.
+    tick(4523);
+    assert.equal(calls[1].command, "state");
+    assert.equal(music.paused, true);
+    assert.equal(movie.paused, false);
+    music.onpause();
+    calls[1].resolve({ ...frame, position: 6.296, visual: 6.3 });
+    await new Promise(setImmediate);
+    assert.equal(player.state.playing, true);
+    assert.equal(music.paused, true);
+    assert.equal(movie.paused, false);
+    music.muted = true;
+    tick(5000);
+    const seek = player.control("seek", 5);
+    calls[2].resolve({ ...frame, position: 5, visual: 5 });
+    await seek;
+    assert.equal(music.paused, false);
+    const pause = player.suspend();
+    calls[3].resolve({ ...frame, position: 5, playing: false });
+    await pause;
+    tick(6000);
+    assert.equal(calls.length, 4);
+});
+
 test("a loop wakes its media without waiting for another frame and never reverses a pause", async (test) => {
     const { player, calls, tick } = timedPlayer(test);
     player.info.sounds = [[5, 1, false], [6.25, 1, false]];

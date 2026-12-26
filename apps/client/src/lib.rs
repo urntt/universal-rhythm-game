@@ -10,6 +10,8 @@ pub mod calibration;
 pub mod choices;
 pub mod diagnostics;
 pub mod exchange;
+#[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
+mod mp4;
 pub mod performance;
 pub mod stage;
 mod view;

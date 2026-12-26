@@ -270,6 +270,8 @@ export class Player {
         // A negative lead-in must also wake at the music start, even without a loop.
         let boundary = active ? (state.position < state.loop[0] ? state.loop[0] : end) : Infinity;
         if (state.position < 0) boundary = Math.min(0, boundary);
+        const musicEnd = this.mixer.musicEnd;
+        if (state.position < musicEnd) boundary = Math.min(musicEnd, boundary);
         if (!Number.isFinite(boundary)) return;
         const deadline = now + (boundary - state.position) / state.rate;
         const stop = active ? now + (end - state.position) / state.rate : Infinity;
@@ -282,7 +284,17 @@ export class Player {
                 wake.timer = setTimeout(check, timerDelay(this.mixer.boundaryDelay(remaining)));
                 return;
             }
-            if (!this.#holdExpiredLoop(at)) this.#readHead();
+            if (this.#holdExpiredLoop(at)) return;
+            if (boundary === musicEnd) {
+                const tail = Math.min(this.mixer.editTail, stop - at);
+                if (!wake.finishing && tail > 0) {
+                    wake.finishing = true;
+                    wake.timer = setTimeout(check, timerDelay(tail));
+                    return;
+                }
+                if (!this.mixer.finishMusic()) return;
+            }
+            this.#readHead();
         };
         const delay = timerDelay(this.mixer.boundaryDelay(deadline - this.mixer.time));
         wake.timer = setTimeout(check, Math.max(boundary === end ? MIN_LOOP_INTERVAL_MS : 0, delay));

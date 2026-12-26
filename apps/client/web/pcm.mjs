@@ -31,23 +31,25 @@ function header(output, channels) {
 export async function temporaryPcm(bytes, analysis, current) {
     // Check the existing low-rate analysis before requesting a second, full-rate
     // decode. A resampler can round the length, so check the real frame count too.
-    const { duration, channels } = analysis;
-    if (!current() || !fits(channels, Math.ceil(duration * RATE))) return;
+    const { decodedDuration = analysis.duration, channels, end: editEnd = Infinity } = analysis;
+    if (!current() || !fits(channels, Math.ceil(decodedDuration * RATE))) return;
     const context = new OfflineAudioContext(channels, 1, RATE);
     const decoded = await context.decodeAudioData(bytes.slice().buffer);
     if (!current() || decoded.sampleRate !== RATE || decoded.numberOfChannels !== channels
         || !fits(channels, decoded.length)) return;
+    const frames = Math.min(decoded.length, Math.round(editEnd * RATE));
+    if (!fits(channels, frames)) return;
     const tracks = Array.from({ length: channels }, (_, i) => decoded.getChannelData(i));
-    const output = new Uint8Array(HEADER + decoded.length * channels * 2);
+    const output = new Uint8Array(HEADER + frames * channels * 2);
     const view = header(output, channels);
-    for (let start = 0; start < decoded.length; start += CHUNK) {
+    for (let start = 0; start < frames; start += CHUNK) {
         if (start) {
             // Let a new selection cancel the work before committing a large Blob.
             if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
             else await new Promise((resume) => setTimeout(resume, 0));
             if (!current()) return;
         }
-        const end = Math.min(start + CHUNK, decoded.length);
+        const end = Math.min(start + CHUNK, frames);
         for (let channel = 0; channel < channels; ++channel) {
             const track = tracks[channel];
             let offset = HEADER + (start * channels + channel) * 2;

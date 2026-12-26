@@ -149,6 +149,10 @@ impl WebPlayer {
             .map(|cue| [cue.start, cue.judged, if cue.is_path { 1.0 } else { 0.0 }])
             .collect();
         let media = source.media_paths(Some(player.id())).map_err(error)?;
+        let music_end = media
+            .music
+            .and_then(|path| source.file_bytes(path))
+            .and_then(crate::mp4::audio_end);
         let problems: Vec<_> = source.diagnostics().iter().map(|issue| &issue.code).collect();
         Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -162,6 +166,7 @@ impl WebPlayer {
             "field": field_name(field),
             "mapping": preview.report().map(|report| &report.summary),
             "media": media,
+            "musicEnd": music_end,
             "problems": problems,
             "start": start, "end": end, "tempo": tempo,
             "bars": player.timeline().measure_lines(start, end),

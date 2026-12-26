@@ -16,7 +16,7 @@ const START_PRECISION = START_CHECK_MS / 1000 / 2;
 const START_TIMEOUT_SECONDS = 3;
 const START_SETTLE_SECONDS = 0.16;
 const SEEK_TOLERANCE = 0.002;
-const START_BLOCK_SECONDS = 0.05;
+const AUDIO_BLOCK_SECONDS = 0.05;
 const CUE_LOOKAHEAD = 0.085;
 const CUE_LEAD = 0.060;
 const MAX_CUE_LATENESS = 0.035;
@@ -37,18 +37,22 @@ export async function mediaBlob(name, bytes) {
     return new Blob([bytes], { type });
 }
 
-export async function waveform(bytes, count = 2400) {
+export async function waveform(bytes, end = Infinity, count = 2400) {
     const context = new OfflineAudioContext(1, 1, 12000);
     const decoded = await context.decodeAudioData(bytes.slice().buffer);
+    // Some MP4 decoders honor the edit start but return the entire remaining
+    // track. Exclude the tail before binning to preserve times inside the edit.
+    const duration = Math.min(decoded.duration, end);
     const peaks = new Float32Array(count);
     for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
         const data = decoded.getChannelData(channel);
-        for (let i = 0; i < data.length; ++i) {
-            const index = Math.floor(i * count / data.length);
+        const frames = duration < decoded.duration ? Math.round(duration * decoded.sampleRate) : data.length;
+        for (let i = 0; i < frames; ++i) {
+            const index = Math.floor(i * count / frames);
             peaks[index] = Math.max(peaks[index], Math.abs(data[i]));
         }
     }
-    return { duration: decoded.duration, channels: decoded.numberOfChannels, peaks };
+    return { duration, decodedDuration: decoded.duration, end, channels: decoded.numberOfChannels, peaks };
 }
 
 function trialAudioError(cause) {
@@ -410,7 +414,7 @@ export class Mixer extends EventTarget {
         clearTimeout(this.#starting.timer);
         const wall = clock();
         this.#clock.reset(wall, Math.min(this.#clock.read(wall), this.#starting.now + played));
-        if (played > 0 && played < START_BLOCK_SECONDS && !music.ended) this.#settle(this.#starting, wall);
+        if (played > 0 && played < AUDIO_BLOCK_SECONDS && !music.ended) this.#settle(this.#starting, wall);
         this.#starting = undefined;
     }
 
@@ -431,12 +435,13 @@ export class Mixer extends EventTarget {
         const poll = () => {
             if (this.#starting !== wait || this.#checkPause()) return;
             const elapsed = clock() - wait.since;
-            const position = music.ended ? music.duration : this.audible();
+            const ended = music.ended || (!music.seeking && music.currentTime >= this.musicEnd);
+            const position = ended ? Math.min(music.duration, this.musicEnd) : this.audible();
             const progress = Number.isFinite(position) ? Math.max(0, position - wait.position) : 0;
             const played = progress / wait.rate;
             if (music.error || !this.#hasMusic) {
                 this.#finishStart();
-            } else if (music.ended || (progress > SEEK_TOLERANCE && played <= elapsed + START_BLOCK_SECONDS)) {
+            } else if (ended || (progress > SEEK_TOLERANCE && played <= elapsed + AUDIO_BLOCK_SECONDS)) {
                 this.#finishStart(played);
             } else if (elapsed >= START_TIMEOUT_SECONDS) {
                 this.#finishStart();
@@ -455,6 +460,27 @@ export class Mixer extends EventTarget {
     holdLoop() {
         if (this.#checkPause()) return false;
         this.pause();
+        return true;
+    }
+
+    get musicEnd() {
+        return this.#assets.get("music")?.end ?? Infinity;
+    }
+
+    // The transport can reach an edit while the last audio block is still
+    // advancing. Allow this block to finish once, never wait for a stale clock.
+    get editTail() {
+        if (!Number.isFinite(this.musicEnd)) return 0;
+        const seconds = (this.musicEnd - this.audible()) / music.playbackRate;
+        return seconds > 0 && seconds <= AUDIO_BLOCK_SECONDS ? seconds : 0;
+    }
+
+    // Only the music has ended. Let the chart, video and queued cues run on.
+    finishMusic() {
+        if (this.#checkPause()) return false;
+        this.#attempts.delete(music);
+        this.#deferredMusicSeek = false;
+        music.pause();
         return true;
     }
 
@@ -578,6 +604,7 @@ export class Mixer extends EventTarget {
             };
             if (target === music) {
                 if (!cached) {
+                    asset.end = info.musicEnd ?? Infinity;
                     music.preload = "auto";
                     asset.bytes = bytes;
                 }
@@ -611,8 +638,8 @@ export class Mixer extends EventTarget {
                         asset.confirmRecovery = false;
                     }
                     if (Number.isFinite(music.duration)) {
-                        asset.duration = music.duration;
-                        duration(music.duration);
+                        asset.duration = Math.min(music.duration, asset.end);
+                        duration(asset.duration);
                     }
                     if (asset.reopening) {
                         asset.reopening = false;
@@ -650,7 +677,7 @@ export class Mixer extends EventTarget {
         // header has loaded or the element has failed and we still need a waveform.
         if (asset.waveformGeneration === generation) return;
         asset.waveformGeneration = generation;
-        asset.waveform ??= waveform(asset.bytes);
+        asset.waveform ??= waveform(asset.bytes, asset.end);
         asset.bytes = undefined;
         asset.waveform.then((data) => {
             if (generation === this.#generation) peaks(data);
@@ -722,7 +749,8 @@ export class Mixer extends EventTarget {
 
     audible() {
         if (!this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return undefined;
-        return music.currentTime;
+        const at = music.currentTime;
+        return at < this.musicEnd ? at : undefined;
     }
 
     get videoTime() {
@@ -743,7 +771,7 @@ export class Mixer extends EventTarget {
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
         const at = present ? music.currentTime : undefined;
         const buffered = present ? bufferedSeconds(music.buffered, at) : undefined;
-        const sameLap = this.#laps === state.laps && at < Math.min(state.end, loopEnd(state));
+        const sameLap = this.#laps === state.laps && at < Math.min(state.end, loopEnd(state), this.musicEnd);
         const valid = sameLap && !state.resync && this.#hasMusic && !this.starting && !music.paused &&
             music.readyState >= 2 && !music.ended && Number.isFinite(sample.audible) && at >= sample.audible;
         const leadMs = valid ? (state.visual - at) * 1000 / state.rate : undefined;
@@ -864,9 +892,10 @@ export class Mixer extends EventTarget {
         const position = track === movie ? state.visual ?? state.position : state.position;
         // The end timestamp lies outside the final frame. WebKit can report a
         // completed seek there while still presenting the previous image.
-        const last = track === movie ? Math.max(0, track.duration - LAST_FRAME_INSET) : track.duration;
+        const duration = track === music ? Math.min(track.duration, this.musicEnd) : track.duration;
+        const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
         const where = Math.min(Math.max(0, position), last);
-        const playing = state.playing && position >= 0 && position < track.duration &&
+        const playing = state.playing && position >= 0 && position < duration &&
             (track !== movie || !this.starting);
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
@@ -874,7 +903,9 @@ export class Mixer extends EventTarget {
             // At or beyond the end there is no audio sample to seek to. On a
             // local WAV, WebKit can report a network error and lose the decoder.
             // Pause in place and let the next in-range seek choose the sample.
-            const pastMusic = track === music && position >= track.duration;
+            const pastMusic = track === music && position >= duration;
+            if (pastMusic && state.playing && !jumped && position < duration + AUDIO_BLOCK_SECONDS * state.rate
+                && this.editTail) return false;
             // Some decoders never finish overlapping seeks (notably A, B, A on a
             // local WAV). Hold the music and let seeked read the latest state.
             const defer = track === music && !pastMusic && track.seeking && drift > SEEK_TOLERANCE

@@ -85,6 +85,71 @@ test("waveform decoding waits for the media stream to open, even across an early
     assert.equal(peaks.length, 1);
 });
 
+test("waveform peaks stop at the media end without stretching or including the cut tail", async (test) => {
+    const { mixer, ready } = mediaTest(test);
+    const media = { music: "cut.m4a" };
+    const info = { media, musicEnd: 2.6 };
+    const durations = [], peaks = [];
+    const receive = (v) => peaks.push(v);
+    const duration = (v) => durations.push(v);
+    const previous = music.duration;
+    test.after(() => { music.duration = previous; });
+    await mixer.load(info, { music: new Uint8Array(4) }, duration, receive);
+    music.duration = 2.6;
+    music.onloadedmetadata();
+    // Firefox's Web Audio decoder can return all samples after the edit
+    // start, including a section the media element never plays.
+    const left = new Float32Array(34_000), right = left.slice();
+    left[4_000] = 0.5;
+    right[14_000] = -0.25;
+    left[25_999] = 0.75;
+    right[26_000] = 1;
+    right[31_000] = 1;
+    ready.resolve({
+        duration: 3.4, sampleRate: 10_000, numberOfChannels: 2,
+        getChannelData: (channel) => channel ? right : left,
+    });
+    await new Promise(setImmediate);
+    const [data] = peaks;
+    assert.equal(data.duration, 2.6);
+    assert.equal(data.peaks[Math.floor(0.4 / 2.6 * data.peaks.length)], 0.5);
+    assert.equal(data.peaks[Math.floor(1.4 / 2.6 * data.peaks.length)], 0.25);
+    assert.equal(data.peaks.at(-1), 0.75);
+    assert.equal(Math.max(...data.peaks), 0.75);
+    // The media element can extend its duration while playing the discarded tail.
+    music.duration = 3.4;
+    mixer.sync({ ...frame, position: 2.5 }, true);
+    assert.equal(music.paused, false);
+    music.currentTime = 2.61;
+    assert.equal(mixer.audible(), undefined);
+    mixer.sync({ ...frame, position: 2.6 });
+    assert.equal(music.paused, true);
+    mixer.sync({ ...frame, position: 2.9 }, true);
+    assert.equal(music.paused, true);
+    mixer.sync({ ...frame, position: 1.4 }, true);
+    assert.equal(music.paused, false);
+    assert.equal(music.currentTime, 1.4);
+    await mixer.load(info, {}, duration, receive, ["music"]);
+    assert.deepEqual(durations, [2.6, 2.6]);
+    assert.equal(peaks[1], data);
+});
+
+test("temporary PCM clips a declared edit without bypassing the full decode budget", async (test) => {
+    const { ready } = mediaTest(test);
+    const decode = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData");
+    const analysis = { duration: 2 / 48000, channels: 2, end: 2 / 48000, decodedDuration: 3600 };
+    const run = () => temporaryPcm(new Uint8Array(8), analysis, () => true);
+    assert.equal(await run(), undefined);
+    assert.equal(decode.mock.callCount(), 0);
+    analysis.decodedDuration = 3 / 48000;
+    ready.resolve(samples);
+    const bytes = new DataView((await run()).buffer);
+    assert.equal(bytes.byteLength, 52);
+    assert.equal(bytes.getUint32(40, true), 8);
+    assert.deepEqual(Array.from({ length: 4 }, (_, i) => bytes.getInt16(44 + 2 * i, true)),
+        [32767, -32768, -16384, 8192]);
+});
+
 test("retaining shared music hands both pending and ready waveform data to the new difficulty", async (test) => {
     const { mixer, ready } = mediaTest(test);
     const decode = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData");
