@@ -3,6 +3,8 @@
 //! A revision invalidates both queued blocks and a partially consumed block. All decoder state, allocations,
 //! transport changes and time stretching stay on the producer side. The callback only drains ready frames.
 
+mod clock;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
@@ -15,6 +17,8 @@ use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamC
 use crossbeam_queue::ArrayQueue;
 use urg_audio::devices::{BUFFER_FRAMES, Profile};
 use urg_audio::stretch::Stereo;
+
+use clock::{Clock, Delivery, History};
 
 use super::{Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
 
@@ -37,10 +41,12 @@ struct Block {
 
 struct Shared {
     queue: ArrayQueue<Block>,
+    history: History,
     prefetch: AtomicUsize,
     callback_frames: AtomicUsize,
     revision: AtomicU64,
     observed: AtomicU64,
+    queued_end: AtomicU64,
     ended: AtomicU64,
     delay: AtomicU64,
     through: AtomicU64,
@@ -57,10 +63,12 @@ impl Shared {
         let capacity = blocks.max(2 * (*BUFFER_FRAMES.end() as usize).div_ceil(FRAMES));
         Self {
             queue: ArrayQueue::new(capacity),
+            history: History::default(),
             prefetch: AtomicUsize::new(blocks),
             callback_frames: AtomicUsize::new(0),
             revision: AtomicU64::new(0),
             observed: AtomicU64::new(0),
+            queued_end: AtomicU64::new(0),
             ended: AtomicU64::new(0),
             delay: AtomicU64::new(0),
             through: AtomicU64::new(0),
@@ -80,6 +88,15 @@ impl Shared {
 
     fn prefetched(&self) -> bool {
         self.queue.len() >= self.prefetch.load(Ordering::Relaxed)
+    }
+
+    fn ready(&self, revision: u64, frames: usize) -> bool {
+        // The reader holds the first current block. Only wait at a new transport anchor:
+        // once playback begins, late data is an underrun. Never wait for more than the
+        // queue can hold, or for a full period when only a short tail remains.
+        self.observed.load(Ordering::Acquire) == revision
+            || self.queued_end.load(Ordering::Acquire) == revision
+            || 1 + self.queue.len() >= frames.div_ceil(FRAMES).min(self.queue.capacity())
     }
 
     fn current(&self) -> u64 {
@@ -114,13 +131,6 @@ impl Shared {
 
     fn through(&self) -> f64 {
         f64::from_bits(self.through.load(Ordering::Acquire))
-    }
-
-    fn audible_time(&self, start: Option<f64>, now: f64) -> f64 {
-        let Some(start) = start else { return now };
-        let Some(lag) = self.delay() else { return start };
-        // The callback only promises the samples it filled, even if the hardware never calls again.
-        (now.min(self.interrupted_at()) - lag).min(self.through()).max(start)
     }
 
     fn check_progress(&self, start: Option<f64>, now: f64) -> Result<(), OutputInterrupted> {
@@ -167,7 +177,7 @@ impl Reader {
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], playback: f64) {
         data.fill(T::EQUILIBRIUM);
         let mut written = 0;
-        let mut measured = None;
+        let mut delivered: Option<Delivery> = None;
         let total = data.len() / self.channels;
         if total > 0 {
             self.shared.callback_frames.store(total, Ordering::Release);
@@ -175,23 +185,23 @@ impl Reader {
         }
         while written < total && !self.shared.interrupted_at().is_finite() {
             if !self.next() {
-                if self.shared.ended.load(Ordering::Acquire) != self.shared.current() && self.shared.delay().is_some() {
+                let current = self.shared.current();
+                if self.shared.ended.load(Ordering::Acquire) != current
+                    && (delivered.is_some_and(|span| span.revision == current) || self.shared.delay().is_some())
+                {
                     self.shared.underruns.fetch_add(1, Ordering::Relaxed);
                 }
                 break;
             }
             let Some(block) = self.block.as_ref() else { break };
             let revision = block.revision;
-            if measured != Some(revision) {
-                // The callback timestamp refers to the first frame of this device buffer. An application
-                // block can begin anywhere in it, or the first device frame can be partway into a block.
-                let wall = playback + written as f64 / self.rate;
-                let cursor = block.first_time + self.index as f64 / self.rate;
-                self.shared
-                    .delay
-                    .store((wall - cursor).max(0.0).to_bits(), Ordering::Relaxed);
-                measured = Some(revision);
+            if delivered.is_none_or(|span| span.revision != revision) && !self.shared.ready(revision, total - written) {
+                break;
             }
+            // Timestamps describe the first device frame. A seek may start the new revision
+            // inside the callback, and a callback can pick up a partially consumed mixer block.
+            let first = block.first_time + self.index as f64 / self.rate;
+            let wall = playback + written as f64 / self.rate;
             let count = (FRAMES - self.index).min(total - written);
             let destination = &mut data[written * self.channels..(written + count) * self.channels];
             let frames = &block.samples[self.index..self.index + count];
@@ -206,14 +216,30 @@ impl Reader {
             written += count;
             self.index += count;
             let through = block.first_time + self.index as f64 / self.rate;
-            self.shared.through.store(through.to_bits(), Ordering::Release);
-            self.shared.observed.store(revision, Ordering::Release);
+            match &mut delivered {
+                Some(span) if span.revision == revision => span.through = through,
+                _ => {
+                    delivered = Some(Delivery {
+                        revision,
+                        first,
+                        through,
+                        delay: (wall - first).max(0.0),
+                    })
+                }
+            }
             if block.is_last && self.index == FRAMES {
                 self.shared.ended.store(revision, Ordering::Release);
             }
         }
-        if written > 0 && self.shared.interrupted_at().is_finite() {
-            data.fill(T::EQUILIBRIUM);
+        if let Some(period) = delivered {
+            if self.shared.interrupted_at().is_finite() {
+                data.fill(T::EQUILIBRIUM);
+                return;
+            }
+            self.shared.history.record(period);
+            self.shared.delay.store(period.delay.to_bits(), Ordering::Relaxed);
+            self.shared.through.store(period.through.to_bits(), Ordering::Release);
+            self.shared.observed.store(period.revision, Ordering::Release);
         }
     }
 }
@@ -268,11 +294,15 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
             mixer.render(&mut block.samples)?;
             block.is_last = mixer.next_time().is_none();
             if shared.current() == revision {
+                let is_last = block.is_last;
                 // Only this thread pushes and it checked for a free slot before rendering.
                 ensure!(
                     shared.queue.push(block).is_ok(),
                     "audio producer exceeded the queue capacity"
                 );
+                if is_last {
+                    shared.queued_end.store(revision, Ordering::Release);
+                }
             }
         }
     }
@@ -287,7 +317,7 @@ pub struct Output {
     sender: Option<Sender<Change>>,
     errors: Receiver<anyhow::Error>,
     shared: Arc<Shared>,
-    start: Option<f64>,
+    clock: Clock,
     format: StreamFormat,
 }
 
@@ -348,7 +378,7 @@ impl Output {
             worker: Some(worker),
             errors,
             shared,
-            start: None,
+            clock: Clock::default(),
             format,
         })
     }
@@ -366,7 +396,7 @@ impl Output {
     pub fn apply(&mut self, plan: Plan, now: f64) -> Result<()> {
         self.check()?;
         let revision = self.shared.revision.fetch_add(1, Ordering::AcqRel) + 1;
-        self.start = plan.active(now).then_some(now);
+        self.clock = Clock::new(plan.active(now).then_some(now));
         self.send(revision, plan, Some(now))
     }
 
@@ -401,7 +431,7 @@ impl Output {
     /// Other failures may be recovered by continuing in silent preview mode.
     pub fn check(&self) -> Result<()> {
         self.shared
-            .check_progress(self.start, self.origin.elapsed().as_secs_f64())?;
+            .check_progress(self.clock.start, self.origin.elapsed().as_secs_f64())?;
         if let Ok(error) = self.errors.try_recv() {
             return Err(error);
         }
@@ -412,9 +442,11 @@ impl Output {
         Ok(())
     }
 
-    /// Estimate the monotonic time of the audible sample. Hold the start during initial buffering.
+    /// Estimate the monotonic time of the audible sample. Pass the current time since the
+    /// transport origin. A later device period cannot rewind this clock. Starting a new plan
+    /// with [`Self::apply`] resets the clock and discards old delivery timestamps.
     pub fn audible_time(&self, now: f64) -> f64 {
-        self.shared.audible_time(self.start, now)
+        self.clock.at(&self.shared, now)
     }
 
     /// Estimated seconds from the start of mixing to delivery, based on callback timestamps.
@@ -580,6 +612,62 @@ mod tests {
     }
 
     #[test]
+    fn a_new_plan_waits_for_its_first_whole_device_period_before_playing() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let mut buffer = [0.5f32; 4 * FRAMES];
+        for revision in 1..=2 {
+            shared.revision.store(revision, Ordering::Release);
+            let start = revision as f64;
+            let clock = Clock::new(Some(start));
+            for i in 0..4 {
+                let first = start + i as f64 * FRAMES as f64 / reader.rate;
+                push(&shared, revision, first, [0.25, 0.25]);
+                reader.fill(&mut buffer, start + i as f64 * 0.125);
+                if i != 3 {
+                    assert!(buffer.iter().all(|&s| s == 0.0));
+                    assert_eq!(shared.delay(), None);
+                    assert_eq!(clock.at(&shared, start + 0.375), start);
+                }
+            }
+            assert!(buffer.iter().all(|&s| s == 0.25));
+            assert_eq!(shared.delay(), Some(0.375));
+            assert_eq!(clock.at(&shared, start + 0.5), start + 0.125);
+            assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        }
+    }
+
+    #[test]
+    fn a_seek_with_less_than_a_period_left_delivers_the_short_tail() -> Result<()> {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let (tx, rx) = channel();
+        let start = crate::calibration::pattern().duration - 1.5 * FRAMES as f64 / reader.rate;
+        tx.send(Change {
+            revision: 1,
+            plan: Plan::calibration(0.0, 0.0)?,
+            restart: Some(start),
+        })?;
+        let mixer = Mixer::new(None, 8192)?;
+        let worker = thread::spawn(move || produce(mixer, rx, shared));
+        let shared = &reader.shared;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while shared.queued_end.load(Ordering::Acquire) == 0 && Instant::now() < deadline && !worker.is_finished() {
+            thread::yield_now();
+        }
+        drop(tx);
+        worker.join().expect("mixer joined")?;
+        assert_eq!(reader.shared.queue.len(), 2);
+        assert_eq!(reader.shared.ended.load(Ordering::Acquire), 0);
+        reader.fill(&mut [0.0f32; FRAMES * 4], start + 0.125);
+        assert_eq!(reader.shared.ended.load(Ordering::Acquire), 1);
+        assert_eq!(reader.shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(reader.shared.delay(), Some(0.125));
+        assert!(reader.shared.check_progress(Some(start), start + 5.0).is_ok());
+        Ok(())
+    }
+
+    #[test]
     fn prefetch_is_bounded_and_only_grows_for_larger_periods() {
         let mut reader = reader(6);
         let queue = reader.shared.clone();
@@ -621,18 +709,34 @@ mod tests {
     }
 
     #[test]
+    fn a_late_second_callback_cannot_rewind_the_first_period_or_erase_its_end() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        push(&shared, 1, 1.0, [0.25, 0.25]);
+        let clock = Clock::new(Some(1.0));
+        // Each 128-frame period lasts exactly 15.625 ms. The second one is due 31.25 ms late.
+        reader.fill(&mut [0.0f32; 128], 1.125);
+        assert_eq!(clock.at(&shared, 1.1328125), 1.0078125);
+        reader.fill(&mut [0.0f32; 128], 1.171875);
+        assert_eq!(clock.at(&shared, 1.140625), 1.015625);
+        assert_eq!(clock.at(&shared, 1.15625), 1.015625);
+        assert_eq!(clock.at(&shared, 1.1796875), 1.0234375);
+        assert_eq!(clock.at(&shared, 1.1875), 1.03125);
+    }
+
+    #[test]
     fn a_stalled_device_cannot_advance_past_the_last_delivered_sample() {
         let mut reader = reader(2);
-        let clock = reader.shared.clone();
-        push(&clock, 1, 2.0, [0.2, -0.3]);
-        let start = Some(2.0);
-        assert_eq!(clock.audible_time(start, 2.12), 2.0);
+        let shared = reader.shared.clone();
+        push(&shared, 1, 2.0, [0.2, -0.3]);
+        let clock = Clock::new(Some(2.0));
+        assert_eq!(clock.at(&shared, 2.12), 2.0);
         reader.fill(&mut [0.0f32; 256], 2.125);
-        assert_eq!(clock.audible_time(start, 2.1328125), 2.0078125);
-        assert_eq!(clock.audible_time(start, 8.0), 2.015625);
-        assert_eq!(clock.audible_time(None, 9.0), 9.0);
-        clock.revision.store(2, Ordering::Release);
-        assert_eq!(clock.audible_time(Some(8.0), 8.5), 8.0);
+        assert_eq!(clock.at(&shared, 2.1328125), 2.0078125);
+        assert_eq!(clock.at(&shared, 8.0), 2.015625);
+        assert_eq!(Clock::default().at(&shared, 9.0), 9.0);
+        shared.revision.store(2, Ordering::Release);
+        assert_eq!(Clock::new(Some(8.0)).at(&shared, 8.5), 8.0);
     }
 
     #[test]
@@ -650,7 +754,7 @@ mod tests {
             shared.event(kind, 1.1328125);
             shared.event(ErrorKind::DeviceNotAvailable, 1.25);
             assert!(shared.check_progress(Some(1.0), 1.26).is_err());
-            assert_eq!(shared.audible_time(Some(1.0), 1.26), 1.0078125);
+            assert_eq!(Clock::new(Some(1.0)).at(&shared, 1.26), 1.0078125);
             let mut buffer = [0u16; FRAMES * 2];
             reader.fill(&mut buffer, 1.5);
             assert_eq!(buffer, [u16::EQUILIBRIUM; FRAMES * 2]);
@@ -671,12 +775,13 @@ mod tests {
         }
         assert!(shared.check_progress(start, 1.01).is_ok());
         assert!(shared.startup_issue.load(Ordering::Relaxed));
-        assert_eq!(shared.audible_time(start, 1.01), 1.0);
+        let clock = Clock::new(start);
+        assert_eq!(clock.at(&shared, 1.01), 1.0);
         push(&shared, 1, 1.0, [0.25, 0.5]);
         let mut data = [0.0f32; 256];
         reader.fill(&mut data, 1.125);
         assert_eq!(data[..2], [0.25, 0.5]);
-        assert_eq!(shared.audible_time(start, 1.1328125), 1.0078125);
+        assert_eq!(clock.at(&shared, 1.1328125), 1.0078125);
         assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
         shared.event(ErrorKind::BackendError, 1.1328125);
         assert!(shared.check_progress(start, 1.14).is_err());
@@ -742,7 +847,7 @@ mod tests {
         assert!(shared.check_progress(start, due + 0.001).is_err());
         reader.fill(&mut [0.0f32; FRAMES / 2], 1.140625);
         assert!(shared.check_progress(start, 60.0).is_ok());
-        assert_eq!(shared.audible_time(start, 60.0), 1.03125);
+        assert_eq!(Clock::new(start).at(&shared, 60.0), 1.03125);
         assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
         shared.revision.store(2, Ordering::Release);
         assert!(shared.check_progress(Some(60.0), 64.0).is_err());
@@ -752,10 +857,11 @@ mod tests {
     fn adapt_output_channels_and_pad_an_underrun_with_digital_silence() {
         let mut mono = reader(1);
         push(&mono.shared, 1, 0.0, [-0.25, 0.75]);
-        let mut samples = [0i16; FRAMES + 4];
+        mono.fill(&mut [0i16; 1], 0.0);
+        let mut samples = [0i16; FRAMES + 3];
         mono.fill(&mut samples, 0.01);
         assert_eq!(samples[0], 8192);
-        assert_eq!(samples[FRAMES..], [0; 4]);
+        assert_eq!(samples[FRAMES - 1..], [0; 4]);
         assert_eq!(mono.shared.underruns.load(Ordering::Relaxed), 1);
         mono.shared.ended.store(1, Ordering::Release);
         mono.fill(&mut samples, 0.1);

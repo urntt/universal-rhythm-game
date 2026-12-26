@@ -57,6 +57,7 @@ fn play(origin: Instant, preferred: Option<OutputKey>, actual: OutputKey, profil
     assert!(!output.format().differs_from(profile));
     let started = origin.elapsed().as_secs_f64();
     output.apply(Plan::calibration(started, 0.0)?, started)?;
+    let mut previous = started;
     loop {
         output.check().with_context(|| {
             format!(
@@ -69,7 +70,8 @@ fn play(origin: Instant, preferred: Option<OutputKey>, actual: OutputKey, profil
         })?;
         let now = origin.elapsed().as_secs_f64();
         let position = output.audible_time(now);
-        ensure!((started..=now).contains(&position), "clock outside playback");
+        ensure!((previous..=now).contains(&position), "clock moved backwards or ahead");
+        previous = position;
         if position - started > 0.25 {
             break;
         }
