@@ -8,7 +8,7 @@ use urg_audio::analysis::Waveform;
 use urg_audio::loading::{Limits, Strategy};
 use urg_audio::stretch::Stereo;
 
-use super::{Cache, Stream, Track, automatic, scan};
+use super::{Cache, Reader, Stream, Track, automatic, scan};
 
 /// How to prepare the current music, independent of output device settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,11 +188,13 @@ impl Recording {
         self.prepared.get()?.as_ref().ok()
     }
 
-    /// Create a playback cursor. A pending preload can take over an already playing stream.
+    /// Create a playback cursor without decoding the start of the song again.
+    /// The first in-range [`Track::window`] reads at the actual playback position.
+    /// A pending preload can take over an already playing stream.
     ///
     /// # Errors
     ///
-    /// Reports decoder errors when streaming is needed.
+    /// Reports errors opening the stream. Later packet errors are reported by [`Track::window`].
     pub fn track(self: &Arc<Self>) -> Result<Track> {
         // Read status first. A scan finishing between these two observations
         // either supplies the samples now or leaves us subscribed to the result.
@@ -200,17 +202,14 @@ impl Recording {
         if let Some(samples) = self.ready() {
             return Ok(Track::complete(self.rate, samples.clone()));
         }
-        let mut track = if status == LoadStatus::Cached {
-            Track::cached(self.bytes.clone(), self.loading.budget)?
-        } else {
-            Track::prepare(Stream::open(self.bytes.clone())?, Strategy::Stream, None)?
-        };
-        if status == LoadStatus::Cached && track.strategy() != Strategy::Chunks {
-            self.failed();
-        } else if status == LoadStatus::Preparing || status == LoadStatus::Cached {
-            track.attach(self.clone());
+        // The recording already passed the first-packet check. Filling a window
+        // here would decode the intro on the UI thread even for a seek or a muted track.
+        let budget = (status == LoadStatus::Cached).then_some(self.loading.budget);
+        let mut reader = Reader::streaming(Stream::open(self.bytes.clone())?, budget);
+        if matches!(status, LoadStatus::Preparing | LoadStatus::Cached) {
+            reader.recording = Some(self.clone());
         }
-        Ok(track)
+        Ok(Track::live(reader))
     }
 }
 

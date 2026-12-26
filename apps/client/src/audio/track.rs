@@ -233,7 +233,7 @@ impl Track {
     pub fn open(bytes: Arc<[u8]>) -> Result<Self> {
         let stream = Stream::open(bytes)?;
         let strategy = automatic(stream.rate, stream.length);
-        Self::prepare(stream, strategy, None)
+        Self::prepare(Reader::new(stream, strategy, None))
     }
 
     /// Keep recently visited stereo samples in two-second chunks, in addition to the playback window.
@@ -243,49 +243,29 @@ impl Track {
     ///
     /// Reports the same failures as [`Self::open`].
     pub fn cached(bytes: Arc<[u8]>, cache_bytes: usize) -> Result<Self> {
-        let stream = Stream::open(bytes)?;
-        let cache = Cache::new(stream.rate, cache_bytes);
-        let strategy = if cache.is_some() {
-            Strategy::Chunks
-        } else {
-            Strategy::Stream
-        };
-        Self::prepare(stream, strategy, cache)
+        Self::prepare(Reader::streaming(Stream::open(bytes)?, Some(cache_bytes)))
     }
 
-    fn prepare(stream: Stream, strategy: Strategy, cache: Option<Cache>) -> Result<Self> {
-        let rate = stream.rate;
-        let mut track = Reader {
-            recording: None,
-            stream,
-            pcm: Vec::new(),
-            first: 0,
-            strategy,
-            cache,
-            cursor: 0,
-            decoded_end: None,
-        };
-        track.fill(0, 0..usize::MAX)?;
-        ensure!(!track.pcm.is_empty(), "empty recording");
-        if track.strategy == Strategy::Decode {
-            return Ok(Self::complete(rate, Arc::new(track.pcm)));
+    fn prepare(mut reader: Reader) -> Result<Self> {
+        reader.fill(0, 0..usize::MAX)?;
+        ensure!(!reader.pcm.is_empty(), "empty recording");
+        if reader.strategy == Strategy::Decode {
+            return Ok(Self::complete(reader.stream.rate, Arc::new(reader.pcm)));
         }
-        Ok(Self {
-            rate,
-            source: Source::Live(Box::new(track)),
-        })
+        Ok(Self::live(reader))
+    }
+
+    fn live(reader: Reader) -> Self {
+        Self {
+            rate: reader.stream.rate,
+            source: Source::Live(Box::new(reader)),
+        }
     }
 
     fn complete(rate: NonZeroU32, samples: Samples) -> Self {
         Self {
             rate,
             source: Source::Complete(samples),
-        }
-    }
-
-    fn attach(&mut self, recording: Arc<Recording>) {
-        if let Source::Live(reader) = &mut self.source {
-            reader.recording = Some(recording);
         }
     }
 
@@ -366,6 +346,29 @@ impl Track {
 }
 
 impl Reader {
+    fn new(stream: Stream, strategy: Strategy, cache: Option<Cache>) -> Self {
+        Self {
+            recording: None,
+            stream,
+            pcm: Vec::new(),
+            first: 0,
+            strategy,
+            cache,
+            cursor: 0,
+            decoded_end: None,
+        }
+    }
+
+    fn streaming(stream: Stream, budget: Option<usize>) -> Self {
+        let cache = budget.and_then(|bytes| Cache::new(stream.rate, bytes));
+        let strategy = if cache.is_some() {
+            Strategy::Chunks
+        } else {
+            Strategy::Stream
+        };
+        Self::new(stream, strategy, cache)
+    }
+
     fn fill(&mut self, at: usize, bounds: Range<usize>) -> Result<()> {
         let rate = f64::from(self.stream.rate.get());
         let overlap = (rate * OVERLAP).ceil() as usize;

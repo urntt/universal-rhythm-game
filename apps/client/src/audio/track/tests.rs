@@ -31,6 +31,41 @@ fn visit(track: &mut Track, at: f64, bounds: Range<f64>) -> Result<Stereo> {
 }
 
 #[test]
+fn a_validated_song_waits_for_the_first_in_range_sample_to_decode_its_playback_window() -> Result<()> {
+    let source = unary()?;
+    let mut reference = Track::open(source.clone())?;
+    let beginning = work(&reference);
+    let first = visit(&mut reference, 0.0, 0.0..f64::INFINITY)?;
+    let expected = visit(&mut reference, 68.25, 0.0..f64::INFINITY)?;
+    for strategy in [
+        None,
+        Some(Strategy::Stream),
+        Some(Strategy::Chunks),
+        Some(Strategy::Decode),
+    ] {
+        let recording = Arc::new(Recording::open(
+            source.clone(),
+            Loading {
+                strategy,
+                ..Loading::default()
+            },
+        )?);
+        let mut track = recording.track()?;
+        assert_eq!(work(&track), Work::default());
+        assert!(track.window(-0.5, -2.0..10.0)?.frames.is_empty());
+        assert!(track.window(180.0, 0.0..f64::INFINITY)?.frames.is_empty());
+        assert_eq!(work(&track), Work::default());
+        assert_eq!(visit(&mut track, 68.25, 0.0..f64::INFINITY)?, expected);
+        assert_eq!(work(&track).seeks, 1);
+        assert_eq!(work(&track).frames, work(&reference).frames - beginning.frames);
+        let mut start = recording.track()?;
+        assert_eq!(visit(&mut start, 0.0, 0.0..f64::INFINITY)?, first);
+        assert_eq!(work(&start), beginning);
+    }
+    Ok(())
+}
+
+#[test]
 fn streaming_keeps_short_loops_in_the_window_but_long_loops_still_slide() -> Result<()> {
     let source = unary()?;
     let mut reference = Track::open(source.clone())?;
