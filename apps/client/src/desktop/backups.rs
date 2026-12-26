@@ -191,6 +191,15 @@ impl Backups {
 }
 
 impl crate::model::Model {
+    pub fn missing_originals(&self, packages: usize) -> String {
+        self.count(
+            packages,
+            "个谱包待补原件",
+            "package missing originals",
+            "packages missing originals",
+        )
+    }
+
     pub fn restore_protected(&self) -> bool {
         self.profile.safe_mode() && self.backups.selected.settings
     }
@@ -313,11 +322,7 @@ impl crate::model::Model {
         }
         let mut message = self.t("恢复完成", "Restore complete").to_owned();
         if restored.summary.missing > 0 {
-            message = format!(
-                "{message} · {} {}",
-                restored.summary.missing,
-                self.t("份谱包需重选原件", "packages need their originals")
-            );
+            message = format!("{message} · {}", self.missing_originals(restored.summary.missing));
         }
         Ok(message)
     }

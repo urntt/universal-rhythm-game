@@ -182,11 +182,10 @@ impl Ui {
             );
             let delay = model.t("预计输出延迟", "Output latency");
             let estimate = latency_text(recent.latency);
-            let count = recent.underruns;
-            let underruns = model.t("次欠载", "underruns");
+            let underruns = model.count(recent.underruns, "次欠载", "underrun", "underruns");
             self.scene.label(
                 bottom,
-                format!("{delay} {estimate}  ·  {count} {underruns}"),
+                format!("{delay} {estimate}  ·  {underruns}"),
                 12.0,
                 c.muted,
                 500,

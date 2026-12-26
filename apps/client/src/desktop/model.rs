@@ -383,6 +383,14 @@ impl Model {
         }
     }
 
+    pub fn count<N>(&self, n: N, zh: &'static str, one: &'static str, many: &'static str) -> String
+    where
+        N: std::fmt::Display + From<u8> + PartialEq,
+    {
+        let label = self.t(zh, if n == N::from(1) { one } else { many });
+        format!("{n} {label}")
+    }
+
     pub fn explain<'a>(&self, diagnostic: &'a urg_core::Diagnostic) -> &'a str {
         if self.settings.language == Language::Chinese
             && let Some(&message) = self.explanations.get(diagnostic.code.as_str())
@@ -703,14 +711,13 @@ impl Model {
             || "—".to_owned(),
             |o| {
                 let delay = latency_text(o.callback_latency());
-                let period = o
-                    .callback_frames()
-                    .map_or_else(String::new, |size| format!("  ·  {size} {}", self.t("帧", "frames")));
+                let period = o.callback_frames().map_or_else(String::new, |n| {
+                    format!("  ·  {}", self.count(n, "帧", "frame", "frames"))
+                });
                 let mut status = format!(
-                    "{} Hz{period}  ·  {delay}  ·  {} {}",
+                    "{} Hz{period}  ·  {delay}  ·  {}",
                     o.rate(),
-                    o.underruns(),
-                    self.t("次欠载", "underruns")
+                    self.count(o.underruns(), "次欠载", "underrun", "underruns")
                 );
                 if o.priority_limited() {
                     status.push_str(self.t("  ·  普通优先级", "  ·  Normal priority"));

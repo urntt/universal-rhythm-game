@@ -334,9 +334,10 @@ impl Ui {
         let mut labels = Vec::with_capacity(10);
         if let Some(audio) = model.audio_reading {
             let value = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
-            let period = audio
-                .callback
-                .map_or_else(|| "—".to_owned(), |frames| frames.to_string());
+            let period = audio.callback.map_or_else(
+                || model.t("— 帧", "— frames").to_owned(),
+                |n| model.count(n, "帧", "frame", "frames"),
+            );
             let queued = value(audio.queued_ms);
             let latency = latency_text(audio.latency);
             let lead = audio
@@ -344,10 +345,7 @@ impl Ui {
                 .map_or_else(|| "—".to_owned(), |ms| format!("{ms:+.1} ms"));
             labels.extend([
                 (model.t("输出", "Output"), format!("{} Hz   {latency}", audio.rate)),
-                (
-                    model.t("回调", "Callback"),
-                    format!("{period} {}", model.t("帧", "frames")),
-                ),
+                (model.t("回调", "Callback"), period),
                 (model.t("预混队列", "Mix queue"), queued),
                 (model.t("混音欠载", "Mix underruns"), audio.underruns.mixer.to_string()),
                 (

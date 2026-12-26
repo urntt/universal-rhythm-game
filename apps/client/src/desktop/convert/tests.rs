@@ -216,6 +216,18 @@ fn pgr_readback_shows_removed_fakes_and_nonzero_sub_microsecond_shifts() -> Resu
 }
 
 #[test]
+fn conversion_labels_distinguish_one_chart_and_one_extracted_file() -> Result<()> {
+    let mut model = app("pez")?;
+    model.studio.done = Some(Done::Extracted(1));
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1440.0, 1080.0])?;
+    let rows: Vec<_> = ui.scene.words.iter().map(|text| text.value.as_str()).collect();
+    assert!(rows.iter().any(|line| line.starts_with("1 chart ")), "{rows:?}");
+    assert!(rows.contains(&"Extracted 1 file"), "{rows:?}");
+    Ok(())
+}
+
+#[test]
 fn loose_charts_convert_unpack_and_reopen_without_inheriting_the_previous_preview() -> Result<()> {
     let options = Options::try_parse_from(["urg-player", "--convert", "--language", "en"])?;
     let mut model = Model::new(&options)?;

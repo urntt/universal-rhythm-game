@@ -954,6 +954,15 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .find(|item| item.value == "Output latency ≈15.6 ms  ·  18 underruns")
         .context("latency and underruns at the bottom of a small window")?;
     assert!(rect.bottom() < latency.area.y && latency.area.bottom() <= SMALL[1]);
+    app.model.outputs.recent.as_mut().context("last stream")?.underruns = 1;
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.ends_with("  ·  1 underrun"))
+    );
     assert_eq!(control(&app, buffer)?.fraction(rect.cx()), None);
     app.touch(3, Started, [rect.cx(), rect.cy()]);
     assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);

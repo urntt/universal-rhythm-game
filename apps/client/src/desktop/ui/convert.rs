@@ -185,11 +185,9 @@ impl Pane {
             }
             pane.text(
                 format!(
-                    "{} {}   /   {} {}",
-                    info.charts.len(),
-                    model.t("个难度", "charts"),
-                    info.resources.len(),
-                    model.t("个资源", "resources")
+                    "{}   /   {}",
+                    model.count(info.charts.len(), "个难度", "chart", "charts"),
+                    model.count(info.resources.len(), "个资源", "resource", "resources")
                 ),
                 Tone::Muted,
             );

@@ -320,27 +320,26 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
     if state.selected.library {
         lines.push((
             format!(
-                "{} {}   ·   {} {}",
-                s.added,
-                model.t("个新增谱包", "new packages"),
-                s.matched,
-                model.t("个已有谱包", "matches")
+                "{}   ·   {}",
+                model.count(s.added, "个新增谱包", "new package", "new packages"),
+                model.count(s.matched, "个已有谱包", "match", "matches")
             ),
             false,
         ));
         lines.push((
             format!(
-                "+{} {}   ·   {} {}",
-                s.bookmarks,
-                model.t("个书签", "bookmarks"),
-                s.missing,
-                model.t("份原件待补", "missing packages")
+                "+{}   ·   {}",
+                model.count(s.bookmarks, "个书签", "bookmark", "bookmarks"),
+                model.missing_originals(s.missing)
             ),
             s.missing != 0,
         ));
         if s.offsets > 0 {
             lines.push((
-                format!("+{} {}", s.offsets, model.t("项本谱校正", "chart offsets")),
+                format!(
+                    "+{}",
+                    model.count(s.offsets, "项本谱校正", "chart offset", "chart offsets")
+                ),
                 false,
             ));
         }
@@ -359,9 +358,8 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
     if state.selected.originals {
         lines.push((
             format!(
-                "{} {}   ·   {:.2} MiB",
-                s.originals,
-                model.t("个文件", "files"),
+                "{}   ·   {:.2} MiB",
+                model.count(s.originals, "个文件", "file", "files"),
                 s.bytes as f64 / 1048576.0
             ),
             false,

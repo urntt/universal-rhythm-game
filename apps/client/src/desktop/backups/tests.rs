@@ -111,6 +111,46 @@ fn incremental_round_trip_reuses_the_full_original_and_requires_settings_opt_in(
 }
 
 #[test]
+fn preview_counts_packages_that_need_originals_separately_from_the_files() -> Result<()> {
+    let root = tempdir()?;
+    let (mut source, zip) = full(root.path())?;
+    source.apply(Action::Adjust(Setting::ChartOffset), false, Some(0.6))?;
+    let delta = root.path().join("offset.zip");
+    run(&mut source, Task::Inspect, &[&zip])?;
+    let mut ui = Ui::default();
+    let mut labels = |model: &mut Model| -> Result<Vec<String>> {
+        ui.render(model, [1280.0, 800.0])?;
+        Ok(ui.scene.words.iter().map(|word| word.value.clone()).collect())
+    };
+    let current = labels(&mut source)?;
+    assert!(current.iter().any(|s| s == "0 new packages · 1 match"), "{current:?}");
+    run(&mut source, Task::Increment, &[&delta])?;
+    let mut dest = load(&root.path().join("to"))?;
+    run(&mut dest, Task::Inspect, &[&delta, &zip])?;
+    let both = labels(&mut dest)?;
+    for line in [
+        "1 new package · 0 matches",
+        "+1 bookmark · 0 packages missing originals",
+        "+1 chart offset",
+    ] {
+        assert!(both.iter().any(|s| s == line), "{both:?}");
+    }
+    assert!(both.iter().any(|s| s.starts_with("1 file · ")));
+    command(&mut dest, Command::Originals)?;
+    let index = labels(&mut dest)?;
+    assert!(index.iter().any(|s| s == "+1 bookmark · 1 package missing originals"));
+    dest.settings.language = crate::Language::Chinese;
+    assert!(labels(&mut dest)?.iter().any(|s| s == "+1 个书签 · 1 个谱包待补原件"));
+    dest.settings.language = crate::Language::English;
+    restore(&mut dest)?;
+    assert_eq!(
+        dest.backups.success.as_deref(),
+        Some("Restore complete · 1 package missing originals")
+    );
+    Ok(())
+}
+
+#[test]
 fn restoring_library_and_originals_in_either_order_reconnects_verified_files() -> Result<()> {
     let root = tempdir()?;
     let (_, zip) = full(root.path())?;

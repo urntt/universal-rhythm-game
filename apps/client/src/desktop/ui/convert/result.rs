@@ -14,7 +14,11 @@ impl Pane {
         match studio.done {
             Some(Done::Saved) => pane.text(model.t("已保存文件", "Saved file"), Tone::Good),
             Some(Done::Extracted(n)) => pane.text(
-                format!("{} {n} {}", model.t("已解包", "Extracted"), model.t("个文件", "files")),
+                format!(
+                    "{} {}",
+                    model.t("已解包", "Extracted"),
+                    model.count(n, "个文件", "file", "files")
+                ),
                 Tone::Good,
             ),
             None => {}
@@ -34,16 +38,14 @@ impl Pane {
         pane.text(&out.file.name, Tone::Normal);
         let size = out.file.bytes.len();
         let summary = &out.report.summary;
-        let objects = format!(
-            "{} → {} {}",
-            summary.source_objects,
-            summary.target_objects,
-            model.t("个对象", "objects")
-        );
         let detail = if summary.source_objects > 0 {
-            objects
+            format!(
+                "{} → {}",
+                summary.source_objects,
+                model.count(summary.target_objects, "个对象", "object", "objects")
+            )
         } else {
-            format!("{} {}", out.comparisons().len(), model.t("组时间对照", "timing checks"))
+            model.count(out.comparisons().len(), "组时间对照", "timing check", "timing checks")
         };
         pane.text(format!("{:.1} KiB   ·   {detail}", size as f64 / 1024.0), Tone::Muted);
         pane.actions(
