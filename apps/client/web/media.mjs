@@ -11,8 +11,14 @@ const types = {
     jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif",
 };
 
-export function mediaBlob(name, bytes) {
-    const type = types[name.split(".").pop().toLowerCase()] || "application/octet-stream";
+export async function mediaBlob(name, bytes) {
+    const extension = name.split(".").pop().toLowerCase();
+    const type = Object.hasOwn(types, extension) ? types[extension] : "application/octet-stream";
+    // Firefox can suspend large in-memory Ogg blobs before reporting any metadata.
+    // Reading a local response gives the browser a seekable media body without fetching a URL.
+    if (type.startsWith("audio/") || type.startsWith("video/")) {
+        return new Response(bytes, { headers: { "Content-Type": type } }).blob();
+    }
     return new Blob([bytes], { type });
 }
 
@@ -214,7 +220,7 @@ export class Mixer {
         this.#dismissNotice = notice(messages.join(t("", " ")));
     }
 
-    load(info, media, duration, peaks) {
+    async load(info, media, duration, peaks) {
         this.clear();
         const generation = this.#generation;
         for (const [key, target] of [["music", music], ["video", movie], ["illustration", illustration]]) {
@@ -223,7 +229,16 @@ export class Mixer {
                 if (key === "music" || info.media[key]) this.#unavailable(key);
                 continue;
             }
-            const url = URL.createObjectURL(mediaBlob(info.media[key], bytes));
+            let url;
+            try {
+                const blob = await mediaBlob(info.media[key], bytes);
+                if (generation !== this.#generation) return;
+                url = URL.createObjectURL(blob);
+            } catch {
+                if (generation !== this.#generation) return;
+                this.#unavailable(key);
+                continue;
+            }
             this.#urls.push(url);
             target.onerror = () => {
                 if (generation !== this.#generation || !target.hasAttribute("src")) return;

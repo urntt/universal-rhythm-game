@@ -173,6 +173,12 @@ jobs:
             --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
             --browser "$(command -v google-chrome)"
+      - name: Check offline media and conversion in Firefox and WebKit
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
+          python3 -m playwright install --with-deps firefox webkit
+          python3 -B apps/client/tests/browser_check.py dist/player --engine firefox
+          python3 -B apps/client/tests/browser_check.py dist/player --engine webkit
       - name: Build and install the local TypeScript package
         run: |
           python3 -B -m unittest discover -s crates/wasm/release

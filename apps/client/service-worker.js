@@ -50,7 +50,15 @@ async function serve(request, file) {
         cache = undefined;
     }
     // Only explicit offline downloads belong in Cache Storage. Favorites have their own IndexedDB copy.
-    if (file.group === "samples") return fetch(request);
+    if (file.group === "samples") {
+        try {
+            return await fetch(request);
+        } catch {
+            // An uncached sample can be missing offline. WebKit also reports a rejected
+            // respondWith promise as a page error, even when the library handles the fetch.
+            return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+        }
+    }
     const response = await download(file);
     if (cache) {
         try {

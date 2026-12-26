@@ -49,7 +49,7 @@ async function run() {
     context.fillRect(0, 0, 64, 36);
     const cover = await new Promise((done) => canvas.toBlob(done));
     const info = { media: { video: "numbered.webm", illustration: "cover.png" } };
-    mixer.load(info, { video: bytes, illustration: new Uint8Array(await cover.arrayBuffer()) });
+    await mixer.load(info, { video: bytes, illustration: new Uint8Array(await cover.arrayBuffer()) });
     position(-1);
     await waitFor(() => movie.readyState >= 2 && still.naturalWidth, "Video or cover did not load");
     check(movie.hidden && !still.hidden && movie.paused, "Pre-roll keeps the cover visible");

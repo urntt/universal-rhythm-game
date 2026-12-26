@@ -60,6 +60,21 @@ test("hits and drags use the full waveform including the pre-roll and zoomed end
     assert.deepEqual(seeks.slice(-2), [16, 56]);
 });
 
+test("rounded Home and End input stays inside the zoomed viewport", () => {
+    const { range, seeks, timeline } = setup();
+    const at = 60.251889734604845;
+    timeline.zoom(at);
+    timeline.render({ at, end: 156 });
+    const { min, max } = range;
+    // A native range can return a shorter decimal than the assigned endpoint.
+    for (const [input, expected] of [[20.2518897346048, min], [100.251889734605, max], [at, at]]) {
+        range.valueAsNumber = input;
+        range.dispatchEvent(new Event("input"));
+        timeline.render({ at: seeks.at(-1), end: 156 });
+        assert.deepEqual([range.min, range.max, seeks.at(-1)], [min, max, expected]);
+    }
+});
+
 test("a second contact, a non-primary button and a native slider echo cannot override the drag", () => {
     const { range, seeks, timeline } = setup();
     range.pointer("pointerdown", 0.5, 1, { button: 2 });

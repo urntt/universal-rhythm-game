@@ -58,7 +58,7 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
     ]);
     const code = script.replace("__URG_ASSETS__", JSON.stringify(Object.fromEntries(entries)));
     const logger = { warn(...parts) { warnings.push(parts.join(" ")); } };
-    runInNewContext(code, { self, URL, AbortController, console: logger, caches, fetch });
+    runInNewContext(code, { self, URL, Response, AbortController, console: logger, caches, fetch });
     function dispatch(type, event) {
         let response;
         const accept = (value) => { response = value; };
@@ -105,7 +105,10 @@ test("an installed app can reload hash routes and use the converter after discon
     }
     assert.equal((await worker.request("convert.mjs")).path, "convert.mjs");
     assert.equal((await worker.request("pkg/player.wasm")).path, "pkg/player.wasm");
-    await assert.rejects(worker.request("samples/Unary.pez"), /offline/);
+    const missing = await worker.request("samples/Unary.pez");
+    assert.equal(missing.status, 503);
+    assert.equal(missing.headers.get("cache-control"), "no-store");
+    assert.equal(await missing.text(), "");
 });
 
 test("a cache failure does not block online use or pretend an offline download succeeded", async () => {
@@ -136,7 +139,7 @@ test("losing both storage and the network reports a single failed fetch without 
     const worker = installWorker(new Map(), "1", faults);
     worker.disconnect();
     await assert.rejects(worker.request("app.mjs"), /offline/);
-    await assert.rejects(worker.request("samples/Unary.pez"), /offline/);
+    assert.equal((await worker.request("samples/Unary.pez")).status, 503);
     assert.deepEqual(worker.calls, ["app.mjs", "samples/Unary.pez"]);
     assert.equal(worker.files.size, 0);
 });

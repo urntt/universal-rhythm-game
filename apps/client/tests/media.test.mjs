@@ -40,7 +40,7 @@ globalThis.HTMLMediaElement = Track;
 globalThis.document = { documentElement: { lang: "en" }, getElementById: (id) => elements[id] };
 globalThis.window = globalThis;
 globalThis.AudioContext = Audio;
-const { Mixer } = await import("../web/media.mjs");
+const { Mixer, mediaBlob } = await import("../web/media.mjs");
 const prefs = { music: 70, hits: 20, guide: 0, pitch: true };
 const frame = { playing: true, position: 5.25, at: 5.25, visual: 5.5, auto: true, rate: 2, end: 12, laps: 0 };
 
@@ -59,10 +59,60 @@ function mediaTest(test) {
     return { mixer, ready };
 }
 
-test("a missing declared cover leaves the selected music available and ignores undeclared video", (test) => {
+test("local audio and video use response bodies without fetching or including neighboring bytes", async (test) => {
+    const network = test.mock.method(globalThis, "fetch", () => { throw Error("unexpected network request"); });
+    const read = test.mock.method(Response.prototype, "blob");
+    const bytes = new Uint8Array([0, 1, 2, 3]).subarray(1, 3);
+    for (const [name, type] of [["a.OGG", "audio/ogg"], ["b.webm", "video/webm"]]) {
+        const blob = await mediaBlob(name, bytes);
+        assert.equal(blob.type, type);
+        assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+    }
+    assert.equal((await mediaBlob("cover.png", bytes)).type, "image/png");
+    assert.equal(read.mock.callCount(), 2);
+    assert.equal(network.mock.callCount(), 0);
+});
+
+test("late media results cannot attach to or report errors on a newer chart", async (test) => {
+    const { mixer } = mediaTest(test);
+    const bytes = new Uint8Array(4);
+    const create = test.mock.method(URL, "createObjectURL");
+    for (const failed of [false, true]) {
+        const response = Promise.withResolvers();
+        const read = test.mock.method(Response.prototype, "blob", () => response.promise, { times: 1 });
+        const pending = mixer.load({ media: { music: "old.ogg", video: "old.webm" } }, { music: bytes, video: bytes });
+        assert.equal(read.mock.callCount(), 1);
+        assert.equal(music.hasAttribute("src"), false);
+        await mixer.load({ media: { music: "next.wav" } }, { music: bytes });
+        const current = music.src;
+        const count = create.mock.callCount();
+        if (failed) response.reject(Error("old resource failed"));
+        else response.resolve(new Blob([bytes]));
+        await pending;
+        assert.ok(current);
+        assert.equal(music.src, current);
+        assert.equal(movie.hasAttribute("src"), false);
+        assert.equal(create.mock.callCount(), count);
+        assert.notEqual(elements.notice.hidden, false);
+    }
+});
+
+test("unreadable local audio keeps the cover and reports a silent preview", async (test) => {
+    const { mixer } = mediaTest(test);
+    test.mock.method(Response.prototype, "blob", async () => { throw Error("private details"); });
+    const bytes = new Uint8Array(4);
+    const media = { music: "private.mp3", illustration: "picture.jpg" };
+    await mixer.load({ media }, { music: bytes, illustration: bytes });
+    assert.equal(music.hasAttribute("src"), false);
+    assert.equal(elements.illustration.hidden, false);
+    assert.match(elements.notice.textContent, /silent/i);
+    assert.doesNotMatch(elements.notice.textContent, /private/i);
+});
+
+test("a missing declared cover leaves the selected music available and ignores undeclared video", async (test) => {
     const { mixer } = mediaTest(test);
     const bytes = new Uint8Array(10);
-    mixer.load({ media: { music: "song.ogg", illustration: "private.png" } }, { music: bytes });
+    await mixer.load({ media: { music: "song.ogg", illustration: "private.png" } }, { music: bytes });
     music.duration = 12;
     mixer.sync(frame, true);
     assert.equal(mixer.audible(), frame.position);
@@ -71,7 +121,7 @@ test("a missing declared cover leaves the selected music available and ignores u
     assert.doesNotMatch(elements.notice.textContent, /private|music|video/i);
     const staleDuration = music.onloadedmetadata;
     const staleFailure = music.onerror;
-    mixer.load({ media: { music: "new.ogg" } }, { music: bytes });
+    await mixer.load({ media: { music: "new.ogg" } }, { music: bytes });
     music.duration = 123;
     staleDuration();
     staleFailure();
@@ -82,7 +132,7 @@ test("decoder failures stay grouped for this chart even when waveform analysis f
     const { mixer, ready } = mediaTest(test);
     const data = new Uint8Array(4);
     const media = { music: "private.ogg", video: "private.mp4", illustration: "private.png" };
-    mixer.load({ media }, { music: data, video: data, illustration: data });
+    await mixer.load({ media }, { music: data, video: data, illustration: data });
     music.onerror();
     movie.onerror();
     elements.illustration.onerror();
@@ -100,13 +150,13 @@ test("changing charts clears only media notices and does not seek a new video to
     const { mixer } = mediaTest(test);
     const { notice } = await import("../web/ui.mjs");
     document.documentElement.lang = "zh-CN";
-    mixer.load({ media: { music: "track.ogg", video: "pv.mp4" } }, {});
+    await mixer.load({ media: { music: "track.ogg", video: "pv.mp4" } }, {});
     mixer.sync(frame);
     assert.match(elements.notice.textContent, /无声/);
     assert.match(elements.notice.textContent, /视频/);
     notice("Another action");
     const media = { music: "other.ogg", video: "other.mp4" };
-    mixer.load({ media }, { music: new Uint8Array(1), video: new Uint8Array(1) });
+    await mixer.load({ media }, { music: new Uint8Array(1), video: new Uint8Array(1) });
     movie.duration = 20;
     movie.onloadedmetadata();
     assert.equal(movie.currentTime, 0);
@@ -115,10 +165,10 @@ test("changing charts clears only media notices and does not seek a new video to
     assert.equal(elements.notice.textContent, "Another action");
 });
 
-test("metadata arriving after a paused seek immediately positions the video", (test) => {
+test("metadata arriving after a paused seek immediately positions the video", async (test) => {
     test.mock.method(globalThis, "setTimeout", () => 0);
     const mixer = new Mixer(prefs);
-    mixer.load({ media: { video: "clip.mp4" } }, { video: new Uint8Array(10) });
+    await mixer.load({ media: { video: "clip.mp4" } }, { video: new Uint8Array(10) });
     mixer.sync({ ...frame, playing: false, visual: frame.at }, true);
     movie.duration = 10;
     movie.onloadedmetadata?.();
@@ -256,17 +306,17 @@ test("a failed tone schedule cancels already queued beats", async (test) => {
     assert.equal(tones[0].source.stopAt, undefined);
 });
 
-function videoTest(test, options = {}) {
+async function videoTest(test, options = {}) {
     test.mock.method(globalThis, "setTimeout", () => 0);
     const mixer = new Mixer({ ...prefs, brightness: 18, video: true, ...options });
     const media = { video: "clip.mp4", illustration: "cover.png" };
-    mixer.load({ media }, { video: new Uint8Array(10), illustration: new Uint8Array(10) });
+    await mixer.load({ media }, { video: new Uint8Array(10), illustration: new Uint8Array(10) });
     test.after(() => mixer.clear());
     return mixer;
 }
 
-test("pre-roll, late data and pending seeks show the cover until the requested frame arrives", (test) => {
-    const mixer = videoTest(test);
+test("pre-roll, late data and pending seeks show the cover until the requested frame arrives", async (test) => {
+    const mixer = await videoTest(test);
     const cover = elements.illustration;
     assert.equal(movie.hidden, true);
     movie.duration = 10;
@@ -296,8 +346,8 @@ test("pre-roll, late data and pending seeks show the cover until the requested f
     assert.equal(cover.hidden, false);
 });
 
-test("local video switch and zero brightness detach the decoder, then restore the latest frame", (test) => {
-    const mixer = videoTest(test, { video: false });
+test("local video switch and zero brightness detach the decoder, then restore the latest frame", async (test) => {
+    const mixer = await videoTest(test, { video: false });
     assert.equal(movie.hasAttribute("src"), false);
     assert.equal(elements.illustration.hidden, false);
     mixer.sync(frame);
@@ -324,7 +374,7 @@ test("local video switch and zero brightness detach the decoder, then restore th
 });
 
 test("a rejected movie leaves the cover and soundtrack available", async (test) => {
-    const mixer = videoTest(test);
+    const mixer = await videoTest(test);
     music.src = "audio";
     music.duration = movie.duration = 10;
     test.mock.method(movie, "play", () => Promise.reject(new Error("video rejected")));
@@ -336,8 +386,8 @@ test("a rejected movie leaves the cover and soundtrack available", async (test) 
     assert.match(elements.notice.textContent, /video/i);
 });
 
-test("a synchronous video error does not interrupt music or the render loop", (test) => {
-    const mixer = videoTest(test);
+test("a synchronous video error does not interrupt music or the render loop", async (test) => {
+    const mixer = await videoTest(test);
     music.src = "audio";
     music.duration = movie.duration = 10;
     test.mock.method(movie, "play", () => { throw new Error("unsupported"); });
@@ -348,7 +398,7 @@ test("a synchronous video error does not interrupt music or the render loop", (t
 });
 
 test("a slow rejection after changing the video setting cannot hide a fresh stream", async (test) => {
-    const mixer = videoTest(test);
+    const mixer = await videoTest(test);
     movie.duration = 10;
     let fail;
     test.mock.method(movie, "play", () => new Promise((_, reject) => { fail = reject; }), { times: 1 });

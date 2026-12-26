@@ -99,7 +99,7 @@ export class Player {
             this.chartOffsetMs = undefined;
             this.#hasTruncated = false;
             this.timeline.set(info);
-            this.mixer.load(info, media, (duration) => {
+            await this.mixer.load(info, media, (duration) => {
                 if (generation === this.#song) this.control("audio", duration).catch(report);
             }, (peaks) => {
                 this.timeline.audio = peaks;

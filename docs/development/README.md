@@ -169,6 +169,15 @@ python -B apps/client/tests/browser_check.py dist/player
 
 测试在独立的临时浏览器资料目录里打开子路径下的应用。下载完整应用和样例后，关闭浏览器与本机服务器，重新启动浏览器并设为断网。检查导航来自 Service Worker，再用软件 WebGL 2 运行[触摸定位、转换和成品回读](m3-review.md#网页离线冷启动)。测试只核对浏览器报告的安装条件，不创建系统快捷方式，不读取已有浏览器资料。
 
+另在同一干净副本中验证了 Playwright 1.62.0 配套的 Firefox 153 和 WebKit 26.5。运行下列命令前，按 Playwright 的安装说明准备对应的引擎和系统依赖。CI 的网页任务会自动安装。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player --engine firefox
+python -B apps/client/tests/browser_check.py dist/player --engine webkit
+```
+
+两者都检查重开后的导航确实来自 Service Worker、触摸与键盘定位、样例链接和成品回读。WebKit 只关闭本机服务器并禁用普通 HTTP 缓存，Playwright 的强制断网开关会拦截 Service Worker 导航。多触点输入和安装条件检查使用 Chromium 专有接口。各引擎的图形后端与待验证项见[验收记录](m3-review.md#firefox-与-webkit-离线回读)。
+
 ## 更新界面字体子集
 
 普通构建直接使用[内置字体](../../assets/fonts/README.md)。界面文字增加后若 `test_build_web.py` 报告缺字，在仓库根目录准备[指定版本的 Noto Sans SC](../../assets/fonts/README.md#来源与修改)，保存为 `NotoSansSC.ttf`。只有重新生成时需要 fontTools 和 Brotli。以下命令已在 Windows x86_64 干净副本用 Python 3.14.3、fontTools 4.63.0、Brotli 1.2.0 验证。

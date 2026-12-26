@@ -69,7 +69,8 @@ export class Timeline {
             if (this.dragging || event.touches.length > 1) event.preventDefault();
         }, { passive: false });
         range.addEventListener("input", () => {
-            if (!this.dragging) seek(range.valueAsNumber);
+            // Firefox can round Home or End just outside the window and trigger a spurious recenter.
+            if (!this.dragging) seek(Math.max(this.#start, Math.min(this.#end, range.valueAsNumber)));
             else if (this.#pointer.at != null) range.valueAsNumber = this.#pointer.at;
         });
     }
