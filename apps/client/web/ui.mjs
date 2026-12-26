@@ -33,6 +33,8 @@ const icons = {
 
 export const $ = (id) => document.getElementById(id);
 export const clock = () => performance.now() / 1000;
+// Longer waits wrap to a near-zero timeout. Callers recheck their monotonic deadline.
+export const timerDelay = (seconds) => Math.min(0x7fffffff, Math.ceil(seconds * 1000));
 export const t = (zh, en) => document.documentElement.lang === "en" ? en : zh;
 
 export function el(tag, text, className) {

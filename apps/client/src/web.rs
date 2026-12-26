@@ -16,9 +16,9 @@ use urg_urc::package::ArchiveFiles;
 use urg_wasm::{Chart, Format};
 use wasm_bindgen::prelude::*;
 
-use crate::Player;
 use crate::exchange::{Inspection, PickedFiles, Request, archive, html_report};
 use crate::stage::{Layers, Stage};
+use crate::{Player, Sample};
 
 /// Same-position window for importing numeric v1 marks without a live preview.
 #[wasm_bindgen(js_name = bookmarkTolerance)]
@@ -196,9 +196,8 @@ impl WebPlayer {
             "state" => {}
             _ => return Err(JsError::new("unknown transport command")),
         }
-        let mut head = self.status(now);
-        head["visual"] = json!(self.player.sample(now, None, offset.unwrap_or_default()).visual);
-        Ok(head.to_string())
+        let sample = self.player.sample(now, None, offset.unwrap_or_default());
+        Ok(self.status(now, sample).to_string())
     }
 
     /// Produce the instance data and retain the corresponding HUD and line labels.
@@ -230,9 +229,8 @@ impl WebPlayer {
                 })
             })
             .collect();
-        let mut hud = self.status(now);
+        let mut hud = self.status(now, sample);
         hud["at"] = json!(sample.at);
-        hud["visual"] = json!(sample.visual);
         hud["resync"] = json!(sample.resync);
         hud["measure"] = json!(location.measure);
         hud["beat"] = json!(location.beat_in_measure);
@@ -255,12 +253,15 @@ impl WebPlayer {
 }
 
 impl WebPlayer {
-    fn status(&self, now: f64) -> Value {
+    fn status(&self, now: f64, sample: Sample) -> Value {
         let player = &self.player;
         let transport = player.transport();
         let head = transport.position(now);
         json!({
             "position":head.position,
+            "visual":sample.visual,
+            "visualWait":sample.visual_wait,
+            "visualEnd":sample.visual_end,
             "playing":player.is_playing(now),
             "laps":head.laps,
             "ended":head.has_ended,

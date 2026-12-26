@@ -83,6 +83,8 @@ async function exercise(offline = false) {
         const same = await sample({ now: 5.51, audible: 5.02, laps: 1, offset: -0.1 });
         assert.equal(same.hud.at, 5.02);
         assert.equal(same.hud.visual, 5);
+        assert.ok(Math.abs(same.hud.visualWait - 0.08) < 1e-9);
+        assert.ok(same.hud.visualEnd < 5.5 && same.hud.visualEnd > 5.499);
         assert.equal(same.hud.resync, false);
         const converted = await call("layout", { field: "lines", settings: { strategy: "presentation" } });
         assert.equal(converted.info.sounds.length, 1770);

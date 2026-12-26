@@ -9,12 +9,78 @@ const CATCH_UP_TIME = 0.5;
 const MAX_CORRECTION = 0.16;
 const SEEK_THRESHOLD = 0.25;
 const MAX_SONG_DRIFT = 0.5;
+export const LAST_FRAME_INSET = 0.001;
+const PRESENT_TIMEOUT_MS = 250;
+
+// Keep the browser's autonomous video clock inside Rust's sampled interval.
+// Seek slightly inside an exclusive end because media clocks round to whole
+// microseconds. Even a shorter loop must stay on its own side of A.
+export function videoWindow(state, elapsed) {
+    const { rate, visualWait = 0, visualEnd } = state;
+    const visual = state.visual ?? state.position;
+    const limit = visualEnd < state.end && state.loop
+        ? Math.max(state.loop[0], visualEnd - LAST_FRAME_INSET) : visualEnd;
+    const progress = Math.max(0, elapsed) * rate;
+    const begin = visualWait + Math.max(0, -visual);
+    const end = visualWait + Math.max(0, limit - visual);
+    if (progress >= end || limit <= visual) return { visual: limit, playing: false };
+    if (progress < begin) return { visual, playing: false, after: (begin - progress) / rate };
+    return { visual: visual + progress - visualWait, playing: true, after: (end - progress) / rate };
+}
 
 export class VideoSync {
+    #pending;
     #nextRate = -Infinity;
     #nextSeek = -Infinity;
     #factor = 1;
     #fixed = false;
+
+    get waiting() {
+        return !!this.#pending;
+    }
+
+    cancelFrame() {
+        if (!this.#pending) return;
+        const { video, id, timer } = this.#pending;
+        this.#pending = undefined;
+        video.cancelVideoFrameCallback(id);
+        clearTimeout(timer);
+    }
+
+    // seeked describes the media clock. The browser may still present an
+    // earlier picture, a blank surface, or even a later keyframe on first load.
+    watchFrame(video, target, present, failed) {
+        this.cancelFrame();
+        if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) return;
+        const frame = this.#pending = { video };
+        const done = () => {
+            if (this.#pending !== frame) return;
+            this.cancelFrame();
+            present();
+        };
+        const check = (_, { mediaTime }) => {
+            if (this.#pending !== frame) return;
+            if (!video.seeking && video.readyState >= 2) {
+                if (mediaTime <= target + SEEK_THRESHOLD || frame.retried || !video.paused) return done();
+                frame.retried = true;
+                try {
+                    video.currentTime = target;
+                } catch {
+                    this.cancelFrame();
+                    failed();
+                    return;
+                }
+            }
+            frame.id = video.requestVideoFrameCallback(check);
+        };
+        frame.id = video.requestVideoFrameCallback(check);
+        // Some engines suppress callbacks while the cover is visible.
+        frame.timer = setTimeout(done, PRESENT_TIMEOUT_MS);
+    }
+
+    get nextCorrection() {
+        return this.#factor === 1 ? Infinity : this.#nextRate;
+    }
 
     settled(now) {
         this.#nextSeek = now + SETTLE_TIME;

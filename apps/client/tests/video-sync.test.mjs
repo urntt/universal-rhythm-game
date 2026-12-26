@@ -4,6 +4,48 @@ import test from "node:test";
 import { elements, frame, movie, music, prefs } from "./media-fixture.mjs";
 
 const { Mixer } = await import("../web/media.mjs");
+const { videoWindow } = await import("../web/video-sync.mjs");
+
+test("video deadlines account for pre-roll, rate and sub-millisecond loops", () => {
+    const start = { ...frame, visual: -0.5, visualWait: 0.25, visualEnd: 2 };
+    assert.deepEqual(videoWindow(start, 0.25), { visual: -0.5, playing: false, after: 0.125 });
+    assert.deepEqual(videoWindow(start, 0.5), { visual: 0.25, playing: true, after: 0.875 });
+    const short = { ...start, visual: 1, visualEnd: 1.0004, loop: [1, 1.0004] };
+    assert.deepEqual(videoWindow(short, 0), { visual: 1, playing: false });
+    const atEnd = { ...frame, visual: 12, visualEnd: 12, loop: [1, 2] };
+    assert.deepEqual(videoWindow(atEnd, 0), { visual: 12, playing: false });
+});
+
+test("late metadata and a disabled decoder cannot resurrect a superseded release", async (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    await mixer.load({ media: { video: "clip.webm" } }, { video: new Uint8Array(8) });
+    mixer.sync({ ...frame, visualWait: 0.6, visualEnd: 6, loop: [5.5, 6] }, true);
+    now = 200;
+    movie.duration = 9;
+    movie.onloadedmetadata();
+    assert.equal(movie.paused, true);
+    assert.equal(movie.currentTime, 5.5);
+    mixer.prefs.brightness = 0;
+    mixer.volume();
+    now = 410;
+    test.mock.timers.tick(410);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hasAttribute("src"), false);
+    mixer.prefs.brightness = 50;
+    mixer.volume();
+    movie.duration = 9;
+    movie.onloadedmetadata();
+    assert.equal(movie.paused, false);
+    assert.ok(Math.abs(movie.currentTime - 5.72) < 1e-9);
+    now = 580;
+    test.mock.timers.tick(170);
+    assert.equal(movie.paused, true);
+    assert.ok(movie.currentTime < 6 && movie.currentTime > 5.99);
+});
 
 async function preview(test, rate = 1) {
     let now = 0;
@@ -157,6 +199,110 @@ test("native video playback resuming after a paused seek cannot move the preview
     await movie.play();
     movie.onplay?.();
     assert.equal(movie.paused, true);
+});
+
+async function presented(test) {
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    const requests = new Map();
+    let count = 0;
+    movie.requestVideoFrameCallback = (callback) => {
+        requests.set(++count, callback);
+        return count;
+    };
+    movie.cancelVideoFrameCallback = (id) => requests.delete(id);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    test.after(() => {
+        mixer.clear();
+        delete movie.requestVideoFrameCallback;
+        delete movie.cancelVideoFrameCallback;
+        delete movie.seeking;
+    });
+    await mixer.load({ media: { video: "clip.webm" } }, { video: new Uint8Array(8) });
+    movie.duration = 9;
+    const seek = (visual) => mixer.sync({ ...frame, playing: false, position: visual, visual }, true);
+    const next = () => {
+        const callback = requests.get(count);
+        requests.delete(count);
+        assert.ok(callback);
+        return (mediaTime) => callback(0, { mediaTime });
+    };
+    return { mixer, seek, next, requests };
+}
+
+test("a paused seek waits for the new picture even if the media position is ready", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    seek(1.3);
+    assert.equal(movie.hidden, true);
+    movie.seeking = true;
+    next()(0);
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    movie.oncanplay({ type: "canplay" });
+    assert.equal(movie.hidden, true);
+    next()(1.29);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+    assert.equal(movie.paused, true);
+});
+
+test("a future frame after seeking is retried once and old callbacks cannot replace a new seek", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    seek(1.3);
+    next()(2.5);
+    assert.equal(movie.hidden, true);
+    const first = next();
+    seek(3.65);
+    first(1.3);
+    assert.equal(movie.currentTime, 3.65);
+    assert.equal(movie.hidden, true);
+    next()(4.2);
+    next()(4.2);
+    assert.equal(requests.size, 0);
+    assert.equal(movie.currentTime, 3.65);
+});
+
+test("a suppressed frame callback cannot hide paused video forever or survive closing the preview", async (test) => {
+    const { mixer, seek, requests } = await presented(test);
+    seek(1.3);
+    test.mock.timers.tick(500);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+    seek(0.5);
+    assert.equal(requests.size, 1);
+    mixer.clear();
+    assert.equal(requests.size, 0);
+    test.mock.timers.tick(500);
+    assert.equal(movie.hidden, true);
+});
+
+test("going back into pre-roll supersedes an unpresented paused picture", async (test) => {
+    const { seek, requests } = await presented(test);
+    seek(1.3);
+    const delayed = requests.values().next().value;
+    seek(-0.5);
+    assert.equal(requests.size, 0);
+    delayed(0, { mediaTime: 2.5 });
+    assert.equal(movie.currentTime, 0);
+    assert.equal(movie.hidden, true);
+});
+
+test("a decoder rejecting the corrective seek falls back to the still image", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    seek(1.3);
+    const original = Object.getOwnPropertyDescriptor(movie, "currentTime");
+    Object.defineProperty(movie, "currentTime", {
+        configurable: true,
+        get: () => 1.3,
+        set() { throw new DOMException("Seek unavailable", "InvalidStateError"); },
+    });
+    try {
+        next()(2.5);
+        assert.equal(requests.size, 0);
+        assert.equal(movie.hidden, true);
+        assert.match(elements.notice.textContent, /Video unavailable/);
+    } finally {
+        Object.defineProperty(movie, "currentTime", original);
+    }
 });
 
 test("a decoder that rejects small speed changes keeps playing at the nominal speed", async (test) => {

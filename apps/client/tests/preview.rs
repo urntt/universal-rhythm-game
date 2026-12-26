@@ -385,6 +385,8 @@ fn samples_from_other_laps_and_outside_a_loop_do_not_leak_into_the_current_frame
     player.play(0.0);
     let before = player.sample(1.0625, Some((0, 1.125)), 0.5);
     assert!(before.resync && before.visual < 1.125);
+    assert_eq!(before.visual, before.visual_end);
+    assert_eq!(before.visual_wait, 0.0);
     let lap = player.sample(1.125, Some((0, 1.0625)), -0.5);
     assert!(lap.resync);
     assert_eq!((lap.at, lap.visual), (1.0, 1.0));
@@ -394,10 +396,31 @@ fn samples_from_other_laps_and_outside_a_loop_do_not_leak_into_the_current_frame
     let beyond = player.sample(1.125, Some((0, 1.0625)), -0.25);
     assert!(beyond.resync);
     assert_eq!((beyond.at, beyond.visual), (1.1875, 1.125));
+    assert_eq!(beyond.visual_end, player.end());
+    assert_eq!(beyond.visual_wait, 0.1875);
     player.set_audio_length(1.25, Some(18.0))?;
     player.set_loop(1.25, Some((15.0, 18.0)))?;
     player.set_audio_length(1.25, None)?;
     assert_eq!(player.sample(1.25, None, 100.0).visual, player.end());
+    Ok(())
+}
+
+#[test]
+fn video_holds_follow_the_audible_sample_and_end_with_the_current_lap() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.set_rate(0.0, 2.0)?;
+    player.set_loop(0.0, Some((1.0, 2.0)))?;
+    player.play(0.0);
+    let low = player.sample(0.625, Some((0, 1.125)), -0.25);
+    assert_eq!((low.at, low.visual, low.visual_wait), (1.125, 1.0, 0.375));
+    assert_eq!(low.visual_end, 2_f64.next_down());
+    let moving = player.sample(0.75, None, -0.25);
+    assert_eq!((moving.visual, moving.visual_wait), (1.0, 0.0));
+    let entire_lap = player.sample(1.125, None, -f64::MAX);
+    assert_eq!(entire_lap.visual_wait, entire_lap.visual_end - entire_lap.at);
+    player.pause(1.125);
+    let still = player.sample(1.5, None, -0.25);
+    assert_eq!((still.visual_wait, still.visual_end), (0.0, still.at));
     Ok(())
 }
 

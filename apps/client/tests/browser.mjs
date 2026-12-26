@@ -89,8 +89,13 @@ try {
     for (const [now, offset] of [[15, 0.1], [15.99, 0.2], [16.0, -0.2], [22.25, 0.03]]) {
         const head = JSON.parse(chart.control("state", now, 0, 0, offset));
         chart.draw(now, undefined, 1000, 700, undefined, offset);
-        const { position, visual, laps } = JSON.parse(chart.hud());
-        assert.deepEqual([head.position, head.visual, head.laps], [position, visual, laps]);
+        const hud = JSON.parse(chart.hud());
+        for (const key of ["position", "visual", "visualWait", "visualEnd", "laps"]) {
+            assert.equal(head[key], hud[key]);
+        }
+        assert.ok(head.visualEnd > 11.999 && head.visualEnd < 12);
+        assert.ok(Math.abs(head.visualWait - (now === 16 ? 0.15 : 0)) < 1e-9);
+        if (now === 15.99) assert.equal(head.visual, head.visualEnd);
     }
     assert.ok(before.data.length > 0);
     chart.layout("lines", "{}");

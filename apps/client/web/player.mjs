@@ -4,12 +4,11 @@ import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
 import { Timeline } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
-import { $, el, icon, notice, report, t, tip } from "./ui.mjs";
+import { $, el, icon, notice, report, t, timerDelay, tip } from "./ui.mjs";
 
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
 const MIN_LOOP_INTERVAL_MS = 16;
-const MAX_TIMER_MS = 0x7fffffff;
 
 export class Player {
     #client = new Client();
@@ -238,19 +237,23 @@ export class Player {
         if (state.loop[0] >= end || state.position >= end) return;
         // position is the transport at request time. The audible and visual samples can
         // be offset, and waiting for a frame can let both media elements play past B.
-        const deadline = now + (end - state.position) / state.rate;
+        // Playing into A from an earlier seek changes the lower visual bound.
+        // Refresh that sample without pausing either stream on the way in.
+        const boundary = state.position < state.loop[0] ? state.loop[0] : end;
+        const deadline = now + (boundary - state.position) / state.rate;
+        const stop = now + (end - state.position) / state.rate;
         const wake = this.#pendingSync = {};
         const check = () => {
             if (wake !== this.#pendingSync || !this.#playing) return;
             const remaining = deadline - this.mixer.time;
             if (remaining > 0) {
-                wake.timer = setTimeout(check, Math.min(MAX_TIMER_MS, Math.ceil(remaining * 1000)));
+                wake.timer = setTimeout(check, timerDelay(remaining));
                 return;
             }
-            if (this.mixer.holdLoop()) this.#readHead();
+            if (this.mixer.time < stop || this.mixer.holdLoop()) this.#readHead();
         };
-        const delay = Math.ceil((deadline - this.mixer.time) * 1000);
-        wake.timer = setTimeout(check, Math.max(MIN_LOOP_INTERVAL_MS, Math.min(MAX_TIMER_MS, delay)));
+        const delay = timerDelay(deadline - this.mixer.time);
+        wake.timer = setTimeout(check, Math.max(MIN_LOOP_INTERVAL_MS, delay));
     }
 
     async control(command, a = 0, b = 0) {

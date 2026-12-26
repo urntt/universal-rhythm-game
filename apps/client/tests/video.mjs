@@ -63,6 +63,24 @@ async function read(seconds, expected) {
     check(movie.paused && still.hidden, `At ${seconds}s the video holds frame ${expected} above the cover`);
 }
 
+async function videoBoundaries() {
+    const state = {
+        position: 0.55, playing: true, rate: 1.5, loop: [0.55, 2], end: 6, laps: 0, visualEnd: 2 - Number.EPSILON,
+    };
+    // No repeated sync calls here. The muted video must respect the stage's
+    // clamped time even if the next frame arrives after either boundary.
+    mixer.sync({ ...state, visual: 1.15, visualWait: 0 }, true);
+    await waitFor(() => movie.paused && movie.currentTime > 1.99, "Video ran past the loop");
+    check(movie.currentTime < 2, "An early video stops before B");
+    await read(movie.currentTime, 47);
+    mixer.sync({ ...state, visual: 0.55, visualWait: 1.2, laps: 1 }, true);
+    await read(0.55, 13);
+    // currentTime can be the destination of a pending seek, even while the
+    // previous frame is still being replaced. Require a usable moving decoder.
+    await waitFor(() => mixer.videoTime > 0.6, "Video never resumed after A");
+    check(!movie.hidden, "Delayed video resumes on its own after holding A");
+}
+
 async function run() {
     const response = await fetch("./numbered.webm");
     if (!response.ok) throw Error("Start storage_server.py with --video.");
@@ -88,6 +106,7 @@ async function run() {
     // A native play event can arrive after the seek and the first correct frame.
     await new Promise((resolve) => setTimeout(resolve, 150));
     check(movie.paused && Math.abs(movie.currentTime - 1.3) < 0.01, "A paused seek stays still after a rate change");
+    await videoBoundaries();
     prefs.video = false;
     mixer.volume();
     check(movie.hidden && !still.hidden && !movie.hasAttribute("src"), "Turning video off detaches the source");

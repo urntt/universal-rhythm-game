@@ -1,7 +1,7 @@
 import { logEvent } from "./journal.mjs";
 import { temporaryPcm } from "./pcm.mjs";
-import { $, clock, notice, t } from "./ui.mjs";
-import { VideoSync } from "./video-sync.mjs";
+import { $, clock, notice, t, timerDelay } from "./ui.mjs";
+import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
 
 const music = $("music");
 const movie = $("movie");
@@ -13,7 +13,6 @@ const START_CHECK_MS = 16;
 const START_TIMEOUT_SECONDS = 3;
 const SEEK_TOLERANCE = 0.002;
 const PROGRESS_TOLERANCE = 0.05;
-const LAST_FRAME_INSET = 0.001;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -85,6 +84,9 @@ export class Mixer {
     #dismissNotice;
     #starting;
     #video = new VideoSync();
+    #movieState;
+    #movieTimer;
+    #sampled;
     #waited = 0;
     onReady;
 
@@ -102,7 +104,7 @@ export class Mixer {
             // request owns its own attempt, so stale events must leave it alone.
             if (movie.paused || this.#attempts.has(movie)) return;
             movie.pause();
-            if (this.#state) this.#syncTrack(movie, { ...this.#state, playing: false }, true);
+            if (this.#movieState) this.#syncTrack(movie, { ...this.#movieState, playing: false }, true);
         };
     }
 
@@ -194,6 +196,7 @@ export class Mixer {
 
     pause() {
         this.#finishStart();
+        this.#cancelMovie();
         this.#state = undefined;
         this.#attempts.clear();
         this.cancel();
@@ -282,7 +285,7 @@ export class Mixer {
             const asset = this.#assets.get(key);
             if (asset && keep.includes(key) && !this.#muted.has(element)) continue;
             this.#muted.delete(element);
-            if (element === movie) movie.onloadeddata = movie.onseeked = null;
+            if (element === movie) movie.onloadeddata = movie.onseeked = movie.oncanplay = null;
             if (element === illustration) cover.src = "./icon.svg";
             element.onloadedmetadata = element.onerror = null;
             element.removeAttribute("src");
@@ -366,7 +369,10 @@ export class Mixer {
                 }
                 this.#attempts.delete(target);
                 this.#muted.add(target);
-                if (target === movie) this.#showMovie(false);
+                if (target === movie) {
+                    this.#cancelMovie();
+                    this.#showMovie(false);
+                }
                 if (target !== music) target.hidden = true;
                 if (target === illustration) cover.src = "./icon.svg";
                 this.#mediaNotice(key);
@@ -391,12 +397,14 @@ export class Mixer {
                 else if (cached && asset.waveform) this.#analyze(asset, generation, peaks);
             } else if (target === movie) {
                 movie.onloadedmetadata = () => {
-                    if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
+                    if (generation === this.#generation && this.#state) this.#syncMovie(true);
                 };
-                movie.onloadeddata = movie.onseeked = (event) => {
+                // Rebuffering can leave a seeked video without a frame until canplay.
+                // loadeddata only covers the first frame of this source.
+                movie.onloadeddata = movie.onseeked = movie.oncanplay = (event) => {
                     if (generation !== this.#generation) return;
                     if (event?.type === "seeked") this.#video.settled(this.time);
-                    if (this.#state) this.#presentMovie(this.#state);
+                    if (this.#movieState) this.#presentMovie(this.#movieState);
                 };
                 continue;
             } else if (!cached) {
@@ -458,6 +466,7 @@ export class Mixer {
         if (!video) return;
         const enabled = this.prefs.video !== false && this.prefs.brightness !== 0;
         if (enabled === movie.hasAttribute("src")) return;
+        this.#cancelMovie();
         this.#video = new VideoSync();
         this.#attempts.delete(movie);
         this.#muted.delete(movie);
@@ -478,7 +487,7 @@ export class Mixer {
 
     #presentMovie(state) {
         const visual = state.visual ?? state.position;
-        this.#showMovie(movie.hasAttribute("src") && !this.#muted.has(movie) &&
+        this.#showMovie(movie.hasAttribute("src") && !this.#muted.has(movie) && !this.#video.waiting &&
             visual >= 0 && Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking);
     }
 
@@ -499,6 +508,7 @@ export class Mixer {
         const jumped = force || wrapped || state.resync;
         this.#laps = state.laps;
         this.#state = state;
+        this.#sampled = now;
         if (jumped || !state.playing) {
             this.cancel();
             if (state.playing) {
@@ -510,14 +520,51 @@ export class Mixer {
         if (this.#syncTrack(music, state, jumped)) this.#waitForStart(state, now);
         else if (!state.playing || music.paused) this.#finishStart();
         else if (this.#starting) this.#starting.rate = state.rate;
-        this.#syncTrack(movie, state, jumped, videoAt);
+        this.#syncMovie(jumped, videoAt);
+    }
+
+    #cancelMovie() {
+        this.#video.cancelFrame();
+        clearTimeout(this.#movieTimer);
+        this.#movieTimer = this.#movieState = undefined;
+    }
+
+    #syncMovie(jumped, observed, timed = false) {
+        clearTimeout(this.#movieTimer);
+        if (!movie.hasAttribute("src") || this.#muted.has(movie) || !Number.isFinite(movie.duration)) return;
+        const state = this.#state;
+        let current = state;
+        let after = Infinity;
+        if (state.playing && Number.isFinite(state.visualEnd)) {
+            const frame = videoWindow(state, this.time - this.#sampled);
+            // Compare a running decoder to the position at observation time. When
+            // it starts or stops here, place it at the current projected position.
+            if (!frame.playing || jumped || timed || movie.paused) current = { ...state, ...frame };
+            if (!this.starting && frame.after > 0 && (!frame.playing || state.visualEnd < movie.duration)) {
+                after = frame.after;
+            }
+        }
+        this.#movieState = current;
+        this.#syncTrack(movie, current, jumped, observed);
+        if (!this.#movieState || !state.playing || !Number.isFinite(state.visualEnd)) return;
+        // A short speed correction must expire even if drawing stalls. Use
+        // the same timer for this check, starting at A and stopping before B.
+        const correction = this.#video.nextCorrection - this.time;
+        const delay = Math.min(after, correction);
+        if (Number.isFinite(delay)) {
+            const stop = after <= correction && current.playing;
+            this.#movieTimer = setTimeout(() => this.#syncMovie(stop, undefined, true), timerDelay(delay));
+        }
     }
 
     #failed(track) {
         this.#attempts.delete(track);
         this.#muted.add(track);
         track.pause();
-        if (track === movie) this.#showMovie(false);
+        if (track === movie) {
+            this.#cancelMovie();
+            this.#showMovie(false);
+        }
         this.#mediaNotice(track === movie ? "video" : "music");
     }
 
@@ -541,6 +588,7 @@ export class Mixer {
             }
             let seek = jumped || (!track.seeking && (!playing || starting));
             if (track === movie) {
+                if (playing || position < 0) this.#video.cancelFrame();
                 const continuous = playing && !jumped;
                 const action = this.#video.adjust(track, where, state.rate, videoAt, this.time, continuous);
                 if (action.limited) this.#mediaNotice("videoRate");
@@ -548,10 +596,18 @@ export class Mixer {
             } else if (track.playbackRate !== state.rate) {
                 track.playbackRate = state.rate;
             }
-            seek = seek && drift > SEEK_TOLERANCE;
+            const beyond = track === movie && !playing && track.currentTime > state.visualEnd;
+            seek = seek && (beyond || drift > SEEK_TOLERANCE);
             if (seek) {
                 track.currentTime = where;
-                if (track === movie) this.#video.settled(this.time);
+                if (track === movie) {
+                    this.#video.settled(this.time);
+                    if (!playing && position >= 0) {
+                        this.#video.watchFrame(movie, where, () => {
+                            if (this.#movieState) this.#presentMovie(this.#movieState);
+                        }, () => this.#failed(movie));
+                    }
+                }
             }
             if (playing && track.paused) {
                 // A rejection from a previous play request can arrive after a pause, file

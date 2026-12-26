@@ -591,6 +591,24 @@ test("pre-roll, late data and pending seeks show the cover until the requested f
     assert.equal(cover.hidden, false);
 });
 
+test("a decoder becoming ready after seeked can show video without another draw", async (test) => {
+    const mixer = await videoTest(test);
+    movie.duration = 10;
+    movie.readyState = 1;
+    test.after(() => { movie.readyState = 3; });
+    mixer.sync(frame, true);
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, true);
+    movie.readyState = 3;
+    const ready = movie.oncanplay;
+    ready?.({ type: "canplay" });
+    assert.equal(movie.hidden, false);
+    mixer.clear();
+    ready({ type: "canplay" });
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.oncanplay, null);
+});
+
 test("local video switch and zero brightness detach the decoder, then restore the latest frame", async (test) => {
     const mixer = await videoTest(test, { video: false });
     assert.equal(movie.hasAttribute("src"), false);

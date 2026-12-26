@@ -61,6 +61,110 @@ test("the controller samples video before waiting for the matching worker reply"
     assert.equal(player.state.visual, 1.5);
 });
 
+function windowedVideo(test) {
+    const { player, calls, tick } = timedPlayer(test);
+    movie.src = "clip";
+    movie.duration = 9;
+    const loop = { ...frame, loop: [0.5, 2], visualEnd: 2 - Number.EPSILON, rate: 1.5 };
+    const play = async (position, visual, visualWait = 0) => {
+        const command = player.toggle();
+        calls.at(-1).resolve({ ...loop, position, visual, visualWait });
+        await command;
+    };
+    return { player, calls, tick, play, loop };
+}
+
+test("delayed video holds A then resumes without a draw or a change to music", async (test) => {
+    const { calls, tick, play } = windowedVideo(test);
+    await play(0.5, 0.5, 0.6);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.currentTime, 0.5);
+    assert.equal(movie.hidden, false);
+    assert.equal(music.paused, false);
+    tick(400, 398);
+    assert.equal(movie.paused, true);
+    tick(420);
+    assert.equal(movie.paused, false);
+    // A late timer must not force a second seek away from the ready frame.
+    assert.equal(movie.currentTime, 0.5);
+    assert.equal(music.paused, false);
+    assert.equal(calls.length, 1);
+});
+
+test("a short speed correction cannot keep accelerating video until the next draw", async (test) => {
+    const { player, calls, tick, play, loop } = windowedVideo(test);
+    await play(0.5, 0.5);
+    tick(200);
+    movie.currentTime = 0.7;
+    player.mixer.sync({ ...loop, position: 0.8, visual: 0.8 });
+    assert.ok(movie.playbackRate > loop.rate);
+    movie.currentTime = 0.965;
+    tick(310);
+    assert.equal(movie.playbackRate, loop.rate);
+    assert.equal(movie.currentTime, 0.965);
+    assert.equal(movie.paused, false);
+    assert.equal(music.paused, false);
+    assert.equal(calls.length, 1);
+});
+
+test("an early video stops inside B while music and the loop timer continue", async (test) => {
+    const { calls, tick, play } = windowedVideo(test);
+    await play(0.5, 1.1);
+    assert.equal(movie.paused, false);
+    tick(570);
+    assert.equal(movie.paused, false);
+    movie.currentTime = 2;
+    tick(620);
+    assert.equal(movie.paused, true);
+    assert.ok(movie.currentTime < 2 && movie.currentTime > 1.99);
+    assert.equal(movie.hidden, false);
+    assert.equal(music.paused, false);
+    assert.equal(calls.length, 1);
+    tick(1000);
+    assert.equal(calls[1].command, "state");
+    assert.equal(music.paused, true);
+});
+
+test("entering A from an earlier seek rechecks the lower bound without interrupting music", async (test) => {
+    const { calls, tick, play, loop } = windowedVideo(test);
+    await play(0.2, 0.05);
+    movie.currentTime = 0.35;
+    tick(201);
+    assert.equal(calls[1]?.command, "state");
+    assert.equal(music.paused, false);
+    calls[1].resolve({ ...loop, position: 0.5015, visual: 0.5, visualWait: 0.1485 });
+    await new Promise(setImmediate);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.currentTime, 0.5);
+    tick(305);
+    assert.equal(movie.paused, false);
+    tick(1202);
+    assert.equal(calls[2].command, "state");
+    assert.equal(music.paused, true);
+});
+
+test("seeking past a loop and pausing cancel both kinds of video deadline", async (test) => {
+    const { player, calls, tick, play, loop } = windowedVideo(test);
+    await play(0.5, 1.1);
+    const seek = player.control("seek", 2.1);
+    calls.at(-1).resolve({ ...loop, position: 2.1, visual: 2.7, visualEnd: 9 });
+    await seek;
+    tick(650);
+    assert.equal(movie.paused, false);
+    assert.equal(movie.currentTime, 2.7);
+    const back = player.control("seek", 0.5);
+    calls.at(-1).resolve({ ...loop, position: 0.5, visual: 0.5, visualWait: 0.6 });
+    await back;
+    assert.equal(movie.paused, true);
+    const pause = player.suspend();
+    tick(1200);
+    assert.equal(movie.paused, true);
+    calls.at(-1).resolve({ ...loop, playing: false, position: 0.5, visual: 0.5 });
+    await pause;
+    tick(2000);
+    assert.equal(calls.length, 4);
+});
+
 test("a slow start holds the clock, video and cues until the music actually moves", async (test) => {
     const { player, calls, tick } = timedPlayer(test, false);
     player.info.sounds = [[5.25, 1, false], [5.35, 1, false]];
