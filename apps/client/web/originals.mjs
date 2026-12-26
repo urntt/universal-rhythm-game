@@ -35,6 +35,7 @@ async function folder(create) {
 }
 
 async function load(file, entry) {
+    if (entry.buffer instanceof ArrayBuffer) return verify(file, new Uint8Array(entry.buffer));
     let source;
     if (entry.blob instanceof Blob) {
         source = entry.blob;
@@ -83,7 +84,7 @@ export async function available(candidates, reportDamage) {
 async function persist(file, data, previous) {
     const name = hex(crypto.getRandomValues(new Uint8Array(16)));
     if (!navigator.storage?.getDirectory || !globalThis.FileSystemFileHandle?.prototype.createWritable) {
-        // Browsers without OPFS can still retain explicit favorites as IndexedDB Blobs.
+        // Browsers without writable OPFS can still retain explicit favorites in IndexedDB.
         const blob = new Blob([data]);
         return db.publish(file.hash, { blob, token: name }, previous);
     }

@@ -14,10 +14,11 @@ function check(condition, description) {
     $("results").append(el("li", description));
 }
 
-async function rejects(fn, description) {
+async function rejects(fn, description, expectedName) {
     try {
         await fn();
-    } catch {
+    } catch (error) {
+        if (expectedName && error.name !== expectedName) throw error;
         check(true, description);
         return;
     }
@@ -183,6 +184,47 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
 }
 
+async function blobChecks() {
+    const data = new Uint8Array([0, 8, 1, 7, 0]).subarray(1, 4);
+    const file = { bytes: data.length, hash: await digest(data) };
+    const blob = new Blob([data]);
+    const put = IDBObjectStore.prototype.put;
+    let reason;
+    let attempts = 0;
+    // Simulate an engine that can store binary data but rejects Blobs. Use real transactions.
+    IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === "objects" && key === file.hash) {
+            ++attempts;
+            if (value.blob instanceof Blob) throw new DOMException("Test write failure", reason);
+        }
+        return put.apply(this, arguments);
+    };
+    try {
+        for (reason of ["QuotaExceededError", "NotAllowedError"]) {
+            attempts = 0;
+            await rejects(() => db.publish(file.hash, { blob, token: "blocked" }), reason + " is reported", reason);
+            check(attempts === 1 && !await db.object(file.hash), reason + " does not retry the write");
+        }
+        reason = "DataCloneError";
+        attempts = 0;
+        check(await db.publish(file.hash, { blob, token: "first" }), "Blob rejection allows a binary copy");
+        const stored = await db.object(file.hash);
+        check(attempts === 2 && stored.token === "first" && (await original(file)).length === 3,
+            "Binary copy retains the token and exact byte range");
+        reason = "UnknownError";
+        const late = new Blob([data]);
+        late.arrayBuffer = async () => {
+            const buffer = await blob.arrayBuffer();
+            await db.publish(file.hash, { buffer, token: "other" }, stored);
+            return buffer;
+        };
+        const saved = await db.publish(file.hash, { blob: late, token: "late" }, stored);
+        check(!saved && (await db.object(file.hash)).token === "other", "A delayed retry respects concurrent writes");
+    } finally {
+        IDBObjectStore.prototype.put = put;
+    }
+}
+
 async function damagedChecks() {
     const data = new Uint8Array([4, 5, 6]);
     const file = { bytes: data.length, hash: await digest(data) };
@@ -330,7 +372,8 @@ async function run() {
     const copies = await reopen(saved);
     check(copies[1].name === "bg.png" && copies[2].data[1] === 1, "Reopen resolves sidecars by digest");
     const object = await db.object(saved.package.files[0].hash);
-    check(object.name || object.blob, object.name ? "OPFS originals verified" : "IndexedDB originals verified");
+    check(object.name || object.blob || object.buffer, object.name ? "OPFS originals verified" :
+        object.blob ? "IndexedDB originals verified" : "IndexedDB buffers verified");
     const player = {
         source: { files }, info: { record, id, bookmarkTolerance: tolerance },
         timeline: {}, invalidate() {},
@@ -374,6 +417,7 @@ async function run() {
     client.dispose();
     await backupChecks(library, saved, id);
     await offsetChecks(adx, tolerance);
+    await blobChecks();
     await damagedChecks();
     await diagnosticChecks();
 }

@@ -1097,6 +1097,12 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         storage_case(www / "player")
         with loopback(www, NoStore) as origin, launch("storage") as context:
             storage(context.pages[0], origin)
+        if engine == "webkit":
+            # Ephemeral WebKit can expose IndexedDB without supporting Blob writes.
+            with loopback(www, NoStore) as origin, driver.webkit.launch(executable_path=executable) as browser:
+                page = browser.new_page(locale="en-US")
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                storage(page, origin)
         with loopback(www, NoStore) as origin, launch() as context:
             url = origin + "/player/"
             download(context.pages[0], url, chromium)

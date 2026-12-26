@@ -78,15 +78,29 @@ export const settings = () => get("meta", "settings");
 
 // Replace a damaged mapping only if it is still the one we verified. Early v2 blobs did not
 // have a token. Their first replacement always carries a fresh token or an OPFS name.
-export function publish(hash, value, previous) {
-    return atomic(["objects"], "readwrite", (s) => [s.objects.get(hash)], (s, current) => {
-        if (current === undefined ? previous !== undefined :
-            previous === undefined || current?.name !== previous?.name || current?.token !== previous?.token) {
-            return false;
+export async function publish(hash, value, previous) {
+    let writing = false;
+    function commit(next) {
+        return atomic(["objects"], "readwrite", (s) => [s.objects.get(hash)], (s, current) => {
+            if (current === undefined ? previous !== undefined :
+                previous === undefined || current?.name !== previous?.name || current?.token !== previous?.token) {
+                return false;
+            }
+            writing = true;
+            s.objects.put(next, hash);
+            return true;
+        });
+    }
+    try {
+        return await commit(value);
+    } catch (error) {
+        // Ephemeral WebKit can reject Blob writes even when IndexedDB accepts ArrayBuffers.
+        // Retry once in a new transaction, checking the old mapping again after the copy.
+        if (!writing || !(value.blob instanceof Blob) || !["UnknownError", "DataCloneError"].includes(error.name)) {
+            throw error;
         }
-        s.objects.put(value, hash);
-        return true;
-    });
+        return commit({ buffer: await value.blob.arrayBuffer(), token: value.token });
+    }
 }
 
 export function saveSettings(defaults, changed) {
