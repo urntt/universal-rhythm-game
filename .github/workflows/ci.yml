@@ -173,6 +173,10 @@ jobs:
             --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
             --browser "$(command -v google-chrome)"
+      - name: Check independent offline PWA installations in an isolated Chrome profile
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/pwa_check.py dist/player \
+            --browser "$(command -v google-chrome)"
       - name: Check offline media and conversion in Firefox and WebKit
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"

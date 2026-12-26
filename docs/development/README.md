@@ -169,6 +169,12 @@ python -B apps/client/tests/browser_check.py dist/player
 
 测试在独立的临时浏览器资料目录里打开子路径下的应用。下载完整应用和样例后，关闭浏览器与本机服务器，重新启动浏览器并设为断网。检查导航来自 Service Worker，再用软件 WebGL 2 运行[触摸定位、转换和成品回读](m3-review.md#网页离线冷启动)。测试只核对浏览器报告的安装条件，不创建系统快捷方式，不读取已有浏览器资料。
 
+在支持 DevTools Protocol 的 `PWA` 安装命令的 Linux 版 Chromium 或 Google Chrome 中，还可用相同的 Playwright 环境运行[独立窗口检查](m3-review.md#网页安装与独立窗口)。以下命令已在 Chromium 156、带 `xdg-utils` 的 Debian 13 上验证。测试只在临时 HOME、XDG 和浏览器资料目录中安装两份应用。停止本机服务、退出浏览器后，分别断网启动、核对内容并卸载。
+
+```bash
+python -B apps/client/tests/pwa_check.py dist/player
+```
+
 另在同一干净副本中验证了 Playwright 1.62.0 配套的 Firefox 153 和 WebKit 26.5。运行下列命令前，按 Playwright 的安装说明准备对应的引擎和系统依赖。CI 的网页任务会自动安装。
 
 ```bash

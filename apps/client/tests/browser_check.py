@@ -63,6 +63,8 @@ def download(page: Page, url: str, chromium: bool):
     session = page.context.new_cdp_session(page)
     manifest = session.send("Page.getAppManifest")
     assert manifest["url"] == url + "manifest.webmanifest" and not manifest["errors"], manifest
+    app = manifest["manifest"]
+    assert app["id"] == app["scope"] == app["startUrl"] == url, app
     issues = session.send("Page.getInstallabilityErrors")["installabilityErrors"]
     assert not issues, issues
     print("Verified download and installability on a fresh profile.")

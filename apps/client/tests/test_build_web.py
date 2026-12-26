@@ -8,6 +8,7 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from urllib.parse import urljoin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_web import HERE, ROOT, WASM, assemble, manifest, publish, web_bindings
@@ -43,6 +44,18 @@ class StaticDistribution(unittest.TestCase):
         self.assertEqual(app["start_url"], "./")
         for icon in app["icons"]:
             self.assertEqual(assets[icon["src"].removeprefix("./")]["group"], "shell")
+
+    def test_installed_copies_have_distinct_ids_and_scopes_without_a_build_time_base_path(self):
+        files, _ = assemble(bindings())
+        app = json.loads(files["manifest.webmanifest"])
+        origin = "https://example.invalid/"
+        for path in ("", "player/", "another/preview/"):
+            base = origin + path
+            start = urljoin(base, app["start_url"])
+            # Unlike start_url and scope, an explicit manifest id is relative to the origin.
+            identifier = urljoin(origin, app["id"]) if "id" in app else start
+            self.assertEqual(identifier, base)
+            self.assertEqual(urljoin(base, app["scope"]), base)
 
     def test_desktop_and_web_share_the_same_conversion_explanations(self):
         files, assets = assemble(bindings())

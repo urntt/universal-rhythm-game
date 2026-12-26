@@ -470,6 +470,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [网页播放器](../../apps/client/web)由静态页面、专用 Worker 和 Service Worker 组成。前台处理交互、媒体播放、时间轴和绘制，优先用 WebGL 2，兼容模式使用 Canvas 2D。专用 Worker 持有谱面和 Rust 播放器，按请求返回当前帧，独立的转换任务从成品字节重新读取预览。音频元素提供音乐位置，Web Audio 用于波形和提示音。浏览器曲库通过 IndexedDB 保存元数据、书签及用户收藏的本机文件。
 
+[网页清单](../../apps/client/web/manifest.webmanifest)按 [D492](../decisions/401-500.md#d492) 采用当前目录作为启动地址和作用范围，省略显式安装标识。Service Worker 按作用范围命名缓存。浏览器的 IndexedDB、OPFS 和本地偏好仍以来源为界。
+
 [播放器操作](../../apps/client/web/settings.mjs)与[网页导航](../../apps/client/web/app.mjs)分别处理预览与页面快捷键。按 [D489](../decisions/401-500.md#d489) 区分被覆盖的导航、预览焦点和对话框内的操作。按 [D490](../decisions/401-500.md#d490) 由[时间轴](../../apps/client/web/timeline.mjs)维护可见区间，按钮、键盘和预览选项共用缩放倍率。
 
 网页端复用一个原生弹窗。按 [D491](../decisions/401-500.md#d491) 用 `onPanelClose` 把试听、导出链接和任务线程的清理绑定到本次打开。正常关闭或在关闭事件前重开都会结束上一轮，弹窗内部切页仍在同一轮。离线页单独保存正在执行的状态查询、下载或移除操作，只有当前仍显示的页面可以写入结果。
