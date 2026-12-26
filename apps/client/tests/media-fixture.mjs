@@ -1,5 +1,6 @@
 // Set up the mock DOM before importing modules that bind media elements at startup.
 class Track {
+    static NETWORK_LOADING = 2;
     currentTime = 0;
     duration = NaN;
     paused = true;

@@ -202,6 +202,103 @@ test("a rejected stream can recover as bounded local PCM once and then fails clo
     assert.deepEqual(mixer.reusable, {});
 });
 
+async function loadingMusic(test) {
+    const state = recoveredMusic(test, Promise.resolve(samples));
+    const { mixer } = state;
+    const media = { music: "private.ogg" };
+    const durations = [];
+    const open = (keep) => mixer.load({ media }, keep ? {} : { music: new Uint8Array(9) },
+        (value) => durations.push(value), () => {}, keep ? ["music"] : []);
+    await open(false);
+    const reload = test.mock.method(music, "load");
+    Object.assign(music, { currentSrc: music.src, readyState: 0, networkState: 2 });
+    test.after(() => {
+        delete music.currentSrc;
+        delete music.networkState;
+        music.readyState = 3;
+    });
+    return { ...state, open, durations, reload };
+}
+
+test("a stalled local header retries the same URL once before decoding the waveform", async (test) => {
+    const { mixer, durations, reload, decodes, create, ready } = await loadingMusic(test);
+    const original = music.src;
+    music.onstalled?.();
+    assert.equal(reload.mock.callCount(), 1);
+    assert.equal(music.src, original);
+    assert.deepEqual(decodes, []);
+    music.readyState = 1;
+    music.duration = 20;
+    music.onloadedmetadata();
+    music.onstalled?.();
+    music.readyState = 0;
+    music.onstalled?.();
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    assert.deepEqual(durations, [20]);
+    assert.deepEqual(decodes, [12000]);
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(reload.mock.callCount(), 1);
+    assert.deepEqual(mixer.reusable, { music: "private.ogg" });
+    assert.equal(elements.notice.hidden, true);
+});
+
+test("a late, aborted or inactive stall cannot restart another chart or a playing decoder", async (test) => {
+    const { mixer, open, reload, decodes } = await loadingMusic(test);
+    const first = music.onstalled;
+    await open(false);
+    const afterChange = reload.mock.callCount();
+    music.onstalled?.();
+    music.currentSrc = music.src;
+    first?.();
+    for (const [key, value] of Object.entries({
+        readyState: 1, paused: false, networkState: 1, error: { code: 1 }, src: "other",
+    })) {
+        const previous = music[key];
+        music[key] = value;
+        music.onstalled?.();
+        music[key] = previous;
+    }
+    assert.equal(reload.mock.callCount(), afterChange);
+    music.onstalled?.();
+    assert.equal(reload.mock.callCount(), afterChange + 1);
+    const last = music.onstalled;
+    mixer.clear();
+    last?.();
+    assert.equal(music.onstalled, null);
+    assert.deepEqual(decodes, []);
+});
+
+test("shared difficulties bound retries for the original and for its temporary WAV", async (test) => {
+    const { mixer, open, reload, decodes, create, ready } = await loadingMusic(test);
+    const first = music.onstalled;
+    music.onstalled?.();
+    await open(true);
+    first?.();
+    assert.deepEqual(decodes, []);
+    assert.equal(reload.mock.callCount(), 1);
+    music.onstalled?.();
+    music.onstalled?.();
+    assert.deepEqual(decodes, [12000]);
+    assert.equal(music.hasAttribute("src"), false);
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    assert.equal(create.mock.callCount(), 2);
+    assert.notEqual(music.currentSrc, music.src);
+    music.onstalled?.();
+    music.currentSrc = music.src;
+    const before = reload.mock.callCount();
+    music.onstalled?.();
+    assert.equal(reload.mock.callCount(), before + 1);
+    assert.equal(elements.notice.hidden, true);
+    music.onstalled?.();
+    music.onstalled?.();
+    assert.match(elements.notice.textContent, /silent/i);
+    assert.deepEqual(mixer.reusable, {});
+    assert.deepEqual(decodes, [12000, 48000]);
+    assert.equal(create.mock.callCount(), 2);
+});
+
 test("an over-budget track stays silent without a second full-rate decode", async (test) => {
     const { begin, ready, create, decodes } = recoveredMusic(test);
     await begin();

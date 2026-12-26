@@ -382,6 +382,7 @@ export class Mixer {
             const asset = this.#assets.get(key);
             if (asset && keep.includes(key) && !this.#muted.has(element)) continue;
             this.#muted.delete(element);
+            if (element === music) music.onstalled = null;
             if (element === movie) movie.onloadeddata = movie.onseeked = movie.oncanplay = null;
             if (element === illustration) cover.src = "./icon.svg";
             element.onloadedmetadata = element.onerror = null;
@@ -479,6 +480,29 @@ export class Mixer {
                     music.preload = "auto";
                     asset.bytes = bytes;
                 }
+                music.onstalled = () => {
+                    if (generation !== this.#generation || music.src !== asset.url || music.currentSrc !== asset.url) {
+                        return;
+                    }
+                    if (music.readyState !== 0 || music.networkState !== HTMLMediaElement.NETWORK_LOADING ||
+                        !music.paused || music.error || (!asset.bytes && !asset.confirmRecovery)) return;
+                    // WebKit can stop reading a local Blob before the first header
+                    // without reporting an error. Retry each URL once, even across
+                    // difficulty changes that share the same pending decoder.
+                    if (asset.retriedUrl !== asset.url) {
+                        asset.retriedUrl = asset.url;
+                        music.load();
+                        return;
+                    }
+                    // Retire the stalled decoder before starting an independent
+                    // one. A stalled PCM copy must never produce another copy.
+                    music.removeAttribute("src");
+                    music.load();
+                    const original = asset.bytes;
+                    if (!original) return this.#failed(music);
+                    this.#analyze(asset, generation, peaks);
+                    this.#recoverMusic(asset, original);
+                };
                 music.onloadedmetadata = () => {
                     if (generation !== this.#generation) return;
                     if (asset.confirmRecovery) {
