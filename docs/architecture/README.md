@@ -446,6 +446,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 网页[备份绑定](../../apps/client/src/web/backups.rs)与 [Worker](../../apps/client/web/archives.mjs)共用同一套归档和冲突规则。专用 Worker 用 `FileReaderSync` 按范围读取用户选中的文件，缺少该 API 时才在总量不超过单次打开上限的情况下整包读入。输出保留为可回写头部的内存页，完成后组合成 Blob。单次跨 WebAssembly 文件流传输至多 1 MiB，单个待验证的原件和最终归档仍需要相应可用内存。
 
+[网页备份页](../../apps/client/web/backups.mjs)按 [D517](../decisions/501-600.md#d517) 在加载成功、重算摘要及取消后分别聚焦预览区、所选类别与恢复按钮。对话框使用同一会话的事件监听器让焦点控件保持可见，在关闭或重开时一起释放。
+
 网页[备份控制器](../../apps/client/web/transfer.mjs)先迁移有原件的旧收藏，列出无法迁移的条数。打开备份时记录清单和本机数据修订号。用户确认后再读 ZIP，原件通过校验才提交索引与偏好。修复本机损坏副本要同时验证输入和旧映射，其他标签页已经换入完好副本时复用该副本。权限错误或临时读取失败不会触发替换。
 
 网页[数据库](../../apps/client/web/database.mjs)在同一 IndexedDB 事务中读取最新记录并应用本次操作。[曲库](../../apps/client/web/library.mjs)分别处理旧版记录和跨端索引，临时预览不持有原件。浏览器用[原件存储](../../apps/client/web/originals.mjs)校验字节数和摘要，OPFS 使用应用生成的名称。按 [D514](../decisions/501-600.md#d514)，IndexedDB 也可用 `ArrayBuffer` 保存被拒写的 Blob。重试沿用内容和写入标识，重新核对之前的映射。设置合并写入有变动的键，单个书签操作保留同一谱面的其他命名书签。

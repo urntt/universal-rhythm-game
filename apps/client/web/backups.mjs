@@ -30,6 +30,7 @@ function text(message, warning = false) {
 export async function backups(player, library, refresh) {
     await player.suspend();
     const dialog = $("panel");
+    const content = $("panelContent");
     const flow = new Transfer();
     const session = new AbortController();
     const status = el("p", "", "hint");
@@ -58,7 +59,16 @@ export async function backups(player, library, refresh) {
     const cancel = () => {
         confirming = false;
         render();
+        $("backup-restore").focus({ preventScroll: true });
     };
+    // Replacing the actions during a held key must not activate the next control.
+    dialog.addEventListener("keydown", (event) => {
+        if (event.repeat && ["Enter", " ", "Escape"].includes(event.key)) event.preventDefault();
+    }, { signal: session.signal });
+    content.addEventListener("focusin", ({ target }) => {
+        // Native focus scrolling may leave a wrapped button partially clipped.
+        if (target !== content) target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, { signal: session.signal });
     dialog.addEventListener("cancel", (event) => {
         if (confirming) {
             event.preventDefault();
@@ -76,13 +86,12 @@ export async function backups(player, library, refresh) {
         status.textContent = t("正在校验原件 ", "Verifying originals ") + n + (total ? " / " + total : "");
     };
 
-    async function run(label, work, failure) {
+    async function run(label, work, failure, refocus) {
         if (busy || closed()) return;
         busy = true;
         status.className = "hint";
         status.textContent = label;
-        const focus = document.activeElement?.id;
-        for (const input of $("panelContent").querySelectorAll("input, button")) input.disabled = true;
+        for (const input of content.querySelectorAll("input, button")) input.disabled = true;
         try {
             await work();
             if (closed()) return;
@@ -100,7 +109,8 @@ export async function backups(player, library, refresh) {
             busy = false;
             if (!closed()) {
                 render();
-                if (focus && $(focus)) $(focus).focus({ preventScroll: true });
+                if (refocus) $(refocus)?.focus({ preventScroll: true });
+                else if (status.textContent && !downloadUrl) status.scrollIntoView({ block: "nearest" });
             }
         }
     }
@@ -116,7 +126,7 @@ export async function backups(player, library, refresh) {
         selected[key] = yes;
         confirming = false;
         if (chain) return run(t("正在计算合并结果…", "Checking changes…"), preview,
-            t("无法合并这份曲库，请检查备份", "Cannot merge this library. Check the backup."));
+            t("无法合并这份曲库，请检查备份", "Cannot merge this library. Check the backup."), "backup-" + key);
         status.textContent = "";
         render();
         $("backup-" + key).focus({ preventScroll: true });
@@ -260,7 +270,7 @@ export async function backups(player, library, refresh) {
             rows.push(text(t("合并所选内容？按 Esc 取消。", "Merge selected data? Press Esc to cancel."), true));
             rows.push(actions(yes, no));
             panel(title(), [...rows, status]);
-            no.focus();
+            no.focus({ preventScroll: true });
             return;
         }
         if (downloadUrl) {
@@ -269,7 +279,7 @@ export async function backups(player, library, refresh) {
             link.href = downloadUrl;
             rows.push(status, link, button(t("返回", "Back"), reset));
             panel(title(), rows);
-            link.focus();
+            link.focus({ preventScroll: true });
             return;
         }
         if (!chain) {
@@ -283,6 +293,7 @@ export async function backups(player, library, refresh) {
         } else {
             const increment = button(t("保存增量", "Increment"), save);
             const arm = button(t("恢复", "Restore"), () => { confirming = true; render(); }, "", "primary");
+            arm.id = "backup-restore";
             increment.disabled = arm.disabled = !enabled;
             rows.push(actions(increment, arm), button(t("返回新建备份", "Back to new backup"), reset));
         }
@@ -290,16 +301,20 @@ export async function backups(player, library, refresh) {
         panel(title(), rows);
     }
 
-    select.onchange = () => {
+    select.onchange = async () => {
         const files = [...select.files];
         select.value = "";
         if (!files.length) return;
-        return run(t("正在检查备份链…", "Inspecting backup chain…"), async () => {
+        await run(t("正在检查备份链…", "Inspecting backup chain…"), async () => {
             chain = await flow.inspect(files);
             logEvent("inspected");
             Object.assign(selected, chain.categories, { settings: false });
             await preview();
         }, t("无法读取。请选择同一份完整备份和全部后续增量。", "Check the full backup and all increments."));
+        if (summary && !closed()) {
+            content.scrollTop = 0;
+            content.focus({ preventScroll: true });
+        }
     };
     panel(title(), [status]);
     onPanelClose(() => {
@@ -307,7 +322,7 @@ export async function backups(player, library, refresh) {
         flow.close();
         release();
     });
-    $("panelContent").scrollTop = 0;
+    content.scrollTop = 0;
     $("close").focus();
     await run(t("正在读取本机曲库…", "Reading local library…"), async () => {
         info = await flow.load(library);

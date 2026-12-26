@@ -1111,7 +1111,9 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.locator("#settings").tap()
         button(page, "Offline backups").tap()
         expect(page.locator("#backup-library")).to_be_visible()
-        page.locator("#panelContent input[type=file]").set_input_files(native)
+        with page.expect_file_chooser() as picker:
+            button(page, "Inspect backup").press("Enter")
+        picker.value.set_files(native)
         expect(button(page, "Restore")).to_be_enabled()
         expect(page.locator("#backup-originals")).to_be_checked()
         expect(page.locator("#backup-library")).to_be_checked()
@@ -1127,8 +1129,10 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.locator("#close").tap()
 
     def inspect_download(page, increment):
+        link = page.get_by_role("link", name="Download ZIP")
+        expect(link).to_be_focused()
         with page.expect_download() as pending:
-            page.get_by_role("link", name="Download ZIP").tap()
+            link.tap()
         download = pending.value
         filename = "urg-increment.zip" if increment else "urg-backup.zip"
         assert download.suggested_filename == filename
@@ -1159,13 +1163,52 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
     with launch("backup") as context:
         page = offline_page(context, url, webkit)
         page.locator("#library").wait_for()
+        size = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 280})
         backups(page)
-        button(page, "Restore").tap()
-        expect(button(page, "Cancel")).to_be_focused()
-        page.keyboard.press("Escape")
-        button(page, "Restore").tap()
-        button(page, "Confirm restore").tap()
-        expect(page.locator("#panelContent")).to_contain_text("Restore complete")
+        content = page.locator("#panelContent")
+        expect(content).to_be_focused()
+        assert content.evaluate("node => node.scrollTop") == 0
+
+        def focused(target):
+            expect(target).to_be_focused()
+            assert target.evaluate("""async node => {
+                await new Promise(requestAnimationFrame);
+                const panel = node.closest("#panelContent").getBoundingClientRect();
+                const box = node.getBoundingClientRect();
+                return box.top >= panel.top - 1 && box.bottom <= panel.bottom + 1 &&
+                    box.left >= panel.left - 1 && box.right <= panel.right + 1;
+            }"""), target
+
+        for key in ("library", "originals", "settings"):
+            page.keyboard.press("Tab")
+            checkbox = page.locator("#backup-" + key)
+            focused(checkbox)
+            if key == "library":
+                for checked in (False, True):
+                    page.keyboard.press("Space")
+                    expect(checkbox).to_be_enabled()
+                    expect(checkbox).to_be_checked(checked=checked)
+                    focused(checkbox)
+        page.keyboard.press("Tab")
+        focused(button(page, "Increment"))
+        page.keyboard.press("Tab")
+        arm = button(page, "Restore")
+        focused(arm)
+        for cancel in ("Escape", "Enter"):
+            page.keyboard.down("Enter")
+            page.keyboard.down("Enter")
+            page.keyboard.up("Enter")
+            focused(button(page, "Cancel"))
+            page.keyboard.press(cancel)
+            focused(arm)
+        page.keyboard.press("Enter")
+        focused(button(page, "Cancel"))
+        page.keyboard.press("Shift+Tab")
+        focused(button(page, "Confirm restore"))
+        page.keyboard.press("Enter")
+        expect(content).to_contain_text("Restore complete")
+        page.set_viewport_size(size)
         page.locator("#close").tap()
         open_song(page, 1)
         page.locator("#next").tap()
@@ -1177,6 +1220,10 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.locator("#close").tap()
         page.locator('a[href="#library"]').tap()
         backups(page)
+        button(page, "Restore").tap()
+        expect(button(page, "Cancel")).to_be_focused()
+        button(page, "Cancel").tap()
+        expect(arm).to_be_focused()
         button(page, "Increment").tap()
         inspect_download(page, True)
         button(page, "Back").tap()
@@ -1184,7 +1231,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         inspect_download(page, False)
     with launch("backup") as context:
         open_song(offline_page(context, url, webkit), 2)
-    print("Verified offline native backup restore, bookmarks, increment, full download and cold restart.")
+    print("Verified offline keyboard restore, touch cancellation, bookmarks, both downloads and cold restart.")
 
 
 def check(site: Path, engine: str, executable: str | None, video_only: bool = False, backup_only: Path | None = None):
