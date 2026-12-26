@@ -15,6 +15,7 @@ pub const CRASH_PAGE: usize = 20;
 
 /// Stable script names for player stack frames. Never include a complete script URL.
 pub const WEB_SOURCES: &[&str] = &[
+    "aac.mjs",
     "app.mjs",
     "archives.mjs",
     "backups.mjs",
@@ -28,7 +29,9 @@ pub const WEB_SOURCES: &[&str] = &[
     "faults.mjs",
     "journal.mjs",
     "library.mjs",
+    "media-clock.mjs",
     "media.mjs",
+    "mp3.mjs",
     "offline.mjs",
     "options.mjs",
     "originals.mjs",

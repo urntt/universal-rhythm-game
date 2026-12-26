@@ -149,8 +149,11 @@ async function diagnostics(call) {
     assert.equal(rules.defaults.level, "info");
     assert.equal(rules.defaults.days, 14);
     assert.ok(rules.events.some((e) => e.name === "mediaSkipped" && e.level === "warn"));
-    assert.ok(rules.sources.includes("pcm.mjs"));
+    for (const source of ["aac.mjs", "media-clock.mjs", "mp3.mjs", "pcm.mjs"]) {
+        assert.ok(rules.sources.includes(source), source);
+    }
     assert.ok(rules.events.some((e) => e.name === "musicRecovered" && e.level === "warn"));
+    assert.ok(rules.events.some((e) => e.name === "musicShort" && e.level === "warn"));
     assert.ok(rules.events.some((e) => e.name === "videoRateLimited" && e.level === "warn"));
     await call("logStart");
     const count = rules.maxAttached + 1;

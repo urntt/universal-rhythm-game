@@ -196,6 +196,7 @@ export class Mixer extends EventTarget {
         this.volume();
         music.onpause = () => this.#checkPause();
         music.onseeked = () => {
+            this.#usePreparedMusic();
             if (music.seeking || !this.#deferredMusicSeek) return;
             this.#deferredMusicSeek = false;
             if (this.#state) this.#syncTrack(music, this.#state, true);
@@ -565,6 +566,8 @@ export class Mixer extends EventTarget {
             element.removeAttribute("src");
             if (element instanceof HTMLMediaElement) element.load();
             if (asset) URL.revokeObjectURL(asset.url);
+            if (asset?.fallback) URL.revokeObjectURL(asset.fallback.url);
+            if (asset?.prepared) URL.revokeObjectURL(asset.prepared);
             this.#assets.delete(key);
         }
         this.#showMovie(false);
@@ -577,12 +580,14 @@ export class Mixer extends EventTarget {
         if (issues.has(kind) || (kind === "waveform" && issues.has("music"))) return;
         if (kind === "music") {
             issues.delete("waveform");
+            issues.delete("shortMusic");
             issues.delete("recovered");
         }
         if (kind === "music" || kind === "recovered") issues.delete("recovering");
         if (kind === "video") issues.delete("videoRate");
         issues.add(kind);
         if (kind === "videoRate") logEvent("videoRateLimited");
+        else if (kind === "shortMusic") logEvent("musicShort");
         else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
@@ -595,6 +600,10 @@ export class Mixer extends EventTarget {
         ));
         if (issues.has("recovered")) messages.push(t(
             "音乐已改用本机临时副本，原文件未改动。", "Using a temporary local copy for music. The original is unchanged.",
+        ));
+        if (issues.has("shortMusic")) messages.push(t(
+            "已保留原音乐，曲尾可能缺音。可换用 WAV。",
+            "Keeping the original music. The end may be cut short. Try a WAV file.",
         ));
         if (issues.has("illustration")) messages.push(t("曲绘不可用。", "Artwork unavailable."));
         if (issues.has("videoRate")) messages.push(t(
@@ -658,7 +667,7 @@ export class Mixer extends EventTarget {
                         this.#recoverMusic(asset, original);
                         return;
                     }
-                    this.#failed(music);
+                    this.#rejectMusic(asset);
                     return;
                 }
                 this.#attempts.delete(target);
@@ -697,7 +706,7 @@ export class Mixer extends EventTarget {
                     music.removeAttribute("src");
                     music.load();
                     const original = asset.bytes;
-                    if (!original) return this.#failed(music);
+                    if (!original) return this.#rejectMusic(asset);
                     this.#analyze(asset, generation, peaks);
                     this.#recoverMusic(asset, original);
                 };
@@ -705,6 +714,8 @@ export class Mixer extends EventTarget {
                 music.onloadedmetadata = () => {
                     if (generation !== this.#generation) return;
                     if (asset.confirmRecovery) {
+                        if (asset.fallback) URL.revokeObjectURL(asset.fallback.url);
+                        asset.fallback = undefined;
                         this.#mediaNotice("recovered");
                         asset.confirmRecovery = false;
                     }
@@ -720,7 +731,9 @@ export class Mixer extends EventTarget {
                         }
                         if (asset.reopening) {
                             asset.reopening = false;
-                            if (this.#starting && this.#state?.playing) this.#syncTrack(music, this.#state, true);
+                            if (this.#state && (!this.#state.playing || this.#starting)) {
+                                this.#syncTrack(music, this.#state, true);
+                            }
                         }
                     });
                     music.ondurationchange();
@@ -756,35 +769,43 @@ export class Mixer extends EventTarget {
         // header has loaded or the element has failed and we still need a waveform.
         if (asset.waveformGeneration === generation) return;
         asset.waveformGeneration = generation;
-        asset.waveform ??= waveform(asset.bytes, asset.end, undefined, () => this.#assets.get("music") === asset);
+        const original = asset.bytes;
+        asset.waveform ??= waveform(original, asset.end, undefined, () => this.#assets.get("music") === asset);
         asset.bytes = undefined;
         asset.waveform.then((data) => {
+            // A short decode can affect native playback too, even when the
+            // element reports the full duration. Only the first analysis owns
+            // the input bytes. Shared difficulties reuse its pending result.
+            if (original && data.framesOnly && !asset.recovering) this.#recoverMusic(asset, original, true);
             if (generation === this.#generation) peaks(data);
         }).catch(() => {
             if (generation === this.#generation) this.#mediaNotice("waveform");
         });
     }
 
-    async #recoverMusic(asset, original) {
-        const current = () => this.#assets.get("music") === asset;
-        asset.recovering = true;
-        const progress = setTimeout(() => {
-            if (current() && asset.recovering) this.#mediaNotice("recovering");
-        }, RECOVERY_NOTICE_MS);
+    async #recoverMusic(asset, original, optional = false) {
+        const current = () => this.#assets.get("music") === asset &&
+            (!optional || (!music.error && !this.#muted.has(music)));
+        let progress;
+        if (!optional) {
+            asset.recovering = true;
+            progress = setTimeout(() => {
+                if (current() && asset.recovering) this.#mediaNotice("recovering");
+            }, RECOVERY_NOTICE_MS);
+        }
         try {
             const pcm = await temporaryPcm(original, await asset.waveform, current);
             if (pcm) {
                 const blob = await mediaBlob("preview.wav", pcm);
                 if (!current()) return;
-                const previous = asset.url;
-                asset.url = URL.createObjectURL(blob);
-                asset.mp3 = undefined;
-                asset.confirmRecovery = true;
-                URL.revokeObjectURL(previous);
-                // WebKit can fail to demux a fully preloaded local file. With PCM
-                // the header alone gives the exact length, including the last second.
-                music.preload = "metadata";
-                music.src = asset.url;
+                const url = URL.createObjectURL(blob);
+                if (optional) {
+                    asset.prepared = url;
+                    this.#usePreparedMusic();
+                } else {
+                    URL.revokeObjectURL(asset.url);
+                    this.#attachPcm(asset, url);
+                }
                 return;
             }
         } catch {
@@ -792,9 +813,48 @@ export class Mixer extends EventTarget {
             // Use the same localized recovery as a failed native decoder.
         } finally {
             clearTimeout(progress);
-            asset.recovering = false;
+            if (!optional) asset.recovering = false;
         }
-        if (current()) this.#failed(music);
+        if (!current()) return;
+        if (optional) this.#mediaNotice("shortMusic");
+        else this.#failed(music);
+    }
+
+    #attachPcm(asset, url) {
+        this.#stopDuration?.();
+        this.#stopDuration = undefined;
+        asset.url = url;
+        asset.mp3 = undefined;
+        asset.start = 0;
+        asset.end = asset.limit;
+        asset.confirmRecovery = true;
+        // With PCM the header alone gives the exact length, including the last second.
+        music.preload = "metadata";
+        music.src = url;
+    }
+
+    #usePreparedMusic() {
+        const asset = this.#assets.get("music");
+        if (!asset?.prepared || this.#state?.playing || !music.paused || music.seeking ||
+            music.error || this.#muted.has(music)) return;
+        // Keep the playable stream until the local copy has opened. A pending
+        // seek must finish on its original decoder before we change sources.
+        const { url, mp3, start, end } = asset;
+        asset.fallback = { url, mp3, start, end };
+        asset.reopening = true;
+        this.#attachPcm(asset, asset.prepared);
+        asset.prepared = undefined;
+    }
+
+    #rejectMusic(asset) {
+        if (!asset.fallback) return this.#failed(music);
+        URL.revokeObjectURL(asset.url);
+        Object.assign(asset, asset.fallback);
+        asset.fallback = undefined;
+        asset.confirmRecovery = false;
+        music.preload = "auto";
+        music.src = asset.url;
+        this.#mediaNotice("shortMusic");
     }
 
     #attachMovie() {
@@ -894,6 +954,7 @@ export class Mixer extends EventTarget {
         const jumped = force || wrapped || state.resync;
         this.#laps = state.laps;
         this.#state = state;
+        if (!state.playing) this.#usePreparedMusic();
         this.#sampled = now;
         this.#mediaWall = mediaWall;
         if (jumped || !state.playing) {

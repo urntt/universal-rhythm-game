@@ -53,7 +53,8 @@ events! {
     Loop, Debug, "player", "Loop changed.";
     Speed, Debug, "player", "Playback speed changed.";
     MediaSkipped, Warn, "media", "Media unavailable. Continuing preview.";
-    MusicRecovered, Warn, "media", "Loaded a temporary PCM copy after a media loading error.";
+    MusicRecovered, Warn, "media", "Loaded a temporary PCM copy after a music decoding problem.";
+    MusicShort, Warn, "media", "Kept the original music. Audio may be missing at the end.";
     VideoRateLimited, Warn, "media", "Video rate correction unavailable. Using position changes to synchronize.";
     OutputLost, Warn, "media", "Audio output unavailable.";
     Calibrated, Info, "media", "Visual offset applied.";

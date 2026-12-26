@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { frame, music, prefs } from "./media-fixture.mjs";
+import { elements, frame, music, prefs } from "./media-fixture.mjs";
 import { mp3Timing, retainedPadding } from "../web/mp3.mjs";
 import { temporaryPcm } from "../web/pcm.mjs";
 
-const { Mixer } = await import("../web/media.mjs");
+const { Mixer, waveform } = await import("../web/media.mjs");
 
 function player(test) {
     const mixer = new Mixer(prefs);
@@ -164,22 +164,19 @@ function decoded(rate, duration, offset = 0) {
 }
 
 test("a short MP3 decode can recover the final peak from the audio frames alone", async (test) => {
-    const { mixer } = player(test);
-    const bytes = paddedMp3(), peaks = [], reads = [];
+    player(test);
+    const bytes = paddedMp3(), reads = [];
     test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async (buffer) => {
         reads.push(buffer.byteLength);
         if (reads.length === 1) return decoded(12000, 3.97);
         if (reads.length === 2) return decoded(12000, 4.032, Math.round(1105 / 4));
         return decoded(48000, 4.032, 1105);
     });
-    await mixer.load({ media: { music: "short.mp3" } }, { music: bytes }, () => {}, (data) => peaks.push(data));
-    music.duration = 4;
-    music.onloadedmetadata();
-    await new Promise(setImmediate);
-    assert.equal(peaks[0].duration, 4);
-    assert.equal(peaks[0].peaks[0], 0.5);
-    assert.equal(peaks[0].peaks.at(-1), 0.75);
-    const copy = new DataView((await temporaryPcm(bytes, peaks[0], () => true)).buffer);
+    const wave = await waveform(bytes);
+    assert.equal(wave.duration, 4);
+    assert.equal(wave.peaks[0], 0.5);
+    assert.equal(wave.peaks.at(-1), 0.75);
+    const copy = new DataView((await temporaryPcm(bytes, wave, () => true)).buffer);
     assert.equal(copy.byteLength, 44 + 4 * 48000 * 2);
     assert.equal(copy.getInt16(44, true), 16384);
     assert.equal(copy.getInt16(copy.byteLength - 2, true), 24576);
@@ -188,7 +185,6 @@ test("a short MP3 decode can recover the final peak from the audio frames alone"
 });
 
 test("an invalid MP3 retry keeps the original analysis and cannot leak padding into PCM", async (test) => {
-    const { waveform } = await import("../web/media.mjs");
     player(test);
     const original = decoded(12000, 3.95);
     const bytes = paddedMp3();
@@ -224,7 +220,6 @@ test("a switched song retires its short MP3 analysis before a second decoder can
 });
 
 test("the full MP3 frame count controls the retry budget even for a short decode", async (test) => {
-    const { waveform } = await import("../web/media.mjs");
     player(test);
     // 32 kbit/s MPEG-1 frames at 48 kHz occupy at least 96 bytes.
     const bytes = new Uint8Array(384 + 96 * 30000);
@@ -235,4 +230,151 @@ test("the full MP3 frame count controls the retry budget even for a short decode
     const read = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async () => original);
     assert.equal((await waveform(bytes)).duration, 3.95);
     assert.equal(read.mock.callCount(), 1);
+});
+
+async function shortStream(test) {
+    const { mixer, ready } = player(test);
+    const scheduler = globalThis.scheduler;
+    globalThis.scheduler = { yield: async () => {} };
+    test.after(() => {
+        if (scheduler) globalThis.scheduler = scheduler;
+        else delete globalThis.scheduler;
+        delete music.error;
+        delete music.currentSrc;
+        delete music.networkState;
+        music.readyState = 3;
+        music.seeking = false;
+    });
+    const info = { media: { music: "vbr.mp3" } };
+    const bytes = paddedMp3(), lengths = [], reads = [];
+    const create = test.mock.method(URL, "createObjectURL");
+    const revoke = test.mock.method(URL, "revokeObjectURL");
+    test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async (buffer) => {
+        reads.push(buffer.byteLength);
+        if (reads.length === 1) return decoded(12000, 3.95);
+        if (reads.length === 2) return decoded(12000, 4.032, 276);
+        return ready.promise;
+    });
+    const load = (keep = false) => mixer.load(info, keep ? {} : { music: bytes },
+        (seconds) => lengths.push(seconds), () => {}, keep ? ["music"] : []);
+    await load();
+    const original = music.src;
+    music.duration = 4;
+    music.onloadedmetadata();
+    const finish = async (duration = 4.032) => {
+        ready.resolve(decoded(48000, duration, 1105));
+        await new Promise(setImmediate);
+    };
+    return { mixer, load, original, finish, lengths, create, revoke, reads };
+}
+
+test("verified MP3 audio replaces a short decoder only while paused and restores the latest seek", async (test) => {
+    const { mixer, original, finish, create, revoke, lengths, reads } = await shortStream(test);
+    mixer.sync({ ...frame, position: 1.5 }, true);
+    await finish();
+    assert.equal(music.src, original);
+    assert.equal(music.paused, false);
+    assert.equal(music.currentTime, 1.5);
+    assert.equal(revoke.mock.callCount(), 0);
+    mixer.pause();
+    mixer.sync({ ...frame, position: 2.125, playing: false }, true);
+    assert.notEqual(music.src, original);
+    assert.equal(create.mock.calls[1].arguments[0].type, "audio/wav");
+    assert.equal(revoke.mock.callCount(), 0);
+    music.currentTime = 0;
+    music.onloadedmetadata();
+    assert.equal(music.paused, true);
+    assert.equal(music.currentTime, 2.125);
+    assert.equal(revoke.mock.calls[0].arguments[0], original);
+    assert.deepEqual(lengths, [4]);
+    assert.equal(reads.length, 3);
+    assert.match(elements.notice.textContent, /temporary/i);
+    mixer.sync({ ...frame, position: 3.25 }, true);
+    assert.equal(mixer.audible(), 3.25);
+});
+
+test("a failed MP3 improvement keeps the native file and reports the possible missing tail once", async (test) => {
+    const { mixer, original, finish, create, revoke } = await shortStream(test);
+    await finish();
+    const copy = music.src;
+    assert.notEqual(copy, original);
+    music.error = { code: 4 };
+    music.onerror();
+    assert.equal(music.src, original);
+    assert.equal(revoke.mock.calls[0].arguments[0], copy);
+    assert.match(elements.notice.textContent, /end/i);
+    assert.doesNotMatch(elements.notice.textContent, /unavailable/i);
+    delete music.error;
+    music.onloadedmetadata();
+    mixer.sync({ ...frame, position: 1.25 }, true);
+    assert.equal(mixer.audible(), 1.25);
+    assert.equal(create.mock.callCount(), 2);
+    assert.deepEqual(mixer.reusable, { music: "vbr.mp3" });
+});
+
+test("a new package discards both a pending MP3 correction and an unconfirmed fallback", async (test) => {
+    const { mixer, load, original, finish, revoke, reads } = await shortStream(test);
+    await load(true);
+    await finish();
+    const copy = music.src;
+    assert.notEqual(copy, original);
+    assert.equal(reads.length, 3);
+    mixer.clear();
+    const urls = revoke.mock.calls.map((call) => call.arguments[0]);
+    assert.deepEqual(urls.sort(), [copy, original].sort());
+});
+
+test("a second decode with inconsistent MP3 samples never displaces the native source", async (test) => {
+    const { original, finish, create } = await shortStream(test);
+    await finish(4.012);
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(music.src, original);
+    assert.match(elements.notice.textContent, /end/i);
+});
+
+test("a verified MP3 copy waits for an in-flight seek and is discarded if the user changes songs", async (test) => {
+    const { mixer, original, finish, create, revoke } = await shortStream(test);
+    music.seeking = true;
+    mixer.sync({ ...frame, position: 1.25, playing: false }, true);
+    await finish();
+    assert.equal(music.src, original);
+    assert.equal(create.mock.callCount(), 2);
+    assert.equal(revoke.mock.callCount(), 0);
+    const copy = create.mock.calls[1].result;
+    mixer.clear();
+    assert.deepEqual(revoke.mock.calls.map((call) => call.arguments[0]).sort(), [copy, original].sort());
+    music.seeking = false;
+    music.onseeked();
+    assert.equal(music.hasAttribute("src"), false);
+});
+
+test("a stalled temporary MP3 copy reopens the original once after the pending seek settles", async (test) => {
+    const { mixer, original, finish, reads } = await shortStream(test);
+    music.seeking = true;
+    mixer.sync({ ...frame, position: 1.25, playing: false }, true);
+    await finish();
+    music.seeking = false;
+    music.onseeked();
+    assert.notEqual(music.src, original);
+    Object.assign(music, { readyState: 0, networkState: 2, currentSrc: music.src });
+    music.onstalled();
+    music.onstalled();
+    assert.equal(music.src, original);
+    Object.assign(music, { readyState: 3, currentSrc: music.src, duration: 4 });
+    music.onloadedmetadata();
+    assert.equal(music.currentTime, 1.25);
+    assert.equal(reads.length, 3);
+    assert.match(elements.notice.textContent, /end/i);
+});
+
+test("switching packages cancels optional full-rate MP3 conversion", async (test) => {
+    const { mixer, finish, reads, create } = await shortStream(test);
+    await new Promise(setImmediate);
+    assert.equal(reads.length, 3);
+    await mixer.load({ media: { music: "later.wav" } }, { music: new Uint8Array(4) }, () => {}, () => {});
+    const later = music.src;
+    await finish();
+    assert.equal(music.src, later);
+    assert.equal(create.mock.callCount(), 2);
+    assert.notEqual(elements.notice.hidden, false);
 });
