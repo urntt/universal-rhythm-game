@@ -67,6 +67,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 [320.0, 280.0],
                 [390.0, 844.0],
                 [720.0, 480.0],
+                [720.0, 513.0],
                 [935.0, 558.0],
                 [936.0, 557.0],
                 [936.0, 558.0],
@@ -89,8 +90,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                     .context("fullscreen")?;
                 assert!(fps.bounds.right() <= full.area.x);
                 if size == [320.0, 280.0] {
-                    // The default line in the falling view is 1/6 of the way up this stage.
-                    assert!(fps.bounds.cy() - fps.size / 2.0 > 194.0 - 148.0 / 6.0);
+                    assert!(crate::font::bundled_width(fps) <= fps.bounds.w);
                 }
                 assert_eq!(words.iter().any(|w| w.value == mapping), field == Field::Lines);
                 assert_eq!(words.iter().any(|w| w.value == geometry), size[0] >= 1280.0);
@@ -259,6 +259,148 @@ fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
                     Action::Fullscreen,
                 ] {
                     assert!(ui.hits.iter().any(|h| h.action == action));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn preview_stage(ui: &Ui) -> Result<crate::scene::Rect> {
+    use crate::scene::Layer;
+    ui.scene
+        .layers
+        .iter()
+        .find_map(|layer| match layer {
+            Layer::Stage(area, _) => Some(*area),
+            _ => None,
+        })
+        .context("stage")
+}
+
+#[test]
+fn the_frame_summary_preserves_the_ring_diameter_in_a_short_window() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    for size in [[720.0, 480.0], [720.0, 513.0], [874.0, 460.0]] {
+        model.settings.monitor = false;
+        ui.render(&mut model, size)?;
+        let game = preview_stage(&ui)?;
+        let diameter = game.w.min(game.h);
+        model.settings.monitor = true;
+        ui.render(&mut model, size)?;
+        let game = preview_stage(&ui)?;
+        assert!(game.w.min(game.h) >= diameter, "{size:?} {diameter} {game:?}");
+        let stats = ui
+            .scene
+            .words
+            .iter()
+            .find(|w| w.value.contains("Paused"))
+            .context("monitor")?;
+        assert!(stats.bounds.right() < game.x);
+    }
+    Ok(())
+}
+
+#[test]
+fn small_previews_keep_the_stage_clear_and_all_layout_buttons_reachable() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    for field in [Field::Ring, Field::Lines] {
+        model.apply(Action::Switch(field), false, None)?;
+        for language in [Language::English, Language::Chinese] {
+            model.settings.language = language;
+            for size in [
+                [320.0, 280.0],
+                [320.0, 340.0],
+                [320.0, 370.0],
+                [320.0, 371.0],
+                [320.0, 480.0],
+                [320.0, 589.0],
+                [320.0, 700.0],
+                [390.0, 844.0],
+                [420.0, 420.0],
+                [440.0, 312.0],
+                [440.0, 580.0],
+                [480.0, 308.0],
+                [512.0, 400.0],
+                [560.0, 450.0],
+                [571.0, 280.0],
+                [572.0, 280.0],
+                [640.0, 320.0],
+                [719.0, 514.0],
+                [720.0, 280.0],
+                [720.0, 480.0],
+                [1280.0, 320.0],
+            ] {
+                ui.render(&mut model, size)?;
+                let game = preview_stage(&ui)?;
+                assert!(game.w >= 120.0 && game.h >= 120.0, "{size:?} {game:?}");
+                for word in &ui.scene.words {
+                    let overlap = game.intersection(word.bounds);
+                    assert_eq!(overlap.w * overlap.h, 0.0, "{size:?} overlaps {}", word.value);
+                }
+                for action in [
+                    Action::Difficulty,
+                    Action::Switch(Field::Ring),
+                    Action::Switch(Field::Lines),
+                    Action::Fullscreen,
+                ] {
+                    let area = ui
+                        .hits
+                        .iter()
+                        .find(|h| h.action == action)
+                        .context("preview control")?
+                        .area;
+                    let overlap = game.intersection(area.inset(-2.0, -2.0));
+                    assert_eq!(overlap.w * overlap.h, 0.0, "{size:?} meets {action:?}");
+                    assert_eq!(ui.hit([area.cx(), area.cy()]).map(|h| h.action), Some(action));
+                    ui.focus = None;
+                    assert!((0..ui.hits.len()).any(|_| {
+                        ui.tab(false);
+                        ui.focus == Some(action)
+                    }));
+                }
+                let expected = if field == Field::Ring { "38.5466%" } else { "0385876" };
+                assert!(
+                    ui.scene.words.iter().any(|w| w.value == expected),
+                    "{size:?} {expected}"
+                );
+                assert!(ui.scene.words.iter().any(|w| w.value == "AUTO"));
+                assert!(ui.scene.words.iter().any(|w| w.value == "COMBO"));
+                if size == [320.0, 589.0] {
+                    let grade = if field == Field::Ring {
+                        "CRITICAL PERFECT"
+                    } else {
+                        "PERFECT"
+                    };
+                    let word = ui.scene.words.iter().find(|w| w.value == grade).context("grade")?;
+                    assert!(crate::font::bundled_width(word) <= word.bounds.w);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn compact_score_and_status_fit_at_full_combo() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    model.apply(Action::End, false, None)?;
+    for field in [Field::Ring, Field::Lines] {
+        model.apply(Action::Switch(field), false, None)?;
+        for lang in [Language::English, Language::Chinese] {
+            model.settings.language = lang;
+            let labels = match field {
+                Field::Ring => [model.t("达成率", "ACHIEVEMENT"), "101.0000%", "102.0 BPM"],
+                Field::Lines => [model.t("分数", "SCORE"), "1000000", model.t("近似映射", "Approximate")],
+            };
+            for size in [[320.0, 280.0], [320.0, 480.0]] {
+                ui.render(&mut model, size)?;
+                for text in labels.into_iter().chain(["AUTO", "COMBO"]) {
+                    let word = ui.scene.words.iter().find(|w| w.value == text).context(text)?;
+                    assert!(crate::font::bundled_width(word) <= word.bounds.w, "{size:?} {text}");
                 }
             }
         }
