@@ -1,8 +1,10 @@
 //! Desktop state transitions. Window events and clickable controls use the same operations.
 
+mod loading;
 mod memory;
 mod monitor;
 
+use loading::MusicLoading;
 pub use memory::FrameMemory;
 pub use monitor::{FrameAudio, StageTime};
 
@@ -60,6 +62,8 @@ pub enum Setting {
     Hits,
     Guide,
     OutputDevice,
+    MusicLoading,
+    MusicCache,
     CalibrationTarget,
     Offset,
     ChartOffset,
@@ -136,6 +140,8 @@ pub struct Settings {
     pub outputs: OutputOffsets,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preferred_output: Option<OutputKey>,
+    #[serde(skip_serializing_if = "MusicLoading::is_default")]
+    pub music_loading: MusicLoading,
     pub auto: bool,
     pub hud: bool,
     pub video: bool,
@@ -167,6 +173,7 @@ impl Default for Settings {
             offset_ms: 0,
             outputs: OutputOffsets::default(),
             preferred_output: None,
+            music_loading: MusicLoading::default(),
             auto: true,
             hud: true,
             video: true,
@@ -206,6 +213,7 @@ impl Settings {
             && matches!(controls.pitch, Pitch::Keep | Pitch::FollowSpeed)
             && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset_ms)
             && self.outputs.valid()
+            && self.music_loading.valid()
             && (0.0..=100.0).contains(&self.brightness)
             && self.unit < UNITS.len()
             && CHOICES.rates.contains(&self.rate)
@@ -266,6 +274,7 @@ impl Model {
         if options.safe_mode {
             profile.protect_settings();
             settings.preferred_output = None;
+            settings.music_loading = MusicLoading::default();
             settings.renderer = Backend::Auto;
             settings.vsync = VerticalSync(VSync::On);
             settings.compatibility = false;
@@ -492,7 +501,7 @@ impl Model {
         let package = self.library.identify(&input)?;
         let id = id.or_else(|| self.library.preferred(&package));
         let id = id.or((input.sample == Some(Sample::Adx)).then_some("remaster"));
-        let song = Song::open(input, id, self.scan_sync)?;
+        let song = Song::open(input, id, self.scan_sync, self.settings.music_loading.options())?;
         self.install_song(song, package, at)
     }
 
@@ -502,7 +511,7 @@ impl Model {
             Some(entry) => entry.package.clone(),
             None => self.library.identify(&current.input)?,
         };
-        let song = current.for_difficulty(id, self.scan_sync)?;
+        let song = current.for_difficulty(id, self.scan_sync, self.settings.music_loading.options())?;
         self.install_song(song, package, None)
     }
 
@@ -1210,6 +1219,10 @@ impl Model {
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
             Setting::OutputDevice => return self.perform(Action::Page(Page::Outputs), reverse, None),
+            Setting::MusicLoading | Setting::MusicCache => {
+                self.adjust_loading(key, reverse);
+                return Ok(());
+            }
             Setting::CalibrationTarget => s.outputs.advance(reverse),
             Setting::Offset | Setting::ChartOffset => {
                 let limit = CHOICES.offset_limit_ms;

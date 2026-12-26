@@ -90,6 +90,12 @@ impl Recording {
         Some(frames as f64 / f64::from(self.rate.get()))
     }
 
+    /// Stereo bytes needed for a full recording, using the header until a scan completes.
+    pub fn decoded_bytes(&self) -> Option<usize> {
+        let frames = self.ready().map(|samples| samples.len()).or(self.length)?;
+        frames.checked_mul(size_of::<Stereo>())
+    }
+
     /// Change policy without rereading the header. Reuse a ready allocation only if it still fits.
     pub fn with_loading(&self, loading: Loading) -> Self {
         let new = Self {

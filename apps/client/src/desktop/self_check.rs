@@ -34,7 +34,7 @@ fn check() -> Result<Value> {
     let mut packages = Vec::new();
     for (sample, entry) in entries {
         let input = Input::demo(sample);
-        let song = Song::open(input, Some(&entry.selected), true)
+        let song = Song::open(input, Some(&entry.selected), true, Default::default())
             .with_context(|| format!("cannot open built-in {}", entry.card.format))?;
         song.issues.check()?;
         let image = song.cover.as_deref().context("missing cover")?;

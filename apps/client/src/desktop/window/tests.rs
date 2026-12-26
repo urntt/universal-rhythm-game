@@ -807,6 +807,106 @@ fn keyboard_switches_calibration_targets_and_reveals_device_reset_on_small_windo
 }
 
 #[test]
+fn after_changing_playback_memory_the_notice_leaves_both_values_visible_without_keyboard_focus() -> Result<()> {
+    let mut app = settings()?;
+    for size in [SMALL, [430.0, 600.0], [1100.0, 790.0]] {
+        app.ui.focus = Some(Action::Adjust(Setting::MusicCache));
+        app.ui.render(&mut app.model, size)?;
+        app.ui.focus = None;
+        app.model.tell("Paused. Press Play to resume.");
+        app.ui.render(&mut app.model, size)?;
+        let card = control(&app, Action::DismissNotice)?.area;
+        for key in [Setting::MusicLoading, Setting::MusicCache] {
+            let value = control(&app, Action::Adjust(key))?.area;
+            let overlap = card.intersection(value);
+            assert!(overlap.w == 0.0 || overlap.h == 0.0, "{size:?}: {key:?} {overlap:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn settings_notices_leave_the_three_shortcuts_visible_at_intermediate_widths() -> Result<()> {
+    let mut app = settings()?;
+    for width in [320.0, 404.0, 418.0, 532.0, 610.0, 620.0, 760.0, 1100.0] {
+        for message in [
+            "Safe mode · Changes are temporary",
+            "Paused. Press Play to resume.",
+            "音乐加载方式已更新，按播放继续",
+        ] {
+            app.model.tell(message);
+            app.ui.render(&mut app.model, [width, 320.0])?;
+            let card = control(&app, Action::DismissNotice)?.area;
+            for page in [Page::Diagnostics, Page::Calibration, Page::Backups] {
+                let target = control(&app, Action::Page(page))?.area;
+                let overlap = target.intersection(card);
+                assert!(
+                    overlap.w == 0.0 || overlap.h == 0.0,
+                    "{width} {message} {page:?} {overlap:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn loading_controls_show_the_current_fallback_and_work_by_keyboard_and_touch() -> Result<()> {
+    use urg_audio::loading::Strategy;
+    use urg_client::audio::LoadStatus;
+
+    let model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--language",
+        "en",
+        "--demo",
+        "adx",
+        "--settings",
+    ])?)?;
+    let mut app = App::new(model, [320, 280]);
+    let strategy = Action::Adjust(Setting::MusicLoading);
+    let budget = Action::Adjust(Setting::MusicCache);
+    app.ui.focus = Some(strategy);
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, strategy)?;
+    assert!(app.ui.scene.words.iter().any(|w| w.value == "Streaming"));
+    app.key(KeyCode::ArrowLeft, false);
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(budget));
+    app.key(KeyCode::ArrowLeft, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    let state = |app: &App| {
+        app.model
+            .song
+            .as_ref()
+            .and_then(|song| song.audio.as_ref())
+            .map(|m| m.status())
+    };
+    assert_eq!(state(&app), Some(LoadStatus::TooLarge));
+    assert_eq!(app.model.settings.music_loading.strategy, Some(Strategy::Decode));
+    let words = &app.ui.scene.words;
+    for label in ["Preload", "Over limit → stream", "32 MiB"] {
+        assert!(words.iter().any(|w| w.value == label), "missing {label}");
+    }
+    assert!(words.iter().any(|w| w.value.starts_with("Full ≈59.")));
+    let point = center(&app, Setting::MusicCache)?;
+    app.touch(1, Started, point);
+    app.touch(1, Cancelled, point);
+    assert_eq!(app.model.settings.music_loading.cache_mib, 32);
+    app.touch(2, Started, point);
+    app.touch(2, Ended, point);
+    assert_eq!(app.model.settings.music_loading.cache_mib, 64);
+    assert!(matches!(state(&app), Some(LoadStatus::Preparing | LoadStatus::Ready)));
+    app.ui.focus = Some(strategy);
+    app.key(KeyCode::ArrowLeft, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(state(&app), Some(LoadStatus::Cached));
+    assert_eq!(app.model.settings.music_loading.strategy, Some(Strategy::Chunks));
+    Ok(())
+}
+
+#[test]
 fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Result<()> {
     let action = Action::Adjust(Setting::ChartOffset);
     let mut blank = settings()?;

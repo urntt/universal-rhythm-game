@@ -15,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 use image::{ImageReader, RgbaImage};
 use urg_audio::analysis::Waveform;
 use urg_client::Player;
-use urg_client::audio::{Loading, Recording, Track};
+use urg_client::audio::{LoadStatus, Loading, Recording, Track};
 use urg_client::choices::CHOICES;
 use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
@@ -220,18 +220,24 @@ pub struct Song {
 }
 
 impl Song {
-    pub fn open(input: Input, id: Option<&str>, sync: bool) -> Result<Self> {
+    pub fn open(input: Input, id: Option<&str>, sync: bool, loading: Loading) -> Result<Self> {
         let chart = input.read(false)?;
         let player = Player::open(chart, id)?;
-        Self::prepare(input, player, sync, None)
+        Self::prepare(input, player, sync, None, loading)
     }
 
-    pub fn for_difficulty(&self, id: &str, sync: bool) -> Result<Self> {
+    pub fn for_difficulty(&self, id: &str, sync: bool, loading: Loading) -> Result<Self> {
         let player = self.player.for_difficulty(id)?;
-        Self::prepare(self.input.clone(), player, sync, Some(self))
+        Self::prepare(self.input.clone(), player, sync, Some(self), loading)
     }
 
-    fn prepare(input: Input, mut player: Player, sync: bool, previous: Option<&Self>) -> Result<Self> {
+    fn prepare(
+        input: Input,
+        mut player: Player,
+        sync: bool,
+        previous: Option<&Self>,
+        loading: Loading,
+    ) -> Result<Self> {
         let paths = player.source().media_paths(Some(player.id()))?;
         let mut issues = MediaIssues::default();
         // Snapshots and the installation check need a complete picture before their only frame.
@@ -273,7 +279,7 @@ impl Song {
                 .filter(|music| music.uses(&bytes));
             let recording = match shared {
                 Some(music) => Ok(music.clone()),
-                None => Recording::open(bytes, Loading::default()).map(Arc::new),
+                None => Recording::open(bytes, loading).map(Arc::new),
             };
             match recording {
                 Ok(music) => {
@@ -309,6 +315,26 @@ impl Song {
         })
     }
 
+    // Return whether the current playback instance owns an obsolete buffer.
+    pub fn set_loading(&mut self, loading: Loading) -> bool {
+        let Some(music) = &self.audio else { return false };
+        let before = music.status();
+        let updated = Arc::new(music.with_loading(loading));
+        let after = updated.status();
+        self.audio = Some(updated);
+
+        // A waveform-only worker can finish unchanged. Retire an obsolete
+        // full preload, but keep the previous waveform visible when possible.
+        if before == LoadStatus::Preparing || after == LoadStatus::Preparing {
+            self.scan = None;
+            if self.waveform.is_none() || after == LoadStatus::Preparing {
+                self.start_scan(None);
+            }
+        }
+        let uses_buffer = |state| matches!(state, LoadStatus::Preparing | LoadStatus::Cached | LoadStatus::Ready);
+        (uses_buffer(before) || uses_buffer(after)) && !(before == LoadStatus::Ready && after == LoadStatus::Ready)
+    }
+
     // Transfer the worker only after all fallible selection and transport changes.
     // A rejected difficulty must leave the live song's scan and waveform intact.
     pub fn start_scan(&mut self, previous: Option<&mut Self>) {
@@ -325,7 +351,9 @@ impl Song {
             Ok(task) => self.scan = Some(task),
             Err(error) => {
                 music.unavailable();
-                self.issues.waveform = Some(error);
+                if self.waveform.is_none() {
+                    self.issues.waveform = Some(error);
+                }
             }
         }
     }
@@ -335,14 +363,24 @@ impl Song {
         let changed = self.movie.as_ref().is_some_and(Movie::poll) && !playing;
         let Some(scan) = &self.scan else { return changed };
         match scan.rx.try_recv() {
-            Ok(Ok(wave)) => self.waveform = wave,
-            Ok(Err(e)) => self.issues.waveform = Some(e),
+            Ok(Ok(Some(wave))) => {
+                self.waveform = Some(wave);
+                self.issues.waveform = None;
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                if self.waveform.is_none() {
+                    self.issues.waveform = Some(e);
+                }
+            }
             Err(mpsc::TryRecvError::Empty) => return changed,
             Err(mpsc::TryRecvError::Disconnected) => {
                 if let Some(music) = &self.audio {
                     music.unavailable();
                 }
-                self.issues.waveform = Some(anyhow::anyhow!("waveform scan stopped"))
+                if self.waveform.is_none() {
+                    self.issues.waveform = Some(anyhow::anyhow!("waveform scan stopped"));
+                }
             }
         }
         self.scan = None;

@@ -121,12 +121,12 @@ mod tests {
         assert!(!decoder.poll(None, true)?);
         assert!(!decoder.busy());
 
-        let mut song = Song::open(Input::demo(Sample::Pez), None, false)?;
+        let mut song = Song::open(Input::demo(Sample::Pez), None, false, Default::default())?;
         assert!(decoder.poll(Some(&mut song), false)?);
         assert!(!decoder.busy());
         assert!(Arc::ptr_eq(&image, song.cover.as_ref().context("PEZ image")?));
 
-        let mut song = Song::open(Input::demo(Sample::Adx), None, false)?;
+        let mut song = Song::open(Input::demo(Sample::Adx), None, false, Default::default())?;
         assert!(!decoder.poll(Some(&mut song), false)?);
         assert!(song.cover.is_none());
         let job = decoder.job.take().context("separate ADX worker")?;

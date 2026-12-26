@@ -141,13 +141,14 @@ impl Ui {
         let playing = model.page == Page::Player && model.song.is_some();
         let [header, body, footer] = panels(size, playing)?;
         self.navigation(model, header);
+        let mut settings_title = None;
         match model.page {
             Page::Library => self.library(model, body),
             Page::Player => {
                 self.player(model, body);
                 self.controls(model, footer);
             }
-            Page::Settings => self.settings(model, body),
+            Page::Settings => settings_title = Some(self.settings(model, body)),
             Page::Outputs => self.outputs(model, body),
             Page::Device(key) => self.device_tuning(model, body, key),
             Page::Backups => self.backups(model, body),
@@ -168,7 +169,13 @@ impl Ui {
             } else {
                 7.0
             };
-            let card = Rect::new((size[0] - width) * 0.5, body.bottom() - height - gap, width, height);
+            let mut card = Rect::new((size[0] - width) * 0.5, body.bottom() - height - gap, width, height);
+            // Pointer and touch changes have no keyboard focus to protect.
+            // Prefer the settings heading to covering the rows the user just adjusted.
+            if let Some(title) = settings_title {
+                card.x = card.x.min(title.right() - width).max(12.0);
+                card.y = (title.cy() - height * 0.5).max(body.y);
+            }
             let card = self.avoid_focus(card, body.y, size[1]);
             // Hit testing runs front to back. The temporary overlay absorbs a
             // tap without adding an extra stop to keyboard navigation.

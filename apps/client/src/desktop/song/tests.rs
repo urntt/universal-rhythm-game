@@ -14,7 +14,7 @@ fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result
     let scan = song.scan.as_ref().context("waveform")?.cancel.clone();
     song.pending_loop = Some(1.0);
     song.player.play(1.0);
-    assert!(song.for_difficulty("invalid", false).is_err());
+    assert!(song.for_difficulty("invalid", false, Loading::default()).is_err());
     assert!(song.player.is_playing(1.125));
     assert!(!scan.load(Ordering::Relaxed));
 
@@ -60,11 +60,11 @@ fn selecting_different_media_in_the_same_package_does_not_inherit_a_decoded_trac
         chart.set_file(&format!("alternate/{path}"), b"bad media".to_vec())?;
     }
     let player = Player::open(chart, Some("remaster"))?;
-    let mut first = Song::prepare(input, player, false, None)?;
+    let mut first = Song::prepare(input, player, false, None, Loading::default())?;
     first.cover = Some(Arc::new(RgbaImage::new(2, 2)));
     first.pending_cover = None;
     first.waveform = Some(Waveform::new(&[0.5; 512], 2, 8192));
-    let mut other = first.for_difficulty("basic", false)?;
+    let mut other = first.for_difficulty("basic", false, Loading::default())?;
     other.start_scan(Some(&mut first));
     assert!(other.cover.is_none());
     assert_eq!(other.pending_cover.as_deref(), Some(b"bad media".as_slice()));
@@ -110,6 +110,58 @@ fn local_library_selection_reuses_only_the_active_package() -> Result<()> {
     assert_eq!(song.player.transport().position(0.0).position, 68.25);
     assert!(!Arc::ptr_eq(&audio, song.audio.as_ref().context("separate")?));
     assert_ne!(model.library.active().context("demo card")?.card.id, local);
+    Ok(())
+}
+
+#[test]
+fn changing_loading_preserves_a_loop_and_only_replaces_incompatible_preloads() -> Result<()> {
+    use crate::model::Setting;
+    use urg_audio::loading::Strategy;
+
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+    let song = model.song.as_mut().context("demo")?;
+    let pending = song.scan.as_ref().context("waveform")?.cancel.clone();
+    let now = model.clock();
+    let song = model.song.as_mut().context("demo")?;
+    song.player.set_loop(now, Some((67.0, 87.0)))?;
+    song.player.play(now);
+    let loading = Action::Adjust(Setting::MusicLoading);
+    let cache = Action::Adjust(Setting::MusicCache);
+    model.apply(loading, false, None)?;
+    model.apply(cache, false, None)?;
+    assert!(model.is_playing());
+    assert!(!pending.load(Ordering::Relaxed));
+    model.apply(loading, false, None)?;
+    assert!(!model.is_playing());
+    let song = model.song.as_mut().context("demo")?;
+    let head = song.player.transport().position(0.0);
+    assert!((68.25..87.0).contains(&head.position));
+    let range = song.player.transport().loop_range().context("active loop")?;
+    assert_eq!((range.start(), range.end()), (67.0, 87.0));
+    assert_eq!(song.track()?.context("chunks")?.strategy(), Strategy::Chunks);
+    assert!(!pending.load(Ordering::Relaxed));
+
+    // The waveform has finished by the time the user asks for a full preload.
+    song.scan = None;
+    song.waveform = Some(Waveform::new(&[0.5; 512], 2, 8192));
+    model.apply(cache, true, None)?;
+    model.apply(loading, false, None)?;
+    let song = model.song.as_ref().context("demo")?;
+    let scan = song.scan.as_ref().context("preload")?.cancel.clone();
+    assert!(song.waveform.is_some());
+    model.apply(cache, true, None)?;
+    let song = model.song.as_ref().context("demo")?;
+    assert!(scan.load(Ordering::Relaxed));
+    assert!(song.scan.is_none());
+    assert_eq!(song.waveform.as_ref().context("original peaks")?.duration(), 0.03125);
+    assert_eq!(song.track()?.context("stream")?.strategy(), Strategy::Stream);
+    assert_eq!(song.audio.as_ref().context("music")?.status(), LoadStatus::TooLarge);
+    assert_eq!(song.player.transport().position(0.0).position, head.position);
+    model.apply(Action::Difficulty, false, None)?;
+    let changed = model.song.as_ref().context("difficulty")?;
+    assert_eq!(changed.audio.as_ref().context("music")?.status(), LoadStatus::TooLarge);
+    assert!(changed.waveform.is_some() && changed.scan.is_none());
+    assert_eq!(model.settings.music_loading.strategy, Some(Strategy::Decode));
     Ok(())
 }
 

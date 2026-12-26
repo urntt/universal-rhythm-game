@@ -13,7 +13,7 @@ use crate::model::StageTime;
 use crate::outputs::latency_text;
 use crate::song::Song;
 
-fn storage(bytes: u64) -> String {
+pub(super) fn storage(bytes: u64) -> String {
     const KIB: u64 = 1024;
     const MIB: u64 = KIB * 1024;
     const GIB: u64 = MIB * 1024;

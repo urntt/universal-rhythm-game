@@ -7,23 +7,33 @@ use crate::Language as LanguageCode;
 use urg_client::choices::{CHOICES, OutputGroup};
 
 impl Ui {
-    pub(super) fn settings(&mut self, model: &mut Model, area: Rect) {
+    pub(super) fn settings(&mut self, model: &mut Model, area: Rect) -> Rect {
         use Setting::*;
         let c = self.colors;
         let wide = area.w >= 900.0;
         let width = (area.w - if wide { 84.0 } else { 32.0 }).min(if wide { 1120.0 } else { 680.0 });
         let left = area.cx() - width * 0.5;
         let y = area.y + if area.h < 400.0 { 4.0 } else { 22.0 };
-        let narrow = width < 372.0;
+        // Keep the shortcut buttons on a separate line when a short notice
+        // (e.g. the safe mode reminder) would otherwise cover them.
+        let narrow = width < 580.0;
         let tools_y = if narrow { y + 43.0 } else { y + 2.0 };
+        let heading = Rect::new(left, y, if narrow { width } else { width - 270.0 }, 42.0);
         self.scene.label(
-            Rect::new(left, y, if narrow { width } else { width - 270.0 }, 42.0),
+            Rect {
+                w: heading.w.min(115.0),
+                ..heading
+            },
             if model.profile.safe_mode() {
                 model.t("安全模式", "Safe mode")
             } else {
                 model.t("设置", "Settings")
             },
-            if width < 320.0 { 19.0 } else { 24.0 },
+            if width < 320.0 || model.profile.safe_mode() {
+                19.0
+            } else {
+                24.0
+            },
             c.text,
             800,
             Align::Left,
@@ -49,7 +59,7 @@ impl Ui {
         self.scene
             .label(backup, model.t("备份", "Backups"), 14.0, c.text, 650, Align::Center);
         self.bind(backup, Action::Page(Page::Backups));
-        if width >= 500.0 || narrow {
+        {
             let status = model.profile.status(model.settings.language);
             self.scene.label(
                 Rect::new(left + 115.0, y + 2.0, 110.0, 42.0),
@@ -94,6 +104,8 @@ impl Ui {
             (CalibrationTarget, model.t("校正方案", "Calibration")),
             (Offset, model.t("画面偏移", "Visual offset")),
             (ChartOffset, model.t("本谱画面", "This chart")),
+            (MusicLoading, model.t("音乐加载", "Music loading")),
+            (MusicCache, model.t("缓存上限", "Cache limit")),
             (FrameRate, model.t("帧率上限", "Frame limit")),
             (Vsync, model.t("垂直同步", "VSync")),
             (
@@ -146,6 +158,7 @@ impl Ui {
                 Paint::hex(c.muted).fade(0.6),
             );
         }
+        heading
     }
 
     fn setting(&mut self, model: &Model, key: Setting, name: &str, r: Rect) {
@@ -194,6 +207,8 @@ impl Ui {
             Hits => number(s.controls.hits),
             Guide => number(s.controls.guide),
             OutputDevice => (model.output_label().to_owned(), None),
+            MusicLoading => (model.loading_label().to_owned(), None),
+            MusicCache => (format!("{} MiB", s.music_loading.cache_mib), None),
             CalibrationTarget => (model.output_group_name().to_owned(), None),
             Offset | ChartOffset => {
                 let ms = if key == Offset { s.output_offset_ms() } else { chart_ms };
@@ -226,7 +241,15 @@ impl Ui {
         self.scene.panel(r, 10.0, Paint::hex(c.surface));
         let title = Rect::new(r.x + 14.0, r.y, 115.0, r.h);
         let output = key == Offset && s.outputs.group != OutputGroup::Global;
-        let detail = if key == ChartOffset {
+        let detail = if key == MusicLoading {
+            model.loading_status()
+        } else if key == MusicCache {
+            model
+                .song
+                .as_ref()
+                .and_then(|song| song.audio.as_ref()?.decoded_bytes())
+                .map(|bytes| format!("{} ≈{}", model.t("整曲", "Full"), super::player::storage(bytes as u64)))
+        } else if key == ChartOffset {
             Some(format!(
                 "{} {:+} ms",
                 model.t("合计", "Total"),
@@ -284,7 +307,7 @@ impl Ui {
                 self.symbol(reset, Icon::Clear, c.muted, action);
             }
         } else {
-            let value_box = if key == OutputDevice {
+            let value_box = if matches!(key, OutputDevice | MusicLoading | MusicCache) {
                 Rect::new(r.x + 124.0, r.y, r.w - 159.0, r.h)
             } else {
                 r.inset(35.0, 0.0)

@@ -653,6 +653,8 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
     let mut source = load(&temp.path().join("from"))?;
     source.apply(Action::Adjust(Setting::Theme), false, None)?;
     source.profile.set_tuning(key, a, Instant::now()).unwrap();
+    source.apply(Action::Adjust(Setting::MusicLoading), true, None)?;
+    source.apply(Action::Adjust(Setting::MusicCache), true, None)?;
     command(&mut source, Command::Library)?;
     command(&mut source, Command::Originals)?;
     run(&mut source, Task::Export, &[&file])?;
@@ -664,11 +666,16 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains(&String::from(key)) && !text.contains("device_audio"));
         assert!(!text.contains("sample_rate") && !text.contains("buffer_frames"));
+        assert!(!text.contains("music_loading") && !text.contains("cache_mib"));
         assert!(!text.contains("hitsound_ms") && !text.contains("private-source"));
     }
     let to = temp.path().join("to");
     let mut target = load(&to)?;
     target.profile.set_tuning(own, b, Instant::now()).unwrap();
+    target.apply(Action::Adjust(Setting::MusicLoading), false, None)?;
+    target.apply(Action::Adjust(Setting::MusicCache), false, None)?;
+    let local = target.settings.music_loading;
+    assert_ne!(local, source.settings.music_loading);
     target.profile.flush().unwrap();
     run(&mut target, Task::Inspect, &[&file])?;
     command(&mut target, Command::Settings)?;
@@ -677,6 +684,7 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         assert!(result.settings.light);
         assert_eq!(result.profile.tuning(Some(key)), Tuning::default());
         assert_eq!(result.profile.tuning(Some(own)), b);
+        assert_eq!(result.settings.music_loading, local);
     }
     Ok(())
 }

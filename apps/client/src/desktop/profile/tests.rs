@@ -501,6 +501,59 @@ fn low_latency_is_a_rate_independent_local_buffer_choice() -> Result<()> {
 }
 
 #[test]
+fn music_loading_is_local_validated_and_reversible_in_safe_mode() -> Result<()> {
+    use urg_audio::loading::Strategy;
+
+    let temp = tempdir()?;
+    let root = temp.path();
+    let opts = options(root, &[])?;
+    let path = root.join(SETTINGS);
+    let legacy = br#"{"version":1,"settings":{}}"#;
+    fs::write(&path, legacy)?;
+    let mut normal = Model::load(&opts)?;
+    let initial = normal.settings.music_loading;
+    assert_eq!(initial.strategy, None);
+    assert_eq!(initial.cache_mib, 64);
+    assert!(normal.profile.issue().is_none());
+    normal.apply(Action::Adjust(Setting::MusicLoading), true, None)?;
+    for expected in [128, 256, 8, 16, 32] {
+        adjusted(&mut normal, Setting::MusicCache)?;
+        assert_eq!(normal.settings.music_loading.cache_mib, expected);
+    }
+    normal.profile.flush().unwrap();
+    let saved = fs::read(&path)?;
+    let selected = normal.settings.music_loading;
+    assert_eq!(selected.strategy, Some(Strategy::Decode));
+    assert_eq!(Profile::load(&opts).settings().music_loading, selected);
+    let mut safe = Model::load(&options(root, &["--safe-mode"])?)?;
+    assert_eq!(safe.settings.music_loading, initial);
+    adjusted(&mut safe, Setting::MusicLoading)?;
+    assert_eq!(safe.settings.music_loading.strategy, Some(Strategy::Stream));
+    safe.profile.flush().unwrap();
+    assert_eq!(fs::read(&path)?, saved);
+
+    for bad in [
+        serde_json::json!({"strategy":"not-a-mode"}),
+        serde_json::json!({"cache_mib": 0}),
+        serde_json::json!({"cache_mib": 48}),
+        serde_json::json!({"cache_mib": u64::MAX}),
+        serde_json::json!({"cache_bytes": 8}),
+    ] {
+        let mut raw: serde_json::Value = serde_json::from_slice(&saved)?;
+        raw["settings"]["music_loading"] = bad;
+        let invalid = serde_json::to_vec(&raw)?;
+        fs::write(&path, &invalid)?;
+        let mut read = Model::load(&opts)?;
+        assert_eq!(read.profile.issue(), Some(Issue::Invalid));
+        assert_eq!(read.settings.music_loading, initial);
+        adjusted(&mut read, Setting::MusicCache)?;
+        read.profile.flush().unwrap();
+        assert_eq!(fs::read(&path)?, invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched() {
     use devices::{Buffer, MAX_RECORDS, Tuning};
     use urg_audio::devices::{BUFFER_FRAMES, MAX_VOICES};
@@ -518,6 +571,8 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
         buffer: Some(Buffer::Fixed(*BUFFER_FRAMES.end())),
     };
     profile.saved.settings.preferred_output = Some(key(0));
+    profile.saved.settings.music_loading.strategy = Some(urg_audio::loading::Strategy::Decode);
+    profile.saved.settings.music_loading.cache_mib = 256;
     for _ in &CHOICES.calibration_targets {
         profile.saved.settings.set_output_offset(-CHOICES.offset_limit_ms);
         profile.saved.settings.outputs.advance(false);

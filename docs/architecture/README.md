@@ -486,6 +486,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D537](../decisions/501-600.md#d537)，[Recording](../../apps/client/src/audio/track/recording.rs) 以同一压缩文件的引用识别可共享的音源。波形与可选整曲采样按同一绝对帧位置丢掉重叠、补齐短空档。逐包核对容量，超过限额就释放待保留的采样并继续生成波形。扫描结束才通过 `OnceLock` 交出采样，采用共享的 `Vec`，避免再复制整曲。在切换时保留变速器的绝对位置，已经开始的流在下次读取时也可切换。
 
+按 [D538](../decisions/501-600.md#d538)，[桌面加载设置](../../apps/client/src/desktop/model/loading.rs)把 `settings.music_loading` 转为 `Loading`，本机配置省略默认值。`strategy` 缺省时由音源选择，手动值为 `stream`、`chunks` 或 `decode`。`cache_mib` 只接受设置页提供的档位。换策略时保留旧波形，释放过时的播放实例。整曲采样已就绪且仍能容纳时共享原分配。
+
 `View::cues` 为两端提供相同的起音和结算时刻。`audio::Mixer` 以输出帧序号查询 `Transport`，在同一缓冲区内处理循环和结尾。它用 `Stretch` 分离变速和变调，再叠加正解音及自动演示的打击音。音乐、打击音和正解音独立调节。无音乐时仍可生成提示音。
 
 `Plan::set_output_profile` 校验 `urg_audio::devices::Profile`，使用其中的发声数和打击音延迟。音频线程按本段有效范围排程。无打击音校正时复用原起音表，有校正时拆开正解音和打击音。范围和倍率取当前音频时钟的快照，切换音层或视图不接受旧的播放位置。详见 [RFC 0004](../rfcs/0004-player.md)。
