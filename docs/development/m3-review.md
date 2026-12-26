@@ -892,6 +892,14 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - 桌面转换页核对同名冲突的中英文提示，单独重开包后原有文件不变。成功恢复原谱时不保留被替换文档的缺件声明。独立转换器的真实 Wasm 会话用平铺文件列表恢复子目录中的音乐，并保留曲绘警告。
 - Chromium、Firefox 和 WebKit 临时资料核对同名冲突、补齐部分文件和重新选择全部文件。补选音乐后，缺件列表只显示曲绘和视频，署名仍列出音乐。下载的 PEZ 通过 ZIP 校验，三个文件逐字节一致，`info.yml` 保留解锁视频路径，回读后未将其指定为背景视频。
 
+### 无信息文件的 PEZ
+
+按 [D559](../decisions/501-600.md#d559) 把 RPE `features` 放进只有 `Song/chart.json` 的 `.pez`。CLI 能读，原先桌面临时播放和网页读取均报缺少 `urc.json`，手选 PEZ 可读。原因为两端自动识别都没有使用输入文件名。
+
+- [桌面转换测试](../../apps/client/src/desktop/convert/tests.rs)核对播放器、转换页、恢复原谱及手选 URC。Linux 上以软件 OpenGL 渲染两张 1280 × 800 快照，播放器显示下落式谱面并提示音乐缺失，转换页显示自动识别 PEZ。按默认策略转换 ADX，回读判定数仍为 7，起止最大偏移均为 0 毫秒。
+- [字节和文件名探测](../../crates/wasm/src/tests.rs)覆盖 JSON、PEC、PBC、混合大小写扩展名、明确标识优先和散文件。[独立转换器](../../crates/wasm/tests/worker.mjs)核对默认恢复与按成品读取，保留无文件名和普通 ZIP 的原有结果。
+- [网页转换与 CLI 对照](../../apps/client/tests/parity.mjs)核对去掉信息文件标识的 PEZ，检查读入摘要和转出的 URC 每一项内容。[离线浏览器检查](../../apps/client/tests/browser_check.py)用单层目录包验证播放、自动识别、手选 URC 报错、改回自动及 URC 下载。Chromium、Firefox 和 WebKit 临时资料均通过这组检查。
+
 ### 嵌入原谱的成品回读
 
 2026-12-26 按 [D508](../decisions/501-600.md#d508) 分开核对恢复请求和实际读到的谱面。

@@ -14,6 +14,7 @@ use urg_playback::Unit;
 use urg_renderer::batch::STRIDE;
 use urg_urc::PlayfieldKind;
 use urg_urc::package::ArchiveFiles;
+use urg_urc::source::SourcePolicy;
 use urg_wasm::{Chart, Format};
 use wasm_bindgen::prelude::*;
 
@@ -332,6 +333,7 @@ pub struct WebDocument {
 #[wasm_bindgen]
 impl WebDocument {
     /// The player always reads as written. The converter can opt into restoring the embedded original.
+    /// Set `catalog` to false to use a file name for detection without hashing the input for the library.
     #[wasm_bindgen(constructor)]
     pub fn new(
         bytes: &[u8],
@@ -339,18 +341,19 @@ impl WebDocument {
         level: Option<String>,
         restore: bool,
         name: Option<String>,
+        catalog: Option<bool>,
     ) -> Result<WebDocument, JsError> {
         let format = format.as_deref().map(Format::parse).transpose().map_err(error)?;
-        let chart = if restore {
-            Chart::read_level(bytes, format, level.as_deref())
+        let policy = if restore {
+            SourcePolicy::Restore
         } else {
-            Chart::read_as_written(bytes, format, level.as_deref(), true)
-        }
-        .map_err(error)?;
+            SourcePolicy::AsWritten
+        };
+        let chart = Chart::read_file(bytes, name.as_deref(), format, level.as_deref(), policy, true).map_err(error)?;
         Ok(Self {
             chart,
             picked: PickedFiles::default(),
-            package: name.map(|name| Package {
+            package: name.filter(|_| catalog.unwrap_or(true)).map(|name| Package {
                 files: vec![File::describe(&name, bytes)],
                 selector: level,
             }),

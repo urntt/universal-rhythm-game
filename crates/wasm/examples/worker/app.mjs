@@ -338,7 +338,7 @@ async function read({ fresh = false, level, demo } = {}) {
         const format = $("format").value || undefined;
         const transfer = [bytes.buffer, ...files.map((item) => item.bytes.buffer)];
         const asWritten = $("asWritten").checked;
-        const result = await worker.run("open", { bytes, format, level, files, asWritten }, transfer);
+        const result = await worker.run("open", { bytes, format, level, files, asWritten, name: file.name }, transfer);
         if (generation !== id) return;
         opened = result;
         $("asWrittenRow").hidden = !asWritten && !result.readDiagnostics.some((d) => d.code === "urc.source.restored");

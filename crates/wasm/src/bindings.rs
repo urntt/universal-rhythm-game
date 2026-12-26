@@ -3,6 +3,7 @@
 
 use urg_core::Diagnostic;
 use urg_gameplay::replay::Recorder;
+use urg_urc::source::SourcePolicy;
 use wasm_bindgen::prelude::*;
 
 use crate::{ApiError, Format};
@@ -1727,9 +1728,10 @@ pub fn check_point_weights(count: usize, end_weight: u32) -> Vec<u32> {
 }
 
 /// Returns the name of the format the bytes are in, such as `simai` or `pez`, or `undefined`.
+/// An optional file name identifies a ZIP with no package markers as PEZ if the suffix is `.pez`.
 #[wasm_bindgen(js_name = detectFormat)]
-pub fn detect_format(bytes: &[u8]) -> Option<String> {
-    crate::detect(bytes).map(|format| format.name().to_owned())
+pub fn detect_format(bytes: &[u8], name: Option<String>) -> Option<String> {
+    crate::detect_named(bytes, name.as_deref()).map(|format| format.name().to_owned())
 }
 
 /// Returns the version of the library.
@@ -1746,25 +1748,42 @@ pub struct JsChart(crate::Chart);
 impl JsChart {
     /// Reads a chart from bytes. `format` is a format name such as `simai`; without it the format is detected.
     /// `level` picks a level folder in an AstroDX package, such as `Song`; without it the first level is read.
-    pub fn read(bytes: &[u8], format: Option<String>, level: Option<String>) -> Result<JsChart, JsError> {
-        crate::Chart::read_level(bytes, format_of(format)?, level.as_deref())
-            .map(JsChart)
-            .map_err(|error| js_error(&error))
+    /// The optional file `name` gives the same hint as in `detectFormat`.
+    pub fn read(
+        bytes: &[u8],
+        format: Option<String>,
+        level: Option<String>,
+        name: Option<String>,
+    ) -> Result<JsChart, JsError> {
+        crate::Chart::read_file(
+            bytes,
+            name.as_deref(),
+            format_of(format)?,
+            level.as_deref(),
+            SourcePolicy::Restore,
+            true,
+        )
+        .map(JsChart)
+        .map_err(|error| js_error(&error))
     }
 
     /// Reads the player-facing chart without restoring a saved URG source. The first three arguments match read().
     /// Pass false for include_media only for previews. This skips loading and checking media files.
+    /// The optional file `name` gives the same hint as in `detectFormat`.
     #[wasm_bindgen(js_name = readAsWritten)]
     pub fn read_as_written(
         bytes: &[u8],
         format: Option<String>,
         level: Option<String>,
         include_media: Option<bool>,
+        name: Option<String>,
     ) -> Result<JsChart, JsError> {
-        crate::Chart::read_as_written(
+        crate::Chart::read_file(
             bytes,
+            name.as_deref(),
             format_of(format)?,
             level.as_deref(),
+            SourcePolicy::AsWritten,
             include_media.unwrap_or(true),
         )
         .map(JsChart)

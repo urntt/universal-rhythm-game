@@ -141,6 +141,20 @@ export function checkWorker(urg, simai, rpe) {
     assert.deepEqual(run({ op: "music" }).bytes, file.bytes);
     run({ op: "open", bytes: encode(JSON.stringify(doc)) });
     const emptyPez = run({ op: "convert", to: "pez" }).bytes;
+    // Rename the metadata in both ZIP headers without changing the compressed files or their CRCs.
+    const bare = Buffer.from(emptyPez);
+    const local = bare.indexOf("info.yml");
+    const central = bare.lastIndexOf("info.yml");
+    assert.ok(local > 0 && central > local);
+    for (const offset of [local, central]) bare.write("meta.bin", offset);
+    assert.equal(urg.detectFormat(bare), "urc");
+    assert.equal(urg.detectFormat(bare, "song.PEZ"), "pez");
+    for (const asWritten of [false, true]) {
+        const request = { op: "open", bytes: bare, name: "song.PEZ", asWritten };
+        assert.equal(run(request).info.source_format, "pez");
+        fails({ ...request, format: "urc" }, /urc\.json/);
+        fails({ ...request, name: "song.zip" }, /urc\.json/);
+    }
     const incomplete = run({ op: "open", bytes: emptyPez });
     assert.deepEqual(incomplete.info.resources, []);
     assert.equal(incomplete.readDiagnostics.filter((issue) => issue.code === "pez.missing_resource").length, 2);

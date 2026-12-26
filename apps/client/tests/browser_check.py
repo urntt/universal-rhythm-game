@@ -1307,6 +1307,39 @@ def missing_pez_media(page: Page):
     print("Verified recovery of missing PEZ music, artwork and unlock video.")
 
 
+def pez_without_info(page: Page):
+    content = BytesIO()
+    with ZipFile(content, "w") as package:
+        package.write(SAMPLES / "rpe" / "features" / "chart.json", "Song/chart.json")
+    source = {"name": "song.PEZ", "mimeType": "application/zip", "buffer": content.getvalue()}
+    files = page.locator("#files")
+    files.set_input_files(source)
+    expect(page.locator("#song")).to_have_text("URG Sample Lines")
+    page.locator("#loading").wait_for(state="hidden")
+    expect(page.locator("#lines")).to_have_attribute("aria-pressed", "true")
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    files.set_input_files(source)
+    expect(page.locator("#checked strong")).to_have_text("URG Sample Lines")
+    reader = page.get_by_role("combobox", name="Source format")
+    expect(reader).to_have_value("")
+    reader.select_option("urc")
+    expect(page.locator("#job-state")).to_contain_text("urc.json")
+    reader.select_option("")
+    expect(page.locator("#checked strong")).to_have_text("URG Sample Lines")
+    expect(page.get_by_role("checkbox", name="Restore embedded original")).to_be_visible()
+    page.get_by_role("combobox", name="Format", exact=True).select_option("urc-archive")
+    button(page, "Pack and check").tap()
+    with page.expect_download() as pending:
+        button(page, "Save file").tap()
+    with ZipFile(pending.value.path()) as archive:
+        assert archive.testzip() is None
+        assert b"URG Sample Lines" in archive.read("urc.json")
+    page.locator('nav a[href="#player"]').tap()
+    page.locator("#player").wait_for()
+    print("Verified PEZ detection without metadata, manual override and URC download.")
+
+
 def timing_links(page: Page):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -1660,6 +1693,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             damaged_media(page)
             damaged_package(page)
             missing_pez_media(page)
+            pez_without_info(page)
             timing_links(page)
             remove_samples(page, url)
             missing_shell(page)

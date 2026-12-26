@@ -19,6 +19,7 @@ use urg_client::audio::{LoadStatus, Loading, Recording, Track};
 use urg_client::choices::CHOICES;
 use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
+use urg_urc::source::SourcePolicy;
 use urg_wasm::{Chart, Format};
 
 use crate::movie::{Issue, Movie};
@@ -96,11 +97,19 @@ impl Input {
     }
 
     pub fn read(&self, restore: bool) -> Result<Chart> {
-        let mut chart = if restore {
-            Chart::read_level(&self.bytes, self.format, self.level.as_deref())?
+        let policy = if restore {
+            SourcePolicy::Restore
         } else {
-            Chart::read_as_written(&self.bytes, self.format, self.level.as_deref(), true)?
+            SourcePolicy::AsWritten
         };
+        let mut chart = Chart::read_file(
+            &self.bytes,
+            Some(&self.name),
+            self.format,
+            self.level.as_deref(),
+            policy,
+            true,
+        )?;
         let mut picked = PickedFiles::default();
         // Assign loose resources in the same stable order before and after collection.
         let mut sidecars: Vec<_> = self.attachments.iter().collect();

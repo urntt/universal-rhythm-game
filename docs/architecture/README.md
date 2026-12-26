@@ -618,6 +618,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D558](../decisions/501-600.md#d558)，`urg_format_pez::import_with_missing` 分开返回导入结果与可补选的声明。`Chart::attachment_paths` 用同一套路径判断子目录中的同名冲突。`missing_resources` 包含未补选声明，`info` 和导出仍按实际文档处理。`set_file` 将相应资源和音乐、曲绘关联放进同一次可撤销的编辑。
 
+按 [D559](../decisions/501-600.md#d559)，桌面 `Input`、网页 `WebDocument` 和独立转换器通过 `urg_wasm::Chart::read_file` 传递原文件名。指定格式时直接按该格式解析，自动识别才使用 `detect_named`。文件名只帮助识别无信息文件的 `.pez`，不用于访问磁盘。网页转换 Worker 传 `catalog = false`，避免为曲库计算文件摘要。
+
 每种视图独立准备场景、演示判定和音符索引。目标布局在原谱中缺失时，才用当前难度生成近似映射。用 `View::report` 区分映射和原生视图，切换转换策略时重新计算映射。切回原视图直接使用缓存。图形宿主可用 `frame` 查询单调时钟对应的帧，也可用 `frame_at` 按实际音频输出位置取得帧。没有音乐时仍可预览到末个音符结束后两秒，音频更长时以音频时长为准。
 
 ### urg-cli

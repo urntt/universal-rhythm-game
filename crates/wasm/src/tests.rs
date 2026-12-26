@@ -249,6 +249,25 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 #[test]
+fn a_pez_suffix_only_resolves_archives_without_package_markers() {
+    let name = Some("song.PeZ");
+    for (path, chart) in [("Song/chart.json", RPE), ("file.pec", PEC), ("file.pbc", PBC)] {
+        let bytes = zip_of(&[(path, chart)]);
+        assert_eq!(detect(&bytes), Some(Format::Urc));
+        for other in ["song.zip", "pez", "a.pez.zip", ".pez"] {
+            assert_eq!(crate::detect_named(&bytes, Some(other)), Some(Format::Urc));
+        }
+        assert_eq!(crate::detect_named(&bytes, name), Some(Format::Pez));
+    }
+    let adx = zip_of(&[("Song/maidata.txt", SIMAI), ("Song/chart.json", RPE)]);
+    let urc = zip_of(&[("urc.json", b"{}"), ("info.yml", b""), ("maidata.txt", SIMAI)]);
+    assert_eq!(crate::detect_named(&adx, name), Some(Format::Adx));
+    assert_eq!(crate::detect_named(&urc, name), Some(Format::Urc));
+    assert_eq!(crate::detect_named(RPE, name), Some(Format::Rpe));
+    assert_eq!(crate::detect_named(b"hello", name), None);
+}
+
+#[test]
 fn packages_read_with_their_resources() {
     let pez = zip_of(&[
         (

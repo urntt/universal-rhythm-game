@@ -401,6 +401,38 @@ fn damaged_adx_music_can_be_replaced_when_reopening_the_package() -> Result<()> 
 }
 
 #[test]
+fn named_pez_without_info_opens_in_the_player_and_converter() -> Result<()> {
+    use std::io::Write;
+
+    let dir = tempfile::tempdir()?;
+    let package = dir.path().join("song.PEZ");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&package)?);
+    zip.start_file("Song/chart.json", zip::write::SimpleFileOptions::default())?;
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/rpe/features/chart.json");
+    zip.write_all(&fs::read(sample)?)?;
+    zip.finish()?;
+
+    let paths = &[package];
+    let mut player = Model::new(&Options::try_parse_from(["urg-player", "--temporary"])?)?;
+    player.open_paths(paths)?;
+    assert_eq!(
+        player.song.as_ref().context("song")?.player.source().format(),
+        Format::Pez
+    );
+
+    let mut model = app("adx")?;
+    model.open_paths(paths)?;
+    wait(&mut model.studio)?;
+    let loaded = model.studio.loaded.as_ref().context("loaded")?;
+    assert_eq!(loaded.source.chart.format(), Format::Pez);
+    let mut input = Input::selected(paths)?;
+    assert_eq!(input.read(true)?.format(), Format::Pez);
+    input.format = Some(Format::Urc);
+    assert!(input.read(false).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_missing_pez_resource_cannot_replace_another_file_with_the_same_name() -> Result<()> {
     use std::io::{Cursor, Write};
 

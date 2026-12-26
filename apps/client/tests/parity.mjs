@@ -1,7 +1,7 @@
 // Compare the browser's serialized output against a separate CLI process, including all archive entries.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -189,9 +189,40 @@ async function compareRepacking(directory) {
     console.log("Verified plain URC and repacking with intact, damaged and unrelated entries.");
 }
 
+async function comparePezWithoutInfo(directory) {
+    const chart = await readFile(new URL("../../../tests/samples/rpe/features/chart.json", import.meta.url));
+    const source = new WebDocument(chart);
+    const name = "song.PEZ";
+    const file = join(directory, name);
+    let bytes;
+    try {
+        bytes = Buffer.from(source.write(JSON.stringify({ to: "pez" })).take());
+    } finally {
+        source.free();
+    }
+    const local = bytes.indexOf("info.yml");
+    const central = bytes.lastIndexOf("info.yml");
+    assert.ok(local > 0 && central > local);
+    for (const offset of [local, central]) bytes.write("meta.bin", offset);
+    await writeFile(file, bytes);
+    const doc = new WebDocument(bytes, undefined, undefined, false, name, false);
+    try {
+        const { info } = JSON.parse(doc.inspect());
+        assert.equal(info.source_format, "pez");
+        assert.deepEqual(info, JSON.parse(run(["info", file, "--json", "--as-written"])));
+        const archive = join(directory, "song.urc");
+        run(["convert", file, "--as-written", "--to", "urc", "-o", archive]);
+        compareFiles(doc.write(JSON.stringify({ to: "urc-archive" })).take(), await readFile(archive));
+    } finally {
+        doc.free();
+    }
+    console.log("Verified PEZ without metadata against the CLI, including the repacked URC.");
+}
+
 const directory = await mkdtemp(join(tmpdir(), "urg-repack-parity-"));
 try {
     await compareRepacking(directory);
+    await comparePezWithoutInfo(directory);
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

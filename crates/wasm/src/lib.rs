@@ -682,11 +682,16 @@ pub enum ApiError {
     UnknownStrictness(String),
 }
 
-/// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
-/// `urc.json`, an AstroDX package when it holds `maidata.txt` and no `urc.json`, and URC otherwise. JSON with
-/// `"format": "urc"` is URC, then Simai, MA2, RPE, official Phigros JSON, PEC and Phira's binary charts are tried in
-/// turn.
+/// Detects the format from bytes alone. ZIP entries are checked in order for a root `urc.json`, a Phira
+/// information file and AstroDX's `maidata.txt`. Other ZIP archives default to URC. For loose files the order is
+/// URC JSON, Simai, MA2, RPE, official Phigros JSON, PEC and Phira's binary charts.
 pub fn detect(bytes: &[u8]) -> Option<Format> {
+    detect_named(bytes, None)
+}
+
+/// Like [`detect`], using a case-insensitive `.pez` suffix only for ZIP archives without a known marker.
+/// The PEZ reader selects and validates the chart in a package with no information file.
+pub fn detect_named(bytes: &[u8], name: Option<&str>) -> Option<Format> {
     let start = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     let urc_json = start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"");
     if bytes.starts_with(b"PK\x03\x04") {
@@ -699,6 +704,11 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
             Format::Pez
         } else if urg_format_adx::is_package(&names) {
             Format::Adx
+        } else if name
+            .and_then(|path| std::path::Path::new(path).extension())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pez"))
+        {
+            Format::Pez
         } else {
             Format::Urc
         })
@@ -832,7 +842,7 @@ impl Chart {
     /// Returns the errors of [`Chart::read`], and [`ApiError::LevelOutsidePackage`] when `level` is given for any
     /// other format.
     pub fn read_level(bytes: &[u8], format: Option<Format>, level: Option<&str>) -> Result<Self, ApiError> {
-        Self::read_input(bytes, format, level, SourcePolicy::Restore, true)
+        Self::read_file(bytes, None, format, level, SourcePolicy::Restore, true)
     }
 
     /// Reads the chart as written for a player, skipping any stored original in a PEZ or ADX package.
@@ -850,17 +860,26 @@ impl Chart {
         level: Option<&str>,
         include_media: bool,
     ) -> Result<Self, ApiError> {
-        Self::read_input(bytes, format, level, SourcePolicy::AsWritten, include_media)
+        Self::read_file(bytes, None, format, level, SourcePolicy::AsWritten, include_media)
     }
 
-    fn read_input(
+    /// Reads a selected file using an explicit format or [`detect_named`] when none is given.
+    /// The name is a hint only. The host supplies all bytes. See [`Chart::read_as_written`] for media handling.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::read_level`].
+    pub fn read_file(
         bytes: &[u8],
+        name: Option<&str>,
         format: Option<Format>,
         level: Option<&str>,
         policy: SourcePolicy,
         include_media: bool,
     ) -> Result<Self, ApiError> {
-        let format = format.or_else(|| detect(bytes)).ok_or(ApiError::UndetectedFormat)?;
+        let format = format
+            .or_else(|| detect_named(bytes, name))
+            .ok_or(ApiError::UndetectedFormat)?;
         if level.is_some() && format != Format::Adx {
             return Err(ApiError::LevelOutsidePackage(format.name()));
         }

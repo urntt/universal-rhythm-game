@@ -26,7 +26,7 @@ function describe(includeMedia, current = player, reusable) {
 }
 
 function read({ files, format, level, restore = false }, catalog = false) {
-    const chart = new WebDocument(files[0].data, format, level, restore, catalog ? files[0].name : undefined);
+    const chart = new WebDocument(files[0].data, format, level, restore, files[0].name, catalog);
     try {
         for (const file of files.slice(1)) chart.attach(file.name, file.data);
         return chart;

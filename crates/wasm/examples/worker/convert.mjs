@@ -19,7 +19,7 @@ import { blockingResource, describe } from "./model.mjs";
 //         asWritten: true,           // optional; ignore the URG source saved in an input package
 //         readback: { chart: "expert" },  // optional; inspect the output before transferring the bytes
 //         keepSource: true,           // optional; stores the chart before conversion in a pez or adx package
-//         name: "song.adx",           // optional; shown in the title of the conversion report
+//         name: "song.adx",           // optional; file name for format detection and the conversion report
 //     }
 //
 // The answer is `{ ok: true, bytes, info, readDiagnostics, writeDiagnostics, report, reportHtml }`, with `report`
@@ -45,8 +45,10 @@ function pickedFiles(files, resources) {
 }
 
 function read(urg, request) {
-    const readChart = request.asWritten ? urg.Chart.readAsWritten : urg.Chart.read;
-    const source = readChart(request.bytes, request.format ?? undefined, request.level ?? undefined);
+    const { bytes, format, level, name } = request;
+    const source = request.asWritten
+        ? urg.Chart.readAsWritten(bytes, format, level, true, name)
+        : urg.Chart.read(bytes, format, level, name);
     try {
         const files = Array.isArray(request.files)
             ? pickedFiles(request.files, [
