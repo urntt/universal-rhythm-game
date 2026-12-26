@@ -489,14 +489,30 @@ mod tests {
             "--language",
             "en",
         ])?)?;
+        // Suppressing the fixed prefix draws the same rings with full quads.
+        // Different triangles can round interpolated coverage to an adjacent byte.
+        ui.render(&mut model, [997.0, 641.0])?;
+        assert!(ui.scene.stage.fixed_instances > 0);
+        let ring = renderer.readback(&ui.scene, 997, 641)?;
+        ui.scene.stage.fixed_instances = 0;
+        let quads = renderer.readback(&ui.scene, 997, 641)?;
         // A non-aligned row and a narrow intermediate window exercise stride,
         // atlas reuse, stage clipping and the per-frame upload buffer.
         let mut draw = |model: &mut Model, width, height| -> Result<RgbaImage> {
             ui.render(model, [width as f32, height as f32])?;
             renderer.readback(&ui.scene, width, height)
         };
-        let ring = draw(&mut model, 997, 641)?;
         assert_eq!(ring.dimensions(), (997, 641));
+        let difference = ring
+            .as_raw()
+            .iter()
+            .zip(quads.as_raw())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert!(
+            difference.is_some_and(|d| d <= 1),
+            "unexpected ring coverage difference {difference:?}"
+        );
         assert_eq!(ring.get_pixel(0, 0).0, [13, 14, 22, 255]);
         assert!(ring.pixels().filter(|p| p.0[0] > 235 && p.0[1] < 140).count() > 1000);
         model.apply(Action::Switch(Field::Lines), false, None)?;

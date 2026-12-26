@@ -693,8 +693,9 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         };
         assert!(bytes > 0);
         let stage = app.model.stage_draw.context("missing stage measurement")?;
-        assert_eq!(stage.calls, 1);
-        assert_eq!(stage.vertices, app.ui.scene.stage.batch.instances() * 4);
+        // Six concentric strokes share one strip draw between two runs of quads.
+        assert_eq!(stage.calls, 3);
+        assert_eq!(stage.vertices, (app.ui.scene.stage.batch.instances() - 6) * 4 + 6 * 34);
         assert_eq!(stage.notes, app.ui.scene.notes.count());
         assert!(stage.vertices > 0);
         println!(

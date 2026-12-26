@@ -21,6 +21,9 @@ use crate::scene::{Layer, Picture, Rect, Scene};
 
 const STRIDE_BYTES: u64 = (STRIDE * size_of::<f32>()) as u64;
 const INITIAL_BYTES: u64 = 65536;
+const QUAD: Range<u32> = 0..4;
+const RING_SIDES: u32 = 16;
+const RING: Range<u32> = QUAD.end..QUAD.end + 2 * (RING_SIDES + 1);
 
 struct Uploaded {
     source: Weak<RgbaImage>,
@@ -30,6 +33,7 @@ struct Uploaded {
 
 struct Draw {
     range: Range<u32>,
+    vertices: Range<u32>,
     art: Option<usize>,
     clip: Option<Rect>,
     stage_notes: Option<usize>,
@@ -58,6 +62,26 @@ pub struct Painter {
     srgb: bool,
 }
 
+// Only the first group of large concentric strokes needs a separate draw.
+// Adjacent smaller circles can share it if the inner edge has room for padding.
+fn ring_strip(fixed: &[[f32; STRIDE]], dpi: f32) -> Range<usize> {
+    const MIN_RADIUS: f32 = 48.0;
+    let hollow = |row: &[f32; STRIDE]| {
+        let [_, _, _, _, x, y, radius, stroke, ..] = *row;
+        x == radius && y == radius && stroke > 0.0 && radius - stroke > 1.0
+    };
+    // The strip has one logical pixel of padding for the coverage ramp.
+    if dpi < 1.0 {
+        return 0..0;
+    }
+    let mut rows = fixed.iter();
+    let Some(first) = rows.position(|row| row[4] >= MIN_RADIUS && hollow(row)) else {
+        return 0..0;
+    };
+    let count = 1 + rows.take_while(|row| hollow(row)).count();
+    first..first + count
+}
+
 fn pipeline(
     device: &Device,
     shader: &ShaderModule,
@@ -70,13 +94,18 @@ fn pipeline(
         bind_group_layouts: layouts,
         push_constant_ranges: &[],
     });
+    // wgpu resolves overrides for the whole module in each shader stage.
+    let compilation_options = wgpu::PipelineCompilationOptions {
+        constants: &[("RING_SIDES", f64::from(RING_SIDES))],
+        ..Default::default()
+    };
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(fragment),
         layout: Some(&layout),
         vertex: VertexState {
             module: shader,
             entry_point: Some("vertex"),
-            compilation_options: Default::default(),
+            compilation_options: compilation_options.clone(),
             buffers: &[VertexBufferLayout {
                 array_stride: STRIDE_BYTES,
                 step_mode: VertexStepMode::Instance,
@@ -92,7 +121,7 @@ fn pipeline(
         fragment: Some(FragmentState {
             module: shader,
             entry_point: Some(fragment),
-            compilation_options: Default::default(),
+            compilation_options,
             targets: &[Some(ColorTargetState {
                 format,
                 blend: Some(BlendState::ALPHA_BLENDING),
@@ -276,6 +305,7 @@ impl Painter {
             self.data.extend_from_slice(&values);
             self.draws.push(Draw {
                 range: first..first + 1,
+                vertices: QUAD,
                 art: Some(index),
                 clip,
                 stage_notes: None,
@@ -348,6 +378,7 @@ impl Painter {
                         .extend_from_slice(&data[range.start * STRIDE..range.end * STRIDE]);
                     self.draws.push(Draw {
                         range: first..self.count(),
+                        vertices: QUAD,
                         art: None,
                         clip: *clip,
                         stage_notes: None,
@@ -361,12 +392,21 @@ impl Painter {
                         instance[0] += area.x;
                         instance[1] += area.y;
                     }
-                    self.draws.push(Draw {
-                        range: first..self.count(),
-                        art: None,
-                        clip: Some(*area),
-                        stage_notes: *notes,
-                    });
+                    let instances = self.data[begin..].as_chunks::<STRIDE>().0;
+                    let strip = ring_strip(&instances[..scene.stage.fixed_instances], dpi);
+                    let start = first + strip.start as u32;
+                    let end = first + strip.end as u32;
+                    for (range, vertices) in [(first..start, QUAD), (start..end, RING), (end..self.count(), QUAD)] {
+                        if !range.is_empty() {
+                            self.draws.push(Draw {
+                                range,
+                                vertices,
+                                art: None,
+                                clip: Some(*area),
+                                stage_notes: *notes,
+                            });
+                        }
+                    }
                     for label in scene.stage.labels.iter().take(64) {
                         let image = fonts.caption(label, dpi);
                         let index = self.upload(device, queue, &image);
@@ -428,16 +468,52 @@ impl Painter {
             } else {
                 pass.set_pipeline(&self.shapes);
             }
-            let quad = 0..4;
             if let Some(notes) = draw.stage_notes {
                 self.stage.notes = notes;
                 self.stage.calls += 1;
-                self.stage.vertices += quad.len() * draw.range.len();
+                self.stage.vertices += draw.vertices.len() * draw.range.len();
             }
-            pass.draw(quad, draw.range.clone());
+            pass.draw(draw.vertices.clone(), draw.range.clone());
             if draw.clip.is_some() {
                 pass.set_scissor_rect(0, 0, size[0], size[1]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use urg_renderer::batch::{Batch, Paint, Point};
+
+    #[test]
+    fn ring_strip_keeps_surrounding_shapes_in_order_and_stops_at_the_fixed_boundary() {
+        let mut batch = Batch::default();
+        let white = Paint::hex(0xffffff);
+        let rim = white.stroke(1.0);
+        let center = Point(180.0, 180.0);
+        batch.circle(center, 130.0, white.glow());
+        batch.circle(center, 128.0, white);
+        batch.rect(center, [240.0, 240.0], 0.0, 110.0, rim);
+        batch.circle(center, 112.0, rim);
+        batch.circle(center, 32.0, rim);
+        batch.circle(center, 97.0, rim);
+        batch.rect(center, [230.0, 234.0], 0.0, 115.0, rim);
+        batch.circle(center, 99.0, rim);
+        let packed = batch.data().as_chunks::<STRIDE>().0;
+        assert_eq!(ring_strip(packed, 1.0), 3..6);
+        assert_eq!(ring_strip(&packed[..5], 2.0), 3..5);
+        assert_eq!(ring_strip(&packed[..3], 1.0), 0..0);
+        assert_eq!(ring_strip(&packed[4..5], 1.0), 0..0);
+        assert_eq!(ring_strip(packed, 0.5), 0..0);
+        assert_eq!(ring_strip(&[], 1.0), 0..0);
+    }
+
+    #[test]
+    fn a_stroke_that_reaches_the_centre_keeps_the_full_quad() {
+        let mut batch = Batch::default();
+        batch.circle(Point(80.0, 80.0), 80.0, Paint::hex(0xffffff).stroke(79.5));
+        let packed = batch.data().as_chunks::<STRIDE>().0;
+        assert_eq!(ring_strip(packed, 1.0), 0..0);
     }
 }

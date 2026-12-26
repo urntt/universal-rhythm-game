@@ -10,6 +10,8 @@ struct Vertex {
 @group(1) @binding(0) var art: texture_2d<f32>;
 @group(1) @binding(1) var filtering: sampler;
 
+override RING_SIDES: u32;
+
 @vertex
 fn vertex(
     @builtin(vertex_index) index: u32,
@@ -18,7 +20,18 @@ fn vertex(
     @location(2) tint: vec4f,
 ) -> Vertex {
     let corner = vec2f(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
-    let local = corner * (style.xy + 1.0);
+    var local = corner * (style.xy + 1.0);
+    if index >= 4u {
+        // Alternate the inner and outer vertices. Close the strip with the first
+        // pair again so the seam matches exactly. The outer polygon must contain
+        // the entire antialiasing ramp, even halfway between neighbouring vertices.
+        let step = radians(360.0 / f32(RING_SIDES));
+        let angle = f32(((index - 4u) >> 1u) % RING_SIDES) * step;
+        let inner = style.x - style.w - 1.0;
+        let outer = (style.x + 1.0) / cos(0.5 * step);
+        let radius = select(inner, outer, (index & 1u) != 0u);
+        local = vec2f(cos(angle), sin(angle)) * radius;
+    }
     let position = pose.xy + mat2x2f(pose.zw, vec2f(-pose.w, pose.z)) * local;
     let clip = position / viewport.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
     return Vertex(vec4f(clip, 0.0, 1.0), local, style, tint);

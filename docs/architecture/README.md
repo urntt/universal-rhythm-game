@@ -416,6 +416,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D502](../decisions/501-600.md#d502)，`Stage::draw_with_notes` 可复用 [`NoteCounter`](../../apps/client/src/stage/count.rs)。检查一个音符本次实际追加的实例，按旋转后外接框、透明度筛选，再排序去重。不开启监视器时跳过统计。桌面端在刷新后的下一次成功提交中记录盘面层的 `draw` 及顶点数。网页端在 Worker 返回新读数的同一帧携带音符数，主线程按实际调用统计 WebGL 2 的实例绘制和帧缓冲复制，或 Canvas 2D 的路径。
 
+按 [D511](../decisions/501-600.md#d511)，[桌面绘制器](../../apps/client/src/desktop/draw.rs)只将固定盘面中连续的一组空心圆单独提交。前后实例沿用四个顶点，按原顺序共享同一实例缓冲和裁剪。顶点编号从 4 开始时，[顶点着色器](../../apps/client/src/desktop/draw.wgsl)交替给出内外顶点，首尾顶点对完全重合。按半个分段角的余弦扩大外多边形，保证边中点仍在抗锯齿区之外。片元着色、共享舞台和网页数据不变。
+
 按 [D503](../decisions/501-600.md#d503) 在同一帧提交后再次读音乐时钟。桌面保存选取画面时的圈数和校正位置，在[提交后](../../apps/client/src/desktop/model/monitor.rs)与分段音频时钟对照。[`Output::queued_frames`](../../apps/client/src/audio/device.rs) 只在新一轮已经交付过音频时读 FIFO 的完整块数。网页 [`Mixer.frameAudio`](../../apps/client/web/media.mjs) 在同步和重新定位之前读取媒体位置与连续缓冲区，分列正在运行的提示音上下文的 `baseLatency` 和 `outputLatency`。两端在提交跨过循环边界时都不给出时间差，读数不参与后续校正。
 
 [桌面音频输出](../../apps/client/src/audio/device.rs)按 [D504](../decisions/501-600.md#d504) 在回调缺少混音块和设备报告欠载时各自递增一个原子计数器。监视器用 `Output::underrun_counts` 分别读两项，`Output::underruns` 返回合计。校准和设备设置沿用合计，只有设备事件更新低延迟重试窗口。
