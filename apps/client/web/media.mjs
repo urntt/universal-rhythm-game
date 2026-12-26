@@ -1,6 +1,6 @@
 import { logEvent } from "./journal.mjs";
 import { temporaryPcm } from "./pcm.mjs";
-import { $, notice, t } from "./ui.mjs";
+import { $, clock, notice, t } from "./ui.mjs";
 
 const music = $("music");
 const movie = $("movie");
@@ -8,6 +8,10 @@ const cover = $("cover");
 const illustration = $("illustration");
 const tracks = { music, video: movie, illustration };
 const RECOVERY_NOTICE_MS = 750;
+const START_CHECK_MS = 16;
+const START_TIMEOUT_SECONDS = 3;
+const SEEK_TOLERANCE = 0.002;
+const PROGRESS_TOLERANCE = 0.05;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -77,6 +81,9 @@ export class Mixer {
     #attempts = new Map();
     #issues = new Set();
     #dismissNotice;
+    #starting;
+    #waited = 0;
+    onReady;
 
     #route = 0;
     #stopTrial;
@@ -176,11 +183,66 @@ export class Mixer {
     }
 
     pause() {
+        this.#finishStart();
         this.#state = undefined;
         this.#attempts.clear();
         this.cancel();
         music.pause();
         movie.pause();
+    }
+
+    // A media element can be "playing" for hundreds of milliseconds before the
+    // output starts advancing. Do not repeatedly seek it back into that wait.
+    get time() {
+        return this.#starting?.now ?? clock() - this.#waited;
+    }
+
+    get starting() {
+        return Boolean(this.#starting);
+    }
+
+    #finishStart(played = 0) {
+        if (!this.#starting) return;
+        clearTimeout(this.#starting.timer);
+        const elapsed = clock() - this.#waited - this.#starting.now;
+        this.#waited += Math.max(0, elapsed - played);
+        this.#starting = undefined;
+    }
+
+    get #hasMusic() {
+        return !music.muted && music.volume > 0 && music.hasAttribute("src") && !this.#muted.has(music);
+    }
+
+    get #waitsForMusic() {
+        return this.#hasMusic && Boolean(this.onReady);
+    }
+
+    #waitForStart(state, now) {
+        this.#finishStart();
+        if (!this.#waitsForMusic) return;
+        // The worker may have taken time to reply. Budget the full wait from the
+        // actual play/seek request, but hold the clock at the requested position.
+        const wait = this.#starting = { now, since: clock(), position: state.position, rate: state.rate };
+        const poll = () => {
+            if (this.#starting !== wait || this.#checkPause()) return;
+            const elapsed = clock() - wait.since;
+            const position = music.ended ? music.duration : this.audible();
+            const progress = Number.isFinite(position) ? Math.max(0, position - wait.position) : 0;
+            const played = progress / wait.rate;
+            if (music.error || !this.#hasMusic) {
+                this.#finishStart();
+            } else if (music.ended || (progress > SEEK_TOLERANCE && played <= elapsed + PROGRESS_TOLERANCE)) {
+                this.#finishStart(played);
+            } else if (elapsed >= START_TIMEOUT_SECONDS) {
+                this.#finishStart();
+                this.#failed(music);
+            } else {
+                wait.timer = setTimeout(poll, START_CHECK_MS);
+                return;
+            }
+            this.onReady();
+        };
+        wait.timer = setTimeout(poll, START_CHECK_MS);
     }
 
     // Hold both streams at the boundary while the worker resolves the current lap.
@@ -402,11 +464,11 @@ export class Mixer {
     }
 
     audible() {
-        if (music.paused || music.seeking || music.readyState < 2 || this.#muted.has(music)) return undefined;
+        if (!this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return undefined;
         return music.currentTime;
     }
 
-    sync(state, force = false) {
+    sync(state, force = false, now = this.time) {
         // A frame can run between a native media pause and its queued DOM event.
         if (state.playing && this.#checkPause()) return;
         const wrapped = this.#laps !== state.laps;
@@ -421,7 +483,9 @@ export class Mixer {
                 this.#through = looped ? state.loop[0] : state.at ?? state.position;
             }
         }
-        this.#syncTrack(music, state, jumped);
+        if (this.#syncTrack(music, state, jumped)) this.#waitForStart(state, now);
+        else if (!state.playing || music.paused) this.#finishStart();
+        else if (this.#starting) this.#starting.rate = state.rate;
         this.#syncTrack(movie, state, jumped);
     }
 
@@ -437,16 +501,16 @@ export class Mixer {
         if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) return;
         const position = track === movie ? state.visual ?? state.position : state.position;
         const where = Math.min(Math.max(0, position), track.duration);
-        const playing = state.playing && position >= 0 && position < track.duration;
+        const playing = state.playing && position >= 0 && position < track.duration &&
+            (track !== movie || !this.starting);
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
         // The Rust clock rejects stale audio observations. Only the independent video needs a drift check here.
         const late = track === movie && drift > 0.04 * state.rate;
         try {
             if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
-            if (drift > 0.002 && (jumped || (!track.seeking && (!playing || starting || late)))) {
-                track.currentTime = where;
-            }
+            const seek = drift > SEEK_TOLERANCE && (jumped || (!track.seeking && (!playing || starting || late)));
+            if (seek) track.currentTime = where;
             if (!playing) {
                 this.#attempts.delete(track);
                 track.pause();
@@ -461,6 +525,7 @@ export class Mixer {
                 });
             }
             if (track === movie) this.#presentMovie(state);
+            return playing && (seek || starting);
         } catch {
             this.#failed(track);
         }
@@ -468,9 +533,12 @@ export class Mixer {
 
     cues(state, sounds, elapsed = 0) {
         const audio = this.#audio;
-        if (!audio || !this.#state?.playing || !state.playing || (!this.prefs.hits && !this.prefs.guide)) return;
+        if (!audio || this.starting || !this.#state?.playing || !state.playing) return;
+        if (!this.prefs.hits && !this.prefs.guide) return;
         const at = state.at + Math.max(0, elapsed) * state.rate;
-        const end = state.loop && state.at < state.loop[1] ? state.loop[1] : state.end;
+        const edge = state.loop && state.at < state.loop[1] ? Math.min(state.loop[1], state.end) : state.end;
+        // Do not let pre-roll queue a hit across the pending music start at zero.
+        const end = state.at < 0 && this.#waitsForMusic ? Math.min(edge, 0) : edge;
         const to = Math.min(end, at + 0.085 * state.rate);
         const floor = state.laps && state.loop ? state.loop[0] : -Infinity;
         const from = Math.max(this.#through ?? state.at, at - 0.035 * state.rate, floor);

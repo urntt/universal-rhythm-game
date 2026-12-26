@@ -1,0 +1,451 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { elements, frame, movie, music, prefs, tones } from "./media-fixture.mjs";
+
+const { Client } = await import("../web/client.mjs");
+const { Player } = await import("../web/player.mjs");
+
+function pendingPlayer(test) {
+    globalThis.ResizeObserver = class { observe() {} };
+    elements.wave = { querySelector() {} };
+    for (const method of ["controls", "createPainter", "appearance", "invalidate", "reveal"]) {
+        test.mock.method(Player.prototype, method, () => {});
+    }
+    const calls = [];
+    test.mock.method(Client.prototype, "call", (_, { command, now, offset }) =>
+        new Promise((resolve, reject) => calls.push({ command, now, offset, resolve, reject })));
+    const player = new Player(prefs);
+    player.info = { sounds: [] };
+    player.mixer.clear();
+    music.src = "test";
+    music.duration = 10;
+    test.after(() => player.mixer.clear());
+    return { player, calls };
+}
+
+function timedPlayer(test, muted = true) {
+    const pending = pendingPlayer(test);
+    music.muted = muted;
+    test.after(() => { delete music.muted; });
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    let now = 0;
+    let elapsed = 0;
+    test.mock.method(performance, "now", () => now);
+    // A timeout may fire before the monotonic clock reaches its deadline.
+    const tick = (millis, clock = millis) => {
+        now = clock;
+        test.mock.timers.tick(millis - elapsed);
+        elapsed = millis;
+    };
+    return { ...pending, tick };
+}
+
+test("a slow start holds the clock, video and cues until the music actually moves", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    player.info.sounds = [[5.25, 1, false], [5.35, 1, false]];
+    tones.length = 0;
+    movie.src = "video";
+    movie.duration = 9;
+    tick(4000);
+    const loop = { ...frame, loop: [5, 6.25] };
+    const play = player.toggle();
+    tick(4060);
+    calls[0].resolve(loop);
+    await play;
+    assert.equal(music.paused, false);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.currentTime, loop.visual);
+    tick(4900);
+    assert.equal(calls.length, 1);
+    assert.equal(player.mixer.time, 4);
+    assert.equal(tones.length, 0);
+    music.currentTime = 5.29;
+    tick(4930);
+    assert.equal(calls[1].command, "state");
+    assert.ok(Math.abs(calls[1].now - 4.02) < 0.00001);
+    calls[1].resolve({ ...loop, position: 5.29, visual: 5.54 });
+    await new Promise(setImmediate);
+    assert.equal(movie.currentTime, 5.54);
+    assert.equal(movie.paused, false);
+    assert.equal(tones.length, 2);
+    tick(5390);
+    assert.equal(calls.length, 2);
+    tick(5420);
+    assert.equal(calls[2].command, "state");
+    assert.equal(music.paused, true);
+});
+
+test("pausing a pending audio start keeps the original position and cancels the wait", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(560);
+    const pause = player.suspend();
+    assert.equal(calls[1].command, "pause");
+    assert.equal(calls[1].now, 0);
+    calls[1].resolve({ ...frame, playing: false });
+    await pause;
+    music.currentTime = 5.5;
+    tick(10000);
+    assert.equal(calls.length, 2);
+    assert.equal(player.state.position, 5.25);
+    assert.equal(music.paused, true);
+});
+
+test("a stalled start switches to silent playback once and cannot keep the preview frozen", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(3200);
+    assert.equal(calls[1].command, "state");
+    assert.equal(music.paused, true);
+    assert.match(elements.notice.textContent, /silent/i);
+    calls[1].resolve(frame);
+    await new Promise(setImmediate);
+    tick(4400);
+    assert.equal(calls.length, 2);
+    assert.ok(player.mixer.time >= 1);
+    assert.equal(player.state.playing, true);
+});
+
+test("a slow control reply does not exhaust the music startup timeout before play is requested", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    tick(4000);
+    calls[0].resolve(frame);
+    await play;
+    tick(4400);
+    assert.equal(calls.length, 1);
+    assert.equal(music.paused, false);
+    assert.equal(player.mixer.time, 0);
+    music.currentTime = 5.45;
+    tick(4500);
+    assert.ok(Math.abs(calls[1].now - 0.1) < 0.00001);
+    calls[1].resolve({ ...frame, position: 5.45 });
+    await new Promise(setImmediate);
+    assert.equal(player.mixer.starting, false);
+});
+
+test("a late clock reading after music starts cannot replace a newer seek", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(600);
+    music.currentTime = 5.31;
+    tick(640);
+    assert.equal(calls[1].command, "state");
+    const seek = player.control("seek", 8);
+    calls[2].resolve({ ...frame, position: 8, visual: 8.25 });
+    await seek;
+    calls[1].resolve({ ...frame, position: 5.31, visual: 5.56 });
+    await new Promise(setImmediate);
+    assert.equal(music.currentTime, 8);
+    assert.equal(player.state.position, 8);
+    assert.equal(player.mixer.starting, true);
+});
+
+test("seeking during startup ignores old and unready readings, then follows the new rate", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(350);
+    const seek = player.control("seek", 2);
+    calls[1].resolve({ ...frame, position: 2, visual: 2.25 });
+    await seek;
+    music.currentTime = frame.position;
+    tick(580);
+    assert.equal(calls.length, 2);
+    music.seeking = true;
+    test.after(() => { delete music.seeking; });
+    music.currentTime = 2.03;
+    tick(700);
+    assert.equal(calls.length, 2);
+    const rate = player.control("rate", 0.5);
+    music.currentTime = 2;
+    calls[2].resolve({ ...frame, position: 2, rate: 0.5, visual: 2.0625 });
+    await rate;
+    music.seeking = false;
+    music.currentTime = 2.02;
+    tick(740);
+    assert.equal(calls[3].command, "state");
+    assert.ok(Math.abs(calls[3].now - 0.04) < 0.00001);
+});
+
+test("a pending external pause wins even while waiting for the first sample", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    music.pause();
+    tick(350);
+    assert.equal(calls[1].command, "pause");
+    assert.equal(calls[1].now, 0);
+    calls[1].resolve({ ...frame, playing: false });
+    await new Promise(setImmediate);
+    tick(3600);
+    assert.equal(calls.length, 2);
+    assert.equal(player.mixer.starting, false);
+    assert.equal(music.paused, true);
+    assert.match(elements.notice.textContent, /interrupted/i);
+});
+
+test("turning music off during startup releases the preview and ignores the idle output", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(300);
+    music.volume = 0;
+    tick(350);
+    assert.equal(calls[1].command, "state");
+    assert.equal(calls[1].now, 0);
+    calls[1].resolve(frame);
+    await new Promise(setImmediate);
+    tick(400);
+    assert.ok(player.mixer.time > 0);
+    assert.equal(player.mixer.starting, false);
+    assert.equal(player.mixer.audible(), undefined);
+    music.volume = 0.3;
+    music.currentTime = 5.35;
+    assert.equal(player.mixer.audible(), 5.35);
+});
+
+test("pre-roll does not schedule a hit across an impending music start", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    tones.length = 0;
+    const sounds = player.info.sounds = [[-0.01, 1, false], [0, 1, false], [0.04, 2, false]];
+    const lead = { ...frame, position: -0.02, at: -0.02, rate: 1 };
+    const play = player.toggle();
+    calls[0].resolve(lead);
+    await play;
+    player.mixer.cues(lead, sounds);
+    assert.equal(tones.length, 1);
+    tick(20);
+    const start = { ...lead, position: 0, at: 0 };
+    player.mixer.sync(start);
+    player.mixer.cues(start, sounds);
+    assert.equal(tones.length, 1);
+    tick(200);
+    music.currentTime = 0.01;
+    tick(230);
+    assert.equal(calls[1].command, "state");
+    calls[1].resolve({ ...start, position: 0.01 });
+    await new Promise(setImmediate);
+    assert.equal(tones.length, 3);
+});
+
+test("natural completion of a very short last segment does not restart it", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    const tail = { ...frame, position: 9.99, rate: 1 };
+    calls[0].resolve(tail);
+    await play;
+    music.currentTime = music.duration;
+    music.ended = true;
+    test.after(() => { delete music.ended; });
+    music.pause();
+    tick(90);
+    assert.equal(calls[1].command, "state");
+    assert.ok(Math.abs(calls[1].now - 0.01) < 0.00001);
+    calls[1].resolve({ ...tail, position: 10, visual: 10 });
+    await new Promise(setImmediate);
+    assert.equal(music.paused, true);
+    assert.equal(player.mixer.starting, false);
+    assert.equal(player.state.playing, true);
+});
+
+test("discarding a preview cancels the startup timer as well as the play attempt", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    assert.equal(player.mixer.starting, true);
+    tick(300);
+    player.mixer.clear();
+    tick(4800);
+    assert.equal(calls.length, 1);
+    assert.equal(player.mixer.starting, false);
+    assert.equal(music.paused, true);
+});
+
+test("a loop wakes its media without waiting for another frame and never reverses a pause", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    player.info.sounds = [[5, 1, false], [6.25, 1, false]];
+    player.chartOffsetMs = 45;
+    tones.length = 0;
+    movie.src = "video";
+    movie.duration = 9;
+    tick(4000);
+    const loop = { ...frame, loop: [5, 6.25] };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    assert.equal(music.currentTime, 5.25);
+    tick(4490);
+    assert.equal(calls.length, 1);
+    tick(4501);
+    assert.equal(calls[1].command, "state");
+    assert.equal(calls[1].now, 4.501);
+    assert.equal(calls[1].offset, 0.045);
+    assert.equal(music.paused && movie.paused, true);
+    calls[1].resolve({ ...loop, position: 5.002, visual: 5.092, laps: 1 });
+    await new Promise(setImmediate);
+    assert.equal(music.currentTime, 5.002);
+    assert.equal(movie.currentTime, 5.092);
+    assert.equal(music.paused, false);
+    assert.equal(movie.paused, false);
+    assert.equal(tones.length, 1);
+
+    tick(5126);
+    assert.equal(calls[2].command, "state");
+    const pause = player.suspend();
+    assert.equal(calls[3].command, "pause");
+    calls[3].resolve({ ...loop, position: 5.003, playing: false });
+    await pause;
+    calls[2].resolve({ ...loop, position: 5.002, laps: 2 });
+    await new Promise(setImmediate);
+    tick(7000);
+    assert.equal(music.paused, true);
+    assert.equal(movie.paused, true);
+    assert.equal(tones[0].source.stopAt, undefined);
+    assert.equal(player.state.playing, false);
+    assert.equal(calls.length, 4);
+});
+
+test("a seek overtaking an overdue worker wake cannot rewind the new position", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const loop = { ...frame, loop: [5, 6.25], position: 5.25 };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    tick(500, 490);
+    assert.equal(calls.length, 1);
+    assert.equal(music.paused, false);
+    tick(2000);
+    assert.equal(calls[1].now, 2);
+    assert.equal(music.paused, true);
+    const seek = player.control("seek", 8);
+    calls[2].resolve({ ...loop, position: 8 });
+    await seek;
+    calls[1].resolve({ ...loop, position: 5.5, laps: 3 });
+    await new Promise(setImmediate);
+    tick(3000);
+    assert.equal(music.paused, false);
+    assert.equal(music.currentTime, 8);
+    assert.equal(player.state.position, 8);
+    assert.equal(calls.length, 3);
+});
+
+test("an external pause before B wins even if its DOM event has not fired", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const loop = { ...frame, loop: [5, 6.25] };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    music.pause();
+    tick(500);
+    assert.equal(calls[1].command, "pause");
+    calls[1].resolve({ ...loop, playing: false });
+    await new Promise(setImmediate);
+    tick(1250);
+    assert.equal(player.state.playing, false);
+    assert.equal(music.paused, true);
+    assert.equal(calls.length, 2);
+    assert.match(elements.notice.textContent, /interrupted/i);
+});
+
+test("a paused seek or jumping past B cancels the old wake-up", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const loop = { ...frame, loop: [5, 6.25] };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    tick(100);
+    const jump = player.control("seek", 7);
+    calls[1].resolve({ ...loop, position: 7 });
+    await jump;
+    tick(1000);
+    assert.equal(music.currentTime, 7);
+    assert.equal(calls.length, 2);
+    const pause = player.suspend();
+    calls[2].resolve({ ...loop, playing: false });
+    await pause;
+    tick(2000);
+    assert.equal(music.paused, true);
+    assert.equal(calls.length, 3);
+});
+
+test("changing speed replaces the old deadline and clearing the loop lets playback continue", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const loop = { ...frame, loop: [5, 6.25] };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    tick(250);
+    const speed = player.control("rate", 0.5);
+    const slow = { ...loop, rate: 0.5, position: 5.75 };
+    // Account for time spent waiting on the worker, not just time since the reply.
+    tick(450);
+    calls[1].resolve(slow);
+    await speed;
+    tick(1200);
+    assert.equal(calls.length, 2);
+    tick(1251);
+    assert.equal(calls[2].command, "state");
+    calls[2].resolve({ ...slow, laps: 1, position: 5.0005 });
+    await new Promise(setImmediate);
+    const clear = player.control("clearLoop");
+    calls[3].resolve({ ...slow, loop: null });
+    await clear;
+    tick(5000);
+    assert.equal(music.paused, false);
+    assert.equal(music.playbackRate, 0.5);
+    assert.equal(calls.length, 4);
+});
+
+test("an unavailable worker at B leaves both the preview and audio paused", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const play = player.toggle();
+    calls[0].resolve({ ...frame, loop: [5, 8], end: 6.25 });
+    await play;
+    tick(500);
+    calls[1].reject(Error("Worker failure"));
+    await new Promise(setImmediate);
+    tick(4000);
+    assert.equal(player.state.playing, false);
+    assert.equal(music.paused, true);
+    assert.match(elements.notice.textContent, /Worker failure/);
+    assert.equal(calls.length, 2);
+});
+
+test("a pause supersedes even an in-flight play, and no late reply restarts music", async (test) => {
+    const { player, calls } = pendingPlayer(test);
+    const play = player.toggle();
+    const pause = player.toggle();
+    assert.deepEqual(calls.map((call) => call.command), ["play", "pause"]);
+    calls[0].resolve(frame);
+    await play;
+    assert.equal(music.paused, true);
+    calls[1].resolve({ ...frame, playing: false });
+    await pause;
+    assert.equal(player.state.playing, false);
+    const retry = player.toggle();
+    const hidden = player.suspend();
+    await player.suspend();
+    assert.deepEqual(calls.slice(2).map((call) => call.command), ["play", "pause"]);
+    calls[3].resolve({ ...frame, playing: false });
+    await hidden;
+    calls[2].resolve(frame);
+    await retry;
+    assert.equal(music.paused, true);
+    const manual = player.toggle();
+    calls[4].resolve(frame);
+    await manual;
+    assert.equal(music.paused, false);
+    player.mixer.clear();
+});

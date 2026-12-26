@@ -4,7 +4,7 @@ import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
 import { Timeline } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
-import { $, clock, el, icon, notice, report, t, tip } from "./ui.mjs";
+import { $, el, icon, notice, report, t, tip } from "./ui.mjs";
 
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
@@ -21,7 +21,7 @@ export class Player {
     #stats = [];
     #painter;
     #timer;
-    #loopWake;
+    #pendingSync;
     #hasTruncated = false;
     #lastDraw;
     #song = 0;
@@ -43,6 +43,9 @@ export class Player {
             notice(t("音频输出中断，已暂停。检查设备后按播放继续",
                 "Audio interrupted. Check the output, then press Play to resume."));
         });
+        this.mixer.onReady = () => {
+            if (this.#playing) this.#readHead();
+        };
         this.createPainter();
         new ResizeObserver(() => this.invalidate()).observe($("graphics"));
         new ResizeObserver(() => this.invalidate()).observe($("wave"));
@@ -210,38 +213,43 @@ export class Player {
         return ((outputOffset(this.prefs) ?? 0) + (this.chartOffsetMs ?? 0)) / 1000;
     }
 
-    #cancelLoopWake() {
-        clearTimeout(this.#loopWake?.timer);
-        this.#loopWake = undefined;
+    #cancelPendingSync() {
+        clearTimeout(this.#pendingSync?.timer);
+        this.#pendingSync = undefined;
+    }
+
+    #readHead() {
+        this.#cancelPendingSync();
+        const request = this.#pendingSync = {};
+        this.control("state").catch((error) => {
+            if (request !== this.#pendingSync) return;
+            this.#cancelPendingSync();
+            this.mixer.pause();
+            this.state.playing = false;
+            this.controls();
+            report(error);
+        });
     }
 
     #watchLoop(state, now) {
-        this.#cancelLoopWake();
-        if (!state.loop || !this.#playing) return;
+        this.#cancelPendingSync();
+        if (!state.loop || !this.#playing || this.mixer.starting) return;
         const end = Math.min(state.loop[1], state.end);
         if (state.loop[0] >= end || state.position >= end) return;
         // position is the transport at request time. The audible and visual samples can
         // be offset, and waiting for a frame can let both media elements play past B.
         const deadline = now + (end - state.position) / state.rate;
-        const wake = this.#loopWake = {};
+        const wake = this.#pendingSync = {};
         const check = () => {
-            if (wake !== this.#loopWake || !this.#playing) return;
-            const remaining = deadline - clock();
+            if (wake !== this.#pendingSync || !this.#playing) return;
+            const remaining = deadline - this.mixer.time;
             if (remaining > 0) {
                 wake.timer = setTimeout(check, Math.min(MAX_TIMER_MS, Math.ceil(remaining * 1000)));
                 return;
             }
-            if (!this.mixer.holdLoop()) return;
-            this.control("state").catch((error) => {
-                if (wake !== this.#loopWake) return;
-                this.#cancelLoopWake();
-                this.mixer.pause();
-                this.state.playing = false;
-                this.controls();
-                report(error);
-            });
+            if (this.mixer.holdLoop()) this.#readHead();
         };
-        const delay = Math.ceil((deadline - clock()) * 1000);
+        const delay = Math.ceil((deadline - this.mixer.time) * 1000);
         wake.timer = setTimeout(check, Math.max(MIN_LOOP_INTERVAL_MS, Math.min(MAX_TIMER_MS, delay)));
     }
 
@@ -254,23 +262,23 @@ export class Player {
         if (transport) this.#intent = { pending: command === "play" };
         const intent = this.#intent;
         const generation = this.#song;
-        const wake = command === "state" ? this.#loopWake : undefined;
-        if (!wake) this.#cancelLoopWake();
+        const wake = command === "state" ? this.#pendingSync : undefined;
+        if (!wake) this.#cancelPendingSync();
         ++this.#revision;
         let now, state;
         try {
             if (command === "play") this.mixer.unlock();
             if (command === "pause") this.mixer.pause();
-            now = clock();
+            now = this.mixer.time;
             state = await this.#client.call("control", { command, now, a, b, offset: this.#offset() });
         } finally {
             if (transport) intent.pending = undefined;
         }
-        if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#loopWake)) return;
+        if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
-        this.mixer.sync(state, moving.includes(command));
-        if (wake) this.mixer.cues(this.state, this.info.sounds, clock() - now);
+        this.mixer.sync(state, moving.includes(command), now);
+        if (command === "state") this.mixer.cues(this.state, this.info.sounds, this.mixer.time - now);
         if (!this.#busy) {
             if (command === "play" || command === "pause") logEvent(command);
             else if (command === "rate") logEvent("speed");
@@ -332,8 +340,8 @@ export class Player {
         this.#lastDraw = true;
         this.#dirty = false;
         try {
-            const now = clock();
-            const audible = this.mixer.audible();
+            const now = this.mixer.time;
+            const audible = this.mixer.starting ? undefined : this.mixer.audible();
             const offset = this.#offset();
             const laps = this.state.laps;
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
@@ -345,21 +353,23 @@ export class Player {
             const changed = hud.playing !== this.state.playing;
             this.state = hud;
             if (changed) this.controls();
-            this.mixer.sync(hud);
-            if (changed || hud.laps !== laps || (hud.loop && !this.#loopWake)) this.#watchLoop(hud, now);
-            this.mixer.cues(hud, this.info.sounds, clock() - now);
+            this.mixer.sync(hud, false, now);
+            if (changed || hud.laps !== laps || (hud.loop && !this.#pendingSync)) this.#watchLoop(hud, now);
+            this.mixer.cues(hud, this.info.sounds, this.mixer.time - now);
             this.timeline.render(hud);
             this.#hud(hud, size);
         } catch (error) {
             if (revision !== this.#revision) return;
-            this.#cancelLoopWake();
+            this.#cancelPendingSync();
             this.mixer.pause();
             this.state.playing = false;
             this.controls();
             report(error);
         } finally {
             this.#lastDraw = false;
-            if (this.#dirty || this.state.playing) this.#tick = requestAnimationFrame((next) => this.#update(next));
+            if (this.#dirty || (this.state.playing && !this.mixer.starting)) {
+                this.#tick = requestAnimationFrame((next) => this.#update(next));
+            }
         }
     }
 
