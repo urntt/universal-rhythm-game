@@ -144,6 +144,123 @@ fn media_package(music: bool, damaged: Option<&[u8]>) -> std::result::Result<Vec
 }
 
 #[test]
+fn omitted_pez_media_can_be_supplied_without_changing_an_unrepaired_export() -> Result {
+    let info = "music: audio/mix.ogg\nillustration: artwork/cover.png\nunlockVideo: intro/start.mp4\n";
+    let mut source = pez_with_media(info, &[])?;
+    let pack = from_value::<Request>(json!({ "to": "urc-archive" }))?;
+    assert_eq!(archive(pack.write(&source)?.bytes)?.names(), ["urc.json"]);
+    assert!(source.info().resources.is_empty());
+    let missing = Inspection::new(&source).missing;
+    let paths: Vec<_> = missing.iter().map(|item| item.path.as_str()).collect();
+    assert_eq!(paths, ["audio/mix.ogg", "artwork/cover.png", "intro/start.mp4"]);
+
+    let mut picker = PickedFiles::default();
+    picker.attach(&mut source, "mix.ogg", b"new music".to_vec())?;
+    assert_eq!(source.media_paths(None)?.music, Some("audio/mix.ogg"));
+    let partial = Inspection::new(&source);
+    assert_eq!(partial.missing.len(), 2);
+    assert_eq!(
+        partial
+            .read
+            .iter()
+            .filter(|item| item.code == "pez.missing_resource")
+            .count(),
+        2
+    );
+    picker.attach(&mut source, "cover.png", b"new cover".to_vec())?;
+    picker.attach(&mut source, "start.mp4", b"new intro".to_vec())?;
+    assert!(Inspection::new(&source).missing.is_empty());
+    assert!(
+        source
+            .diagnostics()
+            .iter()
+            .all(|item| item.code != "pez.missing_resource")
+    );
+    let paths = source.media_paths(None)?;
+    assert_eq!(paths.illustration, Some("artwork/cover.png"));
+    assert_eq!(paths.video, None, "the unlock video is not a background movie");
+
+    let output = from_value::<Request>(json!({ "to": "pez" }))?.write(&source)?;
+    let saved = Chart::read_as_written(&output.bytes, Some(Format::Pez), None, true)?;
+    assert!(saved.missing_resources().is_empty());
+    assert_eq!(saved.file_bytes("audio/mix.ogg"), Some(b"new music".as_slice()));
+    assert_eq!(saved.file_bytes("artwork/cover.png"), Some(b"new cover".as_slice()));
+    assert_eq!(saved.file_bytes("intro/start.mp4"), Some(b"new intro".as_slice()));
+    assert_eq!(saved.media_paths(None)?.video, None);
+    Ok(())
+}
+
+fn pez_with_media(info: &str, existing: &[&str]) -> std::result::Result<Chart, Box<dyn std::error::Error>> {
+    use std::io::{Cursor, Write};
+
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("Song/info.yml", options)?;
+    writeln!(zip, "name: Example\nchart: chart.json\n{info}")?;
+    zip.start_file("Song/chart.json", options)?;
+    zip.write_all(include_bytes!("../../../tests/samples/rpe/features/chart.json"))?;
+    for name in existing {
+        zip.start_file(format!("Song/{name}"), options)?;
+        zip.write_all(b"existing")?;
+    }
+    Ok(Chart::read(&zip.finish()?.into_inner(), None)?)
+}
+
+#[test]
+fn one_attachment_restores_shared_pez_paths_in_one_edit() -> Result {
+    let mut source = pez_with_media("music: media/shared.bin\nillustration: media/shared.bin", &[])?;
+    PickedFiles::default().attach(&mut source, "shared.bin", vec![1, 2, 3])?;
+    let media = source.media_paths(None)?;
+    assert_eq!(media.music, Some("media/shared.bin"));
+    assert_eq!(media.illustration, media.music);
+    assert_eq!(source.document().resources.len(), 2);
+    let mut packed = archive(
+        from_value::<Request>(json!({ "to": "urc-archive" }))?
+            .write(&source)?
+            .bytes,
+    )?;
+    assert_eq!(packed.names(), ["urc.json", "media/shared.bin"]);
+    assert_eq!(packed.read("media/shared.bin")?, [1, 2, 3]);
+    assert!(source.undo().is_some());
+    assert!(source.document().resources.is_empty());
+    assert!(source.redo().is_some());
+    assert!(source.missing_resources().is_empty());
+    assert_eq!(source.file_bytes("media/shared.bin"), Some([1, 2, 3].as_slice()));
+    Ok(())
+}
+
+#[test]
+fn pez_media_selection_checks_omitted_and_present_paths_together() -> Result {
+    let mut source = pez_with_media("music: a/data.bin\nillustration: b/data.bin", &["b/data.bin"])?;
+    let mut picker = PickedFiles::default();
+    assert!(matches!(
+        picker.attach(&mut source, "data.bin", b"music".to_vec()),
+        Err(Error::Ambiguous(_))
+    ));
+    assert_eq!(source.file_bytes("b/data.bin"), Some(b"existing".as_slice()));
+    picker.attach(&mut source, "a/data.bin", b"music".to_vec())?;
+    assert_eq!(source.media_paths(None)?.music, Some("a/data.bin"));
+    assert!(source.missing_resources().is_empty());
+    assert!(matches!(
+        picker.attach(&mut source, "a/data.bin", vec![]),
+        Err(Error::Duplicate(_))
+    ));
+
+    let mut unsafe_paths = pez_with_media("music: ../mix.ogg\nillustration: /cover.png", &[])?;
+    assert!(unsafe_paths.missing_resources().is_empty());
+    for name in ["mix.ogg", "../mix.ogg", "cover.png", "/cover.png"] {
+        assert!(picker.attach(&mut unsafe_paths, name, vec![]).is_err());
+    }
+    let mut defaults = pez_with_media("", &[])?;
+    assert_eq!(defaults.missing_resources().len(), 1);
+    assert!(defaults.set_file("background.png", vec![]).is_err());
+    defaults.set_file("song.mp3", vec![4, 5])?;
+    assert_eq!(defaults.media_paths(None)?.music, Some("song.mp3"));
+    assert!(defaults.missing_resources().is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_damaged_reference_allows_preview_and_plain_charts_but_blocks_packaging() -> Result {
     let bytes = media_package(true, Some(b"selected music"))?;
     let mut source = Chart::read(&bytes, None)?;

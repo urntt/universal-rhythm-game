@@ -410,6 +410,32 @@ impl Model {
         &diagnostic.message
     }
 
+    pub fn media_problem(&self, error: &anyhow::Error) -> Option<String> {
+        use urg_client::exchange::Error;
+        let (path, hint) = match error.downcast_ref()? {
+            Error::Ambiguous(name) => (
+                name,
+                self.t(
+                    "这个文件名对应多个路径。请移除同名文件，或先在谱包内按路径补齐。",
+                    "This name matches more than one path. Remove the extra file or add it inside the package.",
+                ),
+            ),
+            Error::Duplicate(name) => (
+                name,
+                self.t("请只选择一份同名文件。", "Choose just one file with this name."),
+            ),
+            Error::UnreadableResource(path) => (
+                path,
+                self.t(
+                    "包内资源读取失败。请重新选择完整谱包，或同时选中谱包和同名替换文件。",
+                    "Could not read this file. Choose an intact package or select it with a replacement file.",
+                ),
+            ),
+            _ => return None,
+        };
+        Some(format!("{path} · {hint}"))
+    }
+
     pub fn sync_label(&self) -> String {
         let label = |mode| match mode {
             VSync::On => self.t("开启", "On"),

@@ -401,6 +401,44 @@ fn damaged_adx_music_can_be_replaced_when_reopening_the_package() -> Result<()> 
 }
 
 #[test]
+fn a_missing_pez_resource_cannot_replace_another_file_with_the_same_name() -> Result<()> {
+    use std::io::{Cursor, Write};
+
+    let dir = tempfile::tempdir()?;
+    let package = dir.path().join("song.pez");
+    let music = dir.path().join("mix.ogg");
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("info.yml", options)?;
+    zip.write_all(b"name: Test\nmusic: a/mix.ogg\nillustration: b/mix.ogg\n")?;
+    zip.start_file("chart.json", options)?;
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/rpe/features/chart.json");
+    zip.write_all(&fs::read(sample)?)?;
+    zip.start_file("b/mix.ogg", options)?;
+    zip.write_all(b"existing")?;
+    fs::write(&package, zip.finish()?.into_inner())?;
+    fs::write(&music, b"new music")?;
+    let mut model = app("pez")?;
+    model.open_paths(&[music, package.clone()])?;
+    assert!(wait(&mut model.studio).is_err());
+    let mut ui = Ui::default();
+    for (language, hint) in [
+        (crate::Language::English, "more than one path"),
+        (crate::Language::Chinese, "多个路径"),
+    ] {
+        model.settings.language = language;
+        ui.render(&mut model, [1440.0, 900.0])?;
+        assert!(ui.scene.words.iter().any(|word| word.value.contains(hint)));
+    }
+    model.open_paths(&[package])?;
+    wait(&mut model.studio)?;
+    let source = &model.studio.loaded.as_ref().context("reopened")?.source;
+    assert_eq!(source.inspection.missing[0].path, "a/mix.ogg");
+    assert_eq!(source.chart.file_bytes("b/mix.ogg"), Some(b"existing".as_slice()));
+    Ok(())
+}
+
+#[test]
 fn failed_reader_still_allows_reinterpretation_and_extraction() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;

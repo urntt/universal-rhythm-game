@@ -57,6 +57,7 @@ export function explanation(code) {
     if (area === "convert") return conversion.get(family);
     if (family === "export" || family === "pack") return exportsByCode.get(detail);
     if (code === "wasm.missing_resource") return "未读到引用的资源，可以补充同名媒体文件。";
+    if (code === "pez.missing_resource") return "PEZ 中缺少声明的媒体文件。请核对包内相对路径或一并选择同名文件。";
     if (code === "wasm.unreadable_resource") return "包内资源读取或校验失败。请重新选择完整谱包，或一并选中同名替换文件。";
     if (code === "urc.source.restored") return "包内谱面未被修改，已恢复其中保存的原谱。";
     return undefined;

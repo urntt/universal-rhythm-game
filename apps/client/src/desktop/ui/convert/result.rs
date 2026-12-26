@@ -9,18 +9,8 @@ impl Pane {
         let studio = &model.studio;
         if let Some(error) = &studio.error {
             pane.text(model.t("操作未完成", "Could not finish"), Tone::Alert);
-            if let Some(urg_client::exchange::Error::UnreadableResource(path)) = error.downcast_ref() {
-                pane.message(path, Tone::Muted);
-                pane.message(
-                    model.t(
-                        "包内资源读取失败。请重新选择完整谱包，或同时选中谱包和同名替换文件。",
-                        "Could not read this file. Choose an intact package or select it with a replacement file.",
-                    ),
-                    Tone::Normal,
-                );
-            } else {
-                pane.message(&error.to_string(), Tone::Normal);
-            }
+            let message = model.media_problem(error).unwrap_or_else(|| error.to_string());
+            pane.message(&message, Tone::Normal);
         }
         match studio.done {
             Some(Done::Saved) => pane.text(model.t("已保存文件", "Saved file"), Tone::Good),

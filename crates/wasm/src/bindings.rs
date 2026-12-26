@@ -2964,7 +2964,8 @@ impl JsChart {
         self.0.file_bytes(path).map(<[u8]>::to_vec)
     }
 
-    /// Gives the chart the bytes of a resource file at `path`, relative to the document. A file named `track.*`,
+    /// Gives the chart the bytes of a resource file at `path`, relative to the document. Supplying a missing
+    /// PEZ declaration restores its resource and links in one edit. A file named `track.*`,
     /// `bg.*` or `pv.*` that no resource uses becomes the audio, cover or video of a chart without one.
     #[wasm_bindgen(js_name = setFile)]
     pub fn set_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), JsError> {
@@ -3041,6 +3042,7 @@ impl JsChart {
     }
 
     /// The resources the chart holds no bytes for, with what URG does without each, as JSON (D201).
+    /// Safe missing PEZ declarations are included even when the adapter skipped them in the document.
     #[wasm_bindgen(js_name = missingResources)]
     pub fn missing_resources(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.missing_resources()).map_err(|error| js_error(&error.into()))

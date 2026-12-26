@@ -49,7 +49,10 @@ function read(urg, request) {
     const source = readChart(request.bytes, request.format ?? undefined, request.level ?? undefined);
     try {
         const files = Array.isArray(request.files)
-            ? pickedFiles(request.files, JSON.parse(source.info()).resources)
+            ? pickedFiles(request.files, [
+                ...JSON.parse(source.info()).resources,
+                ...JSON.parse(source.missingResources()),
+            ])
             : Object.entries(request.files ?? {});
         for (const [path, bytes] of files) source.setFile(path, bytes);
         return {

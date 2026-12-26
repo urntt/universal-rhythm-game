@@ -1259,6 +1259,54 @@ def damaged_package(page: Page):
     print("Verified plain chart recovery and packaging after replacing damaged nested music.")
 
 
+def missing_pez_media(page: Page):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    content = BytesIO()
+    with ZipFile(content, "w") as package:
+        package.writestr("Song/info.yml", "name: Missing files\nchart: chart.json\nmusic: audio/mix.ogg\n"
+                        "illustration: art/cover.png\nunlockVideo: intro/opening.mp4\n")
+        package.write(SAMPLES / "rpe" / "features" / "chart.json", "Song/chart.json")
+    source = {"name": "missing.pez", "mimeType": "application/zip", "buffer": content.getvalue()}
+    music = {"name": "mix.ogg", "mimeType": "audio/ogg", "buffer": b"added music"}
+    art = {"name": "cover.png", "mimeType": "image/png", "buffer": b"added art"}
+    video = {"name": "opening.mp4", "mimeType": "video/mp4", "buffer": b"added video"}
+    files = page.locator("#files")
+    checked = page.locator("#checked")
+    collision = BytesIO()
+    with ZipFile(collision, "w") as package:
+        package.writestr("info.yml", "name: Ambiguous\nmusic: a/mix.ogg\nillustration: b/mix.ogg\n")
+        package.write(SAMPLES / "rpe" / "features" / "chart.json", "chart.json")
+        package.writestr("b/mix.ogg", b"existing file")
+    files.set_input_files([{**source, "buffer": collision.getvalue()}, music])
+    expect(page.locator("#job-state")).to_contain_text("mix.ogg")
+    expect(page.locator("#job-state")).to_contain_text("more than one path")
+    expect(page.locator("#converted")).to_have_count(0)
+    files.set_input_files(source)
+    expect(checked).to_contain_text("0 errors · 3 missing resources")
+    expect(checked).to_contain_text("audio/mix.ogg")
+    files.set_input_files([source, music])
+    expect(checked).to_contain_text("0 errors · 2 missing resources")
+    # The separate credits panel still lists the supplied music.
+    expect(checked.get_by_text("art/cover.png, intro/opening.mp4", exact=True)).to_be_visible()
+    files.set_input_files([music, art, source, video])
+    expect(checked).to_contain_text("0 errors · 0 missing resources")
+    expect(checked.locator("summary").filter(has_text="Reading and validation")).to_have_count(0)
+    page.get_by_role("combobox", name="Format", exact=True).select_option("pez")
+    button(page, "Convert and check").tap()
+    with page.expect_download() as pending:
+        button(page, "Save file").tap()
+    with ZipFile(pending.value.path()) as archive:
+        assert archive.testzip() is None
+        assert archive.read("audio/mix.ogg") == music["buffer"]
+        assert archive.read("art/cover.png") == art["buffer"]
+        assert archive.read("intro/opening.mp4") == video["buffer"]
+        assert b"intro/opening.mp4" in archive.read("info.yml")
+    page.locator('nav a[href="#player"]').tap()
+    page.locator("#player").wait_for()
+    print("Verified recovery of missing PEZ music, artwork and unlock video.")
+
+
 def timing_links(page: Page):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -1611,6 +1659,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             line_labels(page)
             damaged_media(page)
             damaged_package(page)
+            missing_pez_media(page)
             timing_links(page)
             remove_samples(page, url)
             missing_shell(page)

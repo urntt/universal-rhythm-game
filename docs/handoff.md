@@ -66,6 +66,7 @@
 - [桌面循环的采样边界](development/m3-review.md#桌面循环的采样边界)按 [D555](decisions/501-600.md#d555) 保留起点、排除终点。五组速度和输出采样率各连续核对 32 圈，主动定位到 B 之前仍可听到最后一个采样。
 - [包内资源损坏与缺失](development/m3-review.md#包内资源损坏与缺失)按 [D556](decisions/501-600.md#d556) 分别处理。已核对 URC、PEZ 和 ADX。校验失败时仍可看谱或导出单独谱面。写出带资源的谱包前须更换谱包或一并选择对应文件，重新导出后已核对替换内容。
 - [URC 重打包与完整解包](development/m3-review.md#urc-重打包与完整解包)按 [D557](decisions/501-600.md#d557) 对齐 CLI 和图形界面。单次、管道和批量重打包只复制引用文件，试运行与正式转换给出一致的缺件警告。完整解包仍检查附加文件。
+- [PEZ 缺件补选](development/m3-review.md#pez-缺件补选)按 [D558](decisions/501-600.md#d558) 保留缺失声明供补选。按路径核对部分修复、同名冲突、解锁视频与成品回读。
 - [桌面起播前的解码](development/m3-review.md#桌面起播前的解码)按 [D540](decisions/501-600.md#d540) 跳过播放实例用不到的曲首窗口。已测不同采样率、流式、分块、曲中起播和静音。
 - [AAC 重复定位](development/m3-review.md#aac-重复定位)按 [D542](decisions/501-600.md#d542) 重建 AAC 解码器，消除相同定位时前一段音频对感知噪声替代的影响。
 - [M4A 音乐起止位置](development/m3-review.md#m4a-音乐起止位置)按 [D543](decisions/501-600.md#d543) 对齐单段原速 AAC 的桌面播放与波形。16 秒变频信号与原件对照，三处均由晚 1,024 帧变为无偏移。缺少声明时保留原始采样。
@@ -214,11 +215,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对 PEZ 缺失资源的显示与补选。** PEZ 适配器报告 `pez.missing_resource` 后跳过引用。转换页按剩余引用计数，可能同时显示警告和缺少零个资源，补选同名文件也可能无法关联。先用含子目录的 PEZ 比较桌面、网页和 CLI，分别核对没有补件、补件、同名冲突与成品回读。保留未指定曲绘时的原有处理。
+**继续在 `feat/player` 复核没有信息文件的 PEZ 在两端的自动识别。** 已复现含单层目录和 `chart.json` 的 `.pez`，CLI 按扩展名读取，桌面临时模式和网页 `WebDocument` 自动识别时均报缺少 `urc.json`，手选 PEZ 可读。用同一输入覆盖桌面播放、转换、网页 Worker 和独立转换器。保留手选格式的优先级与没有文件名时的字节探测规则，回归含明确包标识的归档。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `8e91076` 的[网页曲尾与变码率定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52011598616)六项均通过，包括 macOS Arm64。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `966b15e` 的[桌面循环与包内资源检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52013493251)五项通过，macOS Arm64 因托管运行器容量不足未启动。
 
 ### 其他跟进事项
 

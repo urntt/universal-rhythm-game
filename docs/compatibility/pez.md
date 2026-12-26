@@ -8,7 +8,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 
 1. 压缩包顶层只有一个文件夹、没有其他文件时，以该文件夹为根，与 Phira 一致。
 2. 依次查找 `info.yml`、`info.txt`、`info.csv`，用找到的第一个。三者都没有时，谱面取根目录下按名称排在最前的 `.json`、`.pec` 或 `.pbc` 文件（跳过 `urg-source.json`），音频和曲绘先用谱面 `META` 中写的文件，没有时取根目录下第一个音频（`mp3`、`ogg`、`wav`、`flac`、`aac`）和图片（`png`、`jpg`、`jpeg`、`bmp`、`gif`、`webp`、`avif`、`ppm`）。
-3. 有信息文件时，谱面默认为 `chart.json`，音频默认为 `song.mp3`，曲绘默认为 `background.png`，与 Phira 一致。音频或曲绘不存在时报告 `pez.missing_resource` 并跳过该资源。谱面必须是包内列出的文件，子目录用 `/` 分隔，大小写要与实际路径相符。信息文件和 `urg-source.json` 不能用作谱面。
+3. 有信息文件时，谱面默认为 `chart.json`，音频默认为 `song.mp3`，曲绘默认为 `background.png`，与 Phira 一致。音频或明确指定的曲绘、解锁视频不存在时报告 `pez.missing_resource` 并跳过该资源。未指定曲绘且包内没有默认曲绘时静默跳过。谱面必须是包内列出的文件，子目录用 `/` 分隔，大小写要与实际路径相符。信息文件和 `urg-source.json` 不能用作谱面。
 4. `format` 为 `rpe` 时用 [RPE 适配器](rpe.md)读取谱面，为 `pec` 时用 [PEC 适配器](pec.md)，为 `pgr` 时用 [Phigros 官方谱面适配器](pgr.md)，为 `pbc` 时用 [PBC 适配器](pbc.md)。没有写 `format` 时按谱面内容判断。`format` 为其他值，`format: rpe` 而谱面不是 RPE，或谱面不是这四种格式时，整个包拒绝读取并说明原因。
 
 ## 信息文件
@@ -32,6 +32,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 - `info.txt` 的第一行必须是 `#`（可带 BOM），之后每行 `键: 值`。`info.csv` 第一行是表头，有多行记录时用最后一行。两者的 `Path`、`LastEditTime`、`Length`、`EditTime` 静默忽略，其他不认识的键报告 `pez.ignored_info_key`。与 Phira 一样，难度数值取 `Level` 末尾的数字，如 `IN Lv.13` 为 13。
 - `difficulty` 与 `level` 末尾的数字相同时不存入扩展字段，写出时重新算出。
 - 导出 PEZ 时，若 URC 分开记录难度名和数字等级，`info.yml` 将两者合写，例如 `Re:Master Lv.14`、`Expert Lv.10+`。已有的完整标签（如 `IN Lv.14`）、非数字等级和没有难度名的原始等级保持原样。此显示规则不修改内谱、音符或难度定数。
+- 按 [D558](../decisions/501-600.md#d558)，`import_with_missing` 另列可补选的安全路径。播放器或独立转换器补齐相应文件时恢复资源关联。未补选时仍跳过，`unlockVideo` 仍写回解锁视频字段，不绑定为谱面背景。成功恢复内嵌原谱时使用原谱声明。
 
 ## 偏移
 

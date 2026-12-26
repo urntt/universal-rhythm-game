@@ -37,6 +37,7 @@
     "pez.export.offset_rounded": "PEZ 输出的偏移量经过了取整，请检查时间对照。",
     "pez.export.one_chart": "PEZ 只能容纳一张谱面，已写入所选难度。",
     "pez.export.reserved_path": "资源路径与 PEZ 包内预留文件冲突。",
+    "pez.missing_resource": "PEZ 中缺少声明的媒体文件。请核对包内相对路径，或同时选中谱包和同名文件。",
     "rpe.export.alpha_rounded": "透明度已按目标格式的精度取整。",
     "rpe.export.beat_rounded": "有拍位超出 RPE 的表示精度，请检查时间对照。",
     "rpe.export.bpm_rounded": "有 BPM 值按 RPE 的表示精度做了舍入。",

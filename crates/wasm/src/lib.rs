@@ -761,6 +761,8 @@ pub struct Chart {
     format: Format,
     diagnostics: Vec<Diagnostic>,
     package: Option<Package>,
+    /// Safe paths that a package declared but its reader left out of the document.
+    omitted: Vec<Resource>,
     /// Resource files by path. Shared, so that converting a chart does not copy its audio and video.
     files: BTreeMap<String, Arc<[u8]>>,
 }
@@ -866,12 +868,17 @@ impl Chart {
             let mut archive = ArchiveFiles::open(Cursor::new(bytes), LIMITS)?;
             let names = archive.names();
             let mut read = |name: &str| archive.read(name).ok();
-            let (output, root, levels) = if format == Format::Pez {
-                let imported = urg_format_pez::import_with_policy(&names, &mut read, policy)?;
-                (imported.output, imported.root, Vec::new())
+            let (output, root, levels, omitted) = if format == Format::Pez {
+                let (imported, omitted) = urg_format_pez::import_with_missing(&names, &mut read, policy)?;
+                (imported.output, imported.root, Vec::new(), omitted)
             } else {
                 let imported = urg_format_adx::import_with_policy(&names, &mut read, level, policy)?;
-                (imported.output, imported.root, urg_format_adx::levels(&names))
+                (
+                    imported.output,
+                    imported.root,
+                    urg_format_adx::levels(&names),
+                    Vec::new(),
+                )
             };
             let mut diagnostics = output.diagnostics;
             let files = if include_media {
@@ -886,6 +893,7 @@ impl Chart {
                 format,
                 diagnostics,
                 package: Some(Package { root, levels }),
+                omitted,
                 files,
             });
         }
@@ -921,6 +929,7 @@ impl Chart {
                     format,
                     diagnostics: output.diagnostics,
                     package: None,
+                    omitted: Vec::new(),
                     files: BTreeMap::new(),
                 })
             }
@@ -948,6 +957,7 @@ impl Chart {
             format: Format::Urc,
             diagnostics: Vec::new(),
             package: None,
+            omitted: Vec::new(),
             files: BTreeMap::new(),
         }
     }
@@ -2415,7 +2425,7 @@ impl Chart {
 
     /// Gives the chart the bytes of a resource file, such as the audio a page picked next to a `maidata.txt`,
     /// replacing any it already holds for that path. This clears missing or unreadable entry diagnostics
-    /// for that exact path.
+    /// for that exact path. Supplying a safe missing PEZ declaration also adds it back to the document.
     ///
     /// The path is relative to the document, with `/` between folders. When no resource uses it, a file named
     /// `track.*`, `bg.*` or `pv.*` becomes the chart's audio, cover or video, as in a Simai song folder, as long as
@@ -2433,45 +2443,70 @@ impl Chart {
             self.add_song_resource(path)?;
         }
         self.diagnostics.retain(|item| {
-            !matches!(
-                (item.code.as_str(), &item.location),
-                ("wasm.missing_resource" | "wasm.unreadable_resource", Some(Location::Path(name))) if name == path
-            )
+            let media_issue = matches!(
+                item.code.as_str(),
+                "wasm.missing_resource" | "wasm.unreadable_resource" | "pez.missing_resource"
+            );
+            !(media_issue && matches!(&item.location, Some(Location::Path(name)) if name == path))
         });
         self.files.insert(path.to_owned(), bytes.into());
         Ok(())
     }
 
-    /// Adds `path` as the audio, cover or video of a Simai song folder, as one undoable step; see
-    /// [`Chart::set_file`].
+    /// Paths a host can match against a file picker, including missing PEZ declarations.
+    /// Several resource IDs may refer to the same path.
+    pub fn attachment_paths(&self) -> impl Iterator<Item = &str> {
+        self.document()
+            .resources
+            .iter()
+            .chain(self.omitted_resources())
+            .map(|r| r.path.as_str())
+    }
+
+    fn omitted_resources(&self) -> impl Iterator<Item = &Resource> {
+        self.omitted
+            .iter()
+            .filter(|r| self.document().resource(&r.id).is_none())
+    }
+
+    /// Restore every matching declaration in one edit. For new files, fall back to the Simai song convention.
     fn add_song_resource(&mut self, path: &str) -> Result<(), ApiError> {
         let document = self.project.document();
-        let slot = urg_format_simai::folder::RESOURCES.iter().find(|(stem, id, kind)| {
-            urg_format_simai::folder::matches_resource(path, stem)
-                && !document
-                    .resources
-                    .iter()
-                    .any(|resource| resource.kind == *kind || resource.id == *id)
-        });
-        let Some((_, id, kind)) = slot else {
-            return Err(ApiError::UnusedFile(path.to_owned()));
-        };
-        let mut edits = vec![Edit::SetResource(Resource {
-            rights: None,
-            id: (*id).into(),
-            kind: *kind,
-            path: path.to_owned(),
-            extensions: Default::default(),
-        })];
+        let mut resources: Vec<_> = self.omitted_resources().filter(|r| r.path == path).cloned().collect();
+        if resources.is_empty() {
+            let slot = urg_format_simai::folder::RESOURCES.iter().find(|(stem, id, kind)| {
+                urg_format_simai::folder::matches_resource(path, stem)
+                    && !document.resources.iter().any(|r| r.kind == *kind || r.id == *id)
+            });
+            let Some((_, id, kind)) = slot else {
+                return Err(ApiError::UnusedFile(path.to_owned()));
+            };
+            resources.push(Resource {
+                rights: None,
+                id: (*id).into(),
+                kind: *kind,
+                path: path.to_owned(),
+                extensions: Default::default(),
+            });
+        }
+        let mut edits: Vec<_> = resources.iter().cloned().map(Edit::SetResource).collect();
         for chart in &document.charts {
             let mut info = ChartInfo::of(chart);
-            let link = match kind {
-                urg_urc::ResourceKind::Music => &mut info.music,
-                urg_urc::ResourceKind::Illustration => &mut info.illustration,
-                _ => &mut info.video,
-            };
-            if link.is_none() {
-                *link = Some((*id).into());
+            let mut changed = false;
+            for resource in &resources {
+                let link = match resource.kind {
+                    urg_urc::ResourceKind::Music => &mut info.music,
+                    urg_urc::ResourceKind::Illustration => &mut info.illustration,
+                    // A PEZ unlock video is only played before the chart is unlocked.
+                    urg_urc::ResourceKind::Video if resource.id != urg_format_pez::UNLOCK_VIDEO_ID => &mut info.video,
+                    _ => continue,
+                };
+                if link.is_none() {
+                    *link = Some(resource.id.clone());
+                    changed = true;
+                }
+            }
+            if changed {
                 edits.push(Edit::SetChartInfo {
                     chart: chart.id.clone(),
                     info,
@@ -2670,8 +2705,20 @@ impl Chart {
     }
 
     /// The resources the chart holds no bytes for, each with what URG does without it (D201).
+    /// This includes safe missing PEZ declarations, which enter the document only when supplied.
     pub fn missing_resources(&self) -> Vec<urg_urc::bundle::Missing> {
-        urg_urc::bundle::missing(self.document(), |path| self.files.contains_key(path))
+        use urg_urc::bundle::{Missing, fallback, missing};
+        let mut absent = missing(self.document(), |path| self.files.contains_key(path));
+        absent.extend(
+            self.omitted_resources()
+                .filter(|r| !self.files.contains_key(&r.path))
+                .map(|r| Missing {
+                    id: r.id.clone(),
+                    path: r.path.clone(),
+                    fallback: fallback(r.kind),
+                }),
+        );
+        absent
     }
 
     /// The original data for a package: `source`'s document with each resource pointing where the package holds

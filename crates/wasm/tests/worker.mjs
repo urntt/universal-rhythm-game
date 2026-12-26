@@ -139,6 +139,18 @@ export function checkWorker(urg, simai, rpe) {
     const fixed = run({ op: "convert", to: "urc-archive" });
     run({ op: "open", bytes: fixed.bytes });
     assert.deepEqual(run({ op: "music" }).bytes, file.bytes);
+    run({ op: "open", bytes: encode(JSON.stringify(doc)) });
+    const emptyPez = run({ op: "convert", to: "pez" }).bytes;
+    const incomplete = run({ op: "open", bytes: emptyPez });
+    assert.deepEqual(incomplete.info.resources, []);
+    assert.equal(incomplete.readDiagnostics.filter((issue) => issue.code === "pez.missing_resource").length, 2);
+    const restoredAudio = run({ ...nested, bytes: emptyPez });
+    assert.deepEqual(restoredAudio.files, ["audio/music.ogg"]);
+    assert.equal(run({ op: "music" }).path, "audio/music.ogg");
+    assert.deepEqual(run({ op: "music" }).bytes, file.bytes);
+    const remaining = restoredAudio.readDiagnostics.filter((issue) => issue.code === "pez.missing_resource");
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].location.path, doc.resources[1].path);
     doc.resources[1].path = "alt/music.ogg";
     fails({ ...nested, bytes: encode(JSON.stringify(doc)) }, /Ambiguous resource/);
     fails(frame, /Open a chart/);

@@ -300,6 +300,22 @@ pub fn import_with_policy(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     policy: source::SourcePolicy,
 ) -> Result<Imported, FormatError> {
+    import_with_missing(names, read, policy).map(|(imported, _)| imported)
+}
+
+/// Import as [`import_with_policy`] and return omitted media that a host may supply later.
+///
+/// Only safe relative paths with a missing-file warning are offered. An implicit absent cover, or a
+/// declaration superseded by a restored URC document, is not a request for a replacement.
+///
+/// # Errors
+///
+/// Returns the same errors as [`import`].
+pub fn import_with_missing(
+    names: &[String],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    policy: source::SourcePolicy,
+) -> Result<(Imported, Vec<Resource>), FormatError> {
     let root = root_of(names);
     let mut local: Vec<&str> = names.iter().filter_map(|name| name.strip_prefix(&root)).collect();
     local.sort_unstable();
@@ -470,6 +486,7 @@ pub fn import_with_policy(
     }
 
     let mut attach = Vec::new();
+    let mut missing = Vec::new();
     for (id, kind, path, warn) in [
         ("music", ResourceKind::Music, music, true),
         (
@@ -490,22 +507,29 @@ pub fn import_with_policy(
             }
             continue;
         };
-        if !local.contains(&path.as_str()) {
-            if warn {
-                diagnostics.push(Diagnostic::warning(
-                    "pez.missing_resource",
-                    format!("the package has no file `{path}` for its {id}; it is skipped"),
-                ));
-            }
-            continue;
-        }
-        document.resources.push(Resource {
+        let resource = Resource {
             rights: None,
             id: id.into(),
             kind,
             path,
             extensions: Extensions::new(),
-        });
+        };
+        let path = &resource.path;
+        if !local.contains(&path.as_str()) {
+            if warn {
+                let mut issue = Diagnostic::warning(
+                    "pez.missing_resource",
+                    format!("the package has no file `{path}` for its {id}; it is skipped"),
+                );
+                if urg_urc::validate::check_relative_path(path).is_ok() {
+                    issue = issue.at(Location::Path(path.clone()));
+                    missing.push(resource);
+                }
+                diagnostics.push(issue);
+            }
+            continue;
+        }
+        document.resources.push(resource);
         attach.push(id);
     }
     if let Some(chart) = document.charts.first_mut() {
@@ -533,12 +557,20 @@ pub fn import_with_policy(
         && let Some(stored) = read(&format!("{root}{}", source::SOURCE_FILE))
     {
         source::restore_import(&mut output, &stored, (&chart_file, &bytes), info_file);
+        if output
+            .diagnostics
+            .iter()
+            .any(|issue| issue.code == "urc.source.restored")
+        {
+            missing.clear();
+        }
     }
-    Ok(Imported {
+    let imported = Imported {
         output,
         root,
         chart_file,
-    })
+    };
+    Ok((imported, missing))
 }
 
 /// Preserve the part a standalone RPE file drops. Phira adds info.offset in seconds to the chart
@@ -1325,7 +1357,20 @@ mod tests {
             (format!("song/{}", source::SOURCE_FILE), stored),
         ]);
         let names: Vec<_> = files.keys().cloned().collect();
-        let imported = import(&names, &mut |name| files.remove(name)).unwrap();
+        let (_, missing) = import_with_missing(
+            &names,
+            &mut |name| files.get(name).cloned(),
+            source::SourcePolicy::AsWritten,
+        )
+        .unwrap();
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].path, DEFAULT_MUSIC);
+        let (imported, missing) =
+            import_with_missing(&names, &mut |name| files.remove(name), source::SourcePolicy::Restore).unwrap();
+        assert!(
+            missing.is_empty(),
+            "restored documents replace the package media declarations"
+        );
         assert_eq!(codes(&imported), ["urc.source.restored"]);
         assert_eq!(imported.output.document, original);
         assert!(files.is_empty());

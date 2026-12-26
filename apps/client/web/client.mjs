@@ -12,6 +12,18 @@ function stopped() {
         "A player module stopped unexpectedly. Reopen the chart or reload the page."));
 }
 
+function workerError(message) {
+    const ambiguous = "ambiguous resource name: ";
+    if (message.startsWith(ambiguous)) {
+        const hint = t(
+            "这个文件名对应多个路径。请移除同名文件，或先在谱包内按路径补齐。",
+            "This name matches more than one path. Remove the extra file or add it inside the package.",
+        );
+        return Error(message.slice(ambiguous.length) + " · " + hint);
+    }
+    return Error(message);
+}
+
 // One worker owns the entire live preview. A failed message never leaves its caller waiting.
 export class Client {
     #worker;
@@ -32,7 +44,7 @@ export class Client {
             if (!request) return;
             this.#waiting.delete(data.serial);
             if (data.unavailable) request.reject(unavailable());
-            else if (data.error) request.reject(Error(data.error));
+            else if (data.error) request.reject(workerError(data.error));
             else request.resolve(data.value);
         };
         this.#worker.onerror = (event) => {

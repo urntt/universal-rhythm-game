@@ -64,10 +64,7 @@ impl PickedFiles {
             name.to_owned()
         } else {
             let mut matches = chart
-                .document()
-                .resources
-                .iter()
-                .map(|item| item.path.as_str())
+                .attachment_paths()
                 .filter(|path| path.rsplit('/').next() == Some(name));
             let path = matches.next().unwrap_or(name);
             if matches.any(|other| other != path) {

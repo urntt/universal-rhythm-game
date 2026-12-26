@@ -295,7 +295,11 @@ impl App {
             let title = self
                 .model
                 .t("无法打开，请选择一份谱面及其媒体", "Choose one chart and its media");
-            self.model.tell(format!("{title} · {error}"));
+            let message = self
+                .model
+                .media_problem(&error)
+                .unwrap_or_else(|| format!("{title} · {error}"));
+            self.model.tell(message);
         } else {
             self.ui.focus = None;
             self.output_return = None;
