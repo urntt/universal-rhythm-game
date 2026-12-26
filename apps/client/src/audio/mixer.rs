@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use urg_audio::devices::{self, Profile};
 use urg_audio::speed::{Pitch, Speed};
 use urg_audio::stretch::{Stereo, Stretch};
-use urg_playback::{Offsets, Transport};
+use urg_playback::{Offsets, Playhead, Transport};
 
 use super::Track;
 use crate::Player;
@@ -244,6 +244,33 @@ struct Playing {
     laps: u64,
 }
 
+impl Playing {
+    fn sample_head(&self, output: f64) -> Playhead {
+        // Calculate from the first frame rather than accumulating fractional durations.
+        let elapsed = self.written as f64 / output;
+        let time = self.since + elapsed;
+        let transport = &self.plan.transport;
+        let mut head = transport.position(time);
+        let Some(range) = transport.loop_range() else {
+            return head;
+        };
+        let end = transport.length().map_or(range.end(), |length| length.min(range.end()));
+        if self.written == 0 || !(range.start()..end).contains(&head.position) {
+            return head;
+        }
+        // The sample at B can round just inside the previous lap, repeating
+        // its last frame and dropping A. Correct only clock round-off smaller
+        // than half an output step and half a lap. Never move an explicit seek.
+        let scale = (self.since.abs() + elapsed) * transport.rate() + range.start().abs() + end.abs();
+        let error = 4.0 * f64::EPSILON * scale;
+        if end - head.position <= error && 2.0 * error < (transport.rate() / output).min(end - range.start()) {
+            head.position = range.start();
+            head.laps = head.laps.saturating_add(1);
+        }
+        head
+    }
+}
+
 /// The same sample renderer drives the system output and device-free playback tests.
 pub struct Mixer {
     output: NonZeroU32,
@@ -347,12 +374,9 @@ impl Mixer {
         let output = f64::from(self.output.get());
         let plan = &state.plan;
         let volume = plan.controls.music;
-        let transport = &plan.transport;
-        let range = transport.loop_range();
+        let range = plan.transport.loop_range();
         for frame in data {
-            // Calculate from the first frame rather than repeatedly adding a fractional duration.
-            let time = state.since + state.written as f64 / output;
-            let head = transport.position(time);
+            let head = state.sample_head(output);
             if head.has_ended {
                 self.playing = None;
                 break;

@@ -108,6 +108,32 @@ fn short_mono_is_held_in_memory_and_long_pcm_streams_with_sample_accurate_seeks(
     Ok(())
 }
 
+#[test]
+fn aligned_loop_edges_include_a_and_exclude_b_at_every_loading_strategy() -> Result<()> {
+    let bytes: Arc<[u8]> = wave(8000).into();
+    for mut track in [
+        Track::open(bytes.clone())?,
+        Track::cached(bytes.clone(), 0)?,
+        Track::cached(bytes, 1024 * 1024)?,
+    ] {
+        // At 8 kHz, multiplying 2007 / 8000 back up rounds above frame
+        // 2007. A naive ceiling drops A or keeps B on the preceding loop.
+        for i in 1..7999 {
+            let start = f64::from(i) / 8000.0;
+            let end = f64::from(i + 1) / 8000.0;
+            let window = track.window(start, start..end)?;
+            assert_eq!(window.first, i as usize);
+            assert_eq!(window.frames, &[[i as f32 / 32768.0; 2]], "frame {i}");
+        }
+        let start = 2006.25 / 8000.0;
+        let end = 2007.25 / 8000.0;
+        let window = track.window(start, start..end)?;
+        assert_eq!(window.first, 2007);
+        assert_eq!(window.frames, &[[2007.0 / 32768.0; 2]]);
+    }
+    Ok(())
+}
+
 fn preview() -> Result<Player> {
     Ok(Player::read(
         b"&first=0\n&inote_5=(120){4}1h[4:2],2,3,4,E\n",
@@ -147,6 +173,74 @@ fn a_loop_in_the_middle_of_an_output_buffer_has_no_samples_beyond_b() -> Result<
     mixer.render(&mut data)?;
     assert_eq!(mixer.next_time(), None);
     assert!(data.iter().all(|s| s == &[0.0, 0.0]));
+    Ok(())
+}
+
+#[test]
+fn a_loop_with_decimal_endpoints_repeats_the_exact_frame_sequence() -> Result<()> {
+    let start = 1001.0 / 8000.0;
+    let end = 2007.0 / 8000.0;
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        pitch: urg_audio::speed::Pitch::FollowSpeed,
+        ..Default::default()
+    };
+    for (speed, output, since) in [
+        (1.0, 8000, 0.0),
+        (0.5, 44100, 12345.125),
+        (1.25, 11025, 37.5),
+        (2.0, 48000, 123.4),
+        (4.0, 8000, 0.0),
+    ] {
+        let mut player = preview()?;
+        player.seek(since, start)?;
+        player.set_loop(since, Some((start, end)))?;
+        player.set_rate(since, speed)?;
+        player.play(since);
+        let track = Track::open(wave(8000).into())?;
+        let mut mixer = Mixer::new(Some(track), output)?;
+        mixer.apply(Plan::new(&player, controls), since)?;
+        // Compute the reference in integer units so it cannot pick up the
+        // same rounding error as the transport. B is excluded even when
+        // resampling halfway through the last source frame.
+        let span = 1006 * output as usize;
+        let step = (speed * 8000.0) as usize;
+        let mut data = vec![[0.0; 2]; span * 32 / step];
+        for chunk in data.chunks_mut(127) {
+            mixer.render(chunk)?;
+        }
+        for (i, frame) in data.iter().enumerate() {
+            let offset = (i * step % span) as f64 / f64::from(output);
+            let expected = (1001.0 + offset.min(1005.0)) as f32 / 32768.0;
+            assert!(
+                (frame[0] - expected).abs() < 1e-6,
+                "speed {speed}, frame {i}: {frame:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_explicit_seek_just_before_b_still_plays_the_final_sample() -> Result<()> {
+    let mut player = preview()?;
+    let end = 2007.0_f64 / 8000.0;
+    let mut mixer = Mixer::new(Some(Track::open(wave(8000).into())?), 8000)?;
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        ..Default::default()
+    };
+    for (time, expected) in [(end.next_down(), 2006.0), (end, 2007.0)] {
+        player.set_loop(0.0, Some((1001.0 / 8000.0, end)))?;
+        player.seek(0.0, time)?;
+        player.play(0.0);
+        mixer.apply(Plan::new(&player, controls), 0.0)?;
+        let mut frame = [[0.0; 2]];
+        mixer.render(&mut frame)?;
+        assert_eq!(frame[0], [expected / 32768.0; 2]);
+    }
     Ok(())
 }
 

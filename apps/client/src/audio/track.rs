@@ -356,11 +356,17 @@ impl Track {
         {
             self.source = Source::Complete(samples.clone());
         }
-        if self.length().is_some_and(|end| at >= end) || at > usize::MAX - MAX_PACKET_SAMPLES * 2 {
+        if self.duration().is_some_and(|end| seconds >= end) || at > usize::MAX - MAX_PACKET_SAMPLES * 2 {
             return Ok(Window { first: 0, frames: &[] });
         }
-        let low = (bounds.start * rate).ceil() as usize;
-        let high = (bounds.end * rate).ceil() as usize;
+        // Compare the candidate's time in seconds. Multiplying i / rate by
+        // rate can land on either side of i, and ceil would move a loop edge.
+        let boundary = |time: f64| {
+            let frame = (time * rate) as usize;
+            frame.saturating_add(usize::from(frame as f64 / rate < time))
+        };
+        let low = boundary(bounds.start);
+        let high = boundary(bounds.end);
         let (first, frames) = match &mut self.source {
             Source::Live(reader) => {
                 reader.fill(at, low..high)?;

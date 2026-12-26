@@ -84,10 +84,22 @@ impl Stretch {
             }
             self.first = first;
         }
-        let at = seconds * self.input - first as f64;
-        if !(0.0..frames.len() as f64).contains(&at) {
-            self.reset();
-            return SILENCE;
+        let mut at = seconds * self.input - first as f64;
+        let len = frames.len() as f64;
+        if !(1.0..len - 1.0).contains(&at) {
+            // Near either edge, compare in the caller's units. Multiplication
+            // can put an exact start just before zero or an exact end inside.
+            let start = first as f64 / self.input;
+            let end = (first as f64 + len) / self.input;
+            if !(start..end).contains(&seconds) {
+                self.reset();
+                return SILENCE;
+            }
+            at = if seconds == start {
+                0.0
+            } else {
+                at.clamp(0.0, len.next_down())
+            };
         }
         if !self.stretch {
             return interpolate(frames, at);
@@ -192,6 +204,35 @@ mod tests {
                 [s, -s]
             })
             .collect()
+    }
+
+    #[test]
+    fn clipped_windows_read_the_exact_first_frame_and_stop_at_the_next_boundary() {
+        let frames = [[0.5, -0.5]; 1];
+        for input in [8000, 11025, 44100, 48000] {
+            for rate in [1.0, 1.25] {
+                let mut stretch = Stretch::new(
+                    hz(input),
+                    hz(48000),
+                    Speed {
+                        pitch: Pitch::Keep,
+                        rate,
+                    },
+                )
+                .expect("valid speed");
+                for first in 1..input {
+                    let start = f64::from(first) / f64::from(input);
+                    let end = f64::from(first + 1) / f64::from(input);
+                    let i = first as usize;
+                    assert_eq!(
+                        stretch.window(&frames, i, start),
+                        frames[0],
+                        "{input} Hz, start {first}"
+                    );
+                    assert_eq!(stretch.window(&frames, i, end), SILENCE, "{input} Hz, end {first}");
+                }
+            }
+        }
     }
 
     #[test]
