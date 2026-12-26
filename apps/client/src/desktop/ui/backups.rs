@@ -274,7 +274,7 @@ fn backup_status(model: &Model) -> (&str, bool) {
         return (
             if state.summary.repairs > 0 {
                 model.t(
-                    "确认合并并修复原件？将保留损坏副本。",
+                    "合并数据并修复原件？将保留损坏副本。",
                     "Merge and repair? Damaged copies will be kept.",
                 )
             } else {

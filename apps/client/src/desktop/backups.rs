@@ -346,3 +346,6 @@ struct PartialRestore {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::{backup_review, drain as drain_backup};

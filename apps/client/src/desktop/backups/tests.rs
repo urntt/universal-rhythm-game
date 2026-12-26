@@ -19,7 +19,7 @@ fn load(path: &Path) -> Result<Model> {
     Ok(model)
 }
 
-fn drain(model: &mut Model) {
+pub(crate) fn drain(model: &mut Model) {
     let deadline = Instant::now() + Duration::from_secs(15);
     while model.library.busy() || model.backups.task().is_some() {
         model.poll();
@@ -240,6 +240,11 @@ fn only_a_confirmed_restore_can_replace_and_preserve_a_damaged_original() -> Res
                 .iter()
                 .any(|s| s.value == "Merge and repair? Damaged copies will be kept.")
         );
+        model.settings.language = crate::Language::Chinese;
+        ui.render(&mut model, [320.0, 280.0])?;
+        assert!(ui.scene.words.iter().any(|s| s.value == "合并数据并修复原件？"));
+        assert!(ui.scene.words.iter().any(|s| s.value == "将保留损坏副本。"));
+        model.settings.language = crate::Language::English;
         command(&mut model, Command::Cancel)?;
         assert_eq!(std::fs::read(&path)?, damaged);
         assert_eq!(dir.read_dir()?.count(), 1);
@@ -454,12 +459,17 @@ fn settings_only_backup_needs_an_explicit_choice_and_rejects_a_stale_profile() -
     Ok(())
 }
 
+pub(crate) fn backup_review(root: &Path) -> Result<Model> {
+    let (_, zip) = full(root)?;
+    let mut model = load(&root.join("to"))?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    Ok(model)
+}
+
 #[test]
 fn small_window_tab_and_double_click_cannot_skip_restore_confirmation() -> Result<()> {
     let root = tempdir()?;
-    let (_, zip) = full(root.path())?;
-    let mut model = load(&root.path().join("to"))?;
-    run(&mut model, Task::Inspect, &[&zip])?;
+    let mut model = backup_review(root.path())?;
     let mut ui = Ui::default();
     for size in [[320.0, 280.0], [390.0, 844.0], [1280.0, 800.0]] {
         ui.render(&mut model, size)?;

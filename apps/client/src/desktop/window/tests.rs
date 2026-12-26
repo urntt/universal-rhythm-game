@@ -899,6 +899,68 @@ fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<
 }
 
 #[test]
+fn keyboard_restore_focus_starts_on_cancel_and_returns_to_review() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(crate::backups::backup_review(root.path())?, [320, 280]);
+    let restore = Action::Backup(Backup::Arm);
+    let cancel = Action::Backup(Backup::Cancel);
+    let apply = Action::Backup(Backup::Apply);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.modifiers = ModifiersState::SHIFT;
+    app.key(KeyCode::Tab, false);
+    app.modifiers = ModifiersState::empty();
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(restore));
+    for escape in [true, false] {
+        app.key(KeyCode::Enter, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        assert!(app.model.backups.confirming);
+        assert_eq!(app.ui.focus, Some(cancel));
+        assert_eq!(app.model.backups.scroll, app.ui.scroll_limit);
+        app.key(KeyCode::Enter, true);
+        assert!(app.model.backups.confirming);
+        if escape {
+            app.modifiers = ModifiersState::SHIFT;
+            app.key(KeyCode::Tab, false);
+            app.modifiers = ModifiersState::empty();
+            app.ui.render(&mut app.model, SMALL)?;
+            assert_eq!(app.ui.focus, Some(apply));
+            app.key(KeyCode::Escape, false);
+        } else {
+            app.key(KeyCode::Space, false);
+        }
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.ui.focus, Some(restore));
+        assert!(!app.model.backups.confirming);
+        assert!(app.model.backups.task().is_none());
+    }
+    app.key(KeyCode::Enter, false);
+    app.interrupted();
+    assert!(!app.model.backups.confirming);
+    assert_eq!(app.ui.focus, None);
+    app.key(KeyCode::Enter, false);
+    assert!(app.model.backups.task().is_none());
+    app.ui.render(&mut app.model, SMALL)?;
+    for target in [restore, apply] {
+        app.modifiers = ModifiersState::SHIFT;
+        app.key(KeyCode::Tab, false);
+        app.modifiers = ModifiersState::empty();
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.ui.focus, Some(target));
+        control(&app, target)?;
+        app.key(KeyCode::Enter, false);
+        app.ui.render(&mut app.model, SMALL)?;
+    }
+    assert_eq!(app.model.backups.task(), Some(BackupTask::Restore));
+    assert_eq!(app.ui.focus, None);
+    crate::backups::drain_backup(&mut app.model);
+    assert!(app.model.backups.success.is_some());
+    assert_eq!(app.model.backups.depth(), 0);
+    assert_eq!(app.model.library.backend().context("store")?.load()?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities() -> Result<()> {
     use crate::outputs::{Control, RecentStream};
     use crate::profile::devices::Buffer;

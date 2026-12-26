@@ -384,14 +384,18 @@ fn wrap_units(ch: char) -> usize {
 
 fn wrap(value: &str, width: f32) -> Vec<String> {
     let limit = (width / WRAP_UNIT).max(4.0) as usize;
-    // Prefer spaces between words. Long paths and CJK runs still wrap by
-    // character. Keep the original text in the exported report.
+    // Prefer whitespace and Chinese clause boundaries. Do not introduce a space
+    // where two clauses still fit on one line. Long paths wrap by character.
     let mut line = String::new();
     let mut used = 0;
     let mut out = Vec::new();
-    for word in value.split_whitespace() {
+    let parts = value
+        .split_whitespace()
+        .flat_map(|word| word.split_inclusive(['。', '？', '，', '、']).enumerate());
+    for (index, word) in parts {
+        let space = index == 0 && used != 0;
         let length: usize = word.chars().map(wrap_units).take(limit + 1).sum();
-        if used != 0 && used + 1 + length > limit && length <= limit {
+        if used != 0 && used + usize::from(space) + length > limit && length <= limit {
             if out.len() == 3 {
                 line.push('…');
                 break;
@@ -399,12 +403,16 @@ fn wrap(value: &str, width: f32) -> Vec<String> {
             out.push(std::mem::take(&mut line));
             used = 0;
         }
-        if used != 0 && used < limit {
+        if space && used != 0 && used < limit {
             line.push(' ');
             used += 1;
         }
-        for ch in word.chars().filter(|ch| !ch.is_control()) {
-            if used + wrap_units(ch) > limit {
+        let mut chars = word.chars().filter(|ch| !ch.is_control()).peekable();
+        while let Some(ch) = chars.next() {
+            // Keep closing punctuation in Chinese prompts with the preceding character.
+            let closing = chars.peek().is_some_and(|&next| "。？，、》）”".contains(next));
+            let needed = wrap_units(ch) + if closing { 2 } else { 0 };
+            if used + needed > limit {
                 if out.len() == 3 {
                     line.push('…');
                     out.push(line);

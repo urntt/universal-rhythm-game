@@ -401,6 +401,13 @@ impl App {
                 }
             }
         }
+        // Restore and Confirm share neither a pointer target nor a keyboard activation. A
+        // second Enter cancels unless the user explicitly moves to Confirm.
+        if action == Action::Backup(Backup::Arm) && self.model.backups.confirming {
+            self.ui.focus = Some(Action::Backup(Backup::Cancel));
+        } else if action == Action::Backup(Backup::Cancel) {
+            self.ui.focus = Some(Action::Backup(Backup::Arm));
+        }
         if let Some(field) = self.model.logs.fields.editor.field {
             self.ui.focus = Some(Action::Log(Log::Edit(field)));
             if let Some(screen) = &self.screen {
@@ -531,8 +538,7 @@ impl App {
             KeyCode::Escape if page == Page::Diagnostics => self.log_back(),
             KeyCode::Escape => {
                 if self.model.backups.confirming {
-                    self.model.backups.confirming = false;
-                    self.redraw();
+                    self.dispatch(Action::Backup(Backup::Cancel), false, None);
                 } else if self.model.library.browser.confirming {
                     self.blur_search();
                     self.redraw();
@@ -663,7 +669,10 @@ impl App {
     }
 
     fn interrupted(&mut self) {
-        self.model.backups.confirming = false;
+        if self.model.backups.confirming {
+            self.model.backups.confirming = false;
+            self.ui.focus = None;
+        }
         if matches!(self.model.logs.mode, LogMode::Clear | LogMode::ClearHistory) {
             self.model.logs.mode = if self.model.logs.mode == LogMode::Clear {
                 LogMode::Settings
