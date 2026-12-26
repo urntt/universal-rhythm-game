@@ -302,7 +302,12 @@ def loop_without_frames(page: Page):
         // Firefox can fail after loading metadata when no system output exists.
         const muted = track.muted;
         track.muted = true;
-        const probe = window.loopProbe = { previous: 68.25, wraps: 0 };
+        const probe = window.loopProbe = { previous: 68.25, wraps: 0, tones: [] };
+        const start = OscillatorNode.prototype.start;
+        OscillatorNode.prototype.start = function(when) {
+            probe.tones.push(probe.wraps);
+            return start.call(this, when);
+        };
         const timer = setInterval(() => {
             if (track.paused || track.seeking) return;
             if (track.currentTime < probe.previous - 0.5) probe.wraps++;
@@ -315,6 +320,7 @@ def loop_without_frames(page: Page):
         probe.restore = () => {
             clearInterval(timer);
             track.muted = muted;
+            OscillatorNode.prototype.start = start;
             window.requestAnimationFrame = tick;
             for (const callback of pending) requestAnimationFrame(callback);
         };
@@ -327,6 +333,8 @@ def loop_without_frames(page: Page):
                 && document.getElementById("play").dataset.icon === "play");
         }""", polling=30)
         assert page.evaluate("() => loopProbe.wraps >= 2 && loopProbe.previous < 72")
+        tones = page.evaluate("() => loopProbe.tones")
+        assert 0 in tones and 1 in tones, f"missing scheduled hits during a full lap: {tones}"
     except Exception:
         print("Loop (wraps, last position, ready, paused, error)", page.evaluate("""() => {
             const music = document.getElementById("music");
@@ -339,7 +347,7 @@ def loop_without_frames(page: Page):
     page.locator("#loop").tap()
     page.locator("#rate").select_option(value="1")
     assert page.locator("#music").evaluate("node => node.paused")
-    print("Verified two timed returns to A and an external pause without animation frames.")
+    print("Verified timed hits, two returns to A and an external pause without animation frames.")
 
 
 def convert(page: Page, local: Path):

@@ -13,6 +13,9 @@ const START_CHECK_MS = 16;
 const START_TIMEOUT_SECONDS = 3;
 const SEEK_TOLERANCE = 0.002;
 const PROGRESS_TOLERANCE = 0.05;
+const CUE_LOOKAHEAD = 0.085;
+const CUE_LEAD = 0.060;
+const MAX_CUE_LATENESS = 0.035;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -72,8 +75,11 @@ function trialClock(audio, start, invalidated) {
 // Keep a short lookahead in output time. Re-seeking or changing rate cancels already queued tones.
 export class Mixer {
     #audio;
+    #primed = new Map();
+    #toneFailure = false;
     #queued = new Set();
     #through;
+    #cueTimer;
     #assets = new Map();
     #muted = new Set();
     #laps = 0;
@@ -125,6 +131,7 @@ export class Mixer {
 
     #context() {
         if (this.#audio && this.#audio.state !== "closed") return this.#audio;
+        this.#primed.clear();
         const audio = this.#audio = new AudioContext();
         let running = audio.state === "running";
         audio.onstatechange = () => {
@@ -148,11 +155,28 @@ export class Mixer {
     }
 
     unlock() {
+        this.#toneFailure = false;
         if (!window.AudioContext) return;
-        const audio = this.#context();
-        if (audio.state === "suspended" || audio.state === "interrupted") audio.resume().catch(() => {
-            notice(t("浏览器暂时无法播放打击音", "Hit sounds are unavailable in this browser"));
-        });
+        try {
+            const audio = this.#context();
+            if (audio.state === "suspended" || audio.state === "interrupted") audio.resume().catch(() => {
+                if (audio === this.#audio && audio.state !== "running") this.#disableTones();
+            });
+            // WebKit can spend an entire lookahead connecting its first nodes.
+            // Prepare them in the play gesture, before sampling the transport.
+            for (const [type, level] of [["triangle", this.prefs.hits], ["sine", this.prefs.guide]]) {
+                if (level && !this.#primed.has(type)) this.#primed.set(type, this.#voice(type));
+            }
+        } catch {
+            this.#disableTones();
+        }
+    }
+
+    #disableTones() {
+        if (this.#toneFailure) return;
+        this.#toneFailure = true;
+        this.cancel();
+        notice(t("浏览器暂时无法播放打击音", "Hit sounds are unavailable in this browser"));
     }
 
     // A paused chart can redraw while the dialog is open. Keep its cue queue separate so that a
@@ -189,6 +213,8 @@ export class Mixer {
     }
 
     cancel() {
+        clearTimeout(this.#cueTimer);
+        this.#cueTimer = undefined;
         for (const tone of this.#queued) tone.stop();
         this.#queued.clear();
         this.#through = undefined;
@@ -627,18 +653,28 @@ export class Mixer {
     }
 
     cues(state, sounds, elapsed = 0) {
+        clearTimeout(this.#cueTimer);
+        this.#cueTimer = undefined;
         const audio = this.#audio;
-        if (!audio || this.starting || !this.#state?.playing || !state.playing) return;
-        if (!this.prefs.hits && !this.prefs.guide) return;
-        const at = state.at + Math.max(0, elapsed) * state.rate;
+        if (!audio || this.#toneFailure || this.starting || !this.#state?.playing || !state.playing) return;
+        if ((!state.auto || !this.prefs.hits) && !this.prefs.guide) return;
+        const now = this.time;
+        const projected = state.at + Math.max(0, elapsed) * state.rate;
+        const observed = this.audible();
+        // Only refine the next short queue. An old media position must not
+        // move a new lap, cross zero or override the worker's transport.
         const edge = state.loop && state.at < state.loop[1] ? Math.min(state.loop[1], state.end) : state.end;
+        const floor = state.laps && state.loop ? state.loop[0] : -Infinity;
+        const tolerance = CUE_LOOKAHEAD * state.rate;
+        const current = state.at >= 0 && observed >= floor && observed < edge && observed <= projected + tolerance
+            && (observed >= state.at || projected - observed <= tolerance);
+        const at = current ? observed : projected;
         // Do not let pre-roll queue a hit across the pending music start at zero.
         const end = state.at < 0 && this.#waitsForMusic ? Math.min(edge, 0) : edge;
-        const to = Math.min(end, at + 0.085 * state.rate);
-        const floor = state.laps && state.loop ? state.loop[0] : -Infinity;
-        const from = Math.max(this.#through ?? state.at, at - 0.035 * state.rate, floor);
-        if (to <= from) return;
-        this.#through = to;
+        const to = Math.min(end, at + CUE_LOOKAHEAD * state.rate);
+        const from = Math.max(this.#through ?? state.at, at - MAX_CUE_LATENESS * state.rate, floor);
+        if (from >= end || projected >= end) return;
+        this.#through = Math.max(from, to);
         let first = 0;
         let last = sounds.length;
         while (first < last) {
@@ -646,27 +682,55 @@ export class Mixer {
             if (sounds[mid][0] < from) first = mid + 1;
             else last = mid;
         }
-        for (let i = first; i < sounds.length && sounds[i][0] < to; i++) {
-            const [start, , path] = sounds[i];
-            if (i > first && start === sounds[i - 1][0] && path === sounds[i - 1][2]) continue;
-            const when = audio.currentTime + Math.max(0, (start - at) / state.rate);
-            if (state.auto) this.#tone(when, path ? 740 : 470, this.prefs.hits, "triangle");
-            this.#tone(when, 1410, this.prefs.guide, "sine");
+        let i = first;
+        const base = audio.currentTime;
+        try {
+            for (; i < sounds.length && sounds[i][0] < to; i++) {
+                const [start, , path] = sounds[i];
+                if (i > first && start === sounds[i - 1][0] && path === sounds[i - 1][2]) continue;
+                const when = base + Math.max(0, (start - at) / state.rate);
+                if (state.auto) this.#tone(when, path ? 740 : 470, this.prefs.hits, "triangle");
+                this.#tone(when, 1410, this.prefs.guide, "sine");
+            }
+        } catch {
+            this.#disableTones();
+            return;
+        }
+        // Sleep through rests. If the next render is late, refill from the same
+        // uncorrected observation, without asking the worker for another drawing.
+        const next = sounds[i]?.[0];
+        if (next < end) {
+            // Revisit the earlier deadline if a temporarily lagging decoder
+            // catches up. Never poll faster than one refill interval.
+            const until = (next - Math.max(at, projected)) / state.rate;
+            const delay = Math.max(CUE_LOOKAHEAD - CUE_LEAD, until - CUE_LEAD);
+            const timer = this.#cueTimer = setTimeout(() => {
+                if (timer !== this.#cueTimer || this.#checkPause()) return;
+                this.cues(state, sounds, elapsed + (this.time - now));
+            }, timerDelay(delay));
         }
     }
 
-    #tone(at, pitch, volume, type, queue = this.#queued) {
-        if (!volume || queue.size >= 64) return;
+    #voice(type) {
         const audio = this.#audio;
         const source = audio.createOscillator();
         const gain = audio.createGain();
         source.type = type;
+        source.connect(gain).connect(audio.destination);
+        return { source, gain };
+    }
+
+    #tone(at, pitch, volume, type, queue = this.#queued) {
+        if (!volume || queue.size >= 64) return;
+        const primed = queue === this.#queued && this.#primed.get(type);
+        if (primed) this.#primed.delete(type);
+        const { source, gain } = primed || this.#voice(type);
+        at = Math.max(at, this.#audio.currentTime);
         source.frequency.setValueAtTime(pitch * 1.25, at);
         source.frequency.exponentialRampToValueAtTime(pitch * 0.75, at + 0.035);
         gain.gain.setValueAtTime(0, at);
         gain.gain.linearRampToValueAtTime(volume * 0.0018, at + 0.0015);
         gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
-        source.connect(gain).connect(audio.destination);
         source.onended = () => queue.delete(source);
         source.start(at);
         queue.add(source);

@@ -342,6 +342,198 @@ test("turning music off during startup releases the preview and ignores the idle
     assert.equal(player.mixer.audible(), 5.35);
 });
 
+test("hit sounds continue between draws at the selected speed and stop before B", async (test) => {
+    const { player, tick, calls } = timedPlayer(test);
+    tones.length = 0;
+    player.info.sounds = [[1], [1.25], [1.5], [1.5], [1.75], [2]];
+    const loop = { ...frame, position: 1, at: 1, rate: 2, loop: [1, 2] };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    assert.equal(tones.length, 1);
+    assert.equal(tones[0].when, 2);
+    tick(90);
+    assert.equal(tones.length, 2);
+    assert.ok(Math.abs(tones[1].when - 2.035) < 1e-6);
+    tick(202);
+    assert.equal(tones.length, 3);
+    tick(350);
+    assert.equal(tones.length, 4);
+    tick(480);
+    assert.equal(tones.length, 4);
+    assert.equal(calls.length, 1);
+    tick(502);
+    assert.equal(calls[1].command, "state");
+    calls[1].resolve({ ...loop, position: 1.004, laps: 1 });
+    await new Promise(setImmediate);
+    assert.equal(tones.length, 5);
+    assert.equal(tones[4].when, 2);
+    const pause = player.suspend();
+    tick(620);
+    assert.equal(tones.length, 5);
+    calls.at(-1).resolve({ ...loop, playing: false });
+    await pause;
+});
+
+test("a timer rechecks nearby music progress and ignores a stale cursor", async (test) => {
+    const { player, tick, calls } = timedPlayer(test);
+    tones.length = 0;
+    player.info.sounds = [[1.5], [2]];
+    const play = player.toggle();
+    calls[0].resolve({ ...frame, position: 1, at: 1, rate: 1 });
+    await play;
+    music.muted = false;
+    music.currentTime = 1.38;
+    tick(450);
+    assert.equal(tones.length, 0);
+    music.currentTime = 1.445;
+    tick(518);
+    assert.ok(Math.abs(tones[0].when - 2.055) < 1e-6);
+    music.currentTime = 0;
+    tick(980);
+    assert.ok(Math.abs(tones[1].when - 2.02) < 1e-6);
+});
+
+test("a cue timer waits for delayed media inside the current lap and retires at the end", async (test) => {
+    const { player, tick, calls } = timedPlayer(test);
+    tones.length = 0;
+    player.info.sounds = [[1.5], [2]];
+    const play = player.toggle();
+    calls[0].resolve({ ...frame, position: 1, at: 1, rate: 1, end: 2.5 });
+    await play;
+    music.muted = false;
+    music.currentTime = 1.25;
+    tick(450);
+    assert.equal(tones.length, 0);
+    music.currentTime = 1.44;
+    tick(642);
+    assert.ok(Math.abs(tones[0].when - 2.06) < 1e-6);
+    tick(950);
+    tick(1520);
+    music.currentTime = 1.97;
+    tick(1580);
+    assert.equal(tones.length, 1);
+});
+
+test("a late hit timer skips missed tones and never queues a note twice", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    tones.length = 0;
+    const state = { ...frame, position: 2, at: 2, rate: 1 };
+    const sounds = player.info.sounds = [[2.12], [2.25], [2.33], [2.54], [3.5]];
+    const play = player.toggle();
+    calls[0].resolve(state);
+    await play;
+    assert.equal(tones.length, 0);
+    tick(270);
+    assert.equal(tones.length, 2);
+    assert.deepEqual(tones.map(({ when }) => when), [2, 2.06]);
+    player.mixer.cues({ ...state, at: 2.16 }, sounds, 0.11);
+    tick(490);
+    assert.equal(tones.length, 3);
+    player.mixer.clear();
+    tick(1800);
+    assert.equal(tones.length, 3);
+});
+
+test("a seek replaces the next scheduled note even before its worker reply", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    tones.length = 0;
+    player.info.sounds = [[2.03], [2.3], [4.1]];
+    const state = { ...frame, position: 2, at: 2, rate: 1 };
+    const play = player.toggle();
+    calls[0].resolve(state);
+    await play;
+    assert.equal(tones.length, 1);
+    tick(20);
+    const seek = player.control("seek", 4);
+    assert.equal(tones[0].source.stopAt, undefined);
+    tick(260);
+    assert.equal(tones.length, 1);
+    calls[1].resolve({ ...state, position: 4 });
+    await seek;
+    assert.equal(tones.length, 1);
+    tick(650);
+    assert.equal(tones.length, 1);
+});
+
+test("switching fields supplies new hits without a drawing or a music restart", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    test.mock.method(player, "details", () => {});
+    tones.length = 0;
+    player.info.sounds = [[1.25]];
+    const state = { ...frame, position: 1, rate: 1 };
+    const play = player.toggle();
+    calls[0].resolve(state);
+    await play;
+    tick(100);
+    const change = player.layout("lines");
+    calls[1].resolve({ info: { sounds: [[1.5]] } });
+    await change;
+    assert.equal(calls[2]?.command, "state");
+    calls[2].resolve({ ...state, position: 1.1 });
+    await new Promise(setImmediate);
+    tick(210);
+    assert.equal(tones.length, 0);
+    tick(460);
+    assert.ok(Math.abs(tones[0].when - 2.04) < 1e-6);
+    assert.equal(music.currentTime, 1);
+    assert.equal(music.paused, false);
+});
+
+test("a negative lead-in starts music at zero without a draw and queues zero only after output", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const head = { ...frame, position: -0.125, at: -0.125, visual: -0.1, rate: 1 };
+    player.info.sounds = [[-0.08], [0], [0.12]];
+    tones.length = 0;
+    const play = player.toggle();
+    calls[0].resolve(head);
+    await play;
+    assert.equal(tones.length, 1);
+    assert.equal(music.paused, true);
+    tick(124);
+    assert.equal(tones.length, 1);
+    tick(125);
+    assert.equal(calls[1]?.command, "state");
+    calls[1].resolve({ ...head, position: 0, visual: 0.025 });
+    await new Promise(setImmediate);
+    assert.equal(music.paused, false);
+    assert.equal(player.mixer.starting, true);
+    tick(700);
+    assert.equal(tones.length, 1);
+    music.currentTime = 0.01;
+    tick(722);
+    assert.equal(calls[2].command, "state");
+    calls[2].resolve({ ...head, position: 0.01, visual: 0.035 });
+    await new Promise(setImmediate);
+    assert.equal(tones.length, 2);
+    music.currentTime = 0.09;
+    tick(800);
+    assert.equal(tones.length, 3);
+});
+
+test("a loop confined to pre-roll starts a fresh cue queue without starting music", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const lead = { ...frame, position: -0.75, at: -0.75, rate: 1, visual: -0.75, loop: [-0.75, -0.25] };
+    player.info.sounds = [[-0.75], [-0.26], [-0.25], [0]];
+    tones.length = 0;
+    const play = player.toggle();
+    calls[0].resolve(lead);
+    await play;
+    tick(450);
+    assert.equal(tones.length, 2);
+    tick(502);
+    assert.equal(calls[1].command, "state");
+    calls[1].resolve({ ...lead, position: -0.748, laps: 1 });
+    await new Promise(setImmediate);
+    assert.equal(music.paused, true);
+    assert.equal(tones.length, 3);
+    const pause = player.suspend();
+    calls[2].resolve({ ...lead, playing: false });
+    await pause;
+    tick(1250);
+    assert.equal(calls.length, 3);
+});
+
 test("pre-roll does not schedule a hit across an impending music start", async (test) => {
     const { player, calls, tick } = timedPlayer(test, false);
     tones.length = 0;
@@ -352,12 +544,14 @@ test("pre-roll does not schedule a hit across an impending music start", async (
     await play;
     player.mixer.cues(lead, sounds);
     assert.equal(tones.length, 1);
-    tick(20);
+    // A frame can reach zero just before the independent deadline.
+    tick(19);
     const start = { ...lead, position: 0, at: 0 };
     player.mixer.sync(start);
     player.mixer.cues(start, sounds);
     assert.equal(tones.length, 1);
     tick(200);
+    assert.equal(calls.length, 1);
     music.currentTime = 0.01;
     tick(230);
     assert.equal(calls[1].command, "state");

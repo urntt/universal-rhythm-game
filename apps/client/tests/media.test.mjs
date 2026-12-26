@@ -486,6 +486,59 @@ function calibrationAudio(test, extra = {}) {
     return audio;
 }
 
+test("unlock prepares each enabled tone once, without starting it or reusing a closed context", (test) => {
+    const mixer = new Mixer({ ...prefs, guide: 15 });
+    mixer.clear();
+    test.after(() => mixer.clear());
+    const audio = calibrationAudio(test);
+    const create = test.mock.method(Audio.prototype, "createOscillator");
+    mixer.unlock();
+    mixer.unlock();
+    assert.deepEqual(create.mock.calls.map(({ result }) => result.type), ["triangle", "sine"]);
+    assert.equal(tones.length, 0);
+    audio.state = "closed";
+    calibrationAudio(test);
+    mixer.unlock();
+    assert.equal(create.mock.callCount(), 4);
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    assert.deepEqual(tones.map(({ source }) => source), create.mock.calls.slice(2).map(({ result }) => result));
+    assert.equal(create.mock.callCount(), 4);
+});
+
+test("a failed hit graph leaves music running and can retry on the next play", (test) => {
+    const { mixer } = mediaTest(test);
+    const audio = calibrationAudio(test);
+    const create = test.mock.method(audio, "createGain", () => { throw Error("failed"); });
+    music.src = "test";
+    music.duration = 10;
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    assert.equal(music.paused, false);
+    assert.equal(create.mock.callCount(), 1);
+    assert.match(elements.notice.textContent, /Hit sounds/);
+    mixer.pause();
+    create.mock.restore();
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    assert.equal(tones.length, 1);
+});
+
+test("a slow allocation cannot schedule already faded tones in the past", (test) => {
+    const { mixer } = mediaTest(test);
+    const audio = calibrationAudio(test);
+    mixer.unlock();
+    test.mock.method(audio, "createOscillator", () => {
+        audio.currentTime += 0.1;
+        return Audio.prototype.createOscillator();
+    });
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.25], [5.3]]);
+    assert.deepEqual(tones.map(({ when }) => when), [2, 2.1]);
+});
+
 test("calibration follows fresh output samples, compensates stale readings and stops on blur", async (test) => {
     let now = 2000;
     test.mock.method(performance, "now", () => now);

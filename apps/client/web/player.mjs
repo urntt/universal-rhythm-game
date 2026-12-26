@@ -169,6 +169,7 @@ export class Player {
             logEvent("layout");
             if (info.mapping) logEvent("approximation");
             this.mixer.cancel();
+            if (this.#playing && !this.mixer.starting) this.#readHead();
             this.details();
         } finally {
             this.#busy = false;
@@ -230,21 +231,24 @@ export class Player {
         });
     }
 
-    #watchLoop(state, now) {
+    #watchClock(state, now) {
         this.#cancelPendingSync();
-        if (!state.loop || !this.#playing || this.mixer.starting) return;
-        const end = Math.min(state.loop[1], state.end);
-        if (state.loop[0] >= end || state.position >= end) return;
+        if (!this.#playing || this.mixer.starting) return;
+        const end = state.loop ? Math.min(state.loop[1], state.end) : Infinity;
+        const active = state.loop && state.loop[0] < end && state.position < end;
         // position is the transport at request time. The audible and visual samples can
         // be offset, and waiting for a frame can let both media elements play past B.
         // Playing into A from an earlier seek changes the lower visual bound.
         // Refresh that sample without pausing either stream on the way in.
-        const boundary = state.position < state.loop[0] ? state.loop[0] : end;
+        // A negative lead-in must also wake at the music start, even without a loop.
+        let boundary = active ? (state.position < state.loop[0] ? state.loop[0] : end) : Infinity;
+        if (state.position < 0) boundary = Math.min(0, boundary);
+        if (!Number.isFinite(boundary)) return;
         const deadline = now + (boundary - state.position) / state.rate;
-        const stop = now + (end - state.position) / state.rate;
+        const stop = active ? now + (end - state.position) / state.rate : Infinity;
         const wake = this.#pendingSync = {};
         const check = () => {
-            if (wake !== this.#pendingSync || !this.#playing) return;
+            if (wake !== this.#pendingSync || !this.#playing || this.mixer.starting) return;
             const remaining = deadline - this.mixer.time;
             if (remaining > 0) {
                 wake.timer = setTimeout(check, timerDelay(remaining));
@@ -253,7 +257,7 @@ export class Player {
             if (this.mixer.time < stop || this.mixer.holdLoop()) this.#readHead();
         };
         const delay = timerDelay(deadline - this.mixer.time);
-        wake.timer = setTimeout(check, Math.max(MIN_LOOP_INTERVAL_MS, delay));
+        wake.timer = setTimeout(check, Math.max(boundary === end ? MIN_LOOP_INTERVAL_MS : 0, delay));
     }
 
     async control(command, a = 0, b = 0) {
@@ -270,6 +274,7 @@ export class Player {
         ++this.#revision;
         let now, state, videoAt;
         try {
+            if (moving.includes(command)) this.mixer.cancel();
             if (command === "play") this.mixer.unlock();
             if (command === "pause") this.mixer.pause();
             now = this.mixer.time;
@@ -282,7 +287,7 @@ export class Player {
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         this.mixer.sync(state, moving.includes(command), now, videoAt);
-        if (command === "state") this.mixer.cues(this.state, this.info.sounds, this.mixer.time - now);
+        this.mixer.cues(this.state, this.info.sounds, this.mixer.time - now);
         if (!this.#busy) {
             if (command === "play" || command === "pause") logEvent(command);
             else if (command === "rate") logEvent("speed");
@@ -291,7 +296,7 @@ export class Player {
         }
         this.controls();
         this.invalidate();
-        this.#watchLoop(state, now);
+        this.#watchClock(state, now);
         return state;
     }
 
@@ -359,7 +364,9 @@ export class Player {
             this.state = hud;
             if (changed) this.controls();
             this.mixer.sync(hud, false, now, videoAt);
-            if (changed || hud.laps !== laps || (hud.loop && !this.#pendingSync)) this.#watchLoop(hud, now);
+            if (changed || hud.laps !== laps || ((hud.loop || hud.position < 0) && !this.#pendingSync)) {
+                this.#watchClock(hud, now);
+            }
             this.mixer.cues(hud, this.info.sounds, this.mixer.time - now);
             this.timeline.render(hud);
             this.#hud(hud, size);
