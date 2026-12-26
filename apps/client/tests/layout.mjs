@@ -6,7 +6,8 @@ const viewports = [
     [480, 320], [500, 350], [540, 320], [568, 320], [640, 360], [667, 375], [755, 420], [756, 420],
     [620, 320], [621, 320], [640, 540], [680, 620], [681, 670], [768, 1024], [780, 900], [781, 900], [800, 700],
     [844, 390], [1024, 768], [1031, 680], [1079, 280], [1080, 280], [1080, 359], [1080, 360], [1080, 720],
-    [959, 700], [960, 619], [960, 620], [960, 1200], [1000, 1200], [1280, 720], [1440, 900],
+    [959, 700], [960, 619], [960, 620], [960, 679], [960, 680], [960, 1200], [1000, 1200], [1280, 720],
+    [1440, 620], [1440, 900], [1920, 620], [1920, 679], [1920, 680],
 ];
 
 const result = document.getElementById("result");
@@ -29,6 +30,16 @@ function verify(doc, width, height) {
     const icons = doc.querySelectorAll(".speeds .chip svg");
     if (icons.length !== 2 || [...icons].some((icon) => !icon.getBoundingClientRect().width)) {
         issues.push("indistinguishable speed controls");
+    }
+    const panel = doc.getElementById("frameAudio").getBoundingClientRect();
+    if (panel.height) {
+        const memory = doc.getElementById("frameMemory");
+        if (Boolean(memory.getBoundingClientRect().height) !== (height >= 680)) issues.push("memory visibility");
+        const stage = doc.getElementById("stage");
+        const top = stage.getBoundingClientRect().top + stage.clientTop;
+        if (stage.classList.contains("falling") && panel.bottom + 8 > top + stage.clientHeight * 5 / 6) {
+            issues.push("panel covers the default judgment line");
+        }
     }
     const controls = doc.querySelectorAll("#top :is(button, a), #player :is(button, select, input)");
     const visible = [];
@@ -98,6 +109,8 @@ async function sample(kind) {
         doc.getElementById("frameBase").textContent = "≈10.0 ms";
         doc.getElementById("frameOutput").textContent = "≈123.4 ms";
         doc.getElementById("frameLead").textContent = "-234.5 ms";
+        doc.getElementById("frameMemory").textContent = "1023.99 MiB";
+        doc.getElementById("frameGraphics").textContent = "1023.9 KiB";
         doc.getElementById("frameBackend").textContent = "Canvas 2D";
         doc.getElementById("frameRate").textContent = "120.0 FPS";
         const english = doc.documentElement.lang === "en";

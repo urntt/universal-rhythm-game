@@ -203,6 +203,18 @@ def fixed_stage(page: Page):
         const fallback = createPainter(other, true, () => {});
         const ctx = other.firstChild.getContext("2d");
         let calls, vertices, copies, paths;
+        let cached = 0;
+        const storage = gl.renderbufferStorage.bind(gl);
+        gl.renderbufferStorage = (...args) => {
+            storage(...args);
+            if (args[1] !== gl.RGBA8) throw Error("Expected an RGBA8 layer");
+            cached = 4 * args[2] * args[3];
+        };
+        const discard = gl.deleteRenderbuffer.bind(gl);
+        gl.deleteRenderbuffer = image => {
+            discard(image);
+            cached = 0;
+        };
         const blit = gl.blitFramebuffer.bind(gl);
         gl.blitFramebuffer = (...args) => { copies++; blit(...args); };
         const submit = gl.drawArraysInstanced.bind(gl);
@@ -226,11 +238,17 @@ def fixed_stage(page: Page):
             if (stats.calls !== calls || stats.vertices !== vertices || stats.blits !== copies) {
                 throw Error("Submission counts differ from WebGL calls");
             }
+            const capacity = gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE);
+            if (capacity !== 256 || Boolean(cached) !== Boolean(fixed) || stats.graphicsBytes !== capacity + cached) {
+                throw Error("WebGL buffer or fixed layer size differs from reported storage");
+            }
             const reused = fixed && turn === 31;
             if (copies !== Number(Boolean(fixed)) || calls !== (fixed && !reused ? 2 : 1)
                 || vertices !== (reused ? 4 : 12)) throw Error("Unexpected cache behavior");
             const cpu = fallback.draw(data, w, h, fixed, true);
-            if (paths !== 3 || cpu.paths !== paths || "vertices" in cpu) throw Error("Unexpected canvas counters");
+            if (paths !== 3 || cpu.paths !== paths || "vertices" in cpu || "graphicsBytes" in cpu) {
+                throw Error("Unexpected canvas counters");
+            }
             const bytes = new Uint8Array(w * h * 4);
             gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
             if (gl.getError() !== gl.NO_ERROR || !bytes.some(Boolean)) throw Error("Empty stage or WebGL error");
@@ -243,6 +261,7 @@ def fixed_stage(page: Page):
                 const current = draw(w, h, 2, turn);
                 if (current.some((byte, j) => byte !== baseline[i][j])) throw Error("Changed stage pixels: " + i);
             }
+            draw(90, 70, 0, 13);
             for (const renderer of [painter, fallback]) {
                 if (renderer.draw(new Float32Array(), 90, 70) !== undefined) throw Error("Unexpected sampling");
             }
@@ -415,11 +434,22 @@ def frame_monitor(page: Page):
     expect(page.locator("#frameBuffer")).to_have_text(re.compile(r"\d+\.\d s"))
     # The media file can be buffered while muted. There is no audible music clock.
     expect(page.locator("#frameLead")).to_have_text("—")
+    expect(page.locator("#frameMemory")).to_have_text(re.compile(r"\d+\.\d+ (?:MiB|GiB)"))
+    graphics = page.locator("#frameGraphics")
     expect(geometry).to_have_text(re.compile(r"Notes \d+\s+(Draws \d+\s+Vertices|Paths) \d+"))
     if page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))"):
         expect(page.locator("#frameCopy")).to_have_text("Blits 1")
+        expect(graphics).to_have_text(re.compile(r"\d+\.\d+ (?:KiB|MiB)"))
     else:
         expect(geometry).to_contain_text("Paths")
+        expect(graphics).to_have_text("—")
+    page.set_viewport_size({"width": 960, "height": 620})
+    expect(page.locator("#frameBuffer")).to_be_visible()
+    expect(page.locator("#frameMemory")).to_be_hidden()
+    expect(graphics).to_be_hidden()
+    page.set_viewport_size({"width": 960, "height": 680})
+    expect(page.locator("#frameMemory")).to_be_visible()
+    expect(graphics).to_be_visible()
     page.set_viewport_size({"width": 900, "height": 280})
     expect(geometry).to_be_hidden()
     expect(audio).to_be_hidden()
@@ -460,7 +490,7 @@ def links(page: Page, url: str):
             if (!track) return;
             const record = event => window.previewCheckpoint([
                 event.type, node("loading").hidden, node("player").hidden, node("open").disabled,
-                track.readyState, track.networkState, track.error?.code ?? 0,
+                track.readyState, track.networkState, track.error?.code ?? 0, track.preload,
             ]);
             record({type: "document"});
             const observer = new MutationObserver(() => record({type: "ui"}));
@@ -479,10 +509,12 @@ def links(page: Page, url: str):
         preview(page, "ring")
     except Exception:
         print(
-            "Reload (event, loading hidden, player hidden, open disabled, ready, network, error)", progress[-20:],
+            "Reload (event, loading hidden, player hidden, open disabled, ready, network, error, preload)",
+            progress[-20:],
         )
         raise
     print("Verified both sample links, Back and reload within the offline app.")
+    return progress
 
 
 def seek_tail(page: Page):
@@ -954,8 +986,12 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             touch(page, chromium)
             difficulties(page)
             frame_monitor(page)
-            links(page, url)
-            reopen(page, site / "samples" / "Unary.adx")
+            progress = links(page, url)
+            try:
+                reopen(page, site / "samples" / "Unary.adx")
+            except Exception:
+                print("Music recovery (event, UI flags, ready, network, error, preload)", progress[-20:])
+                raise
             loop_without_frames(page)
             compact_keyboard(page)
             reopen_dialogs(page)

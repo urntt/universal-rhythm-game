@@ -78,6 +78,9 @@ export function fixedLayer(gl, stride, submit) {
     }
 
     return {
+        bytes() {
+            return saved?.image ? saved.w * saved.h * 4 : 0;
+        },
         draw(data, count, width, height, counts) {
             if (!count) {
                 clear();

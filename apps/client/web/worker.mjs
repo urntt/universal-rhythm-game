@@ -36,7 +36,7 @@ function read({ files, format, level, restore = false }, catalog = false) {
     }
 }
 
-function run(request) {
+function run(request, memory) {
     const { type, field, id, settings, now, size, audible, command, a, b } = request;
     switch (type) {
         case "logOptions":
@@ -145,7 +145,11 @@ function run(request) {
             const data = player.draw(now, audible, ...size, request.laps, request.offset);
             const hud = JSON.parse(player.hud());
             const result = { data, hud, size };
-            if (timing && hud.playing) result.timing = JSON.parse(timing);
+            if (timing && hud.playing) {
+                result.timing = JSON.parse(timing);
+                // Growth can replace the buffer. Read it after this draw and only transfer the size.
+                result.timing.wasmBytes = memory.buffer.byteLength;
+            }
             if (!hud.playing && request.frame) player.record_frame();
             return [result, [data.buffer]];
         }
@@ -156,9 +160,10 @@ function run(request) {
 
 self.onmessage = async ({ data }) => {
     const { serial } = data;
+    let memory;
     try {
         ready ??= init();
-        await ready;
+        memory = (await ready).memory;
     } catch {
         self.postMessage({ serial, unavailable: true });
         return;
@@ -166,7 +171,7 @@ self.onmessage = async ({ data }) => {
     // Do not start the chart engine solely to log a visit to the library shell.
     const recording = data.requestLogOptions ? JSON.parse(logOptions()) : undefined;
     try {
-        const [value, transfer = []] = await run(data);
+        const [value, transfer = []] = await run(data, memory);
         self.postMessage({ serial, value, recording }, transfer);
     } catch (error) {
         if (error instanceof WebAssembly.RuntimeError) {

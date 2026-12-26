@@ -49,12 +49,15 @@ test("a rotated prefix is rasterized once and copied below changing notes", () =
     const data = new Float32Array([...BOX, ...BOX]);
     assert.deepEqual(layer.draw(data), data.subarray(12));
     assert.deepEqual(layer.sizes, [[8, 16]]);
+    assert.equal(layer.bytes(), 8 * 16 * 4);
     assert.deepEqual(layer.views, [[-36, -62, 120, 100], [0, 0, 120, 100]]);
     data[12] += 3;
     assert.deepEqual(layer.draw(data.slice()), data.subarray(12));
     assert.equal(layer.paints.length, 1);
     assert.deepEqual(layer.copies, Array(2).fill([0, 0, 8, 16, 36, 62, 44, 78]));
+    assert.equal(layer.bytes(), 8 * 16 * 4);
     layer.clear();
+    assert.equal(layer.bytes(), 0);
     layer.clear();
     assert.deepEqual(layer.deleted, layer.allocated);
 });
@@ -84,10 +87,12 @@ test("the cache clips at the screen edges and leaves oversized and invisible lay
     data[1] = 98.5;
     layer.draw(data);
     assert.deepEqual(layer.sizes, [[6, 10]]);
+    assert.equal(layer.bytes(), 6 * 10 * 4);
     assert.deepEqual(layer.copies, [[0, 0, 6, 10, 0, 0, 6, 10]]);
     data[0] = -10;
     assert.equal(layer.draw(data), data);
     assert.deepEqual(layer.allocated, layer.deleted);
+    assert.equal(layer.bytes(), 0);
     data[0] = data[1] = 2048;
     data[4] = data[5] = 1600;
     assert.equal(layer.draw(data, 1, 4096, 4096), data);
@@ -103,6 +108,7 @@ test("allocation failure falls back to the complete list without retrying every 
         for (let i = 0; i < 3; i++) {
             data[12] = i;
             assert.equal(layer.draw(data), data);
+            assert.equal(layer.bytes(), 0);
         }
         assert.equal(layer.paints.length, 0);
         assert.equal(layer.copies.length, 0);

@@ -188,6 +188,15 @@ impl Painter {
         }
     }
 
+    /// Logical storage retained by the painter. Excludes driver padding, glyph atlases and the surface.
+    pub fn retained_bytes(&self) -> u64 {
+        let buffers = self.globals.size() + self.buffer.size();
+        self.images.iter().fold(buffers, |sum, image| {
+            // Each image is single-sample, single-mip RGBA8. A spare kept for video still occupies storage.
+            sum + u64::from(image.storage.width()) * u64::from(image.storage.height()) * 4
+        })
+    }
+
     #[cfg(test)]
     pub(super) fn textures(&self) -> Vec<wgpu::Texture> {
         self.images.iter().map(|entry| entry.storage.clone()).collect()

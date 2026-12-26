@@ -18,7 +18,8 @@ function meter(test) {
         fillRect(...rect) { bars.push([this.fillStyle, ...rect]); },
     };
     for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork",
-        "frameCopy", "frameGeometry", "frameAudio", "frameBase", "frameOutput", "frameLead", "frameBuffer"]) {
+        "frameCopy", "frameGeometry", "frameAudio", "frameBase", "frameOutput", "frameLead", "frameBuffer",
+        "frameMemory", "frameGraphics"]) {
         elements[id] = {
             firstChild: { data: "" },
             get textContent() { return this.firstChild.data; },
@@ -90,6 +91,26 @@ test("audio is sampled only on refresh and cannot leak into the next session", (
         assert.equal(elements.frameAudio.hidden, true);
         assert.equal(reads, 1);
     }
+});
+
+test("display the Wasm capacity separately from WebGL storage and clear it on fallback", (test) => {
+    const { monitor } = meter(test);
+    const sample = () => ({ buffered: 3 });
+    const timing = { ...report, wasmBytes: 23 * 1048576 };
+    monitor.configure(true, true, "WebGL 2");
+    const current = monitor.begin({});
+    const draw = { calls: 2, vertices: 16, blits: 1, graphicsBytes: 65536 };
+    monitor.submitted(current, timing, draw, 1, sample);
+    assert.equal(elements.frameMemory.textContent, "23.00 MiB");
+    assert.equal(elements.frameGraphics.textContent, "64.0 KiB");
+    monitor.submitted(current, timing, { ...draw, graphicsBytes: 256 }, 1, sample);
+    assert.equal(elements.frameGraphics.textContent, "256 B");
+    monitor.configure(true, true, "Canvas 2D", true);
+    monitor.submitted(monitor.begin({}), timing, { paths: 4 }, 2, sample);
+    assert.equal(elements.frameMemory.textContent, "23.00 MiB");
+    assert.equal(elements.frameGraphics.textContent, "—");
+    monitor.submitted(monitor.begin({}), report, { paths: 4 }, 2, sample);
+    assert.equal(elements.frameMemory.textContent, "—");
 });
 
 test("a previous session cannot replace the paused or restarted display", (test) => {

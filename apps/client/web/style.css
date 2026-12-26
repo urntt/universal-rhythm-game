@@ -286,11 +286,16 @@ option { color: CanvasText; background: Canvas; }
         background: #151322c7;
         color: #ffffffbf;
         font-size: 12px;
+        line-height: 16px;
         font-weight: 500;
         white-space: nowrap;
         pointer-events: none;
     }
     #frameAudio b { color: white; font-weight: 600; text-align: right; }
+    #frameAudio .resources { display: none; }
+}
+@media (min-height: 680px) {
+    #frameAudio .resources { display: contents; }
 }
 #performance {
     display: flex;

@@ -420,6 +420,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [桌面音频输出](../../apps/client/src/audio/device.rs)按 [D504](../decisions/501-600.md#d504) 在回调缺少混音块和设备报告欠载时各自递增一个原子计数器。监视器用 `Output::underrun_counts` 分别读两项，`Output::underruns` 返回合计。校准和设备设置沿用合计，只有设备事件更新低延迟重试窗口。
 
+按 [D505](../decisions/501-600.md#d505) 在生成帧报告时启动[进程采样](../../apps/client/src/desktop/model/memory.rs)，只在监视期间持有请求通道。画面提交不等系统调用返回。用 [wgpu 计数器](../../apps/client/src/desktop/gpu.rs)分别读取缓冲区和纹理分配，缺项时返回[绘制资源](../../apps/client/src/desktop/draw.rs)的逻辑字节数。桌面图像由上传槽计数，保留的视频帧存储仍占空间。网页 [Worker](../../apps/client/web/worker.mjs) 在抽样帧绘制完成后读取当时的 `memory.buffer.byteLength`，[WebGL](../../apps/client/web/draw.mjs) 取保留的实例缓冲容量，加上当前固定图层的 RGBA8 存储。两端都不读取像素来统计占用。
+
 [`diagnostics`](../../apps/client/src/diagnostics.rs) 向两个宿主提供固定事件词表、级别、保留策略、筛选和诊断报告。持久化只接受时间与事件，不保存任意错误字符串。每条按 128 字节保守核算日志正文容量，不包括数据库索引、空闲页和事务文件。筛选时按事件类型复用 `urg_logging::Filter` 的匹配结果，再按时间取交集。完整日志以 UTC 文本输出，诊断报告按选择包含目标平台、绘制接口种类和最近 500 条匹配事件。问题描述与步骤独立脱敏，生成报告默认未上传。
 
 [`diagnostics::Crash`](../../apps/client/src/diagnostics/crash.rs)是两个宿主共用的本地崩溃记录。原始异常和绝对路径不属于存储模型。运行时间、版本、原因、平台、目标和渲染接口均需校验，帧只允许客户端文件名和数值位置。单条 JSON 最多 8 KiB，历史按 20 条分页。根据历史生成诊断时保留当时的平台和版本，按故障时间排除后续事件。

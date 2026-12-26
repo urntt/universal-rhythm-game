@@ -75,6 +75,9 @@ async function exercise(offline = false) {
         const timed = await sample({ frame: [500, 8] });
         assert.equal(timed.timing.workMs, 8);
         assert.equal(timed.timing.samples, 1);
+        // A Wasm page is exactly 64 KiB. Report the worker's current capacity, not the transfer size.
+        assert.ok(Number.isSafeInteger(timed.timing.wasmBytes) && timed.timing.wasmBytes > timed.data.byteLength);
+        assert.equal(timed.timing.wasmBytes % 65536, 0);
         assert.equal((await sample({ frame: null })).timing, undefined);
         assert.equal((await sample({ frame: [1000, 9] })).timing, undefined);
         const { visibleNotes, ...unchanged } = timed.hud;

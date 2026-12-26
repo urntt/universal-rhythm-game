@@ -679,6 +679,12 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         println!("{} intervals at {:.1} FPS", frames.samples, frames.fps);
         assert!(app.model.sample_draw);
         assert!(app.paint()?);
+        let memory = app.model.memory_reading.context("missing graphics measurement")?;
+        println!("graphics {:?}, resident bytes {:?}", memory.graphics, memory.resident);
+        let bytes = match memory.graphics {
+            crate::gpu::GraphicsMemory::Allocated(bytes) | crate::gpu::GraphicsMemory::Draw(bytes) => bytes,
+        };
+        assert!(bytes > 0);
         let stage = app.model.stage_draw.context("missing stage measurement")?;
         assert_eq!(stage.calls, 1);
         assert_eq!(stage.vertices, app.ui.scene.stage.batch.instances() * 4);
@@ -692,6 +698,7 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         assert!(!app.paint()?);
         assert!(app.model.monitor.is_none());
         assert!(app.model.stage_draw.is_none());
+        assert!(app.model.memory_reading.is_none());
         app.hidden = false;
         assert!(app.paint()?);
         assert!(app.model.monitor.is_none());

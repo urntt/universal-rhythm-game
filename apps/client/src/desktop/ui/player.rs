@@ -6,8 +6,24 @@ use urg_urc::PlayfieldKind;
 
 use super::*;
 use crate::Field;
+use crate::gpu::GraphicsMemory;
 use crate::model::StageTime;
 use crate::outputs::latency_text;
+
+fn storage(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = KIB * 1024;
+    const GIB: u64 = MIB * 1024;
+    if bytes < KIB {
+        format!("{bytes} B")
+    } else if bytes < MIB {
+        format!("{:.1} KiB", bytes as f64 / KIB as f64)
+    } else if bytes < GIB {
+        format!("{:.2} MiB", bytes as f64 / MIB as f64)
+    } else {
+        format!("{:.2} GiB", bytes as f64 / GIB as f64)
+    }
+}
 
 impl Ui {
     pub(super) fn player(&mut self, model: &mut Model, area: Rect) {
@@ -127,8 +143,11 @@ impl Ui {
             let by = if short { y } else { badge.bottom() + 10.0 };
             if by + 32.0 < r.bottom() - 25.0 {
                 let pane = Rect::new(bx - 3.0, by - 3.0, width * 2.0 + 6.0, 38.0);
-                if settings.monitor && model.monitor.is_some() && r.w >= 900.0 && r.h >= 364.0 {
-                    self.audio_stats(model, x, pane.bottom() + 14.0);
+                if settings.monitor && model.monitor.is_some() && r.w >= 900.0 {
+                    let y = pane.bottom() + 14.0;
+                    let room = Rect::new(x, y, 222.0, r.bottom() - 51.0 - y);
+                    let line = (!ring).then_some(r.bottom() - r.h / 6.0);
+                    self.frame_details(model, room, line);
                 }
                 self.scene.panel(pane, 11.0, Paint::hex(0x0c0c18).fade(0.8));
                 for (i, (field, icon, name)) in [
@@ -306,38 +325,66 @@ impl Ui {
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
     }
 
-    fn audio_stats(&mut self, model: &Model, x: f32, y: f32) {
-        let Some(audio) = model.audio_reading else { return };
-        let value = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
-        let period = audio
-            .callback
-            .map_or_else(|| "—".to_owned(), |frames| frames.to_string());
-        let queued = value(audio.queued_ms);
-        let latency = latency_text(audio.latency);
-        let lead = audio
-            .lead_ms
-            .map_or_else(|| "—".to_owned(), |ms| format!("{ms:+.1} ms"));
-        let labels = [
-            (model.t("输出", "Output"), format!("{} Hz   {latency}", audio.rate)),
-            (
-                model.t("回调", "Callback"),
-                format!("{period} {}", model.t("帧", "frames")),
-            ),
-            (model.t("预混队列", "Mix queue"), queued),
-            (model.t("混音欠载", "Mix underruns"), audio.underruns.mixer.to_string()),
-            (
-                model.t("设备欠载", "Device underruns"),
-                audio.underruns.backend.to_string(),
-            ),
-            (model.t("画面相对音乐", "Stage vs music"), lead),
-        ];
-        let panel = Rect::new(x, y, 222.0, labels.len() as f32 * 19.0 + 12.0);
+    fn frame_details(&mut self, model: &Model, room: Rect, line: Option<f32>) {
+        const ROW: f32 = 19.0;
+        let height = |lines| lines as f32 * ROW + 12.0;
+        if height(if model.audio_reading.is_some() { 6 } else { 2 }) > room.h {
+            return;
+        }
+        let mut labels = Vec::with_capacity(8);
+        if let Some(audio) = model.audio_reading {
+            let value = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
+            let period = audio
+                .callback
+                .map_or_else(|| "—".to_owned(), |frames| frames.to_string());
+            let queued = value(audio.queued_ms);
+            let latency = latency_text(audio.latency);
+            let lead = audio
+                .lead_ms
+                .map_or_else(|| "—".to_owned(), |ms| format!("{ms:+.1} ms"));
+            labels.extend([
+                (model.t("输出", "Output"), format!("{} Hz   {latency}", audio.rate)),
+                (
+                    model.t("回调", "Callback"),
+                    format!("{period} {}", model.t("帧", "frames")),
+                ),
+                (model.t("预混队列", "Mix queue"), queued),
+                (model.t("混音欠载", "Mix underruns"), audio.underruns.mixer.to_string()),
+                (
+                    model.t("设备欠载", "Device underruns"),
+                    audio.underruns.backend.to_string(),
+                ),
+                (model.t("画面相对音乐", "Stage vs music"), lead),
+            ]);
+        }
+        if let Some(memory) = model.memory_reading
+            && height(labels.len() + 2) <= room.h
+        {
+            let resident = memory.resident.map_or_else(|| "—".to_owned(), storage);
+            let graphics = match memory.graphics {
+                GraphicsMemory::Allocated(bytes) => (model.t("图形分配", "Graphics memory"), storage(bytes)),
+                GraphicsMemory::Draw(bytes) => (model.t("绘制资源", "Draw resources"), storage(bytes)),
+            };
+            labels.push((model.t("驻留内存", "Resident memory"), resident));
+            labels.push(graphics);
+        }
+        if labels.is_empty() {
+            return;
+        }
+        // The default falling line can cross the last two readings in a short window.
+        let bottom = line.map_or(room.bottom(), |y| room.bottom().min(y - 8.0));
+        let row = ((bottom - room.y - 12.0) / labels.len() as f32).floor().min(ROW);
+        let panel = Rect {
+            h: row * labels.len() as f32 + 12.0,
+            ..room
+        };
         self.scene.panel(panel, 8.0, Paint::hex(INK).fade(0.78));
         for (i, (label, text)) in labels.into_iter().enumerate() {
-            let top = y + 6.0 + i as f32 * 19.0;
-            // The first value includes both a six-digit sample rate and the delay with its unit.
-            let key = Rect::new(x + 10.0, top, if i == 0 { 50.0 } else { 108.0 }, 19.0);
-            let number = Rect::new(key.right(), top, panel.right() - key.right() - 10.0, 19.0);
+            let top = room.y + 6.0 + i as f32 * row;
+            // The first audio value includes both a six-digit sample rate and the delay with its unit.
+            let rate = i == 0 && model.audio_reading.is_some();
+            let key = Rect::new(room.x + 10.0, top, if rate { 50.0 } else { 108.0 }, row);
+            let number = Rect::new(key.right(), top, panel.right() - key.right() - 10.0, row);
             self.scene.label(key, label, 12.0, MUTED, 500, Align::Left);
             self.scene.label(number, text, 12.0, WHITE, 600, Align::Right);
         }

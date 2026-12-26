@@ -1,4 +1,4 @@
-import { $, t, updateText } from "./ui.mjs";
+import { $, formatSize, t, updateText } from "./ui.mjs";
 
 const decimal = (value) => Number.isFinite(value) ? value.toFixed(1) : "—";
 
@@ -10,10 +10,17 @@ function geometry(draw, notes) {
     return t("音符 ", "Notes ") + notes + "   " + work;
 }
 
-function sound(reading) {
-    $("frameAudio").hidden = !reading;
-    if (!reading) return;
-    const { buffered, baseMs, outputMs, leadMs } = reading;
+function storage(bytes) {
+    return Number.isFinite(bytes) && bytes >= 0 ? formatSize(bytes) : "—";
+}
+
+function details(stats) {
+    const shown = stats && (stats.audio || stats.wasmBytes !== undefined);
+    $("frameAudio").hidden = !shown;
+    if (!shown) return;
+    updateText($("frameMemory"), storage(stats.wasmBytes));
+    updateText($("frameGraphics"), storage(stats.drawing?.graphicsBytes));
+    const { buffered, baseMs, outputMs, leadMs } = stats.audio ?? {};
     const estimate = (ms) => Number.isFinite(ms) ? "≈" + decimal(ms) + " ms" : "—";
     updateText($("frameBuffer"), Number.isFinite(buffered) ? decimal(buffered) + " s" : "—");
     updateText($("frameBase"), estimate(baseMs));
@@ -57,7 +64,7 @@ export class FrameMonitor {
         }
         $("performance").hidden = !enabled;
         if (!enabled) {
-            sound();
+            details();
             return;
         }
         updateText($("frameBackend"), backend);
@@ -85,7 +92,7 @@ export class FrameMonitor {
 
     #render() {
         const stats = this.#report;
-        sound(stats?.audio);
+        details(stats);
         const draw = stats?.drawing;
         updateText($("frameCopy"), draw?.blits === undefined ? "" : t("复制 ", "Blits ") + draw.blits);
         updateText($("frameGeometry"), geometry(draw, stats?.notes));

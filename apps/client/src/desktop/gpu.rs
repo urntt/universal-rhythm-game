@@ -28,6 +28,27 @@ use crate::scene::Scene;
 
 const SNAPSHOT_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
+/// The source of a graphics reading determines which resources it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsMemory {
+    /// Buffer and texture allocations reported by the active wgpu backend.
+    Allocated(u64),
+    /// Logical bytes in the painter's buffers and uploaded images only.
+    Draw(u64),
+}
+
+impl GraphicsMemory {
+    fn measure(buffers: isize, textures: isize, retained: impl FnOnce() -> u64) -> Self {
+        // wgpu returns zero for unimplemented counters. This renderer always has
+        // both a vertex buffer and a glyph atlas. Do not report a partial sum.
+        if buffers > 0 && textures > 0 {
+            Self::Allocated(buffers as u64 + textures as u64)
+        } else {
+            Self::Draw(retained())
+        }
+    }
+}
+
 pub struct Screen {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
@@ -291,6 +312,13 @@ impl Screen {
         &self.renderer.name
     }
 
+    pub fn graphics_memory(&self) -> GraphicsMemory {
+        let stats = self.renderer.device.get_internal_counters().hal;
+        GraphicsMemory::measure(stats.buffer_memory.read(), stats.texture_memory.read(), || {
+            self.renderer.painter.retained_bytes()
+        })
+    }
+
     pub fn stage_draw(&self) -> crate::draw::StageDraw {
         self.renderer.painter.stage
     }
@@ -363,6 +391,15 @@ mod tests {
     use clap::Parser;
 
     #[test]
+    fn graphics_memory_never_combines_partial_backend_counts_and_draw_storage() {
+        use GraphicsMemory::{Allocated, Draw};
+        for (buffers, textures) in [(0, 0), (4096, 0), (0, 4096), (-1, 4096)] {
+            assert_eq!(GraphicsMemory::measure(buffers, textures, || 123), Draw(123));
+        }
+        assert_eq!(GraphicsMemory::measure(4096, 1024, || 123), Allocated(5120));
+    }
+
+    #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn new_movie_frames_reuse_storage_without_overwriting_the_cover() -> Result<()> {
         use crate::scene::Rect;
@@ -373,6 +410,8 @@ mod tests {
         let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
         let mut scene = Scene::default();
         let cover = Arc::new(RgbaImage::from_pixel(31, 19, Rgba([12, 72, 93, 255])));
+        let initial = renderer.painter.retained_bytes();
+        let bytes = 31 * 19 * 4;
         let mut original = None;
         for red in [213, 160, 35, 0, 213] {
             let frame = Arc::new(RgbaImage::from_pixel(31, 19, Rgba([red, 55, 89, 255])));
@@ -384,11 +423,13 @@ mod tests {
             assert_eq!(image.get_pixel(64, 40), cover.get_pixel(0, 0));
             let textures = renderer.painter.textures();
             assert_eq!(textures.len(), 2);
+            assert_eq!(renderer.painter.retained_bytes(), initial + 2 * bytes);
             assert_eq!(&textures, original.get_or_insert_with(|| textures.clone()));
         }
         scene.begin([128.0, 80.0], 0);
         renderer.readback(&scene, 128, 80)?;
         assert_eq!(renderer.painter.textures().len(), 1);
+        assert_eq!(renderer.painter.retained_bytes(), initial + bytes);
         Ok(())
     }
 

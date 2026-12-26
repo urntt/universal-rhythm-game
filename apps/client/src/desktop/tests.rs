@@ -34,6 +34,10 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
         calls: 1,
         vertices: 356,
     });
+    model.memory_reading = Some(crate::model::FrameMemory {
+        resident: Some(1_573_888),
+        graphics: crate::gpu::GraphicsMemory::Allocated(65_536),
+    });
     model.audio_reading = Some(crate::model::FrameAudio {
         rate: 192_000,
         callback: Some(682),
@@ -61,11 +65,15 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 [935.0, 558.0],
                 [936.0, 557.0],
                 [936.0, 558.0],
+                [936.0, 595.0],
+                [936.0, 596.0],
                 [1280.0, 720.0],
             ] {
                 ui.render(&mut model, size)?;
                 let words = &ui.scene.words;
                 let details = size[0] >= 936.0 && size[1] >= 558.0;
+                // The wide player has a 68 px header and a 126 px control bar.
+                let line = 68.0 + (size[1] - 194.0) * 5.0 / 6.0;
                 let fps = words.iter().find(|w| w.value.contains("100.0 FPS")).context("FPS")?;
                 let full = ui
                     .hits
@@ -79,6 +87,22 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 }
                 assert_eq!(words.iter().any(|w| w.value == mapping), field == Field::Lines);
                 assert_eq!(words.iter().any(|w| w.value == geometry), size[0] >= 1280.0);
+                for reading in [
+                    "1.50 MiB",
+                    "64.0 KiB",
+                    model.t("驻留内存", "Resident memory"),
+                    model.t("图形分配", "Graphics memory"),
+                ] {
+                    let word = words.iter().find(|w| w.value == reading);
+                    assert_eq!(word.is_some(), details && size[1] >= 596.0, "{size:?} {reading}");
+                    if let Some(word) = word {
+                        assert!(crate::font::bundled_width(word) <= word.bounds.w);
+                        assert!(word.bounds.bottom() < fps.bounds.y);
+                        if field == Field::Lines {
+                            assert!(word.bounds.bottom() + 10.0 <= line, "{size:?} {reading} meets the line");
+                        }
+                    }
+                }
                 for reading in ["192000 Hz   ≈104.7 ms", "18.7 ms", "-4.8 ms"] {
                     let word = words.iter().find(|w| w.value == reading);
                     assert_eq!(word.is_some(), details);
@@ -101,6 +125,9 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                     let audio = words.iter().find(|w| w.value == "-4.8 ms").context("audio")?;
                     assert!(audio.bounds.bottom() < fps.bounds.y);
                     assert!(audio.bounds.right() < size[0] / 2.0);
+                    if field == Field::Lines {
+                        assert!(audio.bounds.bottom() + 10.0 <= line, "{size:?} audio meets the line");
+                    }
                 }
                 for word in words.iter().filter(|w| w.value != fps.value) {
                     let overlap = word.bounds.intersection(fps.bounds);
@@ -117,8 +144,20 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
             }
         }
     }
+    model.audio_reading = None;
+    model.memory_reading = Some(crate::model::FrameMemory {
+        resident: None,
+        graphics: crate::gpu::GraphicsMemory::Draw(256),
+    });
+    ui.render(&mut model, [936.0, 558.0])?;
+    let words = &ui.scene.words;
+    for text in ["—", "256 B", model.t("绘制资源", "Draw resources")] {
+        assert!(words.iter().any(|w| w.value == text), "{text}");
+    }
+
     model.pause();
     assert!(model.monitor.is_none());
+    assert!(model.memory_reading.is_none());
     assert!(model.stage_draw.is_none() && !model.sample_draw && model.audio_reading.is_none());
     let later = model.origin + Duration::from_secs(60);
     model.submitted(later, later);

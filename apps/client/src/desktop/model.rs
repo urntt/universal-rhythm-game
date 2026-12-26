@@ -1,7 +1,9 @@
 //! Desktop state transitions. Window events and clickable controls use the same operations.
 
+mod memory;
 mod monitor;
 
+pub use memory::FrameMemory;
 pub use monitor::{FrameAudio, StageTime};
 
 use std::collections::BTreeMap;
@@ -231,6 +233,8 @@ pub struct Model {
     pub sample_draw: bool,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
+    pub memory_reading: Option<FrameMemory>,
+    memory: memory::MemoryProbe,
     pub origin: Instant,
     pub zoom: f64,
     pub timeline: [f64; 2],
@@ -291,6 +295,8 @@ impl Model {
             sample_draw: false,
             stage_draw: None,
             audio_reading: None,
+            memory_reading: None,
+            memory: memory::MemoryProbe::default(),
             origin: Instant::now(),
             zoom: 1.0,
             timeline: [0.0, 1.0],
@@ -415,7 +421,16 @@ impl Model {
         self.monitor = None;
         self.stage_draw = None;
         self.audio_reading = None;
+        self.memory_reading = None;
+        self.memory = memory::MemoryProbe::default();
         self.sample_draw = false;
+    }
+
+    pub fn sample_memory(&mut self, graphics: crate::gpu::GraphicsMemory) {
+        self.memory_reading = Some(FrameMemory {
+            resident: self.memory.take(),
+            graphics,
+        });
     }
 
     pub fn submitted(&mut self, start: Instant, finished: Instant) {
@@ -424,6 +439,7 @@ impl Model {
             self.monitor = Some(report);
             // Sample exactly one subsequent frame per refresh. A dropped frame leaves this request pending.
             self.sample_draw = true;
+            self.memory.refresh();
         }
     }
 

@@ -91,6 +91,7 @@ function webgl(gl) {
                 gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
             }
             submit(layer.draw(data, fixed, width, height, counts));
+            if (counts) counts.graphicsBytes = capacity + layer.bytes();
             return counts;
         },
         release: layer.clear,
