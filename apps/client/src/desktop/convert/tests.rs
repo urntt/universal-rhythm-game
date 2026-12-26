@@ -150,6 +150,55 @@ fn restoring_a_package_without_an_original_makes_the_fallback_visible() -> Resul
 }
 
 #[test]
+fn a_damaged_original_is_distinct_from_an_absent_one_in_both_languages() -> Result<()> {
+    use std::io::{Cursor, Write};
+
+    let dir = tempfile::tempdir()?;
+    let package = dir.path().join("source.adx");
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("Song/maidata.txt", options)?;
+    zip.write_all(b"&title=Written\n&inote_5=(120){4}1,2,3,E\n")?;
+    zip.start_file("Song/urg-source.json", options)?;
+    let original = b"stored original";
+    zip.write_all(original)?;
+    let mut bytes = zip.finish()?.into_inner();
+    let at = bytes
+        .windows(original.len())
+        .position(|v| v == original)
+        .context("original")?;
+    bytes[at] ^= 1;
+    fs::write(&package, bytes)?;
+    let mut model = app("pez")?;
+    model.open_paths(&[package])?;
+    wait(&mut model.studio)?;
+    model.studio.change(Choice::Restore, false)?;
+    wait(&mut model.studio)?;
+    let loaded = model.studio.loaded.as_ref().context("loaded")?;
+    assert_eq!(loaded.source.inspection.restoration, Some(Restoration::Invalid));
+    assert_eq!(loaded.source.chart.document().metadata.title, "Written");
+    let mut ui = Ui::default();
+    for (language, message) in [
+        (
+            crate::Language::English,
+            "Invalid embedded original. Using the exported chart.",
+        ),
+        (crate::Language::Chinese, "包内原谱无效，已读取成品。"),
+    ] {
+        model.settings.language = language;
+        ui.render(&mut model, [1440.0, 900.0])?;
+        let visible = ui
+            .scene
+            .words
+            .iter()
+            .map(|word| word.value.as_str())
+            .collect::<Vec<_>>();
+        assert!(visible.join(" ").contains(message), "{visible:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_results() -> Result<()> {
     let mut model = app("pez")?;
     let studio = &mut model.studio;

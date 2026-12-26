@@ -91,6 +91,49 @@ fn inspecting_an_embedded_original_distinguishes_a_changed_chart_from_a_broken_o
 }
 
 #[test]
+fn unreadable_embedded_original_keeps_the_written_chart_and_warns_only_when_requested() -> Result {
+    let rpe = include_bytes!("../../../tests/samples/rpe/features/chart.json");
+    let source = "Song/urg-source.json";
+    for (path, bytes) in [("Song/maidata.txt", SONG), ("Song/chart.json", rpe.as_slice())] {
+        let mut entries = vec![(path, bytes), (source, b"original".as_slice())];
+        if path.ends_with(".json") {
+            entries.push(("Song/info.yml", b"chart: chart.json\nmusic: media/song.ogg\n"));
+        }
+        let mut data = std::io::Cursor::new(Vec::new());
+        urg_urc::package::write_entries(entries, &mut data)?;
+        let mut data = data.into_inner();
+        let header = data
+            .windows(source.len())
+            .rposition(|v| v == source.as_bytes())
+            .ok_or("source")?
+            - 46;
+        assert_eq!(&data[header..header + 4], b"PK\x01\x02");
+        data[header + 16] ^= 1;
+        assert!(archive(data.clone())?.read(source).is_err());
+        let written = Chart::read_as_written(&data, None, None, true)?;
+        let selected = Chart::read(&data, None)?;
+        assert_eq!(selected.document(), written.document());
+        assert_eq!(selected.missing_resources(), written.missing_resources());
+        let checked = serde_json::to_value(Inspection::new(&selected))?;
+        assert_eq!(checked["restoration"], "invalid");
+        assert_eq!(selected.diagnostics().len(), written.diagnostics().len() + 1);
+        let warning = selected
+            .diagnostics()
+            .iter()
+            .find(|d| d.code == "urc.source.invalid")
+            .ok_or("warning")?;
+        let issue = serde_json::to_value(warning)?;
+        assert_eq!(issue["severity"], "warning");
+        assert_eq!(issue["location"]["path"], "urg-source.json");
+        assert!(written.diagnostics().iter().all(|d| !d.code.starts_with("urc.source.")));
+        let packed = from_value::<Request>(json!({ "to": "urc-archive" }))?.write(&selected)?;
+        assert!(packed.readback.is_ok());
+        assert!(packed.report.diagnostics.iter().any(|d| d.code == "urc.source.invalid"));
+    }
+    Ok(())
+}
+
+#[test]
 fn pack_and_unpack_preserve_the_selected_difficulty_and_the_exact_sidecar() -> Result {
     let mut chart = Chart::read(SONG, None)?;
     let mut files = PickedFiles::default();

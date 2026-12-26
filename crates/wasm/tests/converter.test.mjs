@@ -129,6 +129,8 @@ test("localized errors retain the converter diagnostic and its source location",
     assert.match(explanation("urc.pack.missing_resource"), /资源/);
     assert.match(explanation("wasm.unreadable_resource"), /同名替换文件/);
     assert.match(explanation("pez.missing_resource"), /相对路径/);
+    assert.match(explanation("urc.source.invalid"), /已使用成品/);
+    assert.match(explanation("urc.source.outdated"), /不符/);
     const damaged = { action: "write", message: "Cannot read packaged resource: sound.ogg" };
     assert.match(problem(damaged, (zh) => zh), /同名替换文件.*sound\.ogg/);
     assert.equal(problem(damaged, (_, en) => en), damaged.message);

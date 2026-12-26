@@ -28,7 +28,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use urg_core::Diagnostic;
+use urg_core::{Diagnostic, Location};
 
 use crate::Document;
 use crate::adapter::{ImportOutput, SourceMap};
@@ -246,6 +246,30 @@ pub fn restore_output(output: &mut ImportOutput, folder: &str, read: &mut dyn Fn
         return;
     };
     apply_source(output, restore(&stored, &mut |name| read(&format!("{folder}{name}"))));
+}
+
+/// Tries to restore an original that the package directory lists next to the selected chart.
+/// Call this only when [`SOURCE_FILE`] is present and restoration was requested. An entry that cannot
+/// be read (for example, after a checksum failure) keeps the written chart and reports a warning.
+/// `folder` is empty or ends with `/`, while `chart` and `info` use names relative to that folder.
+pub fn restore_listed(
+    output: &mut ImportOutput,
+    folder: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    chart: (&str, &[u8]),
+    info: Option<(&str, &[u8])>,
+) {
+    if let Some(stored) = read(&format!("{folder}{SOURCE_FILE}")) {
+        restore_import(output, &stored, chart, info);
+    } else {
+        output.diagnostics.push(
+            Diagnostic::warning(
+                "urc.source.invalid",
+                format!("cannot read the listed {SOURCE_FILE}; the package is read as it is"),
+            )
+            .at(Location::Path(SOURCE_FILE.into())),
+        );
+    }
 }
 
 /// Restores a package source only when it records the selected chart and every recorded file matches

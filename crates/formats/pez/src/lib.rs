@@ -552,11 +552,8 @@ pub fn import_with_missing(
             .extensions
             .insert_object(FORMAT_ID, EXTENSION_VERSION, info);
     }
-    if policy == source::SourcePolicy::Restore
-        && local.contains(&source::SOURCE_FILE)
-        && let Some(stored) = read(&format!("{root}{}", source::SOURCE_FILE))
-    {
-        source::restore_import(&mut output, &stored, (&chart_file, &bytes), info_file);
+    if policy == source::SourcePolicy::Restore && local.contains(&source::SOURCE_FILE) {
+        source::restore_listed(&mut output, &root, read, (&chart_file, &bytes), info_file);
         if output
             .diagnostics
             .iter()

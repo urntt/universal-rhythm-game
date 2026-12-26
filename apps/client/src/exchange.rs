@@ -89,7 +89,7 @@ pub enum Restoration {
     Restored,
     /// The selected file no longer matches the embedded record, so the reader kept the exported chart.
     Outdated,
-    /// The record could not be parsed or validated, so the reader kept the exported chart.
+    /// The listed record could not be read, parsed or validated, so the reader kept the exported chart.
     Invalid,
 }
 

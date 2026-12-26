@@ -68,6 +68,7 @@
 - [URC 重打包与完整解包](development/m3-review.md#urc-重打包与完整解包)按 [D557](decisions/501-600.md#d557) 对齐 CLI 和图形界面。单次、管道和批量重打包只复制引用文件，试运行与正式转换给出一致的缺件警告。完整解包仍检查附加文件。
 - [PEZ 缺件补选](development/m3-review.md#pez-缺件补选)按 [D558](decisions/501-600.md#d558) 保留缺失声明供补选。按路径核对部分修复、同名冲突、解锁视频与成品回读。
 - [无信息文件的 PEZ](development/m3-review.md#无信息文件的-pez)按 [D559](decisions/501-600.md#d559) 在 ZIP 缺少明确格式标识时参考 `.pez` 扩展名。已核对桌面播放、独立转换器、网页 Worker 和 CLI 成品。
+- [包内原谱校验失败](development/m3-review.md#包内原谱校验失败)按 [D560](decisions/501-600.md#d560) 在请求恢复时提示原谱无效并保留成品。未请求恢复时，PEZ 和 ADX 读取器不读附带原谱。
 - [桌面起播前的解码](development/m3-review.md#桌面起播前的解码)按 [D540](decisions/501-600.md#d540) 跳过播放实例用不到的曲首窗口。已测不同采样率、流式、分块、曲中起播和静音。
 - [AAC 重复定位](development/m3-review.md#aac-重复定位)按 [D542](decisions/501-600.md#d542) 重建 AAC 解码器，消除相同定位时前一段音频对感知噪声替代的影响。
 - [M4A 音乐起止位置](development/m3-review.md#m4a-音乐起止位置)按 [D543](decisions/501-600.md#d543) 对齐单段原速 AAC 的桌面播放与波形。16 秒变频信号与原件对照，三处均由晚 1,024 帧变为无偏移。缺少声明时保留原始采样。
@@ -216,11 +217,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 复核 PEZ 和 ADX 包内原谱的读取失败。** 已复现只改 `urg-source.json` 的 ZIP 校验值后，网页启用恢复仍未报告原谱损坏，CLI 连 `--as-written` 也在解包时失败。先区分原谱不存在、读取失败和内容无效，保留完好的成品。再对照 CLI 的选读和完整解包，核对资源归属、解包上限和损坏时的行为。
+**继续在 `feat/player` 补齐 CLI 对 PEZ 和 ADX 的选读。** 两端图形界面已保留原谱损坏时的成品。CLI 仍会在读谱前展开整个包，连 `--as-written` 都会被原谱校验失败或无关关卡损坏打断。先核对单层目录、关卡选择与相对路径，再测文件、标准输入、批量试运行和正式写出。保留全包路径和解压上限检查，完整解包仍须逐项校验。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `966b15e` 的[桌面循环与包内资源检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52013493251)五项通过，macOS Arm64 因托管运行器容量不足未启动。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `d0f2809` 的[URC 重打包与 PEZ 补选检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52015441994)五项通过。macOS Arm64 在约 15 分钟后取消，注释确认多次尝试仍未分配到托管运行器，并提示该机型容量受限。
 
 ### 其他跟进事项
 

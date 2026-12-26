@@ -1113,6 +1113,23 @@ def convert(page: Page, local: Path):
     expect(status).to_have_text("Restored the embedded original.")
     button(page, "Validate").tap()
     expect(status).to_have_text("Restored the embedded original.")
+    # Change only the expected CRC for the stored original in the downloaded ADX.
+    data = bytearray(pending.value.path().read_bytes())
+    header = data.rindex(b"PK\x01\x02", 0, data.rindex(b"urg-source.json"))
+    data[header + 16] ^= 1
+    page.locator("#files").set_input_files({
+        "name": "damaged-source.adx", "mimeType": "application/zip", "buffer": bytes(data),
+    })
+    expect(output).to_have_value("pez")
+    expect(status).to_have_count(0)
+    restore.check()
+    expect(status).to_have_text("Invalid embedded original. Using the exported chart.")
+    expect(output).to_have_value("pez")
+    expect(page.locator("#checked")).to_contain_text("0 errors · 0 missing resources")
+    page.locator("#checked summary").filter(has_text="Reading and validation").tap()
+    expect(page.locator("#checked")).to_contain_text("urc.source.invalid")
+    expect(page.locator("#checked")).to_contain_text("urg-source.json")
+    print("Verified a damaged original keeps the written ADX chart and its resources.")
     page.locator('nav a[href="#player"]').tap()
     preview(page, "ring")
     print("Verified explicit restoration, revalidation, reader reset and independent playback.")

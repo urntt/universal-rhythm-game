@@ -62,6 +62,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，通常装着一张谱面、
 - 资源名与所选的谱面文件或信息文件重名时报告 `pez.export.reserved_path`，包内该路径留给谱面或信息文件。
 - 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和实际写出的谱面、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面。任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。只记录谱面的旧清单也必须列出当前选中的谱面。改选其他文件后，即使旧文件还在包里也不会恢复旧原稿。
 - 核对包内实际谱面时使用 `--as-written`。库调用 `urg_format_pez::import_with_policy` 并传入 `urg_urc::source::SourcePolicy::AsWritten` 可跳过原稿恢复，信息文件中的设置仍然生效。
+- 按 [D560](../decisions/501-600.md#d560)，请求恢复且根目录列有 `urg-source.json` 时，读取回调未返回该文件也会报告 `urc.source.invalid`，保留成品和待补选的媒体路径。
 - Rust 使用 `urg_format_pez::export_with_encoding` 和 `ChartEncoding::chart_file()`，网页接口见 [WebAssembly](../architecture/wasm.md)。自动化已核对四种编码的写入与读回。[Phira 0.8.3 实测](player-checks.md#unary)覆盖《Unary》的 RPE 内谱，另三种编码仍待逐项验证。
 
 ## 扩展字段

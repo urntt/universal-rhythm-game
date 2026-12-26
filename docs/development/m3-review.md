@@ -900,6 +900,15 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - [字节和文件名探测](../../crates/wasm/src/tests.rs)覆盖 JSON、PEC、PBC、混合大小写扩展名、明确标识优先和散文件。[独立转换器](../../crates/wasm/tests/worker.mjs)核对默认恢复与按成品读取，保留无文件名和普通 ZIP 的原有结果。
 - [网页转换与 CLI 对照](../../apps/client/tests/parity.mjs)核对去掉信息文件标识的 PEZ，检查读入摘要和转出的 URC 每一项内容。[离线浏览器检查](../../apps/client/tests/browser_check.py)用单层目录包验证播放、自动识别、手选 URC 报错、改回自动及 URC 下载。Chromium、Firefox 和 WebKit 临时资料均通过这组检查。
 
+### 包内原谱校验失败
+
+按 [D560](../decisions/501-600.md#d560)，用手写 Simai 和 RPE 分别转出带原谱的 PEZ 和 ADX，只改动 ZIP 中 `urg-source.json` 的预期校验值。原先网页请求恢复后未给出 `restoration`，与没有原谱时相同。CLI 先完整解包，两种读取方式均报校验失败。
+
+- [共用转换测试](../../apps/client/tests/exchange.rs)构造单层目录的 PEZ 和 ADX。按成品读时没有原谱诊断，请求恢复时给出带文档相对路径的 `urc.source.invalid` 警告和 `invalid` 状态。两种读取的谱面和缺件相同。成品可重新打包，报告保留警告。
+- [独立转换器测试](../../crates/wasm/tests/worker.mjs)在已有原谱的 ADX 上校验错误后的读入摘要和圆环预览。
+- [桌面窗口测试](../../apps/client/src/desktop/convert/tests.rs)在保留原记录校验值的情况下改变原谱字节，核对中英文的无效原谱提示和原关卡标题。另用未附原谱的包核对提示不同。
+- Chromium、Firefox 和 WebKit 的[下载回读](../../apps/client/tests/browser_check.py)均通过。把《Unary》PEZ 转出的 ADX 下载后只改变原谱校验值，重新选择文件时仍识别为 ADX。请求恢复后显示原谱无效，保留成品，缺失资源数和错误数均为零。
+
 ### 嵌入原谱的成品回读
 
 2026-12-26 按 [D508](../decisions/501-600.md#d508) 分开核对恢复请求和实际读到的谱面。
@@ -1348,6 +1357,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `8e91076` 的[网页曲尾与变码率定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52011598616)六项均通过，包含前两轮未等到运行器的 macOS Arm64。覆盖率任务通过 2,300 项常规测试、两项隔离音频测试和八项图形与视频测试。
 
 `966b15e` 的[桌面循环与包内资源检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52013493251)五项通过。覆盖率任务通过 2,307 项常规测试、两项隔离音频测试和八项图形与视频测试。macOS Arm64 约 15 分钟后取消，注释说明多次尝试未能分配托管运行器，并提示该机型的容量限制。
+
+`d0f2809` 的[URC 重打包与 PEZ 补选检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52015441994)五项通过。覆盖率任务通过 2,313 项常规测试、两项隔离音频测试和八项图形与视频测试。macOS Arm64 在约 15 分钟后取消，注释确认多次尝试仍未分配到托管运行器，并提示该机型容量受限。
 
 ## 待验证范围
 

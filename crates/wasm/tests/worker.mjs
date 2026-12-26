@@ -80,6 +80,17 @@ export function checkWorker(urg, simai, rpe) {
     const restored = run({ op: "open", bytes: packaged.bytes });
     assert.ok(restored.readDiagnostics.some((item) => item.code === "urc.source.restored"));
     assert.ok(restored.info.package_levels.includes(restored.info.package_level));
+    const damagedSource = Buffer.from(packaged.bytes);
+    const header = damagedSource.lastIndexOf("PK\x01\x02", damagedSource.lastIndexOf("urg-source.json"));
+    assert.ok(header > 0);
+    damagedSource[header + 16] ^= 1;
+    const written = run({ op: "open", bytes: damagedSource, asWritten: true });
+    assert.ok(written.readDiagnostics.every((item) => !item.code.startsWith("urc.source.")));
+    const fallback = run({ op: "open", bytes: damagedSource });
+    assert.deepEqual(fallback.info, written.info);
+    const invalid = fallback.readDiagnostics.find((item) => item.code === "urc.source.invalid");
+    assert.equal(invalid?.location.path, "urg-source.json");
+    assert.equal(run(frame).left.field, "ring");
 
     // The first chart loses its break flag. The second can be converted exactly on its own.
     const pairBytes = encode("&inote_2=(120){4}1b,E\n&inote_6=(120){4}3,4,E\n");

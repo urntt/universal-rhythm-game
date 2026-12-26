@@ -45,6 +45,8 @@ PEZ 读取时跳过的缺失媒体会列入 `missingResources()`。文件选择�
 
 读取带原稿的 PEZ 或 ADX 时，可用 `asWritten: true` 跳过原稿恢复。单次转换或会话的 `convert` 可另外指定 `readback: { chart, from }`，在传出目标字节前读回实际文件。这里的 `chart` 为要预览的原难度 ID，顶层 `chart` 仍表示导出选择。导出一份多难度文件时可只指定前者。顶层 `chart` 已选中单个难度时可简写为 `readback: true`。原生 URC 保留两种玩法且未指定 `target` 时，`from` 选择初始比较的玩法。此时 `readback.timings` 分别提供 `ring` 和 `lines` 的时序，`frame` 也可用 `from` 同步切换成品与写出前的画面，无需再次编码。指定目标玩法时，原谱视图不改变核对目标。
 
+请求恢复后，若包内列出 `urg-source.json` 但解压、校验或解析失败，`readDiagnostics` 报告 `urc.source.invalid`，仍可预览和转换成品。未附原谱时没有该警告。
+
 `readback.ok` 为真时，`chart`、`writtenChart` 和 `field` 标识这次核对的原 ID、读回 ID 和玩法。`timing` 来自 `compareTiming`，`diagnostics` 和 `validation` 为读回诊断和结构校验。此步骤跳过媒体内容和原稿恢复，只保留当前核对的成品与场景，不会把本地诊断附加到分享报告。核对失败时 `readback.ok` 为假并附带 `error`，写出的 `bytes` 仍可用。
 
 ### 本地运行

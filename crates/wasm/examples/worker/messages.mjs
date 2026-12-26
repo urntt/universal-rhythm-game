@@ -60,6 +60,8 @@ export function explanation(code) {
     if (code === "pez.missing_resource") return "PEZ 中缺少声明的媒体文件。请核对包内相对路径或一并选择同名文件。";
     if (code === "wasm.unreadable_resource") return "包内资源读取或校验失败。请重新选择完整谱包，或一并选中同名替换文件。";
     if (code === "urc.source.restored") return "包内谱面未被修改，已恢复其中保存的原谱。";
+    if (code === "urc.source.invalid") return "无法读取或校验包内原谱，已使用成品。需要原谱时，请重新选择完整的谱包。";
+    if (code === "urc.source.outdated") return "包内原谱与所选谱面不符，已使用成品。";
     return undefined;
 }
 

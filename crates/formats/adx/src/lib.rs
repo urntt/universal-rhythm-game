@@ -226,11 +226,8 @@ pub fn import_with_policy(
             ));
         }
     }
-    if policy == source::SourcePolicy::Restore
-        && files.contains(&source::SOURCE_FILE)
-        && let Some(stored) = read(&format!("{root}{}", source::SOURCE_FILE))
-    {
-        source::restore_import(&mut output, &stored, (chart, &bytes), None);
+    if policy == source::SourcePolicy::Restore && files.contains(&source::SOURCE_FILE) {
+        source::restore_listed(&mut output, &root, read, (chart, &bytes), None);
     }
     Ok(Imported { output, root })
 }
