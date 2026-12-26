@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -1200,6 +1201,64 @@ def damaged_media(page: Page):
     print("Verified missing artwork and simultaneous audio, video and cover failures.")
 
 
+def damaged_package(page: Page):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    # Damage a referenced entry without changing its directory record.
+    content = BytesIO()
+    original = b"packaged music bytes"
+    with ZipFile(content, "w") as package:
+        package.writestr("info.yml", "name: Broken entry\nchart: chart.json\nmusic: media/music.ogg\n"
+                        "illustration: illustration.png\n")
+        package.write(SAMPLES / "rpe" / "features" / "chart.json", "chart.json")
+        package.writestr("media/music.ogg", original)
+        package.writestr("illustration.png", b"intact artwork")
+    data = bytearray(content.getvalue())
+    data[data.index(original)] ^= 1
+    broken = {"name": "broken.pez", "mimeType": "application/zip", "buffer": bytes(data)}
+    files = page.locator("#files")
+    files.set_input_files(broken)
+    checked = page.locator("#checked")
+    expect(checked).to_contain_text("1 error · 0 missing resources")
+    checked.locator("summary").filter(has_text="Reading and validation").tap()
+    expect(checked).to_contain_text("wasm.unreadable_resource")
+    expect(checked).to_contain_text("media/music.ogg")
+    button(page, "Convert and check").tap()
+    expect(page.locator("#job-state")).to_contain_text("media/music.ogg")
+    expect(page.locator("#job-state")).to_contain_text("replacement file")
+    expect(page.locator("#converted")).to_have_count(0)
+
+    # A plain chart contains references but never copies a damaged file.
+    output = page.get_by_role("combobox", name="Format", exact=True)
+    output.select_option("urc")
+    button(page, "Convert and check").tap()
+    with page.expect_download() as pending:
+        button(page, "Save file").tap()
+    paths = [resource["path"] for resource in json.loads(pending.value.path().read_bytes())["resources"]]
+    assert "media/music.ogg" in paths
+    output.select_option("pez")
+    button(page, "Convert and check").tap()
+    expect(page.locator("#job-state")).to_contain_text("media/music.ogg")
+    expect(page.locator("#converted")).to_have_count(0)
+
+    # A flat picker may supply a unique nested resource by basename.
+    repair = {"name": "music.ogg", "mimeType": "audio/ogg", "buffer": b"replacement audio"}
+    files.set_input_files([repair, broken])
+    expect(checked).to_contain_text("0 errors · 0 missing resources")
+    expect(checked.locator("summary").filter(has_text="Reading and validation")).to_have_count(0)
+    output.select_option("urc-archive")
+    button(page, "Pack and check").tap()
+    with page.expect_download() as pending:
+        button(page, "Save file").tap()
+    with ZipFile(pending.value.path()) as archive:
+        assert archive.testzip() is None
+        assert archive.read("media/music.ogg") == repair["buffer"]
+        assert archive.read("illustration.png") == b"intact artwork"
+    page.locator('nav a[href="#player"]').tap()
+    page.locator("#player").wait_for()
+    print("Verified plain chart recovery and packaging after replacing damaged nested music.")
+
+
 def timing_links(page: Page):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -1551,6 +1610,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             missing_media(page)
             line_labels(page)
             damaged_media(page)
+            damaged_package(page)
             timing_links(page)
             remove_samples(page, url)
             missing_shell(page)

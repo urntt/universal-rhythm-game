@@ -57,6 +57,7 @@ export function explanation(code) {
     if (area === "convert") return conversion.get(family);
     if (family === "export" || family === "pack") return exportsByCode.get(detail);
     if (code === "wasm.missing_resource") return "未读到引用的资源，可以补充同名媒体文件。";
+    if (code === "wasm.unreadable_resource") return "包内资源读取或校验失败。请重新选择完整谱包，或一并选中同名替换文件。";
     if (code === "urc.source.restored") return "包内谱面未被修改，已恢复其中保存的原谱。";
     return undefined;
 }
@@ -66,6 +67,9 @@ export function problem({ action, message }, t) {
     if (action === "cancel") return t("已取消，可以重新读取。", "Cancelled. Retry to reopen the file.");
     if (message === "lane_width") return t("键宽必须大于零。", "Lane width must be positive.");
     if (message === "samples") return t("缺少样谱，仍可选择自己的文件。", "Samples missing. Choose a file.");
+    if (message.startsWith("Cannot read packaged resource:")) {
+        return t(explanation("wasm.unreadable_resource"), "") + message;
+    }
     if (message.includes("cannot decompress")) {
         return t("当前浏览器无法解压离线模块，请用更新的浏览器打开。", message);
     }

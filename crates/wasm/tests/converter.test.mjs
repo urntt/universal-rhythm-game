@@ -127,6 +127,10 @@ test("localized errors retain the converter diagnostic and its source location",
     assert.equal(explanation("unrecognized.code"), undefined);
     assert.equal(explanation("convert.constructor"), undefined);
     assert.match(explanation("urc.pack.missing_resource"), /资源/);
+    assert.match(explanation("wasm.unreadable_resource"), /同名替换文件/);
+    const damaged = { action: "write", message: "Cannot read packaged resource: sound.ogg" };
+    assert.match(problem(damaged, (zh) => zh), /同名替换文件.*sound\.ogg/);
+    assert.equal(problem(damaged, (_, en) => en), damaged.message);
 });
 
 test("rapid seeks skip intermediate frames and an old chart cannot paint over a new one", async () => {

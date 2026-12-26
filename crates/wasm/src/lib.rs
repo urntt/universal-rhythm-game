@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
-use urg_core::Diagnostic;
+use urg_core::{Diagnostic, Location};
 use urg_editor::{ChartInfo, Edit, EditError, Project};
 use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
@@ -823,6 +823,7 @@ impl Chart {
     /// The resource files a package or `.urc` archive holds for the chart are read with it, so that
     /// [`Chart::export`] and [`Chart::pack`] can write them again; the document names them by paths relative to
     /// [`Package::root`]. A resource the archive does not hold gives the warning `wasm.missing_resource`.
+    /// An entry that fails to read gives `wasm.unreadable_resource` without discarding the other files.
     ///
     /// # Errors
     ///
@@ -2413,7 +2414,8 @@ impl Chart {
     }
 
     /// Gives the chart the bytes of a resource file, such as the audio a page picked next to a `maidata.txt`,
-    /// replacing any it already holds for that path.
+    /// replacing any it already holds for that path. This clears missing or unreadable entry diagnostics
+    /// for that exact path.
     ///
     /// The path is relative to the document, with `/` between folders. When no resource uses it, a file named
     /// `track.*`, `bg.*` or `pv.*` becomes the chart's audio, cover or video, as in a Simai song folder, as long as
@@ -2430,6 +2432,12 @@ impl Chart {
         if !self.document().resources.iter().any(|resource| resource.path == path) {
             self.add_song_resource(path)?;
         }
+        self.diagnostics.retain(|item| {
+            !matches!(
+                (item.code.as_str(), &item.location),
+                ("wasm.missing_resource" | "wasm.unreadable_resource", Some(Location::Path(name))) if name == path
+            )
+        });
         self.files.insert(path.to_owned(), bytes.into());
         Ok(())
     }
@@ -2730,8 +2738,8 @@ fn zip(entries: &[(String, Arc<[u8]>)]) -> Result<Vec<u8>, ApiError> {
 }
 
 /// Reads the resource files of `document` from a package, where they are relative to `root`. Resources with
-/// unsafe paths are left out, as the readers have already reported them, and missing ones give the warning
-/// `wasm.missing_resource`.
+/// unsafe paths are left out. Missing entries and failures while reading existing entries are distinct so
+/// a host can continue previewing the chart without exporting an incomplete copy of a damaged package.
 fn resource_files(
     document: &Document,
     root: &str,
@@ -2739,18 +2747,27 @@ fn resource_files(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, Arc<[u8]>> {
     let mut files = BTreeMap::new();
+    let mut seen = BTreeSet::new();
     for resource in &document.resources {
-        if files.contains_key(&resource.path) || check_relative_path(&resource.path).is_err() {
+        if !seen.insert(&resource.path) || check_relative_path(&resource.path).is_err() {
             continue;
         }
         match archive.read(&format!("{root}{}", resource.path)) {
             Ok(bytes) => {
                 files.insert(resource.path.clone(), bytes.into());
             }
-            Err(error) => diagnostics.push(Diagnostic::warning(
-                "wasm.missing_resource",
-                format!("resource `{}` is not in the package: {error}", resource.path),
-            )),
+            Err(error) => {
+                let issue = match &error {
+                    PackageError::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound => {
+                        Diagnostic::warning("wasm.missing_resource", format!("resource not in the package: {error}"))
+                    }
+                    _ => Diagnostic::error(
+                        "wasm.unreadable_resource",
+                        format!("cannot read packaged resource: {error}"),
+                    ),
+                };
+                diagnostics.push(issue.at(Location::Path(resource.path.clone())));
+            }
         }
     }
     files

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_converter::html::{ReportPage, render_file};
 use urg_converter::{FileReport, Options, Report, Target};
-use urg_core::Diagnostic;
+use urg_core::{Diagnostic, Location};
 use urg_format_pez::ChartEncoding;
 use urg_urc::ExportOptions;
 use urg_urc::package::{ArchiveFiles, PackageError};
@@ -29,6 +29,9 @@ pub enum Error {
     /// The selection would overwrite another selected file.
     #[error("duplicate resource: {0}")]
     Duplicate(String),
+    /// A resource is present in the input package but could not be read in full.
+    #[error("cannot read packaged resource `{0}`. Select the package with a replacement file before exporting.")]
+    UnreadableResource(String),
     /// An output format holds just one difficulty.
     #[error("select one difficulty for {0}")]
     SelectChart(&'static str),
@@ -93,6 +96,13 @@ pub enum Restoration {
     Invalid,
 }
 
+fn unreadable_resource(issue: &Diagnostic) -> Option<&str> {
+    match (issue.code.as_str(), &issue.location) {
+        ("wasm.unreadable_resource", Some(Location::Path(path))) => Some(path),
+        _ => None,
+    }
+}
+
 /// The validation pane for a document with its selected resources attached.
 #[derive(Debug, Serialize)]
 pub struct Inspection {
@@ -114,6 +124,10 @@ pub struct Inspection {
 impl Inspection {
     /// Inspect the input after attaching its media, independently of any later conversion.
     pub fn new(chart: &Chart) -> Self {
+        // A failed checksum is a read error, not another missing file.
+        let damaged: BTreeSet<_> = chart.diagnostics().iter().filter_map(unreadable_resource).collect();
+        let mut missing = chart.missing_resources();
+        missing.retain(|entry| !damaged.contains(entry.path.as_str()));
         Self {
             info: chart.info(),
             restoration: chart.diagnostics().iter().find_map(|item| match item.code.as_str() {
@@ -124,7 +138,7 @@ impl Inspection {
             }),
             read: chart.diagnostics().to_vec(),
             validation: chart.validate(),
-            missing: chart.missing_resources(),
+            missing,
             credits: chart.credits_text(),
         }
     }
@@ -295,9 +309,18 @@ impl Request {
     ///
     /// # Errors
     ///
-    /// Rejects invalid options, unsupported combinations, unknown chart IDs and strict conversion losses.
+    /// Rejects packaging unreadable resources, invalid options, unsupported combinations, unknown chart IDs
+    /// and strict conversion losses.
     pub fn write(&self, source: &Chart) -> Result<Output, Error> {
         let dest = Destination::parse(&self.to)?;
+        // Check the original read before conversion creates a fresh document. Bare charts never copy media.
+        if matches!(
+            dest,
+            Destination::Archive | Destination::File(Format::Pez | Format::Adx)
+        ) && let Some(path) = source.diagnostics().iter().find_map(unreadable_resource)
+        {
+            return Err(Error::UnreadableResource(path.to_owned()));
+        }
         let format = dest.format();
         let target = dest.target(self.field);
         if self.field.is_some() && target != self.field {

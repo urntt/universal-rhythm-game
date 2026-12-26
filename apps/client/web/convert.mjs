@@ -2,7 +2,8 @@
 import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { example } from "./library.mjs";
-import { conversion, describe, fileSize, safeTitle } from "./model.mjs";
+import { explanations } from "./messages.mjs";
+import { blockingResource, conversion, describe, fileSize, safeTitle } from "./model.mjs";
 import { diagnostics, outcome, unpacked } from "./results.mjs";
 import { $, button, choice, el, row, t, toggle } from "./ui.mjs";
 
@@ -161,6 +162,11 @@ function execute() {
         const { to, chart, target, options: rules, keepSource, pezFormat } = conversion(options);
         const settings = { to, chart, field: target, options: rules, keep_source: keepSource, pez_format: pezFormat };
         logEvent("conversionStarted");
+        const damaged = blockingResource(to, checked.read);
+        if (damaged) {
+            const hint = t(explanations[damaged.code], "Choose an intact package or add a replacement file.");
+            throw Error(damaged.location.path + " · " + hint);
+        }
         const output = await worker.call("write", { settings });
         const name = safeTitle(checked.info.title || source.name) + "." + (suffix[to] ?? to);
         logEvent("converted");

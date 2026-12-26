@@ -1,4 +1,4 @@
-import { describe } from "./model.mjs";
+import { blockingResource, describe } from "./model.mjs";
 
 // The work of the example converter, kept apart from the Web Worker so that Node.js can test it with the bindings
 // built by `wasm-bindgen --target nodejs`. `urg` is the module that `wasm-bindgen` generated, already initialized.
@@ -113,6 +113,11 @@ function readback(chart, info, written, request) {
 
 // Return ownership of the converted and decoded charts to the caller. The original is always borrowed.
 function write({ source, info, readDiagnostics }, request) {
+    const damaged = blockingResource(request.to, readDiagnostics);
+    if (damaged) {
+        const path = damaged.location?.path ?? damaged.message;
+        throw new Error(`Cannot read packaged resource: ${path}. Select the package with a replacement file.`);
+    }
     if (request.pezFormat != null && request.to !== "pez") throw new Error("pezFormat requires a pez package");
     if (request.keepSource && !["pez", "adx"].includes(request.to)) {
         throw new Error("keepSource requires a pez or adx package");

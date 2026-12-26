@@ -48,5 +48,6 @@
     "simai.export.no_ring": "这张谱面缺少圆环布局。",
     "simai.export.rounded": "为适应 Simai 的精度，部分数值经过了舍入。",
     "simai.export.too_many_charts": "谱面数量超过 Simai 的难度栏位，请拆分导出。",
-    "wasm.missing_resource": "谱包内没有找到引用的资源。请检查文件名和目录。"
+    "wasm.missing_resource": "谱包内没有找到引用的资源。请检查文件名和目录。",
+    "wasm.unreadable_resource": "谱包内的资源读取或校验失败。仍可看谱或导出单独谱面。打包前请重新选择完整谱包，或同时选中谱包和同名替换文件。"
 }

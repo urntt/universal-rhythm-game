@@ -344,6 +344,63 @@ fn single_and_multi_chart_writers_never_inherit_hidden_options() -> Result<()> {
 }
 
 #[test]
+fn damaged_adx_music_can_be_replaced_when_reopening_the_package() -> Result<()> {
+    use std::io::{Cursor, Write};
+
+    let dir = tempfile::tempdir()?;
+    let package = dir.path().join("song.adx");
+    let music = dir.path().join("track.ogg");
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("Song/maidata.txt", options)?;
+    zip.write_all(b"&title=Test\n&inote_5=(120){4}1,2,3,E\n")?;
+    zip.start_file("Song/track.ogg", options)?;
+    zip.write_all(b"stored music")?;
+    let mut bytes = zip.finish()?.into_inner();
+    let offset = bytes
+        .windows(b"stored music".len())
+        .position(|part| part == b"stored music")
+        .context("music in archive")?;
+    bytes[offset] ^= 1;
+    fs::write(&package, bytes)?;
+    fs::write(&music, b"new music")?;
+
+    let mut model = app("adx")?;
+    let studio = &mut model.studio;
+    studio.run()?;
+    wait(studio)?;
+    assert!(studio.product.is_some());
+    studio.select(Input::selected(std::slice::from_ref(&package))?, None)?;
+    wait(studio)?;
+    let inspection = &studio.loaded.as_ref().context("loaded")?.source.inspection;
+    assert!(inspection.missing.is_empty());
+    assert!(
+        inspection
+            .read
+            .iter()
+            .any(|issue| issue.code == "wasm.unreadable_resource")
+    );
+    studio.run()?;
+    let error = wait(studio).expect_err("damaged package");
+    assert!(error.to_string().contains("track.ogg"));
+    assert!(studio.product.is_none());
+
+    model.settings.language = crate::Language::Chinese;
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1440.0, 900.0])?;
+    assert!(ui.scene.words.iter().any(|word| word.value.contains("同名替换文件")));
+    let studio = &mut model.studio;
+    studio.select(Input::selected(&[music, package])?, None)?;
+    wait(studio)?;
+    studio.run()?;
+    wait(studio)?;
+    let chart = studio.product.as_ref().context("new output")?.file.read(false)?;
+    let path = chart.media_paths(None)?.music.context("music path")?;
+    assert_eq!(chart.file_bytes(path), Some(b"new music".as_slice()));
+    Ok(())
+}
+
+#[test]
 fn failed_reader_still_allows_reinterpretation_and_extraction() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;

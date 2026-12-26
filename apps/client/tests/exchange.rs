@@ -119,6 +119,108 @@ fn pack_and_unpack_preserve_the_selected_difficulty_and_the_exact_sidecar() -> R
     Ok(())
 }
 
+fn media_package(music: bool, damaged: Option<&[u8]>) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use std::io::{Cursor, Write};
+
+    let chart = Chart::read(include_bytes!("../../../tests/samples/rpe/features/chart.json"), None)?;
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("urc.json", options)?;
+    zip.write_all(&chart.export(Format::Urc, None)?.0)?;
+    zip.start_file("illustration.png", options)?;
+    zip.write_all(b"selected artwork")?;
+    zip.start_file("notes.txt", options)?;
+    zip.write_all(b"unrelated material")?;
+    if music {
+        zip.start_file("music.ogg", options)?;
+        zip.write_all(b"selected music")?;
+    }
+    let mut bytes = zip.finish()?.into_inner();
+    if let Some(data) = damaged {
+        let at = bytes.windows(data.len()).position(|b| b == data).expect("stored media");
+        bytes[at] ^= 1;
+    }
+    Ok(bytes)
+}
+
+#[test]
+fn a_damaged_reference_allows_preview_and_plain_charts_but_blocks_packaging() -> Result {
+    let bytes = media_package(true, Some(b"selected music"))?;
+    let mut source = Chart::read(&bytes, None)?;
+    let player = Player::read(&bytes, None, None)?;
+    assert_eq!(
+        player.source().file_bytes("illustration.png"),
+        Some(&b"selected artwork"[..])
+    );
+    assert!(player.source().file_bytes("music.ogg").is_none());
+    for to in ["urc-archive", "adx", "pez"] {
+        let request: Request = from_value(json!({ "to": to }))?;
+        let error = request.write(&source).err().expect("no incomplete output");
+        assert!(error.to_string().contains("music.ogg"), "{to}: {error}");
+    }
+    for to in ["urc", "rpe", "simai", "pec"] {
+        let output = from_value::<Request>(json!({ "to": to }))?.write(&source)?;
+        assert!(output.readback.is_ok(), "{to}");
+        assert!(
+            output
+                .report
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "wasm.unreadable_resource"),
+            "{to}"
+        );
+    }
+    let check = Inspection::new(&source);
+    assert!(check.missing.is_empty());
+    let issue = check
+        .read
+        .iter()
+        .find(|d| d.code == "wasm.unreadable_resource")
+        .expect("read failure");
+    assert_eq!(issue.severity, urg_core::Severity::Error);
+    assert_eq!(issue.location, Some(urg_core::Location::Path("music.ogg".into())));
+    PickedFiles::default().attach(&mut source, "music.ogg", b"replacement".to_vec())?;
+    let fixed = Inspection::new(&source);
+    assert!(fixed.read.iter().all(|item| item.code != "wasm.unreadable_resource"));
+    let output = from_value::<Request>(json!({ "to": "urc-archive" }))?.write(&source)?;
+    assert!(
+        output
+            .report
+            .diagnostics
+            .iter()
+            .all(|item| item.code != "wasm.unreadable_resource")
+    );
+    let mut saved = archive(output.bytes)?;
+    assert_eq!(saved.read("music.ogg")?, b"replacement");
+    assert_eq!(saved.read("illustration.png")?, b"selected artwork");
+    Ok(())
+}
+
+#[test]
+fn absent_and_unreferenced_files_do_not_block_repacking() -> Result {
+    let pack: Request = from_value(json!({ "to": "urc-archive" }))?;
+    let mut missing = Chart::read(&media_package(false, None)?, None)?;
+    let check = Inspection::new(&missing);
+    assert_eq!(check.missing.len(), 1);
+    assert_eq!(check.missing[0].path, "music.ogg");
+    assert!(check.read.iter().any(|d| d.code == "wasm.missing_resource"));
+    assert!(pack.write(&missing)?.readback.is_ok());
+    missing.set_file("music.ogg", b"music".to_vec())?;
+    assert!(
+        Inspection::new(&missing)
+            .read
+            .iter()
+            .all(|d| d.code != "wasm.missing_resource")
+    );
+
+    let input = Chart::read(&media_package(true, Some(b"unrelated material"))?, None)?;
+    assert!(Inspection::new(&input).missing.is_empty());
+    let mut output = archive(pack.write(&input)?.bytes)?;
+    assert_eq!(output.read("music.ogg")?, b"selected music");
+    assert!(!output.names().contains(&"notes.txt".to_owned()));
+    Ok(())
+}
+
 #[test]
 fn a_file_picker_never_guesses_between_two_resources_with_the_same_name() -> Result {
     let mut base = Chart::read(SONG, None)?;

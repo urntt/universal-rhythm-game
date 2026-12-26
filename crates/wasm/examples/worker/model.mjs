@@ -14,6 +14,12 @@ export function describe(to, field) {
     };
 }
 
+// A bare chart can still be recovered when the package holding its media was damaged.
+export function blockingResource(to, diagnostics) {
+    if (to !== "urc-archive" && !describe(to).package) return undefined;
+    return diagnostics.find((issue) => issue.code === "wasm.unreadable_resource");
+}
+
 // A fixed destination stays fixed when inspecting the other view of a dual-playfield source.
 export function checkFor(readback, field) {
     const timing = readback?.timings?.[field];

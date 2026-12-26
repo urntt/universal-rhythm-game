@@ -127,7 +127,7 @@ pub struct Studio {
     pub restore: bool,
     pub loaded: Option<Loaded>,
     pub product: Option<Arc<Product>>,
-    pub error: Option<String>,
+    pub error: Option<anyhow::Error>,
     pub done: Option<Done>,
     pub scroll: f32,
     pub reveal_output: bool,
@@ -183,7 +183,7 @@ impl Studio {
             }
             Ok(Response::Finished(done)) => self.done = Some(done),
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(error);
                 self.reveal_output = true;
             }
         }
