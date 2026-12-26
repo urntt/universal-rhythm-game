@@ -187,7 +187,10 @@ impl MediaIssues {
         let text = |zh, en| if language == Language::Chinese { zh } else { en };
         let mut parts = Vec::new();
         if self.music.is_some() {
-            parts.push(text("音乐不可用，无声预览。", "Music unavailable. Silent preview."));
+            parts.push(text(
+                "音乐不可用，仍可看谱。",
+                "Music unavailable. Chart preview still works.",
+            ));
         } else if self.waveform.is_some() {
             parts.push(text(
                 "波形不可用，保留音符密度。",

@@ -39,10 +39,10 @@ fn a_combined_media_notice_fits_above_the_smallest_transport() -> Result<()> {
     let mut app = App::new(model, [320, 280]);
     for message in [
         concat!(
-            "Music unavailable. Silent preview. Artwork unavailable. ",
+            "Music unavailable. Chart preview still works. Artwork unavailable. ",
             "Unknown video container. Using a static background.",
         ),
-        "音乐不可用，无声预览。曲绘不可用。视频容器无法识别，改用静态背景",
+        "音乐不可用，仍可看谱。曲绘不可用。视频容器无法识别，改用静态背景",
     ] {
         app.model.tell(message);
         app.ui.render(&mut app.model, SMALL)?;
@@ -260,7 +260,7 @@ fn library() -> Result<App> {
 #[test]
 fn notices_leave_the_keyboard_selection_readable() -> Result<()> {
     let mut app = library()?;
-    app.model.tell("Music unavailable. Silent preview.");
+    app.model.tell("Music unavailable. Chart preview still works.");
     let mut checked = 0;
     for _ in 0..24 {
         app.key(KeyCode::Tab, false);
@@ -296,7 +296,7 @@ fn a_notice_does_not_jump_over_a_tapped_keyboard_selection_before_release() -> R
     let action = app.ui.hit(at).context("difficulty")?.action;
     assert!(matches!(action, Action::Browse(Browse::Pick(..))));
     app.ui.focus = Some(action);
-    app.model.tell("Music unavailable. Silent preview.");
+    app.model.tell("Music unavailable. Chart preview still works.");
     app.ui.render(&mut app.model, SMALL)?;
     assert_eq!(app.ui.hit(at).map(|hit| hit.action), Some(action));
     app.touch(4, Started, at);
@@ -312,17 +312,9 @@ fn a_notice_does_not_jump_over_a_tapped_keyboard_selection_before_release() -> R
 fn pressing_a_notice_never_opens_the_chart_underneath() -> Result<()> {
     for touch in [false, true] {
         let mut app = library()?;
-        let message = "Music unavailable. Silent preview.";
-        app.model.tell(message);
+        app.model.tell("Music unavailable. Chart preview still works.");
         app.ui.render(&mut app.model, SMALL)?;
-        let card = app
-            .ui
-            .scene
-            .words
-            .iter()
-            .find(|word| word.value == message)
-            .context("notice")?
-            .area;
+        let card = control(&app, Action::DismissNotice)?.area;
         let at = [card.cx(), card.cy()];
         if touch {
             app.touch(3, Started, at);

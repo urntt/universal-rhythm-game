@@ -1304,7 +1304,7 @@ mod tests {
     use urg_client::Player;
 
     #[test]
-    fn missing_and_damaged_media_keep_a_localized_silent_preview() -> Result<()> {
+    fn missing_and_damaged_music_leave_a_localized_chart_preview_with_cues() -> Result<()> {
         let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
         let missing = Input {
             name: "chart.json".into(),
@@ -1316,7 +1316,11 @@ mod tests {
         };
         model.open(missing, None, None)?;
         let text = &model.notice.as_ref().context("missing media")?.0;
-        assert!(text.contains("Silent preview") && text.contains("Artwork"), "{text}");
+        assert!(
+            text.contains("Music unavailable") && text.contains("Chart preview"),
+            "{text}"
+        );
+        assert!(text.contains("Artwork") && !text.contains("Silent"), "{text}");
         assert!(!text.contains("Video"), "{text}");
 
         model.settings.language = Language::Chinese;
@@ -1342,14 +1346,21 @@ mod tests {
             std::thread::yield_now();
         }
         let text = &model.notice.as_ref().context("damaged media")?.0;
-        for part in ["音乐", "无声预览", "曲绘", "视频"] {
+        for part in ["音乐不可用", "仍可看谱", "曲绘", "视频"] {
             assert!(text.contains(part), "{text}");
         }
+        assert!(!text.contains("无声"), "{text}");
         assert!(!text.chars().any(|c| c.is_ascii_alphabetic()), "{text}");
         let song = model.song.as_mut().context("song")?;
         assert!(song.cover.is_none() && song.audio.is_none());
         song.player.seek(0.0, 0.5)?;
         assert_eq!(song.player.transport().position(0.0).position, 0.5);
+        song.player.play(0.0);
+        let mut mixer = urg_client::audio::Mixer::new(song.track()?, 8000)?;
+        mixer.apply(Plan::new(&song.player, model.settings.controls), 0.0)?;
+        let mut frames = [[0.0; 2]; 512];
+        mixer.render(&mut frames)?;
+        assert!(frames.iter().any(|s| s[0].abs() > 0.001));
         model.open(Input::demo(Sample::Adx), None, None)?;
         model.poll();
         assert!(model.notice.is_none());
