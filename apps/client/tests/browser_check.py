@@ -134,6 +134,33 @@ def touch(page: Page, chromium: bool):
     print("Verified touch, switching views, rotation, zoom, pointer capture and keyboard seeking.")
 
 
+def difficulties(page: Page):
+    # A new object URL or emptied event would discard a loaded decoder on every change.
+    page.evaluate("""() => {
+        const music = document.getElementById("music");
+        window.discarded = 0;
+        music.addEventListener("emptied", () => ++window.discarded);
+    }""")
+    chart = page.locator("#chart")
+    music = page.locator("#music")
+    artwork = page.locator("#illustration")
+    assets = [music.get_attribute("src"), artwork.get_attribute("src")]
+    assert all(assets)
+    for key in ["basic", "advanced", "expert", "master", "remaster"]:
+        chart.select_option(value=key)
+        preview(page, "ring")
+        expect(chart).to_have_value(key)
+        page.wait_for_function("""() => {
+            const music = document.getElementById("music");
+            const seek = document.getElementById("seek");
+            return music.paused && !music.seeking && music.currentTime < 0.01
+                && Math.abs(seek.valueAsNumber - Number(seek.min)) < 0.01 && Number(seek.max) > 120;
+        }""")
+        assert [music.get_attribute("src"), artwork.get_attribute("src")] == assets
+        assert page.evaluate("window.discarded") == 0
+    print("Verified independent paused selections with shared music and artwork across all five difficulties.")
+
+
 def links(page: Page, url: str):
     # Navigate within one document. The history entry must retain the sample link on reload/Back.
     expect(page).to_have_url(url + "#unary-adx")
@@ -148,6 +175,32 @@ def links(page: Page, url: str):
     page.reload()
     preview(page, "ring")
     print("Verified both sample links, Back and reload within the offline app.")
+
+
+def reopen(page: Page, local: Path):
+    # Reopening the same named files must restore the user's difficulty from the
+    # library, but attach the new worker's resources instead of reusing old URLs.
+    page.locator("#chart").select_option(value="expert")
+    preview(page, "ring")
+    music = page.locator("#music")
+    original = music.get_attribute("src")
+    page.locator("#files").set_input_files(local)
+    page.wait_for_function("""old => {
+        const track = document.getElementById("music");
+        return track.hasAttribute("src") && track.src !== old && track.readyState >= 1;
+    }""", arg=original)
+    preview(page, "ring")
+    expect(page.locator("#chart")).to_have_value("expert")
+    # A metadata-only Ogg load in WebKit can underestimate the length by almost a second.
+    page.locator("#seek").evaluate("""node => {
+        node.valueAsNumber = 163.1;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    page.wait_for_function("""() => {
+        const music = document.getElementById("music");
+        return !music.seeking && music.duration > 163.1 && Math.abs(music.currentTime - 163.1) < 0.01;
+    }""")
+    print("Verified a fresh media source, restored difficulty and seeking into the last second of the Ogg.")
 
 
 def convert(page: Page, local: Path):
@@ -303,7 +356,9 @@ def check(site: Path, engine: str, executable: str | None):
             assert response and response.from_service_worker, "not an offline navigation"
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
+            difficulties(page)
             links(page, url)
+            reopen(page, site / "samples" / "Unary.adx")
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
             damaged_media(page)

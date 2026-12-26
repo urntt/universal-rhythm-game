@@ -5,6 +5,7 @@ const music = $("music");
 const movie = $("movie");
 const cover = $("cover");
 const illustration = $("illustration");
+const tracks = { music, video: movie, illustration };
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -66,12 +67,11 @@ export class Mixer {
     #audio;
     #queued = new Set();
     #through;
-    #urls = [];
+    #assets = new Map();
     #muted = new Set();
     #laps = 0;
     #state;
     #generation = 0;
-    #movieUrl;
     #attempts = new Map();
     #issues = new Set();
     #dismissNotice;
@@ -181,25 +181,34 @@ export class Mixer {
         movie.pause();
     }
 
-    clear() {
+    get reusable() {
+        const paths = {};
+        for (const [key, asset] of this.#assets) {
+            if (!this.#muted.has(tracks[key]) && !this.#issues.has(key)) paths[key] = asset.name;
+        }
+        return paths;
+    }
+
+    clear(keep = []) {
         ++this.#generation;
         this.pause();
         this.#dismissNotice?.();
         this.#dismissNotice = undefined;
         this.#issues.clear();
-        this.#muted.clear();
-        this.#movieUrl = undefined;
-        movie.onloadeddata = movie.onseeked = null;
         this.#laps = 0;
-        for (const element of [music, movie, illustration, cover]) {
+        for (const [key, element] of Object.entries(tracks)) {
+            const asset = this.#assets.get(key);
+            if (asset && keep.includes(key) && !this.#muted.has(element)) continue;
+            this.#muted.delete(element);
+            if (element === movie) movie.onloadeddata = movie.onseeked = null;
+            if (element === illustration) cover.src = "./icon.svg";
             element.onloadedmetadata = element.onerror = null;
             element.removeAttribute("src");
             if (element instanceof HTMLMediaElement) element.load();
+            if (asset) URL.revokeObjectURL(asset.url);
+            this.#assets.delete(key);
         }
-        for (const url of this.#urls) URL.revokeObjectURL(url);
-        this.#urls.length = 0;
-        cover.src = "./icon.svg";
-        movie.hidden = illustration.hidden = true;
+        this.#showMovie(false);
     }
 
     #unavailable(kind) {
@@ -220,46 +229,51 @@ export class Mixer {
         this.#dismissNotice = notice(messages.join(t("", " ")));
     }
 
-    async load(info, media, duration, peaks) {
-        this.clear();
+    async load(info, media, duration, peaks, retained = []) {
+        this.clear(retained.filter((key) => this.#assets.get(key)?.name === info.media[key]));
         const generation = this.#generation;
-        for (const [key, target] of [["music", music], ["video", movie], ["illustration", illustration]]) {
+        for (const [key, target] of Object.entries(tracks)) {
             const bytes = media[key];
-            if (!bytes) {
+            const cached = this.#assets.get(key);
+            if (!bytes && !cached) {
                 if (key === "music" || info.media[key]) this.#unavailable(key);
                 continue;
             }
-            let url;
-            try {
-                const blob = await mediaBlob(info.media[key], bytes);
-                if (generation !== this.#generation) return;
-                url = URL.createObjectURL(blob);
-            } catch {
-                if (generation !== this.#generation) return;
-                this.#unavailable(key);
-                continue;
+            let asset = cached;
+            if (!asset) {
+                try {
+                    const name = info.media[key];
+                    const blob = await mediaBlob(name, bytes);
+                    if (generation !== this.#generation) return;
+                    asset = { name, url: URL.createObjectURL(blob) };
+                    this.#assets.set(key, asset);
+                } catch {
+                    if (generation !== this.#generation) return;
+                    this.#unavailable(key);
+                    continue;
+                }
             }
-            this.#urls.push(url);
             target.onerror = () => {
-                if (generation !== this.#generation || !target.hasAttribute("src")) return;
+                if (this.#assets.get(key) !== asset || !target.hasAttribute("src")) return;
                 this.#attempts.delete(target);
                 this.#muted.add(target);
                 if (target === movie) this.#showMovie(false);
                 if (target !== music) target.hidden = true;
                 if (target === illustration) cover.src = "./icon.svg";
                 this.#unavailable(key);
+                if (target === music) this.#analyze(asset, generation, peaks);
             };
             if (target === music) {
+                if (!cached) asset.bytes = bytes;
                 music.onloadedmetadata = () => {
-                    if (generation === this.#generation && Number.isFinite(music.duration)) duration(music.duration);
+                    if (generation !== this.#generation) return;
+                    if (Number.isFinite(music.duration)) duration(music.duration);
+                    this.#analyze(asset, generation, peaks);
                 };
-                waveform(bytes).then((data) => {
-                    if (generation === this.#generation) peaks(data);
-                }).catch(() => {
-                    if (generation === this.#generation) this.#unavailable("waveform");
-                });
+                // A newly selected chart has a fresh transport and timeline. Give it the
+                // duration and peaks even if decoding completed before the switch.
+                if (cached && music.readyState >= 1) music.onloadedmetadata();
             } else if (target === movie) {
-                this.#movieUrl = url;
                 movie.onloadedmetadata = () => {
                     if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
                 };
@@ -267,24 +281,39 @@ export class Mixer {
                     if (generation === this.#generation && this.#state) this.#presentMovie(this.#state);
                 };
                 continue;
-            } else {
+            } else if (!cached) {
                 target.hidden = false;
-                cover.src = url;
+                cover.src = asset.url;
             }
-            target.src = url;
+            if (!cached) target.src = asset.url;
         }
         this.#attachMovie();
     }
 
+    #analyze(asset, generation, peaks) {
+        // Give the media element priority. Only start the second decoder once the
+        // header has loaded or the element has failed and we still need a waveform.
+        if (asset.waveformGeneration === generation) return;
+        asset.waveformGeneration = generation;
+        asset.waveform ??= waveform(asset.bytes);
+        asset.bytes = undefined;
+        asset.waveform.then((data) => {
+            if (generation === this.#generation) peaks(data);
+        }).catch(() => {
+            if (generation === this.#generation) this.#unavailable("waveform");
+        });
+    }
+
     #attachMovie() {
-        if (!this.#movieUrl) return;
+        const video = this.#assets.get("video");
+        if (!video) return;
         const enabled = this.prefs.video !== false && this.prefs.brightness !== 0;
         if (enabled === movie.hasAttribute("src")) return;
         this.#attempts.delete(movie);
         this.#muted.delete(movie);
         this.#showMovie(false);
         if (enabled) {
-            movie.src = this.#movieUrl;
+            movie.src = video.url;
         } else {
             movie.pause();
             movie.removeAttribute("src");

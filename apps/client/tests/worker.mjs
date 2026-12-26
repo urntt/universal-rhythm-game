@@ -86,6 +86,18 @@ async function exercise(offline = false) {
         assert.equal(same.hud.resync, false);
         const converted = await call("layout", { field: "lines", settings: { strategy: "presentation" } });
         assert.equal(converted.info.sounds.length, 1770);
+        const reusable = info.media;
+        const first = await call("select", { id: "basic", reusable });
+        assert.equal(first.info.id, "basic");
+        assert.equal(first.info.field, "ring");
+        assert.deepEqual(first.retained.sort(), ["illustration", "music"]);
+        assert.deepEqual(first.media, {});
+        const next = await call("select", { id: "expert", reusable: { ...reusable, music: "other.ogg" } });
+        assert.deepEqual(next.retained, ["illustration"]);
+        assert.equal(next.media.music.byteLength, media.music.byteLength);
+        const reopened = await call("open", { files, id: "basic", reusable });
+        assert.equal(reopened.media.music.byteLength, media.music.byteLength);
+        assert.deepEqual(reopened.retained, []);
         const input = await call("inspect", { files });
         assert.equal(input.info.charts.length, 5);
         const settings = { chart: "remaster", to: "pez", options: { strategy: "strict" } };

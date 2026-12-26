@@ -81,7 +81,7 @@ export class Player {
     }
 
     async select(id) {
-        if (id !== this.info.id) await this.#replace("select", { id }, this.source);
+        if (id !== this.info.id) await this.#replace("select", { id, reusable: this.mixer.reusable }, this.source);
     }
 
     async #replace(operation, data, source, at) {
@@ -91,7 +91,7 @@ export class Player {
         try {
             await this.suspend();
             ++this.#revision;
-            const { info, media } = await this.#read(operation, data, source);
+            const { info, media, retained } = await this.#read(operation, data, source);
             this.#song++;
             const generation = this.#song;
             this.info = info;
@@ -104,7 +104,7 @@ export class Player {
             }, (peaks) => {
                 this.timeline.audio = peaks;
                 this.invalidate();
-            });
+            }, retained);
             for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
                 await this.control(key, Number(this.prefs[key]));
             }
@@ -135,7 +135,11 @@ export class Player {
                 const record = result.info.record;
                 const id = await this.preferred?.(record, source);
                 if (id && id !== result.info.id) {
-                    result = await candidate.call("select", { id });
+                    // Reuse the first transfer before attaching any URLs to the page.
+                    const { media, info } = result;
+                    result = await candidate.call("select", { id, reusable: info.media });
+                    for (const key of result.retained) result.media[key] = media[key];
+                    result.retained = [];
                     result.info.record = record;
                 }
             }

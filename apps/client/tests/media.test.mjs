@@ -97,6 +97,79 @@ test("late media results cannot attach to or report errors on a newer chart", as
     }
 });
 
+test("waveform decoding waits for the media stream to open, even across an early selection", async (test) => {
+    const { mixer, ready } = mediaTest(test);
+    const decode = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData");
+    const media = { music: "song.ogg" };
+    const durations = [], peaks = [];
+    music.readyState = 0;
+    test.after(() => { music.readyState = 3; });
+    await mixer.load({ media }, { music: new Uint8Array(17) }, () => assert.fail("stale metadata"), () => {});
+    assert.equal(decode.mock.callCount(), 0);
+    const stale = music.onloadedmetadata;
+    await mixer.load({ media }, {}, (v) => durations.push(v), (v) => peaks.push(v), ["music"]);
+    music.readyState = 1;
+    music.duration = 163.3674375;
+    stale();
+    assert.equal(decode.mock.callCount(), 0);
+    music.onloadedmetadata();
+    assert.equal(decode.mock.callCount(), 1);
+    assert.equal(decode.mock.calls[0].arguments[0].byteLength, 17);
+    assert.deepEqual(durations, [163.3674375]);
+    ready.resolve({ numberOfChannels: 1, getChannelData: () => [0.3], duration: 163.3675 });
+    await new Promise(setImmediate);
+    assert.equal(peaks.length, 1);
+});
+
+test("retaining shared music hands both pending and ready waveform data to the new difficulty", async (test) => {
+    const { mixer, ready } = mediaTest(test);
+    const decode = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData");
+    const release = test.mock.method(URL, "revokeObjectURL");
+    const manifest = { music: "track.ogg", illustration: "bg.png", video: "pv.mp4" };
+    const data = new Uint8Array(4);
+    const durations = [], peaks = [];
+    await mixer.load({ media: manifest }, { music: data, illustration: data, video: data },
+        (v) => durations.push(["first", v]), (v) => peaks.push(["first", v]));
+    const [track, artwork, clip] = [music.src, elements.cover.src, movie.src];
+    music.duration = 120;
+    movie.duration = 90;
+    music.onloadedmetadata();
+    assert.equal(decode.mock.callCount(), 1);
+    mixer.sync(frame, true);
+    assert.deepEqual(mixer.reusable, manifest);
+    await mixer.load({ media: manifest }, {}, (v) => durations.push(["second", v]),
+        (v) => peaks.push(["second", v]), Object.keys(manifest));
+    assert.deepEqual(durations, [["first", 120], ["second", 120]]);
+    assert.equal(music.paused && movie.paused, true);
+    assert.deepEqual([music.src, elements.cover.src, movie.src], [track, artwork, clip]);
+    assert.equal(release.mock.callCount(), 0);
+    ready.resolve({ numberOfChannels: 1, getChannelData: () => [0.5], duration: 120 });
+    await new Promise(setImmediate);
+    assert.equal(peaks.length, 1);
+    assert.equal(peaks[0][0], "second");
+    assert.equal(peaks[0][1].peaks[0], 0.5);
+    const changed = { music: "track.ogg", illustration: "next.png" };
+    await mixer.load({ media: changed }, { illustration: data }, (v) => durations.push(["third", v]),
+        (v) => peaks.push(["third", v]), ["music"]);
+    assert.equal(music.src, track);
+    assert.notEqual(elements.cover.src, artwork);
+    assert.equal(movie.hasAttribute("src"), false);
+    assert.equal(release.mock.callCount(), 2);
+    assert.equal(decode.mock.callCount(), 1);
+    assert.equal(peaks[1][0], "third");
+    assert.equal(peaks[1][1], peaks[0][1]);
+    assert.deepEqual(durations[2], ["third", 120]);
+    music.onerror();
+    assert.deepEqual(mixer.reusable, { illustration: "next.png" });
+    await mixer.load({ media: changed }, { music: data, illustration: data }, () => {}, () => {});
+    assert.notEqual(music.src, track);
+    music.duration = 121;
+    music.onloadedmetadata();
+    assert.equal(decode.mock.callCount(), 2);
+    assert.equal(release.mock.callCount(), 4);
+    assert.equal(elements.notice.hidden, true);
+});
+
 test("unreadable local audio keeps the cover and reports a silent preview", async (test) => {
     const { mixer } = mediaTest(test);
     test.mock.method(Response.prototype, "blob", async () => { throw Error("private details"); });

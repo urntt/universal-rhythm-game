@@ -11,15 +11,18 @@ let source;
 let ready;
 const buffers = (media) => Object.values(media).filter(Boolean).map((bytes) => bytes.buffer);
 
-function describe(includeMedia, current = player) {
+function describe(includeMedia, current = player, reusable) {
     const info = JSON.parse(current.describe());
     const media = {};
+    const retained = [];
     if (includeMedia) {
         for (const [key, name] of Object.entries(info.media)) {
-            if (name) media[key] = current.resource(name);
+            if (!name) continue;
+            if (reusable?.[key] === name) retained.push(key);
+            else media[key] = current.resource(name);
         }
     }
-    return [{ info, media }, buffers(media)];
+    return [{ info, media, retained }, buffers(media)];
 }
 
 function read({ files, format, level, restore = false }, catalog = false) {
@@ -125,7 +128,9 @@ function run(request) {
         }
         case "select":
             player.select(id);
-            return describe(true);
+            // Only this operation stays inside the same immutable package. An open
+            // always supplies its own resources, even with identical path names.
+            return describe(true, player, request.reusable);
         case "layout":
             player.layout(field, JSON.stringify(settings));
             return describe(false);
