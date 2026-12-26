@@ -118,6 +118,7 @@
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。“界面字体与授权”可离线查看，界面用字随应用缓存。
 - **管理下载。** 空间不足时可单独移除样例或可选模块，保留收藏、最近记录和设置。同一站点其他标签页中对应的下载也会取消。正在预览的内容可继续使用。再次打开已移除的功能前请联网。若浏览器限制本机存储，请检查站点权限。能在线预览的内容仍需下载就绪后才能离线使用。
+- **网页有新版本时。** 看到“新版已就绪”后，列表显示新版文件的下载进度。等需要的项目显示已就绪，关闭本站的所有标签页和应用窗口再打开，即可使用新版本。移除下载会同时清理这两个版本的文件。
 
 ### 网页日志和诊断
 
@@ -944,6 +945,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals. The interface font and its notice are cached with the app. Open Interface font license while offline to read the terms.
 - **Manage downloads.** To free up space, remove samples or optional modules separately. This keeps your favorites, history and settings. It cancels matching downloads in other tabs on this site. An open preview can continue. Reconnect before using a removed feature again. Check site permissions if your browser blocks local storage. Even if online previews work, wait for Ready before going offline.
+- **When an update is ready.** The download list then shows files for the next version. Wait for the items you need to show Ready. Close all tabs and app windows for this site, then reopen it to use the update. Removing a download clears its files from both versions.
 
 ### Browser logs and diagnostics
 

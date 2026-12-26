@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { storageIssue } from "../web/offline.mjs";
+import { manageDownloads, storageIssue } from "../web/offline.mjs";
 
 const script = await readFile(new URL("../service-worker.js", import.meta.url), "utf8");
 const scope = "https://example.invalid/games/urg/";
@@ -43,17 +43,18 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
         },
     };
     let online = true;
+    const version = (path) => (faults.changed ?? ["app.mjs"]).includes(path) ? revision : "stable";
     async function fetch(request, options) {
         const path = (request.url ?? request).slice(scope.length);
         calls.push(path);
         await faults.beforeFetch?.(path);
         if (!online) throw Error("offline");
-        const digest = path === "app.mjs" ? revision : "stable";
+        const digest = version(path);
         if (options) assert.equal(options.integrity, digest);
         return { ok: true, path, digest, clone() { return this; } };
     }
     const entries = Object.entries(inventory).map(([path, group]) => [
-        path, { group, size: 200, integrity: path === "app.mjs" ? revision : "stable" },
+        path, { group, size: 200, integrity: version(path) },
     ]);
     const code = script.replace("__URG_ASSETS__", JSON.stringify(Object.fromEntries(entries)));
     const logger = { warn(...parts) { warnings.push(parts.join(" ")); } };
@@ -80,6 +81,10 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
                 data: { action, group }, source: { url: sender },
             });
             return reply;
+        },
+        async postMessage({ action, group }, [port]) {
+            port.postMessage(await this.send(action, group));
+            port.close();
         },
     };
 }
@@ -247,6 +252,101 @@ test("a new worker reuses identical files and leaves the active revision intact 
     await next.activate();
     const scripts = [...next.files.values()].filter((file) => file.path === "app.mjs");
     assert.deepEqual(scripts.map((file) => file.digest), ["2"]);
+});
+
+async function revisions(withConverter) {
+    const changed = ["app.mjs", "pkg/player.wasm", "convert.mjs"];
+    const active = installWorker(new Map(), "1", { changed });
+    await active.install();
+    await active.activate();
+    if (withConverter) await active.send("prepare", "converter");
+    const waiting = installWorker(active.files, "2", { changed });
+    await waiting.install();
+    // No old-version download can succeed after the site has changed.
+    active.disconnect();
+    return { active, waiting };
+}
+
+test("a late download uses the waiting worker's inventory without breaking the active tab", async () => {
+    const service = await revisions(false);
+    const { active, waiting } = service;
+    const result = await manageDownloads(service, "prepare", "converter");
+    assert.equal(result.updating, true);
+    assert.equal(result.status.converter.saved, result.status.converter.size);
+    assert.equal((await active.request("app.mjs")).digest, "1");
+    await waiting.activate();
+    waiting.disconnect();
+    for (const name of ["app.mjs", "pkg/player.wasm", "convert.mjs"]) {
+        assert.equal((await waiting.request(name)).digest, "2");
+    }
+});
+
+test("a worker arriving during a download receives the choice before the page reports success", async () => {
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const changed = ["app.mjs", "pkg/player.wasm", "convert.mjs"];
+    const active = installWorker(new Map(), "1", {
+        changed,
+        async beforeFetch(path) {
+            if (path !== "pkg/player.wasm") return;
+            started.resolve();
+            await finish.promise;
+        },
+    });
+    await active.install();
+    const service = { active };
+    const download = manageDownloads(service, "prepare", "converter");
+    await started.promise;
+    const waiting = installWorker(active.files, "2", { changed });
+    await waiting.install();
+    service.waiting = waiting;
+    finish.resolve();
+    const result = await download;
+    assert.equal(result.updating, true);
+    assert.equal(result.status.converter.saved, result.status.converter.size);
+    await waiting.activate();
+    waiting.disconnect();
+    assert.equal((await waiting.request("pkg/player.wasm")).digest, "2");
+    assert.equal((await waiting.request("convert.mjs")).digest, "2");
+});
+
+test("removal reaches the active and waiting workers, including a pending installation", async () => {
+    for (const duringInstall of [true, false]) {
+        const { active, waiting } = await revisions(true);
+        const worker = Object.assign(new EventTarget(), { state: "installing" });
+        const service = duringInstall ? { active, installing: worker } : { active, waiting };
+        const removal = manageDownloads(service, "remove", "optional");
+        if (duringInstall) {
+            await new Promise(setImmediate);
+            service.waiting = waiting;
+            service.installing = undefined;
+            worker.state = "installed";
+            worker.dispatchEvent(new Event("statechange"));
+        }
+        const { status, updating } = await removal;
+        assert.equal(updating, true);
+        assert.equal(status.player.saved, 400);
+        assert.equal(status.converter.saved, 400);
+        await assert.rejects(active.request("convert.mjs"), /offline/);
+        await waiting.activate();
+        assert.equal(waiting.files.size, 2);
+        waiting.disconnect();
+        await assert.rejects(waiting.request("convert.mjs"), /offline/);
+    }
+});
+
+test("a failed install leaves the old offline controls available", async () => {
+    const active = installWorker();
+    await active.install();
+    const worker = Object.assign(new EventTarget(), { state: "installing" });
+    const service = { active, installing: worker };
+    const pending = manageDownloads(service, "prepare", "samples");
+    service.installing = undefined;
+    worker.state = "redundant";
+    worker.dispatchEvent(new Event("statechange"));
+    const { status, updating } = await pending;
+    assert.equal(updating, false);
+    assert.equal(status.samples.saved, 200);
 });
 
 test("ignore unrelated URLs, range requests, untrusted messages and unknown cache groups", async () => {

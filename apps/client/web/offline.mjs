@@ -2,6 +2,7 @@ import { $, button, el, panel, t } from "./ui.mjs";
 
 let installing;
 let pending = false;
+const responseLimit = 90000;
 
 export function storageIssue(code) {
     if (code === "QuotaExceededError") return t(
@@ -24,6 +25,29 @@ export function storageIssue(code) {
 
 class OfflineError extends Error {}
 
+function timeoutError() {
+    return new OfflineError(t("离线存储响应超时，请重试", "Storage timed out. Try again."));
+}
+
+function waitForInstall(worker, initial) {
+    return new Promise((resolve, reject) => {
+        const finish = (failure) => {
+            clearTimeout(timer);
+            worker.removeEventListener("statechange", inspect);
+            if (failure) reject(failure);
+            else resolve();
+        };
+        const inspect = () => {
+            if (worker.state === "activated" || (!initial && worker.state === "installed")) finish();
+            // Failed upgrades leave the active version available.
+            if (worker.state === "redundant") finish(initial ? Error("Cache installation failed") : undefined);
+        };
+        const timer = setTimeout(() => finish(timeoutError()), responseLimit);
+        worker.addEventListener("statechange", inspect);
+        inspect();
+    });
+}
+
 function register() {
     if (!window.isSecureContext || !navigator.serviceWorker || !window.caches) {
         throw new OfflineError(t("需要支持离线存储的浏览器和 HTTPS 或本机地址。",
@@ -31,18 +55,12 @@ function register() {
     }
     if (!installing) {
         installing = navigator.serviceWorker.register("./sw.js").then(async (registration) => {
-            if (!registration.active && registration.installing) {
-                const worker = registration.installing;
-                await new Promise((resolve, reject) => {
-                    const inspect = () => {
-                        if (worker.state === "activated") resolve();
-                        if (worker.state === "redundant") reject(Error("Cache installation failed"));
-                    };
-                    worker.addEventListener("statechange", inspect);
-                    inspect();
-                });
+            if (!registration.active) {
+                const worker = registration.installing ?? registration.waiting;
+                if (!worker) throw Error("Cache installation failed");
+                await waitForInstall(worker, true);
             }
-            return navigator.serviceWorker.ready;
+            return registration;
         }).catch((error) => {
             installing = undefined;
             throw error;
@@ -69,8 +87,8 @@ function request(worker, action, group) {
         };
         const timeout = setTimeout(() => {
             close();
-            reject(new OfflineError(t("离线存储响应超时，请重试", "Storage timed out. Try again.")));
-        }, 90000);
+            reject(timeoutError());
+        }, responseLimit);
         channel.port1.onmessage = ({ data }) => {
             close();
             // Older active workers append the exception message to its name.
@@ -85,6 +103,23 @@ function request(worker, action, group) {
             reject(error);
         }
     });
+}
+
+async function nextVersion(service) {
+    if (service.installing) await waitForInstall(service.installing, false);
+    return service.waiting ?? service.active;
+}
+
+export async function manageDownloads(service, action, group) {
+    // Cancel active downloads immediately. Otherwise use the next revision because
+    // the site may no longer serve the bytes expected by the old integrity checks.
+    const target = action === "remove" ? service.active : await nextVersion(service);
+    const result = await request(target, action, group);
+    // Installation can start during a download or copy files before removal.
+    // Apply the same choice to that revision before reporting its saved size.
+    const next = await nextVersion(service);
+    const status = next === target ? result : await request(next, action, group);
+    return { status, updating: next !== service.active };
 }
 
 function size(bytes) {
@@ -110,12 +145,17 @@ export async function open(action = "status", group) {
     panel(title, [loading]);
     try {
         const service = await register();
-        const status = await request(service.active, action, group);
+        const { status, updating } = await manageDownloads(service, action, group);
         if (!$("panel").open || !loading.isConnected) return;
         const rows = [el("p", t(
             "下载后可在此浏览器断网使用。完整应用含播放器、转换器和许可文件，样例单独下载。",
             "Keep this app in this browser. The full app includes both tools and licenses. Samples are separate.",
         ), "hint")];
+        if (updating) rows.unshift(el("p", t(
+            "新版已就绪。下方显示新版的下载状态。关闭本站的所有标签页再打开即可更新。移除下载对两个版本都生效。",
+            "Showing downloads for the next version. Close all tabs of this site and reopen it to update. " +
+                "Removal affects both versions.",
+        )));
         for (const [id, label] of [
             ["player", t("播放器", "Player")],
             ["converter", t("播放器与转换工具", "Player & converter")],
@@ -143,10 +183,6 @@ export async function open(action = "status", group) {
             rows.push(button(t("移除样例缓存", "Remove sample cache"), () => open("remove", "samples"), "trash"));
         }
         rows.push(button(t("移除可选模块缓存", "Remove optional modules"), () => open("remove", "optional"), "trash"));
-        if (service.waiting) rows.push(el("p", t(
-            "新版已就绪。关闭本站的所有标签页再打开即可更新。",
-            "Update ready. Close all tabs of this site and reopen it to switch versions.",
-        ), "hint"));
         rows.push(link(t("第三方声明", "Third-party notices"), "./THIRD-PARTY-NOTICES.txt"),
             link("GPL-3.0-or-later", "./LICENSES/GPL-3.0-or-later.txt"),
             link(t("界面字体与授权", "Interface font license"), "./fonts/NOTICE.txt"));
