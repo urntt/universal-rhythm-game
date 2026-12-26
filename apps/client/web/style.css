@@ -292,10 +292,13 @@ option { color: CanvasText; background: Canvas; }
         pointer-events: none;
     }
     #frameAudio b { color: white; font-weight: 600; text-align: right; }
-    #frameAudio .resources { display: none; }
+    #frameAudio :is(.resources, .timings) { display: none; }
 }
 @media (min-height: 680px) {
     #frameAudio .resources { display: contents; }
+}
+@media (min-height: 720px) {
+    #frameAudio .timings { display: contents; }
 }
 #performance {
     display: flex;

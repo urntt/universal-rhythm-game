@@ -199,6 +199,21 @@ def fixed_stage(page: Page):
         const box = document.createElement("div");
         const painter = createPainter(box, false, () => { throw Error("Lost graphics context"); });
         const gl = box.firstChild.getContext("webgl2");
+        const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+        const timer = ext && gl.getQuery(ext.TIME_ELAPSED_EXT, ext.QUERY_COUNTER_BITS_EXT) > 0;
+        let pending;
+        const begin = gl.beginQuery.bind(gl);
+        gl.beginQuery = (target, query) => {
+            if (!timer || pending || target !== ext.TIME_ELAPSED_EXT) throw Error("Unexpected stage query");
+            pending = query;
+            begin(target, query);
+        };
+        const remove = gl.deleteQuery.bind(gl);
+        gl.deleteQuery = query => {
+            if (!pending || pending !== query) throw Error("Unexpected query deletion");
+            pending = undefined;
+            remove(query);
+        };
         const other = document.createElement("div");
         const fallback = createPainter(other, true, () => {});
         const ctx = other.firstChild.getContext("2d");
@@ -262,10 +277,17 @@ def fixed_stage(page: Page):
                 if (current.some((byte, j) => byte !== baseline[i][j])) throw Error("Changed stage pixels: " + i);
             }
             draw(90, 70, 0, 13);
+            if (timer) {
+                if (!pending) throw Error("No sampled WebGL query");
+                painter.clearTiming();
+                if (pending) throw Error("A query escaped its session");
+                draw(90, 70, 0, 13);
+            }
             for (const renderer of [painter, fallback]) {
                 if (renderer.draw(new Float32Array(), 90, 70) !== undefined) throw Error("Unexpected sampling");
             }
             painter.release();
+            if (pending) throw Error("A query escaped its preview");
         } finally {
             painter.dispose();
             fallback.dispose();
@@ -436,13 +458,29 @@ def frame_monitor(page: Page):
     expect(page.locator("#frameLead")).to_have_text("—")
     expect(page.locator("#frameMemory")).to_have_text(re.compile(r"\d+\.\d+ (?:MiB|GiB)"))
     graphics = page.locator("#frameGraphics")
+    worker = page.locator("#frameWorker")
+    gpu = page.locator("#frameGpu")
+    duration = re.compile(r"(?:<0\.01|\d+\.\d{2}) ms")
+    expect(worker).to_be_visible()
+    expect(worker).to_have_text(duration)
+    expect(gpu).to_be_visible()
     expect(geometry).to_have_text(re.compile(r"Notes \d+\s+(Draws \d+\s+Vertices|Paths) \d+"))
     if page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))"):
         expect(page.locator("#frameCopy")).to_have_text("Blits 1")
         expect(graphics).to_have_text(re.compile(r"\d+\.\d+ (?:KiB|MiB)"))
+        has_timer = page.locator("#graphics canvas").evaluate("""node => {
+            const gl = node.getContext("webgl2");
+            const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+            return Boolean(ext && gl.getQuery(ext.TIME_ELAPSED_EXT, ext.QUERY_COUNTER_BITS_EXT));
+        }""")
+        if has_timer:
+            expect(gpu).to_have_text(duration)
+        else:
+            expect(gpu).to_have_text("—")
     else:
         expect(geometry).to_contain_text("Paths")
         expect(graphics).to_have_text("—")
+        expect(gpu).to_have_text("—")
     page.set_viewport_size({"width": 960, "height": 620})
     expect(page.locator("#frameBuffer")).to_be_visible()
     expect(page.locator("#frameMemory")).to_be_hidden()
@@ -450,6 +488,8 @@ def frame_monitor(page: Page):
     page.set_viewport_size({"width": 960, "height": 680})
     expect(page.locator("#frameMemory")).to_be_visible()
     expect(graphics).to_be_visible()
+    expect(worker).to_be_hidden()
+    expect(gpu).to_be_hidden()
     page.set_viewport_size({"width": 900, "height": 280})
     expect(geometry).to_be_hidden()
     expect(audio).to_be_hidden()

@@ -14,12 +14,19 @@ function storage(bytes) {
     return Number.isFinite(bytes) && bytes >= 0 ? formatSize(bytes) : "—";
 }
 
+function duration(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return "—";
+    return ms < 0.01 ? "<0.01 ms" : ms.toFixed(2) + " ms";
+}
+
 function details(stats) {
     const shown = stats && (stats.audio || stats.wasmBytes !== undefined);
     $("frameAudio").hidden = !shown;
     if (!shown) return;
     updateText($("frameMemory"), storage(stats.wasmBytes));
     updateText($("frameGraphics"), storage(stats.drawing?.graphicsBytes));
+    updateText($("frameWorker"), duration(stats.workerMs));
+    updateText($("frameGpu"), duration(stats.drawing?.gpuMs));
     const { buffered, baseMs, outputMs, leadMs } = stats.audio ?? {};
     const estimate = (ms) => Number.isFinite(ms) ? "≈" + decimal(ms) + " ms" : "—";
     updateText($("frameBuffer"), Number.isFinite(buffered) ? decimal(buffered) + " s" : "—");
@@ -80,8 +87,12 @@ export class FrameMonitor {
         return this.#session;
     }
 
+    current(session) {
+        return Boolean(session && session === this.#session);
+    }
+
     submitted(session, timing, drawing, notes, readAudio) {
-        if (!session || session !== this.#session) return;
+        if (!this.current(session)) return;
         const at = performance.now();
         this.#pending = [at, at - session.start];
         if (timing) {

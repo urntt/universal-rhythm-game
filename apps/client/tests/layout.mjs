@@ -7,7 +7,8 @@ const viewports = [
     [620, 320], [621, 320], [640, 540], [680, 620], [681, 670], [768, 1024], [780, 900], [781, 900], [800, 700],
     [844, 390], [1024, 768], [1031, 680], [1079, 280], [1080, 280], [1080, 359], [1080, 360], [1080, 720],
     [959, 700], [960, 619], [960, 620], [960, 679], [960, 680], [960, 1200], [1000, 1200], [1280, 720],
-    [1440, 620], [1440, 900], [1920, 620], [1920, 679], [1920, 680],
+    [960, 719], [960, 720], [1440, 620], [1440, 900], [1920, 620], [1920, 679], [1920, 680],
+    [1920, 719], [1920, 720],
 ];
 
 const result = document.getElementById("result");
@@ -35,6 +36,8 @@ function verify(doc, width, height) {
     if (panel.height) {
         const memory = doc.getElementById("frameMemory");
         if (Boolean(memory.getBoundingClientRect().height) !== (height >= 680)) issues.push("memory visibility");
+        const timer = doc.getElementById("frameGpu");
+        if (Boolean(timer.getBoundingClientRect().height) !== (height >= 720)) issues.push("timing visibility");
         const stage = doc.getElementById("stage");
         const top = stage.getBoundingClientRect().top + stage.clientTop;
         if (stage.classList.contains("falling") && panel.bottom + 8 > top + stage.clientHeight * 5 / 6) {
@@ -111,6 +114,8 @@ async function sample(kind) {
         doc.getElementById("frameLead").textContent = "-234.5 ms";
         doc.getElementById("frameMemory").textContent = "1023.99 MiB";
         doc.getElementById("frameGraphics").textContent = "1023.9 KiB";
+        doc.getElementById("frameWorker").textContent = "1023.99 ms";
+        doc.getElementById("frameGpu").textContent = "<0.01 ms";
         doc.getElementById("frameBackend").textContent = "Canvas 2D";
         doc.getElementById("frameRate").textContent = "120.0 FPS";
         const english = doc.documentElement.lang === "en";

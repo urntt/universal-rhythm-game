@@ -424,6 +424,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D506](../decisions/501-600.md#d506) 在[成功提交](../../apps/client/src/desktop/window.rs)时向 `FrameMeter::submit_with_cpu` 传入界面线程时间，复用 `Monitor::stats` 的最近一秒平均值。[桌面计时](../../apps/client/src/desktop/gpu/timing.rs)按抽样帧写一对时间戳，用独立的缓冲区解析和异步映射。后续 `Queue::submit` 驱动回调，先减整数再乘每个时钟单位的纳秒数。回调只持有这次映射的完成标记，不保留窗口或设备。
 
+按 [D507](../decisions/501-600.md#d507) 在 [Worker](../../apps/client/web/worker.mjs) 的抽样请求内用同一时钟计算 `player.draw` 和读取 HUD 的耗时。[WebGL 计时](../../apps/client/web/gpu-timer.mjs)在首个抽样帧检查扩展和计数器位数。有在途查询时，先检查结果可用标记和 `GPU_DISJOINT_EXT`，时钟失效就删除查询。读回毫秒数随本次抽样返回，代表上次完成的绘制。暂停、关闭、切换后端或释放预览时清理，错过当前会话的 Worker 结果不能重启计时。
+
 [`diagnostics`](../../apps/client/src/diagnostics.rs) 向两个宿主提供固定事件词表、级别、保留策略、筛选和诊断报告。持久化只接受时间与事件，不保存任意错误字符串。每条按 128 字节保守核算日志正文容量，不包括数据库索引、空闲页和事务文件。筛选时按事件类型复用 `urg_logging::Filter` 的匹配结果，再按时间取交集。完整日志以 UTC 文本输出，诊断报告按选择包含目标平台、绘制接口种类和最近 500 条匹配事件。问题描述与步骤独立脱敏，生成报告默认未上传。
 
 [`diagnostics::Crash`](../../apps/client/src/diagnostics/crash.rs)是两个宿主共用的本地崩溃记录。原始异常和绝对路径不属于存储模型。运行时间、版本、原因、平台、目标和渲染接口均需校验，帧只允许客户端文件名和数值位置。单条 JSON 最多 8 KiB，历史按 20 条分页。根据历史生成诊断时保留当时的平台和版本，按故障时间排除后续事件。

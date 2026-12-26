@@ -142,13 +142,16 @@ function run(request, memory) {
             if (request.frame !== undefined) {
                 timing = request.frame ? player.record_frame(...request.frame) : player.record_frame();
             }
+            const report = timing && JSON.parse(timing);
+            const start = report && report.workMs !== null ? performance.now() : undefined;
             const data = player.draw(now, audible, ...size, request.laps, request.offset);
             const hud = JSON.parse(player.hud());
             const result = { data, hud, size };
-            if (timing && hud.playing) {
-                result.timing = JSON.parse(timing);
+            if (report && hud.playing) {
+                if (start !== undefined) report.workerMs = performance.now() - start;
                 // Growth can replace the buffer. Read it after this draw and only transfer the size.
-                result.timing.wasmBytes = memory.buffer.byteLength;
+                report.wasmBytes = memory.buffer.byteLength;
+                result.timing = report;
             }
             if (!hud.playing && request.frame) player.record_frame();
             return [result, [data.buffer]];

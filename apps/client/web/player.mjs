@@ -64,7 +64,7 @@ export class Player {
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
         journal.renderer = this.#painter.name;
-        this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend, true);
+        this.#configureMonitor(true);
         logEvent("rendererReady");
         if (!this.prefs.compatibility && this.#painter.name !== "WebGL 2") {
             logEvent("fallback");
@@ -77,10 +77,15 @@ export class Player {
         return this.#painter.name;
     }
 
+    #configureMonitor(restart = false) {
+        if (!this.prefs.monitor || !this.state.playing) this.#painter.clearTiming();
+        this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend, restart);
+    }
+
     appearance() {
         $("backdrop").style.setProperty("--brightness", this.prefs.brightness / 100);
         $("stage").classList.toggle("no-hud", !this.prefs.hud);
-        this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend);
+        this.#configureMonitor();
         this.mixer.volume();
         this.invalidate();
     }
@@ -313,7 +318,7 @@ export class Player {
 
     controls() {
         const state = this.state;
-        this.#monitor.configure(this.prefs.monitor, state.playing, this.backend);
+        this.#configureMonitor();
         const symbol = state.playing ? "pause" : "play";
         $("backdrop").classList.toggle("playing", state.playing);
         if ($("play").dataset.icon !== symbol) icon($("play"), symbol);
@@ -366,7 +371,8 @@ export class Player {
             const msg = await this.#client.call("draw", request);
             if (revision !== this.#revision) return;
             const { data, hud, size } = msg;
-            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, Boolean(msg.timing));
+            const measure = msg.timing && hud.playing && this.#monitor.current(session);
+            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure);
             if (hud.playing) {
                 const readAudio = msg.timing ? () => this.mixer.frameAudio(hud, sample) : undefined;
                 this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes, readAudio);

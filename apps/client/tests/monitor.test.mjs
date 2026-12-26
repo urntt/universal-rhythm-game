@@ -19,7 +19,7 @@ function meter(test) {
     };
     for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork",
         "frameCopy", "frameGeometry", "frameAudio", "frameBase", "frameOutput", "frameLead", "frameBuffer",
-        "frameMemory", "frameGraphics"]) {
+        "frameMemory", "frameGraphics", "frameWorker", "frameGpu"]) {
         elements[id] = {
             firstChild: { data: "" },
             get textContent() { return this.firstChild.data; },
@@ -111,6 +111,27 @@ test("display the Wasm capacity separately from WebGL storage and clear it on fa
     assert.equal(elements.frameGraphics.textContent, "—");
     monitor.submitted(monitor.begin({}), report, { paths: 4 }, 2, sample);
     assert.equal(elements.frameMemory.textContent, "—");
+});
+
+test("worker elapsed time and a previous GPU query are optional and independent", (test) => {
+    const { monitor } = meter(test);
+    monitor.configure(true, true, "WebGL 2");
+    const active = monitor.begin({});
+    assert.equal(monitor.current(active), true);
+    const show = (workerMs, gpuMs) => {
+        const stats = { ...report, workerMs, wasmBytes: 65536 };
+        monitor.submitted(active, stats, { calls: 1, vertices: 4, gpuMs }, 1);
+        return [elements.frameWorker.textContent, elements.frameGpu.textContent];
+    };
+    assert.deepEqual(show(1.251, 0.0015), ["1.25 ms", "<0.01 ms"]);
+    assert.deepEqual(show(0, 2.54), ["—", "2.54 ms"]);
+    assert.deepEqual(show(2, undefined), ["2.00 ms", "—"]);
+    assert.deepEqual(show(Infinity, -1), ["—", "—"]);
+    monitor.configure(false, true, "WebGL 2");
+    assert.equal(monitor.current(active), false);
+    assert.equal(monitor.current(undefined), false);
+    monitor.configure(true, true, "WebGL 2");
+    assert.equal(monitor.current(active), false);
 });
 
 test("a previous session cannot replace the paused or restarted display", (test) => {

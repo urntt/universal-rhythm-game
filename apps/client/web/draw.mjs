@@ -1,4 +1,5 @@
 import { BOX_MARGIN, fixedLayer } from "./fixed-layer.mjs";
+import { gpuTimer } from "./gpu-timer.mjs";
 
 // Each instance has the exact three vec4s documented on urg_renderer::batch::Batch.
 const STRIDE = 12;
@@ -68,6 +69,7 @@ function webgl(gl) {
     const viewport = gl.getUniformLocation(pipeline, "viewport");
     let capacity = 0;
     let counts;
+    let timer;
     function submit(data) {
         if (!data.length) return;
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
@@ -79,24 +81,37 @@ function webgl(gl) {
         }
     }
     const layer = fixedLayer(gl, STRIDE, submit);
+    function release() {
+        layer.clear();
+        timer?.clear();
+    }
     return {
         name: "WebGL 2",
         draw(data, width, height, fixed, measure) {
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
-            gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-            gl.clear(gl.COLOR_BUFFER_BIT);
-            gl.uniform2f(viewport, width, height);
-            if (data.byteLength > capacity) {
-                capacity = 2 ** Math.ceil(Math.log2(data.byteLength));
-                gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
+            if (measure) {
+                timer ??= gpuTimer(gl);
+                counts.gpuMs = timer.begin();
             }
-            submit(layer.draw(data, fixed, width, height, counts));
+            try {
+                gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.uniform2f(viewport, width, height);
+                if (data.byteLength > capacity) {
+                    capacity = 2 ** Math.ceil(Math.log2(data.byteLength));
+                    gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
+                }
+                submit(layer.draw(data, fixed, width, height, counts));
+            } finally {
+                if (measure) timer.end();
+            }
             if (counts) counts.graphicsBytes = capacity + layer.bytes();
             return counts;
         },
-        release: layer.clear,
+        clearTiming() { timer?.clear(); },
+        release,
         dispose() {
-            layer.clear();
+            release();
             gl.deleteBuffer(buffer);
             gl.deleteProgram(pipeline);
         },
@@ -181,6 +196,9 @@ export function createPainter(container, compatibility, onLoss) {
         },
         release() {
             renderer.release?.();
+        },
+        clearTiming() {
+            renderer.clearTiming?.();
         },
         dispose() {
             canvas.removeEventListener("webglcontextlost", onLoss);
