@@ -39,7 +39,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
         callback: Some(682),
         queued_ms: Some(18.666),
         latency: Some(Duration::from_micros(104_700)),
-        underruns: 3,
+        underruns: urg_client::audio::UnderrunCounts { mixer: 2, backend: 1 },
         lead_ms: Some(-4.76),
     });
     for field in [Field::Ring, Field::Lines] {
@@ -54,9 +54,18 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
             (Language::Chinese, "平均", "近似映射", "音符 12   绘制 1   顶点 356"),
         ] {
             model.settings.language = lang;
-            for size in [[320.0, 280.0], [390.0, 844.0], [720.0, 480.0], [1280.0, 720.0]] {
+            for size in [
+                [320.0, 280.0],
+                [390.0, 844.0],
+                [720.0, 480.0],
+                [935.0, 558.0],
+                [936.0, 557.0],
+                [936.0, 558.0],
+                [1280.0, 720.0],
+            ] {
                 ui.render(&mut model, size)?;
                 let words = &ui.scene.words;
+                let details = size[0] >= 936.0 && size[1] >= 558.0;
                 let fps = words.iter().find(|w| w.value.contains("100.0 FPS")).context("FPS")?;
                 let full = ui
                     .hits
@@ -72,15 +81,23 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 assert_eq!(words.iter().any(|w| w.value == geometry), size[0] >= 1280.0);
                 for reading in ["192000 Hz   ≈104.7 ms", "18.7 ms", "-4.8 ms"] {
                     let word = words.iter().find(|w| w.value == reading);
-                    assert_eq!(word.is_some(), size[0] >= 1280.0);
+                    assert_eq!(word.is_some(), details);
                     if let Some(word) = word {
                         let width = crate::font::bundled_width(word);
                         assert!(width <= word.bounds.w, "{reading}: {width} > {}", word.bounds.w);
                     }
                 }
-                if size[0] >= 1280.0 {
+                if details {
                     let period = model.t("682 帧", "682 frames");
                     assert!(words.iter().any(|w| w.value == period));
+                    for (label, number) in [
+                        (model.t("混音欠载", "Mix underruns"), "2"),
+                        (model.t("设备欠载", "Device underruns"), "1"),
+                    ] {
+                        let key = words.iter().find(|w| w.value == label).context("underrun source")?;
+                        assert!(crate::font::bundled_width(key) <= key.bounds.w, "{label}");
+                        assert!(words.iter().any(|w| w.value == number && w.bounds.y == key.bounds.y));
+                    }
                     let audio = words.iter().find(|w| w.value == "-4.8 ms").context("audio")?;
                     assert!(audio.bounds.bottom() < fps.bounds.y);
                     assert!(audio.bounds.right() < size[0] / 2.0);

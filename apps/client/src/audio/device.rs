@@ -33,6 +33,23 @@ const XRUN_WINDOW_MS: u64 = 250;
 #[error("audio output interrupted")]
 pub struct OutputInterrupted;
 
+/// Observed interruptions to one output stream, grouped by where they were reported.
+/// A single stall can affect both counters. Neither measures the duration of the gap.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct UnderrunCounts {
+    /// Nonempty callbacks short of prepared audio after playback began.
+    pub mixer: u64,
+    /// Underrun events reported by the output backend.
+    pub backend: u64,
+}
+
+impl UnderrunCounts {
+    /// Combined incident count used by calibration and the last-playback summary.
+    pub fn total(self) -> u64 {
+        self.mixer.saturating_add(self.backend)
+    }
+}
+
 struct Block {
     revision: u64,
     first_time: f64,
@@ -61,7 +78,8 @@ struct Shared {
     xrun_frame: AtomicU64,
     delivered_frames: AtomicU64,
     unstable_revision: AtomicU64,
-    underruns: AtomicU64,
+    mixer_underruns: AtomicU64,
+    backend_underruns: AtomicU64,
 }
 
 impl Shared {
@@ -90,7 +108,8 @@ impl Shared {
             xrun_frame: AtomicU64::new(0),
             delivered_frames: AtomicU64::new(0),
             unstable_revision: AtomicU64::new(0),
-            underruns: AtomicU64::new(0),
+            mixer_underruns: AtomicU64::new(0),
+            backend_underruns: AtomicU64::new(0),
         }
     }
 
@@ -121,7 +140,7 @@ impl Shared {
     fn event(&self, kind: ErrorKind, now: f64) {
         match kind {
             ErrorKind::Xrun => {
-                self.underruns.fetch_add(1, Ordering::Relaxed);
+                self.backend_underruns.fetch_add(1, Ordering::Relaxed);
                 // ALSA may spend seconds preparing between two nearly consecutive
                 // underruns. Count delivered audio, excluding those wall-clock gaps.
                 let revision = self.current();
@@ -198,6 +217,13 @@ impl Shared {
         (ns > 0).then(|| Duration::from_nanos(ns))
     }
 
+    fn underruns(&self) -> UnderrunCounts {
+        UnderrunCounts {
+            mixer: self.mixer_underruns.load(Ordering::Relaxed),
+            backend: self.backend_underruns.load(Ordering::Relaxed),
+        }
+    }
+
     fn queued_frames(&self) -> Option<usize> {
         // The FIFO can still contain old blocks just after a seek. Delivery
         // of the new revision proves that the reader has retired all of them.
@@ -254,7 +280,7 @@ impl Reader {
                 if self.shared.ended.load(Ordering::Acquire) != current
                     && (delivered.is_some_and(|span| span.revision == current) || self.shared.delay().is_some())
                 {
-                    self.shared.underruns.fetch_add(1, Ordering::Relaxed);
+                    self.shared.mixer_underruns.fetch_add(1, Ordering::Relaxed);
                 }
                 break;
             }
@@ -565,7 +591,13 @@ impl Output {
 
     /// Cumulative backend underrun reports and callbacks short of prepared samples on this stream.
     pub fn underruns(&self) -> u64 {
-        self.shared.underruns.load(Ordering::Relaxed)
+        self.underrun_counts().total()
+    }
+
+    /// Read the source counters without blocking the callback. Each can advance independently.
+    /// A seek retains both counts. Opening a new output resets them.
+    pub fn underrun_counts(&self) -> UnderrunCounts {
+        self.shared.underruns()
     }
 
     /// Whether the audio thread was denied real-time scheduling but can still play.
@@ -732,6 +764,32 @@ mod tests {
     }
 
     #[test]
+    fn distinguish_an_empty_mixer_from_device_underruns_across_restarts() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let mut samples = [0.0f32; FRAMES];
+        reader.fill(&mut samples, 1.0);
+        assert_eq!(shared.underruns(), UnderrunCounts::default());
+
+        push(&shared, 1, 1.0, [0.5; 2]);
+        reader.fill(&mut samples, 1.125);
+        reader.fill(&mut samples, 1.25);
+        assert_eq!(shared.underruns(), UnderrunCounts { mixer: 1, backend: 0 });
+        shared.event(ErrorKind::Xrun, 1.3);
+        assert_eq!(shared.underruns(), UnderrunCounts { mixer: 1, backend: 1 });
+        assert!(!shared.unstable());
+
+        shared.revision.store(2, Ordering::Release);
+        reader.fill(&mut samples, 1.5);
+        shared.event(ErrorKind::Xrun, 1.6);
+        assert!(!shared.unstable());
+        shared.event(ErrorKind::Xrun, 1.7);
+        assert!(shared.unstable());
+        assert_eq!(shared.underruns(), UnderrunCounts { mixer: 1, backend: 3 });
+        assert_eq!(shared.underruns().total(), 4);
+    }
+
+    #[test]
     fn device_latency_excludes_silence_before_the_latest_callback() {
         let mut reader = reader(1);
         let shared = reader.shared.clone();
@@ -744,7 +802,7 @@ mod tests {
         reader.callback(&mut data, 1.0, lead);
         assert_eq!(shared.callback_latency(), Some(lead));
         reader.callback(&mut data, 1.0 + duration, lead);
-        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.underruns().total(), 1);
         push(&shared, 1, 1.0 + duration, [0.5; 2]);
         reader.callback(&mut data, 1.25, lead);
         assert_eq!(clock.at(&shared, 1.25), 1.0 + duration);
@@ -776,7 +834,7 @@ mod tests {
         assert_eq!(reader.shared.queue.len(), 2 * period / FRAMES);
         reader.fill(&mut output, 0.5);
         assert!(output.as_chunks::<2>().0.iter().all(|pair| *pair == [0.25, -0.25]));
-        assert_eq!(reader.shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(reader.shared.underruns().total(), 0);
         assert_eq!(reader.shared.through(), 0.5);
     }
 
@@ -802,7 +860,7 @@ mod tests {
             assert!(buffer.iter().all(|&s| s == 0.25));
             assert_eq!(shared.delay(), Some(0.375));
             assert_eq!(clock.at(&shared, start + 0.5), start + 0.125);
-            assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+            assert_eq!(shared.underruns().total(), 0);
         }
     }
 
@@ -830,7 +888,7 @@ mod tests {
         assert_eq!(reader.shared.ended.load(Ordering::Acquire), 0);
         reader.fill(&mut [0.0f32; FRAMES * 4], start + 0.125);
         assert_eq!(reader.shared.ended.load(Ordering::Acquire), 1);
-        assert_eq!(reader.shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(reader.shared.underruns().total(), 0);
         assert_eq!(reader.shared.delay(), Some(0.125));
         assert!(reader.shared.check_progress(Some(start), start + 5.0).is_ok());
         Ok(())
@@ -874,7 +932,7 @@ mod tests {
         reader.shared.revision.store(3, Ordering::Release);
         reader.fill(&mut values, 2.0);
         assert_eq!(values, [0.0; 64]);
-        assert_eq!(reader.shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(reader.shared.underruns().total(), 0);
     }
 
     #[test]
@@ -929,7 +987,7 @@ mod tests {
             assert_eq!(buffer, [u16::EQUILIBRIUM; FRAMES * 2]);
             assert_eq!(reader.index, 128);
             assert_eq!(shared.queue.len(), 1);
-            assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+            assert_eq!(shared.underruns().total(), 0);
         }
     }
 
@@ -951,7 +1009,7 @@ mod tests {
         reader.fill(&mut data, 1.125);
         assert_eq!(data[..2], [0.25, 0.5]);
         assert_eq!(clock.at(&shared, 1.1328125), 1.0078125);
-        assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(shared.underruns().total(), 0);
         shared.event(ErrorKind::BackendError, 1.1328125);
         assert!(shared.check_progress(start, 1.14).is_err());
         reader.fill(&mut data, 1.25);
@@ -979,7 +1037,7 @@ mod tests {
         }
         assert!(shared.check_progress(Some(1.0), 1.5).is_ok());
         assert_eq!(clock.at(&shared, 1.5), 1.015625);
-        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.underruns().total(), 1);
         assert!(!shared.startup_issue.load(Ordering::Relaxed));
         reader.fill(&mut data, 1.625);
         assert_eq!(data[..2], [0.25, 0.5]);
@@ -1080,7 +1138,7 @@ mod tests {
         shared.event(ErrorKind::RealtimeDenied, 0.0);
         shared.event(ErrorKind::Xrun, 0.125);
         assert!(shared.priority_limited.load(Ordering::Relaxed));
-        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.underruns().total(), 1);
         push(&shared, 1, 0.0, [0.5, 0.5]);
         let mut buffer = [0.0f32; FRAMES];
         reader.fill(&mut buffer, 0.25);
@@ -1108,7 +1166,7 @@ mod tests {
         reader.fill(&mut [0.0f32; FRAMES / 2], 1.140625);
         assert!(shared.check_progress(start, 60.0).is_ok());
         assert_eq!(Clock::new(start).at(&shared, 60.0), 1.03125);
-        assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(shared.underruns().total(), 0);
         shared.revision.store(2, Ordering::Release);
         assert!(shared.check_progress(Some(60.0), 64.0).is_err());
     }
@@ -1122,10 +1180,10 @@ mod tests {
         mono.fill(&mut samples, 0.01);
         assert_eq!(samples[0], 8192);
         assert_eq!(samples[FRAMES - 1..], [0; 4]);
-        assert_eq!(mono.shared.underruns.load(Ordering::Relaxed), 1);
+        assert_eq!(mono.shared.underruns().total(), 1);
         mono.shared.ended.store(1, Ordering::Release);
         mono.fill(&mut samples, 0.1);
-        assert_eq!(mono.shared.underruns.load(Ordering::Relaxed), 1);
+        assert_eq!(mono.shared.underruns().total(), 1);
         let mut surround = reader(6);
         push(&surround.shared, 1, 0.0, [0.5, -0.5]);
         let mut samples = [0u16; 6];

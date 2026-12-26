@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use urg_client::audio::UnderrunCounts;
 use urg_playback::Playhead;
 
 use super::Model;
@@ -29,7 +30,7 @@ pub struct FrameAudio {
     pub callback: Option<usize>,
     pub queued_ms: Option<f64>,
     pub latency: Option<Duration>,
-    pub underruns: u64,
+    pub underruns: UnderrunCounts,
     pub lead_ms: Option<f64>,
 }
 
@@ -56,7 +57,7 @@ impl Model {
             callback: output.callback_frames(),
             queued_ms: queued.map(|frames| frames as f64 * 1000.0 / f64::from(rate)),
             latency: output.callback_latency(),
-            underruns: output.underruns(),
+            underruns: output.underrun_counts(),
             lead_ms,
         })
     }

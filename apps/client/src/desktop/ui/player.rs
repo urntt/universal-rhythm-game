@@ -127,7 +127,7 @@ impl Ui {
             let by = if short { y } else { badge.bottom() + 10.0 };
             if by + 32.0 < r.bottom() - 25.0 {
                 let pane = Rect::new(bx - 3.0, by - 3.0, width * 2.0 + 6.0, 38.0);
-                if settings.monitor && model.monitor.is_some() && r.w >= 900.0 && r.h >= 354.0 {
+                if settings.monitor && model.monitor.is_some() && r.w >= 900.0 && r.h >= 364.0 {
                     self.audio_stats(model, x, pane.bottom() + 14.0);
                 }
                 self.scene.panel(pane, 11.0, Paint::hex(0x0c0c18).fade(0.8));
@@ -324,7 +324,11 @@ impl Ui {
                 format!("{period} {}", model.t("帧", "frames")),
             ),
             (model.t("预混队列", "Mix queue"), queued),
-            (model.t("欠载", "Underruns"), audio.underruns.to_string()),
+            (model.t("混音欠载", "Mix underruns"), audio.underruns.mixer.to_string()),
+            (
+                model.t("设备欠载", "Device underruns"),
+                audio.underruns.backend.to_string(),
+            ),
             (model.t("画面相对音乐", "Stage vs music"), lead),
         ];
         let panel = Rect::new(x, y, 222.0, labels.len() as f32 * 19.0 + 12.0);
@@ -332,7 +336,7 @@ impl Ui {
         for (i, (label, text)) in labels.into_iter().enumerate() {
             let top = y + 6.0 + i as f32 * 19.0;
             // The first value includes both a six-digit sample rate and the delay with its unit.
-            let key = Rect::new(x + 10.0, top, if i == 0 { 50.0 } else { 96.0 }, 19.0);
+            let key = Rect::new(x + 10.0, top, if i == 0 { 50.0 } else { 108.0 }, 19.0);
             let number = Rect::new(key.right(), top, panel.right() - key.right() - 10.0, 19.0);
             self.scene.label(key, label, 12.0, MUTED, 500, Align::Left);
             self.scene.label(number, text, 12.0, WHITE, 600, Align::Right);
