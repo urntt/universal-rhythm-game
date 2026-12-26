@@ -7,6 +7,9 @@
 use std::num::NonZeroU32;
 use std::ops::Range;
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod aac;
+
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters};
 
@@ -89,6 +92,8 @@ fn media_ticks(header: &[u8]) -> Option<u64> {
 struct Edit<'a> {
     frames: u64,
     list: &'a [u8],
+    #[cfg(any(target_arch = "wasm32", test))]
+    media: &'a [u8],
     movie_rate: NonZeroU32,
     rate: NonZeroU32,
 }
@@ -113,19 +118,31 @@ fn audio(bytes: &[u8], track: Option<u32>) -> Option<Edit<'_>> {
     Some(Edit {
         frames: media_ticks(header)?,
         list: child(child(selected, b"edts")?, b"elst")?,
+        #[cfg(any(target_arch = "wasm32", test))]
+        media,
         movie_rate: scale(child(movie, b"mvhd")?)?,
         rate: scale(header)?,
     })
 }
 
-// Browser decoders already remove priming. Bound only a declared cut at the
-// end, so an ordinary encoder delay cannot shorten the music a second time.
 #[cfg(any(target_arch = "wasm32", test))]
-pub(super) fn audio_end(bytes: &[u8]) -> Option<f64> {
+#[derive(Default)]
+pub(super) struct WebTiming {
+    pub(super) end: Option<f64>,
+    pub(super) aac: Option<aac::Segment>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) fn web_timing(bytes: &[u8]) -> Option<WebTiming> {
     let edit = audio(bytes, None)?;
-    let frames = edit.frames;
-    let range = presentation(edit.list, edit.movie_rate, edit.rate.get(), frames)?;
-    (u64::try_from(range.end).ok()? < frames).then(|| range.len() as f64 / f64::from(edit.rate.get()))
+    let range = presentation(edit.list, edit.movie_rate, edit.rate.get(), edit.frames)?;
+    let duration = range.len() as f64 / f64::from(edit.rate.get());
+    // Bound only declared tail cuts by default. The optional AAC segment
+    // requires a separate positive decoder test in the browser.
+    Some(WebTiming {
+        end: (u64::try_from(range.end).ok()? < edit.frames).then_some(duration),
+        aac: aac::segment(bytes, &edit, range.start, duration),
+    })
 }
 
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
@@ -166,6 +183,10 @@ mod tests {
     }
 
     fn movie(edit_list: &[u8], video: bool) -> Vec<u8> {
+        movie_with_table(edit_list, video, &[])
+    }
+
+    fn movie_with_table(edit_list: &[u8], video: bool, table: &[u8]) -> Vec<u8> {
         let mut header = vec![0; 12];
         header.extend(1000_u32.to_be_bytes());
         let movie = atom(b"mvhd", &header);
@@ -175,7 +196,8 @@ mod tests {
         header.extend(44_100_u32.to_be_bytes());
         header.extend(200_000_u64.to_be_bytes());
         let handler = atom(b"hdlr", b"\0\0\0\0\0\0\0\0soun");
-        let media = atom(b"mdia", &[atom(b"mdhd", &header), handler].concat());
+        let samples = atom(b"minf", &atom(b"stbl", table));
+        let media = atom(b"mdia", &[atom(b"mdhd", &header), handler, samples].concat());
         let edits = atom(b"edts", &atom(b"elst", edit_list));
         let audio = atom(b"trak", &[media, edits].concat());
         atom(b"moov", &[movie, video, audio].concat())
@@ -183,6 +205,7 @@ mod tests {
 
     #[test]
     fn web_audio_only_limits_unambiguous_edits_that_discard_a_tail() {
+        let audio_end = |bytes: &[u8]| web_timing(bytes)?.end;
         assert_eq!(audio_end(&movie(&list(2600, 27_484), false)), Some(2.6));
         assert_eq!(audio_end(&movie(&list(2600, 27_484), true)), None);
         assert_eq!(audio_end(&movie(&list(4000, 23_600), false)), None);
@@ -192,6 +215,85 @@ mod tests {
         assert_eq!(media_ticks(&header), Some(88_200));
         header[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
         assert_eq!(media_ticks(&header), None);
+        header[0] = 2;
+        assert_eq!(media_ticks(&header), None);
+        assert_eq!(scale(&header), None);
+        let mut non_audio = movie(&list(2600, 27_484), false);
+        let pos = non_audio.windows(4).position(|name| name == b"soun").unwrap();
+        non_audio[pos..pos + 4].copy_from_slice(b"vide");
+        assert!(web_timing(&non_audio).is_none());
+    }
+
+    fn table() -> Vec<u8> {
+        let mut esds = vec![0, 0, 0, 0, 3, 0x80, 0x80, 0x80, 25, 0, 1, 0, 4, 17, 0x40, 0x15];
+        esds.extend([0; 11]);
+        esds.extend([5, 2, 0x12, 8, 6, 1, 2]);
+        let mut sample = vec![0; 24];
+        sample.extend((44_100_u32 << 16).to_be_bytes());
+        sample.extend(atom(b"esds", &esds));
+        let mut stsd = vec![0, 0, 0, 0, 0, 0, 0, 1];
+        stsd.extend(atom(b"mp4a", &sample));
+        let stts: Vec<_> = [0_u32, 2, 195, 1024, 1, 320]
+            .into_iter()
+            .flat_map(u32::to_be_bytes)
+            .collect();
+        [atom(b"stsd", &stsd), atom(b"stts", &stts)].concat()
+    }
+
+    #[test]
+    fn web_aac_replacement_keeps_the_edit_end_in_both_timebases() {
+        let table = table();
+        let bytes = movie_with_table(&list(2600, 27_484), false, &table);
+        let timing = web_timing(&bytes).unwrap();
+        assert_eq!(timing.end, Some(2.6));
+        let patch = timing.aac.unwrap();
+        assert_eq!(patch.duration, 2.6);
+        assert_eq!(bytes[patch.offset..patch.offset + 8], list(2600, 27_484)[8..16]);
+        assert_eq!(patch.segment, list(2624, 26_460)[8..16]);
+        let extended = |ticks: u64, start: i64| {
+            let mut data = vec![1, 0, 0, 0, 0, 0, 0, 1];
+            data.extend(ticks.to_be_bytes());
+            data.extend(start.to_be_bytes());
+            data.extend((1_u32 << 16).to_be_bytes());
+            data
+        };
+        let bytes = movie_with_table(&extended(4512, 1024), false, &table);
+        let timing = web_timing(&bytes).unwrap();
+        assert!(timing.end.is_none());
+        let patch = timing.aac.unwrap();
+        assert_eq!(patch.duration, 198_976.0 / 44_100.0);
+        assert_eq!(bytes[patch.offset..patch.offset + 16], extended(4512, 1024)[8..24]);
+        assert_eq!(patch.segment, extended(4536, 0)[8..24]);
+    }
+
+    #[test]
+    fn web_aac_requires_a_consistent_lc_track_and_at_least_one_packet_of_priming() {
+        let source = table();
+        let timing = |start, data: &[u8]| web_timing(&movie_with_table(&list(2600, start), false, data)).unwrap();
+        assert!(timing(1023, &source).aac.is_none());
+        for len in 0..source.len() {
+            assert!(timing(1024, &source[..len]).aac.is_none());
+        }
+        for (marker, offset, value) in [
+            (b"mp4a", 3, b'v'),
+            (b"mp4a", 12, 1),
+            (b"mp4a", 28, 0),
+            (b"esds", 12, 0x80),
+            (b"esds", 15, 0x20),
+            (b"esds", 18, 0x66),
+            (b"esds", 33, 0x2a),
+            (b"esds", 34, 12),
+            (b"stts", 18, 8),
+            (b"stts", 23, 2),
+            (b"stts", 27, 0),
+        ] {
+            let mut data = source.clone();
+            let position = data.windows(4).position(|name| name == marker).unwrap();
+            data[position + offset] = value;
+            let edit = timing(1024, &data);
+            assert!(edit.aac.is_none(), "unexpected correction at {marker:?} + {offset}");
+            assert_eq!(edit.end, Some(2.6));
+        }
     }
 
     #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
@@ -208,6 +310,10 @@ mod tests {
             .with_n_frames(200_000);
         assert_eq!(edit(&bytes, 0, &params, rate), None);
         assert_eq!(edit(&bytes, 1, &params, rate), Some(512..88_712));
+        assert_eq!(edit(&bytes, 1, &params, NonZeroU32::new(48_000).unwrap()), None);
+        params.n_frames = Some(199_999);
+        assert_eq!(edit(&bytes, 1, &params, rate), None);
+        params.n_frames = Some(200_000);
         assert_eq!(edit(&bytes, 2, &params, rate), None);
         for len in 0..bytes.len() {
             assert_eq!(edit(&bytes[..len], 1, &params, rate), None);

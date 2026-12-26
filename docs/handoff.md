@@ -40,6 +40,7 @@
 - [网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)按 [D544](decisions/501-600.md#d544) 在单轨 MP4 声明裁短时约束播放、波形和临时 WAV，防止 Firefox 在音乐结束后播出被裁去的部分。
 - [网页 MP3 首尾填充](development/m3-review.md#网页-mp3-首尾填充)按 [D545](decisions/501-600.md#d545) 只补偿确实保留填充的解码器。Linux WebKit 的 14 份带标签文件均对齐。Firefox 低采样率单声道变码率音频的独立解码可能偏短。
 - [网页音乐时长晚到](development/m3-review.md#网页音乐时长晚到)按 [D546](decisions/501-600.md#d546) 在启动时限内复查，之后继续接收媒体事件。Linux WebKit 用短谱打开无 Xing 的 MP3 共 72 次，均读到完整时长。
+- [网页 AAC 起点](development/m3-review.md#网页-aac-起点)按 [D547](decisions/501-600.md#d547) 仅在本机离线探测确认重复扣除一包后调整 AAC-LC 预览副本。三种浏览器的 48 kHz 剪辑均恢复为 2.6 秒。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无音乐时仍可直接播放。Firefox 短循环能播到接近终点。
@@ -203,7 +204,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页 AAC 的起点。** 对照[网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)，用同一组短脉冲检查媒体元素、波形和临时 WAV。区分文件中的剪辑、解码器延迟与定位后的实际输出，在可验证前不按浏览器名称统一加偏移。之后复核 [MP3](development/m3-review.md#网页-mp3-首尾填充)的低采样率独立解码，以及缩放时间轴时能否看清短促峰值。
+**继续在 `feat/player` 复核 Firefox 低采样率变码率 [MP3](development/m3-review.md#网页-mp3-首尾填充) 曲尾。** 单声道和双声道都有独立解码提前截断的情况。比较原件、只保留音频帧的独立解码和实际播放，按总帧数与编码填充核对首尾，保护原件与内存预算。之后检查两端缩放时间轴时能否看清短促的波峰和稀疏音符。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 

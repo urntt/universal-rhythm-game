@@ -1,3 +1,4 @@
+import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
 import { loopEnd, MediaClock } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding } from "./mp3.mjs";
@@ -156,6 +157,7 @@ export class Mixer extends EventTarget {
     #cueTimer;
     #cueStart;
     #assets = new Map();
+    #aacProbe;
     #muted = new Set();
     #laps = 0;
     #state;
@@ -602,7 +604,7 @@ export class Mixer extends EventTarget {
         this.clear(retained.filter((key) => this.#assets.get(key)?.name === info.media[key]));
         const generation = this.#generation;
         for (const [key, target] of Object.entries(tracks)) {
-            const bytes = media[key];
+            let bytes = media[key];
             const cached = this.#assets.get(key);
             if (!bytes && !cached) {
                 if (key === "music" || info.media[key]) this.#mediaNotice(key);
@@ -612,9 +614,23 @@ export class Mixer extends EventTarget {
             if (!asset) {
                 try {
                     const name = info.media[key];
+                    let limit = info.musicEnd ?? Infinity;
+                    if (key === "music" && info.aacEdit) {
+                        const compensate = await (this.#aacProbe ??= skipsAacPacket());
+                        if (generation !== this.#generation) return;
+                        if (compensate) {
+                            // The worker has validated a single AAC-LC edit. Only
+                            // the preview copy gets its replacement segment.
+                            const { offset, segment, duration } = info.aacEdit;
+                            bytes = bytes.slice();
+                            bytes.set(segment, offset);
+                            limit = duration;
+                        }
+                    }
                     const blob = await mediaBlob(name, bytes);
                     if (generation !== this.#generation) return;
                     asset = { name, url: URL.createObjectURL(blob) };
+                    if (key === "music") asset.limit = limit;
                     this.#assets.set(key, asset);
                 } catch {
                     if (generation !== this.#generation) return;
@@ -649,7 +665,7 @@ export class Mixer extends EventTarget {
             };
             if (target === music) {
                 if (!cached) {
-                    asset.end = info.musicEnd ?? Infinity;
+                    asset.end = asset.limit;
                     asset.mp3 = mp3Timing(bytes);
                     music.preload = "auto";
                     asset.bytes = bytes;
@@ -688,7 +704,7 @@ export class Mixer extends EventTarget {
                     this.#stopDuration = watchDuration((seconds) => {
                         const trim = retainedPadding(asset.mp3, seconds);
                         asset.start = trim?.start ?? 0;
-                        asset.end = trim?.duration ?? info.musicEnd ?? Infinity;
+                        asset.end = trim?.duration ?? asset.limit;
                         asset.duration = Math.min(seconds, asset.end);
                         if (reported !== asset.duration) {
                             reported = asset.duration;

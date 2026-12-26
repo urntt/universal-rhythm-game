@@ -18,7 +18,7 @@ SHELL = (
     "icon-192.png", "icon-512.png", "icon-maskable.png",
     "library.mjs", "client.mjs", "settings.mjs", "player.mjs", "monitor.mjs",
     "draw.mjs", "fixed-layer.mjs", "gpu-timer.mjs", "timeline.mjs",
-    "media.mjs", "media-clock.mjs", "video-sync.mjs", "mp3.mjs", "pcm.mjs", "offline.mjs", "install.mjs",
+    "media.mjs", "media-clock.mjs", "video-sync.mjs", "aac.mjs", "mp3.mjs", "pcm.mjs", "offline.mjs", "install.mjs",
     "database.mjs", "originals.mjs", "catalog.mjs", "site-storage.mjs",
     "transfer.mjs", "backups.mjs", "calibration.mjs", "offsets.mjs", "journal.mjs", "diagnostics.mjs", "faults.mjs",
 )
