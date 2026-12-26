@@ -1,5 +1,5 @@
 import { logEvent } from "./journal.mjs";
-import { MediaClock } from "./media-clock.mjs";
+import { loopEnd, MediaClock } from "./media-clock.mjs";
 import { temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
@@ -588,6 +588,14 @@ export class Mixer {
     }
 
     syncFrame(state, sample) {
+        // The worker can reject a music cursor just over B while the host is still
+        // before B. If the lap has since ended, don't seek into its last few
+        // milliseconds and start another decoder wait ahead of the boundary timer.
+        if (state.resync && state.playing && state.laps === this.#laps && this.onReady &&
+            this.time >= sample.now + (loopEnd(state) - state.position) / state.rate) {
+            if (this.holdLoop()) this.onReady();
+            return;
+        }
         const measured = this.#hasMusic && Number.isFinite(sample.audible) && !state.resync;
         if (measured) this.#clock.follow(state, sample, clock());
         else this.#clock.reset(clock());

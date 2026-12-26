@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MediaClock } from "../web/media-clock.mjs";
+import { loopEnd, MediaClock } from "../web/media-clock.mjs";
+
+test("a pending loop ends at B or the song end, unless the transport bypassed the loop", () => {
+    const state = { loop: [2, 4], position: 1.75, end: 5 };
+    assert.equal(loopEnd(state), 4);
+    assert.equal(loopEnd({ ...state, position: 2 }), 4);
+    assert.equal(loopEnd({ ...state, end: 3 }), 3);
+    assert.equal(loopEnd({ ...state, end: 2 }), Infinity);
+    assert.equal(loopEnd({ ...state, position: 4 }), Infinity);
+    assert.equal(loopEnd({ ...state, position: 4.2 }), Infinity);
+    assert.equal(loopEnd({ ...state, loop: null }), Infinity);
+});
 
 function near(actual, expected) {
     assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} instead of ${expected}`);

@@ -2,6 +2,7 @@ import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
+import { loopEnd } from "./media-clock.mjs";
 import { Timeline } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
 import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
@@ -235,8 +236,8 @@ export class Player {
     #watchClock(state, now) {
         this.#cancelPendingSync();
         if (!this.#playing || this.mixer.starting) return;
-        const end = state.loop ? Math.min(state.loop[1], state.end) : Infinity;
-        const active = state.loop && state.loop[0] < end && state.position < end;
+        const end = loopEnd(state);
+        const active = Number.isFinite(end);
         // position is the transport at request time. The audible and visual samples can
         // be offset, and waiting for a frame can let both media elements play past B.
         // Playing into A from an earlier seek changes the lower visual bound.

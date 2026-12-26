@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const pkg = resolve(process.argv[2]);
-const { MediaClock } = await import(pathToFileURL(resolve(pkg, "../media-clock.mjs")));
+const { loopEnd, MediaClock } = await import(pathToFileURL(resolve(pkg, "../media-clock.mjs")));
 const bindings = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
 const { default: init, WebDocument, WebArchive, WebBackupFiles, WebBackupWriter } = bindings;
 await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
@@ -98,6 +98,18 @@ try {
         assert.ok(Math.abs(head.visualWait - (now === 16 ? 0.15 : 0)) < 1e-9);
         if (now === 15.99) assert.equal(head.visual, head.visualEnd);
     }
+    // The music has crossed B, but the request is still in lap 0. When the
+    // reply arrives after B, the next state must take us straight to lap 1.
+    chart.draw(15.999, 12.0005, 1000, 700, 0, 0);
+    const rejected = JSON.parse(chart.hud());
+    assert.equal(rejected.resync, true);
+    assert.equal(rejected.laps, 0);
+    assert.equal(rejected.at, rejected.position);
+    const stop = 15.999 + (loopEnd(rejected) - rejected.position) / rejected.rate;
+    assert.ok(Math.abs(stop - 16) < 1e-9);
+    const wrapped = state("state", stop + 0.005);
+    assert.equal(wrapped.laps, 1);
+    assert.ok(Math.abs(wrapped.position - 10.00375) < 1e-9);
     assert.ok(before.data.length > 0);
     chart.layout("lines", "{}");
     assert.equal(info().mapping.source_objects, 1022);

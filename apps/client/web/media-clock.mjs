@@ -2,6 +2,14 @@
 // A blocked decoder must still accumulate error and reach the player's resync guard.
 const MAX_SLEW = 0.125;
 
+// A seek past B leaves the loop inactive until a seek back into it.
+// The song may have become shorter since the range was selected.
+export function loopEnd({ loop, end, position }) {
+    if (!loop) return Infinity;
+    const stop = Math.min(loop[1], end);
+    return loop[0] < stop && position < stop ? stop : Infinity;
+}
+
 export class MediaClock {
     #since = 0;
     #offset = 0;

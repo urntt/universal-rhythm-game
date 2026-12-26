@@ -24,6 +24,7 @@
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无声预览仍可直接播放。Firefox 短循环能播到接近终点。
 - [网页短循环](development/m3-review.md#网页短循环)按 [D497](decisions/401-500.md#d497) 修复起播后音乐再次停住导致漏播后半圈的问题。首拍仍可及时排队，复核有时限。浏览器主线程长时间占用时仍可能延后回环。
+- [循环到期后的重新定位](development/m3-review.md#循环到期后的重新定位)沿用 [D480](decisions/401-500.md#d480) 的停播和读时流程，避免迟到的绘制结果把音乐拉回已结束的一圈。
 - [网页视频定位](development/m3-review.md#网页视频定位)按 [D483](decisions/401-500.md#d483) 和 [D484](decisions/401-500.md#d484) 减少小偏差引发的反复定位。用带编号的视频验证三种浏览器，修复 WebKit 跳到片尾后停留在旧画面和暂停后自行重启的问题。
 - [循环内的视频](development/m3-review.md#循环内的视频)按 [D485](decisions/401-500.md#d485) 保持校正后的边界帧。使用 Rust 采样给出的等待时长和最晚位置，视频在没有新一帧时也能停下和恢复。另按 [D486](decisions/401-500.md#d486) 在暂停定位后等待浏览器提交新画面。
 - [网页提示音](development/m3-review.md#网页提示音)按 [D487](decisions/401-500.md#d487) 在没有画面回调时继续按音乐进度排队，处理预滚、视图切换和循环。按 [D488](decisions/401-500.md#d488) 提前准备首拍节点，失败时仍可播放音乐。
@@ -165,7 +166,7 @@
 
 `3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。 `052cc69` 的[安装后更新检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51921253148)六项通过，含两种安装顺序和离线冷启动。
 
-`401e772` 的[短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51923098941)有五项通过，macOS 再次因托管 arm64 运行器容量不足未获分配。
+`401e772` 的[短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51923098941)有五项通过，macOS 再次因托管 arm64 运行器容量不足未获分配。 `7e840d8` 的[站点存储检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51924887237)六项通过，含原生 macOS。 `9990512` 的[网页安装入口检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51926015993)六项均通过。
 
 ### 其他跟进事项
 

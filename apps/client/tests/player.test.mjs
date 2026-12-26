@@ -668,6 +668,41 @@ test("a loop wakes its media without waiting for another frame and never reverse
     assert.equal(calls.length, 4);
 });
 
+test("a rejected cursor at B cannot seek back into a lap that expired during drawing", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const loop = { ...frame, loop: [5, 6.25] };
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    music.currentTime = 5.37;
+    tick(60);
+    calls[1].resolve({ ...loop, position: 5.37 });
+    await new Promise(setImmediate);
+
+    // The music is just over B. The transport is still 3 ms short of the wrap.
+    tick(497);
+    music.currentTime = 6.2505;
+    const sample = player.mixer.sampleFrame();
+    assert.ok(Math.abs(sample.now - 0.497) < 1e-6);
+    // The worker reply beats the queued boundary timer, but both are late.
+    tick(497, 506);
+    music.currentTime = 6.26;
+    assert.equal(calls.length, 2);
+    player.mixer.syncFrame({ ...loop, position: 6.244, at: 6.244, resync: true }, sample);
+    assert.equal(music.currentTime, 6.26);
+    assert.equal(music.paused, true);
+    assert.equal(player.mixer.starting, false);
+    assert.equal(calls[2].command, "state");
+    assert.ok(Math.abs(calls[2].now - 0.506) < 1e-6);
+    tick(515);
+    assert.equal(calls.length, 3);
+    calls[2].resolve({ ...loop, position: 5.012, laps: 1 });
+    await new Promise(setImmediate);
+    assert.equal(music.currentTime, 5.012);
+    assert.equal(music.paused, false);
+    assert.equal(player.state.laps, 1);
+});
+
 test("a seek overtaking an overdue worker wake cannot rewind the new position", async (test) => {
     const { player, calls, tick } = timedPlayer(test);
     const loop = { ...frame, loop: [5, 6.25], position: 5.25 };

@@ -479,6 +479,40 @@ test("an audio resync discards scheduled tones and realigns a drift under one vi
     mixer.clear();
 });
 
+test("only an expired resync from the current lap can replace the boundary wake", (test) => {
+    let wall = 0;
+    test.mock.method(performance, "now", () => wall);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const state = { ...frame, loop: [5, 8], position: 6.24, end: 6.25, resync: true };
+    for (const [late, override, expected] of [
+        [false, {}, "seek"],
+        [true, {}, "wake"],
+        [true, { laps: 1 }, "seek"],
+        [true, { loop: null }, "seek"],
+        [true, { end: 9, position: 8.001 }, "seek"],
+        [true, { playing: false }, "pause"],
+        [true, { resync: false }, "play"],
+    ]) {
+        const mixer = new Mixer(prefs);
+        mixer.clear();
+        music.src = "audio";
+        music.duration = 10;
+        wall = 0;
+        mixer.sync(frame, true);
+        let wakes = 0;
+        mixer.onReady = () => ++wakes;
+        music.currentTime = 6.26;
+        const sample = mixer.sampleFrame();
+        wall = late ? 10 : 2;
+        mixer.syncFrame({ ...state, ...override }, sample);
+        assert.equal(wakes, Number(expected === "wake"));
+        assert.equal(mixer.starting, expected === "seek");
+        assert.equal(music.paused, expected === "pause" || expected === "wake");
+        assert.equal(music.currentTime, ["seek", "pause"].includes(expected) ? override.position ?? 6.24 : 6.26);
+        mixer.clear();
+    }
+});
+
 test("a regularly advancing position rounded to the nearest 16 ms does not delay playback", (test) => {
     let now = 0;
     test.mock.method(performance, "now", () => now);
