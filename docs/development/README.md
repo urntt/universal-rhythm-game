@@ -378,6 +378,17 @@ cargo bench -p urg-tests --bench pipeline -- convert
 
 两种谱面长度相差十倍，耗时也应大致相差十倍。明显多于十倍时，说明某一步的耗时随谱面变长而成倍增加，应当找出原因。CI 不测量耗时，只在 Linux 上用 `cargo test -p urg-tests --bench pipeline` 把每项运行一次，确认生成的谱面仍能读写、转换和判定，并运行音频保调。
 
+### 桌面混音
+
+按[桌面音频](#m3-桌面音频)准备编译依赖。在工作区根目录运行以下命令，无需打开音频设备。
+
+```bash
+cargo test --locked -p urg-client --features desktop --bench mixer
+cargo bench --locked -p urg-client --features desktop --bench mixer
+```
+
+第一条用测试模式逐项检查，第二条用 Criterion 计时。使用[连续播放样例](../../apps/client/tests/playback.json)和内置《Unary》ADX 的实际音乐，输出 44,100 Hz 双声道。首块每次从新的播放游标开始，包含定位和首次解码。四种加载方式各自预热一圈，随后每次测完整一圈。整曲预载在计时前完成。对比耗时时请使用同一设备和编译设置，另记系统负载，见[初测记录](m3-review.md#桌面混音基准)。
+
 ## 工作区结构
 
 | 包 | 路径 | 作用 |

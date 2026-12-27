@@ -4102,6 +4102,7 @@ dependencies = [
  "clap",
  "cpal",
  "cpu-time",
+ "criterion",
  "crossbeam-queue",
  "dirs",
  "fs2",

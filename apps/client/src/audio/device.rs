@@ -22,7 +22,8 @@ use clock::{Clock, Delivery, History};
 
 use super::{Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
 
-const FRAMES: usize = 256;
+/// Frames in each block sent by the mixing thread to the output queue.
+pub const FRAMES: usize = 256;
 const PREFETCH: f64 = 0.050;
 const REFILL: Duration = Duration::from_millis(1);
 const STALL_LIMIT: f64 = 3.0;

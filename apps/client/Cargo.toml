@@ -16,6 +16,14 @@ name = "urg-player"
 path = "src/desktop/main.rs"
 required-features = ["desktop"]
 
+[[bench]]
+name = "mixer"
+harness = false
+required-features = ["desktop"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion.workspace = true
+
 [features]
 desktop = [
     "dep:anyhow",

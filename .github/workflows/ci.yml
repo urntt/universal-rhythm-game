@@ -67,8 +67,10 @@ jobs:
         run: cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked
       - name: Benchmarks run once
         if: matrix.os == 'ubuntu-latest'
-        # Criterion runs each benchmark a single time under `cargo test`, so the generated charts keep converting.
-        run: cargo test -p urg-tests --bench pipeline --locked
+        # Criterion runs each benchmark once in test mode. Do not compare timings across shared runners.
+        run: |
+          cargo test -p urg-tests --bench pipeline --locked
+          cargo test --locked -p urg-client --features desktop --bench mixer
       - name: API docs
         if: matrix.os == 'ubuntu-latest'
         run: cargo doc --workspace --no-deps --features urg-client/desktop --locked
