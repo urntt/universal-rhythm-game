@@ -16,7 +16,7 @@
 
 ### 桌面曲库
 
-- 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。准备内置样谱时也能改选，按 `Esc` 或切页可撤回。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。用键盘打开难度或首个结果后，回到曲库时焦点会回到当时打开的难度，即使预览时切换过难度。若当前筛选隐藏了整份谱包，焦点回到搜索框。
+- 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。准备内置样谱时也能改选，按 `Esc` 或切页可撤回。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。用键盘打开难度或首个结果后，回到曲库时焦点会回到当时打开的难度，即使预览时切换过难度。若当前筛选隐藏了整份谱包，焦点回到搜索框。拖动窗口改变列数时，曲库会尽量保留顶部可见的谱包。用 `Tab` 或 `Shift+Tab` 连续切换难度，曲库会跟随焦点滚动。
 - 使用输入法时，方括号标出正在组字的选区，提交文字后才更新搜索结果。
 - 在曲库搜索和诊断输入框里，用 `←`、`→` 移动光标，`Home`、`End` 跳到字段首尾，按住 `Shift` 选择文字。方括号标出选区。用 `Ctrl+A` 全选、`Ctrl+C` 复制、`Ctrl+X` 剪切、`Ctrl+V` 粘贴，macOS 也可用 `Command`。内容过长时会保留原文和选区。
 - 也可以点击或轻触想插入文字的位置。用鼠标拖动选择文字，或在当前输入框按住 `Shift` 点击选区另一端。触屏滑动可滚动页面。正在组字时，请先提交或取消组字，再用指针移动光标。
@@ -910,7 +910,7 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 
 ### Desktop library
 
-- Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. While a built-in sample loads, choose another chart, press `Esc` or switch pages to cancel. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters. After you open a difficulty or the first search result with the keyboard, returning to Library puts focus back on that difficulty, even if you changed levels during preview. If the current filter hides the package, focus returns to Search.
+- Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. While a built-in sample loads, choose another chart, press `Esc` or switch pages to cancel. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters. After you open a difficulty or the first search result with the keyboard, returning to Library puts focus back on that difficulty, even if you changed levels during preview. If the current filter hides the package, focus returns to Search. When resizing changes the number of columns, the library tries to keep the top package in view. Press `Tab` or `Shift+Tab` to move between difficulties. The list scrolls to follow the focus.
 - When using an input method, brackets mark the selected part of the text being composed. Search results update when you commit the text.
 - In library search and diagnostic fields, use `←` and `→` to move the caret or `Home` and `End` to jump to either end of the field. Hold `Shift` to select text. Brackets mark the selection. Use `Ctrl+A` to select all, `Ctrl+C` to copy, `Ctrl+X` to cut and `Ctrl+V` to paste. On macOS you can also use `Command`. If the text is too long, the original text and selection stay in place.
 - Click or tap where you want to insert text. Drag with the mouse to select text, or hold `Shift` and click the other end of the selection in the active field. Swipe to scroll a page on a touchscreen. Finish or cancel any composition before moving the caret with a pointer.

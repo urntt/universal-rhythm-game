@@ -93,6 +93,7 @@ pub struct Ui {
     pub chart_drag: Option<f64>,
     // Action and the vertical movement needed to reveal it. Only visible targets belong in hits.
     stops: Vec<(Action, f32)>,
+    library_rows: Option<library::Rows>,
     colors: Colors,
 }
 
@@ -108,6 +109,7 @@ impl Default for Ui {
             scroll_limit: 0.0,
             chart_drag: None,
             stops: Vec::new(),
+            library_rows: None,
             colors: DARK,
         }
     }
@@ -145,6 +147,9 @@ impl Ui {
         self.inputs.clear();
         self.disabled_focus = None;
         self.stops.clear();
+        if model.page != Page::Library {
+            self.library_rows = None;
+        }
         self.scroll_limit = 0.0;
         self.scene.begin(size, self.colors.bg);
         let playing = model.page == Page::Player && model.song.is_some();
@@ -267,6 +272,12 @@ impl Ui {
     }
 
     pub fn tab(&mut self, reverse: bool) {
+        if let (Some(rows), Some(focus)) = (&self.library_rows, self.focus)
+            && let Some(action) = rows.next(focus, reverse)
+        {
+            self.focus = Some(action);
+            return;
+        }
         let len = self.stops.len();
         if len == 0 {
             return;
@@ -283,10 +294,7 @@ impl Ui {
 
     fn tab_stop(&mut self, action: Action, shift: f32) {
         // The header and transport can lead to the same page. Only focus its first occurrence.
-        // Each level occurs once. Avoid a quadratic scan when browsing large catalogs.
-        if matches!(action, Action::Browse(crate::library::Command::Pick(..)))
-            || !self.stops.iter().any(|&(item, _)| item == action)
-        {
+        if !self.stops.iter().any(|&(item, _)| item == action) {
             self.stops.push((action, shift));
         }
     }
@@ -302,6 +310,10 @@ impl Ui {
 
     fn bind(&mut self, area: Rect, action: Action) {
         self.tab_stop(action, 0.0);
+        self.pointer_target(area, action);
+    }
+
+    fn pointer_target(&mut self, area: Rect, action: Action) {
         self.hits.push(Hit { area, action });
         if self.focus != Some(action) && self.mouse.is_some_and(|p| area.contains(p)) {
             self.scene.panel(area, 9.0, Paint::hex(self.colors.text).fade(0.10));

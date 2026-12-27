@@ -1,5 +1,7 @@
 //! Search results are rebuilt on input or catalog changes, never in the drawing loop.
 
+use std::sync::Arc;
+
 use urg_gameplay::history::{History, Playfield};
 use urg_library::local::Entry;
 use urg_library::{Hit, Query, Sort, search};
@@ -60,7 +62,8 @@ const MAX_QUERY: usize = 128;
 
 #[derive(Default)]
 pub struct Browser {
-    pub hits: Vec<Hit>,
+    // The UI shares this immutable result until the next search or library edit.
+    pub hits: Arc<[Hit]>,
     pub scroll: f32,
     pub filter: Filter,
     pub order: Order,
@@ -90,16 +93,16 @@ impl Browser {
             ..Query::default()
         };
         let cards: Vec<_> = entries.iter().map(|entry| entry.card.clone()).collect();
-        self.hits = search(&cards, &History::new(), &query);
-        self.hits.retain(|hit| match self.filter {
+        let mut hits = search(&cards, &History::new(), &query);
+        hits.retain(|hit| match self.filter {
             Filter::Recent => entries[hit.card].last_opened.is_some(),
             Filter::Official => entries[hit.card].card.source == "official",
             _ => true,
         });
         if self.order == Order::Latest {
-            self.hits
-                .sort_by_key(|hit| std::cmp::Reverse(entries[hit.card].last_opened));
+            hits.sort_by_key(|hit| std::cmp::Reverse(entries[hit.card].last_opened));
         }
+        self.hits = hits.into();
     }
 
     pub fn blur(&mut self) {

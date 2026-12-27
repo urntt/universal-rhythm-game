@@ -1,5 +1,7 @@
 //! A package is one card. Its difficulty buttons, including those outside the viewport, are tab stops.
 
+use std::sync::Arc;
+
 use urg_gameplay::history::Playfield;
 use urg_library::Hit as SearchHit;
 
@@ -7,11 +9,12 @@ use super::*;
 use crate::library::{Command, Filter, Order};
 use crate::preedit::Line;
 
+const INSET: f32 = 4.0;
 const GAP: f32 = 18.0;
 const COLUMN_GAP: f32 = 8.0;
 
+#[derive(Clone, Copy, PartialEq)]
 struct Grid {
-    width: f32,
     pad: f32,
     cover: f32,
     columns: usize,
@@ -40,7 +43,6 @@ impl Grid {
         };
         let columns = (((width - pad * 2.0 + COLUMN_GAP) / 92.0) as usize).clamp(2, 6);
         Self {
-            width,
             pad,
             cover,
             columns,
@@ -53,12 +55,125 @@ impl Grid {
         self.cover + self.pad * 3.0 + levels.div_ceil(self.columns) as f32 * self.step - COLUMN_GAP
     }
 
+    fn level_y(&self, index: usize) -> f32 {
+        self.pad * 2.0 + self.cover + (index / self.columns) as f32 * self.step
+    }
+
     fn button(&self, r: Rect, count: usize, index: usize) -> Rect {
         let columns = self.columns.min(count);
         let w = (r.w - 2.0 * self.pad + COLUMN_GAP) / columns as f32;
         let x = r.x + self.pad + (index % columns) as f32 * w;
-        let y = r.y + self.pad * 2.0 + self.cover + (index / columns) as f32 * self.step;
+        let y = r.y + self.level_y(index);
         Rect::new(x, y, w - COLUMN_GAP, self.step - COLUMN_GAP)
+    }
+}
+
+// The search result outlives a frame. Cache row offsets and the inverse of
+// its display order so scrolling and a distant keyboard return need no scan.
+pub(super) struct Rows {
+    hits: Arc<[SearchHit]>,
+    positions: Vec<usize>,
+    starts: Vec<f32>,
+    columns: usize,
+    grid: Grid,
+}
+
+impl Rows {
+    fn new(hits: &Arc<[SearchHit]>, count: usize, columns: usize, grid: Grid) -> Self {
+        let mut positions = vec![usize::MAX; count];
+        for (index, hit) in hits.iter().enumerate() {
+            positions[hit.card] = index;
+        }
+        let mut rows = Self {
+            hits: Arc::clone(hits),
+            positions,
+            starts: Vec::new(),
+            columns,
+            grid,
+        };
+        rows.measure();
+        rows
+    }
+
+    fn measure(&mut self) {
+        let mut top = 0.0;
+        self.starts.clear();
+        for row in self.hits.chunks(self.columns) {
+            self.starts.push(top);
+            top += self.grid.height(row) + GAP;
+        }
+        self.starts.push(top);
+    }
+
+    fn at(&self, scroll: f32) -> usize {
+        let count = self.starts.len() - 1;
+        self.starts[..count].partition_point(|&y| y <= scroll).saturating_sub(1)
+    }
+
+    fn resize(&mut self, columns: usize, grid: Grid, scroll: &mut f32) {
+        if self.columns == columns && self.grid == grid {
+            return;
+        }
+        // Keep the first visible package in view across a change of columns or row heights.
+        let mut row = self.at(*scroll);
+        if row + 2 < self.starts.len() && self.starts[row + 1] + INSET - GAP <= *scroll {
+            row += 1;
+        }
+        // Preserve space above the next card inside a gap. Scale an offset
+        // inside a card with its content height, excluding the fixed gap.
+        let index = row * self.columns;
+        let offset = *scroll - self.starts[row] - INSET;
+        let fraction = offset.max(0.0) / (self.starts[row + 1] - self.starts[row] - GAP);
+        self.columns = columns;
+        self.grid = grid;
+        self.measure();
+        let row = index / columns;
+        let height = self.starts[row + 1] - self.starts[row] - GAP;
+        *scroll = self.starts[row] + INSET + offset.min(0.0) + fraction * height;
+    }
+
+    fn position(&self, action: Action) -> Option<(usize, usize)> {
+        let Action::Browse(Command::Pick(card, level)) = action else {
+            return None;
+        };
+        let index = *self.positions.get(card)?;
+        let hit = self.hits.get(index)?;
+        Some((index, hit.levels.iter().position(|&candidate| candidate == level)?))
+    }
+
+    fn pick(&self, index: usize, level: usize) -> Action {
+        let hit = &self.hits[index];
+        Action::Browse(Command::Pick(hit.card, hit.levels[level]))
+    }
+
+    // Only the two ends join the ordinary tab order. Repeated key presses
+    // may traverse any number of intermediate levels without a redraw.
+    pub(super) fn next(&self, focus: Action, reverse: bool) -> Option<Action> {
+        let (index, level) = self.position(focus)?;
+        if reverse {
+            if level > 0 {
+                return Some(self.pick(index, level - 1));
+            }
+            let prev = index.checked_sub(1)?;
+            return Some(self.pick(prev, self.hits[prev].levels.len() - 1));
+        }
+        if level + 1 < self.hits[index].levels.len() {
+            return Some(self.pick(index, level + 1));
+        }
+        (index + 1 < self.hits.len()).then(|| self.pick(index + 1, 0))
+    }
+
+    fn reveal(&self, focus: Action, scroll: &mut f32, viewport: Rect) {
+        let Some((index, level)) = self.position(focus) else {
+            return;
+        };
+        let top = self.starts[index / self.columns] - *scroll + INSET + self.grid.level_y(level);
+        let bottom = top + self.grid.step - COLUMN_GAP;
+        if top < 0.0 {
+            *scroll += top - 3.0;
+        } else if bottom > viewport.h {
+            *scroll += bottom - viewport.h + 3.0;
+        }
     }
 }
 
@@ -111,34 +226,56 @@ impl Ui {
         let y = bottom + if compact { 8.0 } else { GAP };
         let viewport = Rect::new(x - 4.0, y, width + 8.0, area.bottom() - y - 12.0);
         let columns = if wide { 2 } else { 1 };
-        let grid = Grid::new((width + GAP) / columns as f32 - GAP, area.h);
-        let total: f32 = browser.hits.chunks(columns).map(|row| grid.height(row) + GAP).sum();
+        let card_width = (width + GAP) / columns as f32 - GAP;
+        let grid = Grid::new(card_width, area.h);
+        let browser = &mut model.library.browser;
         if browser.hits.is_empty() {
+            self.library_rows = None;
             let empty = model.t("没有匹配项，尝试重置筛选", "No results. Try resetting the filters.");
             self.scene.label(viewport, empty, 15.0, c.muted, 550, Align::Center);
             return;
         }
-        let height = total - GAP + 8.0;
+        if self
+            .library_rows
+            .as_ref()
+            .is_some_and(|rows| !Arc::ptr_eq(&rows.hits, &browser.hits))
+        {
+            self.library_rows = None;
+        }
+        let rows = self
+            .library_rows
+            .get_or_insert_with(|| Rows::new(&browser.hits, model.library.entries.len(), columns, grid));
+        rows.resize(columns, grid, &mut browser.scroll);
+        let height = rows.starts[rows.starts.len() - 1] - GAP + INSET * 2.0;
         self.scroll_limit = (height - viewport.h).max(0.0);
-        model.library.browser.scroll = browser.scroll.clamp(0.0, self.scroll_limit);
-        let scroll = model.library.browser.scroll;
+        if let Some(focus) = self.focus {
+            rows.reveal(focus, &mut browser.scroll, viewport);
+        }
+        browser.scroll = browser.scroll.clamp(0.0, self.scroll_limit);
+        let scroll = browser.scroll;
+        let first = rows.at(scroll);
+        let mut top = y + (rows.starts[first] - scroll) + INSET;
+        let last = rows.hits.len() - 1;
+        let edges = [rows.pick(0, 0), rows.pick(last, rows.hits[last].levels.len() - 1)];
+        for action in edges {
+            self.tab_stop(action, 0.0);
+        }
         self.scene.clip(Some(viewport));
-        let mut top = y - scroll + 4.0;
-        for row in model.library.browser.hits.chunks(columns) {
+        for row in model.library.browser.hits[first * columns..].chunks(columns) {
+            if top >= viewport.bottom() {
+                break;
+            }
             let h = grid.height(row);
             for (column, hit) in row.iter().enumerate() {
-                let left = x + column as f32 * (grid.width + GAP);
-                let r = Rect::new(left, top, grid.width, h);
-                if r.bottom() > y && r.y < viewport.bottom() {
+                let left = x + column as f32 * (card_width + GAP);
+                let r = Rect::new(left, top, card_width, h);
+                if r.bottom() > y {
                     self.library_card(model, hit, r, &grid);
                 }
                 for (index, &level) in hit.levels.iter().enumerate() {
                     let cell = grid.button(r, hit.levels.len(), index);
-                    let action = Action::Browse(Command::Pick(hit.card, level));
                     if cell.y >= y && cell.bottom() <= viewport.bottom() {
-                        self.bind(cell, action);
-                    } else {
-                        self.offscreen(action, cell, y, viewport.bottom());
+                        self.pointer_target(cell, Action::Browse(Command::Pick(hit.card, level)));
                     }
                 }
             }
@@ -376,3 +513,6 @@ impl Ui {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
