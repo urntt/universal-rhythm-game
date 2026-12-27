@@ -226,10 +226,9 @@ export async function backups(player, library, refresh) {
             summary = undefined;
             Object.assign(selected, all);
             try {
-                await library.refresh(player);
+                info = await flow.load(library, player);
                 if (restored.prefs) await applySettings(player, restored.prefs);
                 await refresh();
-                info = await flow.load(library);
                 success = restored.missing ? t(
                     `恢复完成，${restored.missing} 份谱包仍需原件。`,
                     `Restored. Packages still missing originals (${restored.missing}).`,

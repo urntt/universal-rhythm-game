@@ -35,10 +35,11 @@ export class Transfer {
         return this.#client.call("backup", { action, ...params }, transfer);
     }
 
-    async load(library) {
-        const failed = await library.prepareBackup();
+    async load(library, player) {
+        // Include any retried preference edits in the same snapshot as the library.
         await flushSettings();
-        this.#local = await db.snapshot();
+        const { snapshot, failed } = await library.prepareBackup(player);
+        this.#local = snapshot;
         this.#latest = undefined;
         return { ...inventory(this.#local.entries), legacy: this.#local.legacy.length, failed };
     }
@@ -60,11 +61,7 @@ export class Transfer {
     }
 
     async save(selected, incremental, progress) {
-        const current = await db.snapshot();
-        if ((selected.library || selected.originals) && current.revision !== this.#local.revision ||
-            selected.settings && current.prefs?.revision !== this.#local.prefs?.revision) {
-            throw new db.Conflict();
-        }
+        await db.checkExport(this.#local, selected);
         const input = {
             selected, incremental, entries: selected.library || selected.originals ? this.#local.entries : [],
             preferences: selected.settings ? portablePreferences(this.#local.prefs?.data ?? {}) : null,

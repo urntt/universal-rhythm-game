@@ -208,11 +208,15 @@ function readEntries(store, after, clear, done) {
     read();
 }
 
+function readMeta(s) {
+    return [s.meta.get("revision"), s.meta.get("settings")];
+}
+
 function readCatalog(clear) {
     return transaction(catalog, clear ? "readwrite" : "readonly", (s, after, done) => {
         readEntries(s.records, after, clear && currentVisit, entries => {
             readEntries(s.entries, after, clear && oldVisit, legacy => {
-                after([s.meta.get("revision"), s.meta.get("settings")], (revision = 0, prefs) => {
+                after(readMeta(s), (revision = 0, prefs) => {
                     if (clear) s.meta.put(++revision, "revision");
                     done({ entries, legacy, revision, prefs });
                 });
@@ -231,13 +235,24 @@ export class Conflict extends Error {
     }
 }
 
+function checkVersions(expected, library, preferences, revision, settings) {
+    if ((library && revision !== expected.revision) ||
+        (preferences && settings?.revision !== expected.prefs?.revision)) {
+        throw new Conflict();
+    }
+}
+
+// The reviewed inventory is already in memory. Check only the selected versions in one transaction.
+export function checkExport(expected, selected) {
+    return atomic(["meta"], "readonly", readMeta, (_, revision = 0, settings) => {
+        checkVersions(expected, selected.library || selected.originals, selected.settings, revision, settings);
+    });
+}
+
 export function restore(expected, entries, preferences) {
     return transaction(["records", "meta"], "readwrite", (s, after) => {
-        after([s.meta.get("revision"), s.meta.get("settings")], (revision = 0, settings) => {
-            if ((entries && revision !== expected.revision) ||
-                (preferences && settings?.revision !== expected.prefs?.revision)) {
-                throw new Conflict();
-            }
+        after(readMeta(s), (revision = 0, settings) => {
+            checkVersions(expected, entries, preferences, revision, settings);
             if (preferences) {
                 s.meta.put({ data: preferences, revision: (settings?.revision ?? 0) + 1 }, "settings");
             }

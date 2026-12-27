@@ -90,9 +90,11 @@ export class Library {
     }
 
     async #reload() {
-        this.#replace(await db.snapshot());
+        const snapshot = await db.snapshot();
+        this.#replace(snapshot);
         this.#available = true;
         logEvent("libraryReady");
+        return snapshot;
     }
 
     async load() {
@@ -346,21 +348,33 @@ export class Library {
         picker.click();
     }
 
-    // V1 temporary records have no file inventory and cannot be safely reconstructed from a title.
-    // Keep them selectable until the user supplies the exact files again.
-    async prepareBackup() {
+    async prepareBackup(player) {
         await this.#save;
         // Re-read v1 rows before migration. A second tab may have moved them or cleared recent visits.
-        await this.#reload();
-        if (!this.#legacy.size) return 0;
+        let snapshot = await this.#reload();
+        // V1 temporary records have no inventory. They need the exact files from the user.
+        const pending = snapshot.legacy.filter(old => old.favorite || oldSample(old));
+        let failed = 0;
+        if (pending.length) {
+            failed = await this.#migrate(pending);
+            // Migration can change both tables and the revision while files are being checked.
+            snapshot = await this.#reload();
+        }
+        if (player?.info) {
+            const current = this.#records.get(player.source?.key);
+            if (current) this.#sync(player, current);
+        }
+        return { snapshot, failed };
+    }
+
+    async #migrate(pending) {
         const client = new Client();
         let failed = 0;
         try {
-            for (const old of [...this.#legacy.values()]) {
+            for (const old of pending) {
                 try {
                     const files = old.favorite ? await db.legacyFiles(old.key) : null;
                     const sample = oldSample(old);
-                    if (!files && !sample && !old.favorite) continue;
                     if (files) await checkLegacy(old, files);
                     else if (old.favorite) throw mismatch();
                     const { record, tolerance } = await client.call("catalog", { files, id: old.id });
@@ -376,12 +390,6 @@ export class Library {
             client.dispose();
         }
         return failed;
-    }
-
-    async refresh(player) {
-        await this.#reload();
-        const current = this.#records.get(player.source?.key);
-        if (current && player.info) this.#sync(player, current);
     }
 
     #remember(entry) {

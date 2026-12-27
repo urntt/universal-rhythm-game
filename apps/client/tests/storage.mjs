@@ -80,7 +80,43 @@ async function retrySettings(prefs, library) {
     }
 }
 
-async function backupChecks(library, saved, id) {
+async function backupReads(library, saved) {
+    const flow = new Transfer();
+    const index = { library: true, originals: false, settings: false };
+    const prefs = { ...index, library: false, settings: true };
+    const files = { ...index, library: false, originals: true };
+    const save = selected => flow.save(selected, false, () => {}).catch(error => {
+        if (error instanceof db.Conflict) return null;
+        throw error;
+    });
+    const getAll = IDBObjectStore.prototype.getAll;
+    let reads = 0;
+    try {
+        IDBObjectStore.prototype.getAll = function() {
+            if (this.name === "records") ++reads;
+            return getAll.apply(this, arguments);
+        };
+        // The two packages fit in one batch. The old temporary row has no original to migrate.
+        const inventory = await flow.load(library);
+        check(reads === 1 && inventory.packages === 2 && inventory.legacy === 1,
+            "Opening Backups reads each package once when no v1 migration is needed");
+        await db.saveSettings({}, {});
+        check(await save(prefs) === null && (await save(index))?.size,
+            "A preference edit blocks preference export but leaves the reviewed library usable");
+        check(reads === 1, "Export checks versions without scanning the catalog again");
+
+        await flow.load(library);
+        await db.update(saved, entry => entry);
+        check(await save(index) === null && await save(files) === null && (await save(prefs))?.size,
+            "A library edit blocks both originals and index export, but not preferences");
+        check(reads === 2, "Only reopening Backups scans the library again");
+    } finally {
+        IDBObjectStore.prototype.getAll = getAll;
+        flow.close();
+    }
+}
+
+async function backupChecks(library, saved, id, player) {
     const flow = new Transfer();
     const all = { library: true, settings: true, originals: true };
     const index = { library: true, settings: false, originals: false };
@@ -126,7 +162,10 @@ async function backupChecks(library, saved, id) {
         const marks = result.entries.find((e) => e.card.id === saved.card.id).marks[id];
         check(!merged.prefs && result.prefs.data.rate === 2 && marks.at(-1).label === "After full backup",
             "Selective restore preserves current preferences");
-        await flow.load(library);
+        const refreshed = await flow.load(library, player);
+        check(refreshed.packages === 2 && player.timeline.marks.includes(4) &&
+            library.label(id, 4) === marks.at(-1).label,
+            "Restoring the library updates the player and the next inventory together");
         await flow.inspect([increment, full]);
         await flow.preview(all);
         const applied = await flow.restore(all, report);
@@ -524,7 +563,7 @@ async function failedRefresh(library, player) {
         };
         await rejects(() => flow.load(library), "A failed backup read is reported", "UnknownError");
         check(!library.temporary, "A failed backup read does not switch future writes to memory");
-        await rejects(() => library.refresh(player), "Post-restore read errors reach the dialog", "UnknownError");
+        await rejects(() => flow.load(library, player), "Post-restore read errors reach the dialog", "UnknownError");
         check(!library.temporary, "Refresh failure keeps the previous library available");
     } finally {
         IDBObjectStore.prototype.getAll = original;
@@ -643,7 +682,10 @@ async function run() {
     check(concurrent.music === 21 && concurrent.hits === 100, "Slider changes preserve other tabs' settings");
     const library = new Library();
     await library.load();
-    await library.prepareBackup();
+    const migrated = await library.prepareBackup();
+    check(!migrated.failed && migrated.snapshot.entries.length === 2 && migrated.snapshot.legacy.length === 1 &&
+        migrated.snapshot.revision === (await db.snapshot()).revision,
+        "The first backup snapshot includes the committed v1 migrations");
     await retrySettings(prefs, library);
     const data = await db.snapshot();
     check(data.entries.length === 2 && data.legacy.length === 1, "Unrecoverable temporary record preserved");
@@ -700,7 +742,8 @@ async function run() {
     const cleared = await db.snapshot();
     check(cleared.entries.length === 2 && cleared.entries.every((e) => !e.last_opened), "Clear preserves marks");
     client.dispose();
-    await backupChecks(library, saved, id);
+    await backupReads(library, saved);
+    await backupChecks(library, saved, id, player);
     await offsetChecks(adx, tolerance);
     await blobChecks();
     await damagedChecks();
