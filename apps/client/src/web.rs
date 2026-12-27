@@ -64,13 +64,12 @@ pub fn stretch_loop(left: &[f32], right: &[f32], hz: u32, rate: f64) -> Result<V
     let source: Vec<_> = left.iter().zip(right).map(|(&l, &r)| [l, r]).collect();
     let length = ((source.len() as f64 / rate).round() as usize).max(1);
     let mut output = vec![0.0; if stereo { length * 2 } else { length }];
-    for i in 0..length {
-        let [l, r] = stretch.frame(&source, i as f64 * rate / f64::from(hz.get()));
+    stretch.render(&source, length, |i, [l, r]| {
         output[i] = l;
         if stereo {
             output[length + i] = r;
         }
-    }
+    });
     Ok(output)
 }
 

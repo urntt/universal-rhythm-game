@@ -129,6 +129,54 @@ impl Stretch {
         mix(interpolate(frames, previous), interpolate(frames, current), blend)
     }
 
+    /// Start at the beginning of a recording and emit `length` consecutive output frames.
+    ///
+    /// The callback receives the output index and both channels. This lets a host write directly
+    /// into interleaved or planar storage. Frames past the end of the recording are silent.
+    /// Each output step advances the source by the input/output sample rate ratio times
+    /// the requested tempo. A subsequent call to [`Self::frame`] can continue this sequence.
+    /// Use [`Self::frame`] throughout if the playback clock can jump during rendering.
+    pub fn render(&mut self, frames: &[Stereo], length: usize, mut write: impl FnMut(usize, Stereo)) {
+        self.reset();
+        let (step, input) = (self.step, self.input);
+        let time = |i: usize| i as f64 * step / input;
+        for start in (0..length).step_by(self.hop) {
+            // Let the regular clock and search choose each pair of grains, including after a reset.
+            write(start, self.frame(frames, time(start)));
+            let count = (length - start).min(self.hop);
+            if count == 1 {
+                continue;
+            }
+            let last = time(start + count - 1);
+            // With unit stride and integer origins we can walk the two complete overlaps in
+            // lockstep. Near a boundary either grain can run out before the clock or vice versa.
+            if self.stretch
+                && self.stride == 1.0
+                && last < frames.len() as f64 / input
+                && let Some(previous) = integral_grain(frames, self.previous, count)
+                && let Some(current) = integral_grain(frames, self.current, count)
+            {
+                for i in 1..count {
+                    // Retain zero-weight interpolation for the exact sign of zero samples.
+                    let a = mix(previous[i], previous[i + 1], 0.0);
+                    let sample = if self.previous == self.current {
+                        a
+                    } else {
+                        let b = mix(current[i], current[i + 1], 0.0);
+                        mix(a, b, i as f32 / self.hop as f32)
+                    };
+                    write(start + i, sample);
+                }
+                self.index = count;
+                self.expected = Some((last * input).min((frames.len() as f64).next_down()) + step);
+            } else {
+                for i in start + 1..start + count {
+                    write(i, self.frame(frames, time(i)));
+                }
+            }
+        }
+    }
+
     fn align(&self, frames: &[Stereo], target: f64) -> f64 {
         let reference = self.previous.floor() as usize;
         let width = self.stride * self.hop as f64;
@@ -229,6 +277,14 @@ fn error_scale(window: &[Stereo], previous: &[Stereo], offsets: &[usize; COMPARE
         .filter_map(|&offset| previous.get(offset))
         .fold(0.0, |sum, a| sum + a[0] * a[0] + a[1] * a[1]);
     3.05 * (energy + ENERGY_FLOOR)
+}
+
+// Include the neighbour read by interpolation at the last position.
+fn integral_grain(frames: &[Stereo], at: f64, count: usize) -> Option<&[Stereo]> {
+    if at.fract() != 0.0 {
+        return None;
+    }
+    frames.get(at as usize..)?.get(..=count)
 }
 
 fn interpolate(frames: &[Stereo], at: f64) -> Stereo {
@@ -406,6 +462,70 @@ mod tests {
                         sampler.align(&frames, center as f64 + 0.75),
                         exhaustive(&sampler, &frames, center),
                         "{input} Hz, scale {scale}, target {center}, reference {reference}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rendering_starts_from_zero_after_a_moving_window_and_silences_missing_frames() {
+        let speed = Speed {
+            rate: 0.5,
+            pitch: Pitch::Keep,
+        };
+        let mut sampler = Stretch::new(hz(48000), hz(48000), speed).expect("valid speed");
+        let shifted = [[0.5, -0.5]; 32];
+        assert_eq!(sampler.window(&shifted, 48000, 1.0), shifted[0]);
+        let mut output = [[1.0; 2]; 4];
+        sampler.render(&[[0.25, -0.25]], output.len(), |i, frame| output[i] = frame);
+        assert_eq!(output, [[0.25, -0.25], [0.25, -0.25], SILENCE, SILENCE]);
+        sampler.render(&[], output.len(), |i, frame| output[i] = frame);
+        assert_eq!(output, [SILENCE; 4]);
+    }
+
+    #[test]
+    fn rendering_a_clip_matches_individual_samples_and_continues_from_the_last_frame() {
+        let frames: Vec<Stereo> = (0..4271)
+            .map(|i| match i % 17 {
+                0 => [-0.0, -0.0],
+                1 => [1.0, -1.0],
+                _ => [(i as f32 * 0.097).sin(), (i as f32 * 0.059).cos()],
+            })
+            .collect();
+        for (input, output, rate, pitch) in [
+            (48000, 48000, 0.5, Pitch::Keep),
+            (48000, 48000, 1.5, Pitch::Keep),
+            (44100, 44100, 0.9, Pitch::Keep),
+            (44100, 48000, 0.75, Pitch::Keep),
+            (24000, 48000, 1.25, Pitch::Shift(12.0)),
+            (48000, 48000, 0.5, Pitch::FollowSpeed),
+            (8000, 8000, 4.0, Pitch::Keep),
+            (7, 7, 0.25, Pitch::Keep),
+        ] {
+            let mut batch = Stretch::new(hz(input), hz(output), Speed { rate, pitch }).expect("valid speed");
+            let mut single = batch.clone();
+            let step = f64::from(input) / f64::from(output) * rate;
+            let time = |i: usize| i as f64 * step / f64::from(input);
+            let hop = batch.hop;
+            let end = (frames.len() as f64 / batch.step).ceil() as usize;
+            for length in [0, 1, hop - 1, hop, hop + 1, hop * 2 + 13, end + 5] {
+                single.reset();
+                let mut next = 0;
+                batch.render(&frames, length, |i, sample| {
+                    assert_eq!(i, next);
+                    assert_eq!(
+                        sample.map(f32::to_bits),
+                        single.frame(&frames, time(i)).map(f32::to_bits)
+                    );
+                    next += 1;
+                });
+                assert_eq!(next, length);
+                for i in length..length + 11 {
+                    let sample = batch.frame(&frames, time(i));
+                    assert_eq!(
+                        sample.map(f32::to_bits),
+                        single.frame(&frames, time(i)).map(f32::to_bits)
                     );
                 }
             }

@@ -537,6 +537,13 @@ fn stretch(c: &mut Criterion) {
                 }
             });
         });
+        group.bench_function(format!("render_{input}_{rate}"), |b| {
+            b.iter(|| {
+                sampler.render(&samples, output.get() as usize, |_, sample| {
+                    black_box(sample);
+                });
+            });
+        });
     }
     group.finish();
 }
