@@ -243,6 +243,59 @@ fn both_native_fields_take_precedence_even_with_a_strict_mapping_policy() -> Res
 }
 
 #[test]
+fn time_bounds_match_all_native_notes_even_if_the_first_view_is_empty() -> Result {
+    use urg_core::Rational;
+    use urg_playback::NoteIndex;
+    use urg_urc::line::LineNoteKind;
+
+    let (source, _) = Chart::read(SLIDE, None)?.convert(Lines, &Options::default())?;
+    let mut dual = source.document().clone();
+    let chart = &mut dual.charts[0];
+    chart.timing.offset = Rational::from(-2);
+    let line = chart.lines.as_mut().ok_or("lines")?;
+    let fake = line.lines.iter_mut().flat_map(|l| &mut l.notes).next().ok_or("note")?;
+    fake.kind = LineNoteKind::Hold;
+    fake.beat = Rational::from(0);
+    fake.end_beat = Rational::from(20);
+    fake.is_fake = true;
+
+    let cases: &[(&[_], bool)] = &[
+        (&[Ring], false),
+        (&[Ring], true),
+        (&[Lines], false),
+        (&[Ring, Lines], false),
+        (&[Ring, Lines], true),
+    ];
+    for &(fields, empty_ring) in cases {
+        let mut document = dual.clone();
+        let chart = &mut document.charts[0];
+        if !fields.contains(&Ring) {
+            chart.ring = None;
+        } else if empty_ring {
+            chart.ring.as_mut().ok_or("ring")?.notes.clear();
+        }
+        if !fields.contains(&Lines) {
+            chart.lines = None;
+        }
+        let all = NoteIndex::new(chart);
+        let start = all.spans().first().map_or(0.0, |note| note.start.min(0.0));
+        let end = all.end().unwrap_or(0.0).max(0.0) + 2.0;
+        let mut player = Player::open(Chart::from_document(document), None)?;
+        assert_eq!((player.start(), player.end()), (start, end));
+        for field in fields {
+            player.switch(*field)?;
+            assert_eq!((player.start(), player.end()), (start, end));
+            assert!(player.view().report().is_none());
+        }
+        player.set_audio_length(0.0, Some(end + 5.0))?;
+        assert_eq!(player.end(), end + 5.0);
+        player.set_audio_length(0.0, None)?;
+        assert_eq!((player.start(), player.end()), (start, end));
+    }
+    Ok(())
+}
+
+#[test]
 fn failed_strict_mapping_retains_both_working_views() -> Result {
     let mut player = Player::read(SLIDE, None, None)?;
     let original = player.frame_at(1.125);

@@ -94,14 +94,30 @@ impl Selection {
         } else {
             return Err(PlayerError::NoPlayfield(chart.id.clone()));
         };
-        // Use both native fields for the time bounds. Switching layouts never moves either endpoint.
-        let notes = NoteIndex::new(chart);
+        let active = View::prepare(source, &chart.id, field, &Options::default())?;
+        // The initial view already indexed one native field. Include the other only if it exists,
+        // so a later switch never moves either endpoint, even with an empty or all-fake field.
+        let other = match field {
+            PlayfieldKind::Ring => PlayfieldKind::Lines,
+            PlayfieldKind::Lines => PlayfieldKind::Ring,
+        };
+        let extra = NoteIndex::for_playfield(chart, other);
+        let mut start = 0.0_f64;
+        let mut end = 0.0_f64;
+        for notes in std::iter::once(active.notes()).chain(extra.as_ref()) {
+            if let Some(first) = notes.spans().first() {
+                start = start.min(first.start);
+            }
+            if let Some(last) = notes.end() {
+                end = end.max(last);
+            }
+        }
         Ok(Self {
             id: chart.id.clone(),
             timeline: Timeline::from_timing(&chart.timing),
-            start: notes.spans().first().map_or(0.0, |note| note.start.min(0.0)),
-            chart_end: notes.end().unwrap_or(0.0).max(0.0) + TAIL_SECONDS,
-            active: View::prepare(source, &chart.id, field, &Options::default())?,
+            start,
+            chart_end: end + TAIL_SECONDS,
+            active,
             other: None,
         })
     }
