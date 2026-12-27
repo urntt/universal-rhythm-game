@@ -172,3 +172,52 @@ fn a_failed_request_keeps_the_current_level_and_a_later_choice_still_works() -> 
     assert_eq!(level(&app)?, "expert");
     Ok(())
 }
+
+#[test]
+fn quick_selections_skip_the_extra_frame_and_repeated_input_never_extends_the_deadline() -> Result<()> {
+    let mut app = preview()?;
+    app.key(KeyCode::KeyD, false);
+    let first = app.loading_frame.context("deferred drawing")?;
+    app.key(KeyCode::KeyD, false);
+    assert_eq!(app.loading_frame, Some(first));
+    assert_eq!(app.poll_loading(first - LOADING_FRAME_DELAY), Some(first));
+    assert_eq!(app.poll_loading(first), None);
+    assert_eq!(app.loading_frame, None);
+    assert_eq!(app.model.library.pending_difficulty(), Some(2));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.ui.scene.words.iter().any(|label| label.value.contains("… Master")));
+    drain(&mut app);
+    assert_eq!(level(&app)?, "master");
+
+    app.key(KeyCode::KeyD, false);
+    assert!(app.loading_frame.is_some());
+    drain(&mut app);
+    assert_eq!(app.loading_frame, None);
+    assert_eq!(level(&app)?, "advanced");
+    Ok(())
+}
+
+#[test]
+fn cancellation_seeking_and_playing_never_wait_for_a_loading_frame() -> Result<()> {
+    let mut app = preview()?;
+    app.key(KeyCode::KeyV, false);
+    assert!(app.loading_frame.is_some());
+    app.key(KeyCode::KeyV, false);
+    assert!(app.loading_frame.is_none());
+    app.key(KeyCode::KeyD, false);
+    app.key(KeyCode::Escape, false);
+    assert!(app.loading_frame.is_none());
+    app.key(KeyCode::KeyD, false);
+    app.dispatch(Action::Seek, false, Some(0.25));
+    assert!(app.loading_frame.is_none());
+    app.key(KeyCode::Escape, false);
+    let at = app.model.audible();
+    app.model.song.as_mut().context("active")?.player.play(at);
+    app.key(KeyCode::KeyD, false);
+    assert!(app.model.is_playing());
+    assert!(app.loading_frame.is_none());
+    app.key(KeyCode::Escape, false);
+    drain(&mut app);
+    assert_eq!(level(&app)?, "advanced");
+    Ok(())
+}

@@ -32,6 +32,8 @@ use crate::worker::Wake;
 
 const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
+// Give a small selection a moment to complete before requesting a separate loading frame.
+const LOADING_FRAME_DELAY: Duration = Duration::from_millis(4);
 
 // The Linux portal and Zenity can return a successful empty multi-selection on cancellation (rfd 0.17).
 fn selected_paths(paths: Option<Vec<PathBuf>>) -> Option<Vec<PathBuf>> {
@@ -88,6 +90,7 @@ struct App {
     files: Vec<PathBuf>,
     dropped: Option<Instant>,
     next_frame: Instant,
+    loading_frame: Option<Instant>,
     advancing: bool,
     hidden: bool,
 }
@@ -113,6 +116,7 @@ impl App {
             files: Vec::new(),
             dropped: None,
             next_frame: now,
+            loading_frame: None,
             advancing: false,
             hidden: false,
         }
@@ -169,13 +173,25 @@ impl App {
         }
     }
 
-    fn redraw(&self) {
+    fn redraw(&mut self) {
+        // Any other input or completed task already requests an up-to-date frame.
+        self.loading_frame = None;
         if let Some(screen) = &self.screen {
             screen.window.request_redraw();
         }
     }
 
+    fn poll_loading(&mut self, now: Instant) -> Option<Instant> {
+        let deadline = self.loading_frame?;
+        if now < deadline {
+            return Some(deadline);
+        }
+        self.redraw();
+        None
+    }
+
     fn paint(&mut self) -> Result<bool> {
+        self.loading_frame = None;
         // Temporary sessions cannot defer a renderer change to the next launch.
         let selected = self.model.settings.renderer;
         if self.model.profile.live_renderer()
@@ -506,7 +522,18 @@ impl App {
             self.ui.focus = None;
             self.cancel_input();
         }
-        self.redraw();
+        let pending = match action {
+            Action::Difficulty => self.model.library.pending_difficulty().is_some(),
+            Action::Browse(Browse::Pick(..)) => self.model.library.opening(),
+            Action::Switch(_) => self.model.requested_layout().is_some(),
+            _ => false,
+        };
+        if pending && !self.model.animating() {
+            self.loading_frame
+                .get_or_insert_with(|| Instant::now() + LOADING_FRAME_DELAY);
+        } else {
+            self.redraw();
+        }
     }
 
     fn changed_page(&mut self, previous: Page) {
@@ -1009,6 +1036,9 @@ impl ApplicationHandler for App {
         self.poll_model();
         let mut wake = self.dropped;
         let mut before = |time| wake = Some(wake.map_or(time, |earlier| earlier.min(time)));
+        if let Some(at) = self.poll_loading(now) {
+            before(at);
+        }
         if let Some(time) = self.model.profile.wake() {
             before(time);
         }
