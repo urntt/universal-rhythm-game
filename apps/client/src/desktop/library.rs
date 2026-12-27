@@ -1,9 +1,9 @@
 //! Native offline catalog, per-package difficulty selection and original-file storage.
 
 mod browse;
+mod jobs;
 mod store;
 
-use std::thread::{Builder, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
@@ -11,23 +11,13 @@ use urg_library::local::{Entry, Package};
 use urg_playback::{Bookmarks, SAME_BOOKMARK};
 
 pub use browse::{Browser, Command, Filter, Order};
+pub use jobs::{Event, Task};
+use jobs::{Job, Request};
 pub(crate) use store::Store;
 
 use crate::Sample;
 use crate::profile::Profile;
 use crate::song::{Input, Song};
-
-pub enum Event {
-    Saved(Box<Entry>),
-    Loaded(Input, String),
-    Cancelled,
-}
-
-struct Job {
-    handle: JoinHandle<Result<Event>>,
-    writing: bool,
-    cancelled: bool,
-}
 
 pub struct Library {
     pub entries: Vec<Entry>,
@@ -37,7 +27,7 @@ pub struct Library {
     store: Option<Store>,
     official: Vec<(Sample, Entry)>,
     job: Option<Job>,
-    next_open: Option<(Entry, String)>,
+    next_open: Option<Request>,
 }
 
 pub(crate) fn official_entries() -> Result<Vec<(Sample, Entry)>> {
@@ -140,14 +130,6 @@ impl Library {
             }
         }
         Ok(())
-    }
-
-    pub fn busy(&self) -> bool {
-        self.job.is_some() || self.next_open.is_some()
-    }
-
-    pub fn writing(&self) -> bool {
-        self.job.as_ref().is_some_and(|job| job.writing)
     }
 
     fn replace(&mut self, mut entries: Vec<Entry>) {
@@ -296,7 +278,9 @@ impl Library {
                 .context("a data folder is required to retain originals")?;
             let input = input.clone();
             let entry = seed.clone();
-            self.spawn(true, move || Ok(Event::Saved(Box::new(store.collect(&entry, &input)?))))?;
+            self.spawn(Task::Save, move || {
+                Ok(Event::Saved(Box::new(store.collect(&entry, &input)?)))
+            })?;
         } else {
             let saved = self.edit(seed, |entry| {
                 entry.card.favorite = favorite;
@@ -360,64 +344,6 @@ impl Library {
         let entry = self.entries.get(card).context("unknown library item")?;
         let id = entry.ids.get(level).context("unknown difficulty")?;
         Ok((entry, id.clone()))
-    }
-
-    pub fn reopen(&mut self, card: usize, level: usize) -> Result<()> {
-        let (entry, id) = self.pick(card, level)?;
-        let entry = entry.clone();
-        self.cancel_open();
-        if self.job.is_some() {
-            // Keep only the newest request while the worker releases the previous files.
-            // A concurrent save can reorder the cards, so retain the entry and difficulty, not their indexes.
-            self.next_open = Some((entry, id));
-            return Ok(());
-        }
-        self.read_original(entry, id)
-    }
-
-    fn read_original(&mut self, entry: Entry, id: String) -> Result<()> {
-        let store = self.store.clone().context("cannot read originals")?;
-        self.spawn(false, move || Ok(Event::Loaded(store.reopen(&entry)?, id)))
-    }
-
-    fn spawn(&mut self, writing: bool, work: impl FnOnce() -> Result<Event> + Send + 'static) -> Result<()> {
-        ensure!(!self.busy(), "library busy");
-        let handle = Builder::new().name("urg-library".into()).spawn(work)?;
-        self.job = Some(Job {
-            handle,
-            writing,
-            cancelled: false,
-        });
-        Ok(())
-    }
-
-    pub fn cancel_open(&mut self) {
-        self.next_open = None;
-        if let Some(job) = &mut self.job
-            && !job.writing
-        {
-            job.cancelled = true;
-        }
-    }
-
-    pub fn poll(&mut self) -> Option<Result<Event>> {
-        // Deliver the outcome of a write before starting any queued read.
-        if self.job.is_none()
-            && let Some((entry, id)) = self.next_open.take()
-            && let Err(error) = self.read_original(entry, id)
-        {
-            return Some(Err(error));
-        }
-        if !self.job.as_ref()?.handle.is_finished() {
-            return None;
-        }
-        let job = self.job.take()?;
-        let result = job
-            .handle
-            .join()
-            .map_err(|_| anyhow::anyhow!("library worker failed"))
-            .and_then(|r| r);
-        Some(if job.cancelled { Ok(Event::Cancelled) } else { result })
     }
 }
 

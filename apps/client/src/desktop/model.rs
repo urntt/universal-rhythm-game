@@ -32,7 +32,7 @@ use crate::calibrate::{Calibration, Command as Calibrate};
 use crate::convert::{Command, Done, Studio, Task as Conversion};
 use crate::diagnostics::{Command as Log, Viewer};
 use crate::gpu::{Backend, Selection};
-use crate::library::{Command as Browse, Event as LibraryEvent, Library};
+use crate::library::{Command as Browse, Event as LibraryEvent, Library, Task as LibraryTask};
 use crate::outputs::{Outputs, latency_text};
 use crate::profile::Profile;
 use crate::profile::offsets::OutputOffsets;
@@ -221,6 +221,13 @@ impl Settings {
             && CHOICES.rates.contains(&self.scroll)
             && CHOICES.fps.contains(&self.fps)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Update {
+    Idle,
+    Changed,
+    FileOpened,
 }
 
 pub struct Model {
@@ -522,27 +529,44 @@ impl Model {
         })
     }
 
-    fn selected_input(&mut self, paths: &[PathBuf]) -> Result<Input> {
+    fn check_selection(&self) -> Result<()> {
         anyhow::ensure!(
             self.backups.task() != Some(BackupTask::Restore),
             self.t("正在恢复", "Restore in progress")
         );
-        self.library.cancel_open();
-        Input::selected(paths)
+        Ok(())
     }
 
     pub fn preview_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
-        let input = self.selected_input(paths)?;
-        self.open(input, None, None)
+        self.check_selection()?;
+        self.library.preview(paths)
     }
 
     pub fn open_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
         if self.page == Page::Convert {
-            let input = self.selected_input(paths)?;
-            self.studio.select(input, None)
+            self.check_selection()?;
+            self.library.cancel_open();
+            self.studio.select(Input::selected(paths)?, None)
         } else {
             self.preview_paths(paths)
         }
+    }
+
+    #[cfg(test)]
+    pub fn open_and_wait(&mut self, paths: &[PathBuf]) -> Result<()> {
+        self.open_paths(paths)?;
+        if self.page == Page::Convert {
+            return Ok(());
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.library.busy() {
+            if self.poll() == Update::FileOpened {
+                return Ok(());
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        anyhow::bail!("preview was not installed: {:?}", self.notice);
     }
 
     fn open(&mut self, input: Input, id: Option<&str>, at: Option<f64>) -> Result<()> {
@@ -624,7 +648,93 @@ impl Model {
         }
     }
 
-    pub fn poll(&mut self) -> bool {
+    fn poll_library(&mut self) -> Update {
+        let Some((task, result)) = self.library.poll() else {
+            return Update::Idle;
+        };
+        let result = match result {
+            Ok(LibraryEvent::Cancelled) => return Update::Changed,
+            Ok(LibraryEvent::Saved(entry)) => {
+                self.logs.record(Event::LibraryUpdated);
+                self.library.saved(*entry);
+                if self.refresh_bookmarks().is_ok() {
+                    self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
+                } else {
+                    self.logs.record(Event::StorageFailed);
+                    self.tell(self.t(
+                        "已收藏，重新打开谱面可刷新书签",
+                        "Saved. Reopen the chart to reload bookmarks.",
+                    ));
+                }
+                return Update::Changed;
+            }
+            Ok(LibraryEvent::Identified(selection)) => self
+                .library
+                .prepare(task, *selection, self.settings.music_loading.options())
+                .map(|()| Update::Changed),
+            Ok(LibraryEvent::Prepared(mut song, package, loading)) => {
+                // The settings page stays usable during preparation. Apply any change before starting the scan.
+                let current = self.settings.music_loading.options();
+                if current != loading
+                    && let Some(music) = &mut song.audio
+                {
+                    *music = Arc::new(music.with_loading(current));
+                }
+                self.install_song(*song, package, None).map(|()| {
+                    if task == LibraryTask::Files {
+                        Update::FileOpened
+                    } else {
+                        Update::Changed
+                    }
+                })
+            }
+            Err(error) => Err(error),
+        };
+        result.unwrap_or_else(|error| {
+            self.library_problem(task, &error);
+            Update::Changed
+        })
+    }
+
+    pub fn library_problem(&mut self, task: LibraryTask, error: &anyhow::Error) {
+        if task == LibraryTask::Save {
+            self.logs.record(Event::StorageFailed);
+            self.tell(self.t(
+                "未收藏，请检查存储空间、权限或原件完整性",
+                "Could not save. Check space, permissions and file integrity.",
+            ));
+            return;
+        }
+        self.logs.record(Event::LoadFailed);
+        if self.backups.task() == Some(BackupTask::Restore) {
+            self.tell(self.t("正在恢复", "Restore in progress"));
+            return;
+        }
+        if let Some(crate::song::SelectionLimit(mib)) = error.downcast_ref() {
+            self.tell(format!(
+                "{} {mib} MiB",
+                self.t("所选文件合计不能超过", "Choose files totaling at most")
+            ));
+            return;
+        }
+        if let Some(message) = self.media_problem(error) {
+            self.tell(message);
+            return;
+        }
+        self.tell(match task {
+            LibraryTask::Reselect => self.t(
+                "请选择原谱面和相同的媒体文件",
+                "Select the original chart and the same media files.",
+            ),
+            LibraryTask::Reopen => self.t(
+                "原件缺失或损坏，请重新选择原始文件",
+                "Original missing or damaged. Choose the original files again.",
+            ),
+            _ => self.t("无法打开，请选择一份谱面及其媒体", "Choose one chart and its media"),
+        });
+    }
+
+    pub fn poll(&mut self) -> Update {
         let task = self.studio.task();
         let mut changed = self.studio.poll();
         if changed {
@@ -643,47 +753,7 @@ impl Model {
         if self.calibration.active() {
             changed |= self.poll_calibration();
         }
-        let writing = self.library.writing();
-        if let Some(result) = self.library.poll() {
-            changed = true;
-            if result.is_err() {
-                self.logs.record(if writing {
-                    Event::StorageFailed
-                } else {
-                    Event::LoadFailed
-                });
-            }
-            match result {
-                Ok(LibraryEvent::Cancelled) => {}
-                Ok(LibraryEvent::Saved(entry)) => {
-                    self.logs.record(Event::LibraryUpdated);
-                    self.library.saved(*entry);
-                    if self.refresh_bookmarks().is_ok() {
-                        self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
-                    } else {
-                        self.logs.record(Event::StorageFailed);
-                        self.tell(self.t(
-                            "已收藏，重新打开谱面可刷新书签",
-                            "Saved. Reopen the chart to reload bookmarks.",
-                        ));
-                    }
-                }
-                Ok(LibraryEvent::Loaded(input, id)) => {
-                    if self.open(input, Some(&id), None).is_err() {
-                        self.logs.record(Event::LoadFailed);
-                        self.tell(self.t("无法预览，请重新选择谱面", "Preview failed. Choose the chart again."));
-                    }
-                }
-                Err(_) if writing => self.tell(self.t(
-                    "未收藏，请检查存储空间、权限或原件完整性",
-                    "Could not save. Check space, permissions and file integrity.",
-                )),
-                Err(_) => self.tell(self.t(
-                    "原件缺失或损坏，请重新选择原始文件",
-                    "Original missing or damaged. Choose the original files again.",
-                )),
-            }
-        }
+        let update = self.poll_library();
         if self.notice.as_ref().is_some_and(|(_, until)| self.clock() >= *until) {
             self.notice = None;
             changed = true;
@@ -725,7 +795,11 @@ impl Model {
                 changed = true;
             }
         }
-        changed
+        if changed && update == Update::Idle {
+            Update::Changed
+        } else {
+            update
+        }
     }
 
     fn retry_default_buffer(&mut self, audible: f64) -> Result<()> {
@@ -869,16 +943,8 @@ impl Model {
     }
 
     pub fn reselect(&mut self, card: usize, level: usize, files: &[PathBuf]) -> Result<()> {
-        let input = self.selected_input(files)?;
-        let (entry, id) = self.library.pick(card, level)?;
-        anyhow::ensure!(
-            input.package()? == entry.package,
-            self.t(
-                "请选择原谱面和相同的媒体文件",
-                "Select the original chart and the same media files."
-            )
-        );
-        self.open(input, Some(&id), None)
+        self.check_selection()?;
+        self.library.reselect(card, level, files)
     }
 
     fn browse(&mut self, command: Browse, reverse: bool) -> Result<()> {

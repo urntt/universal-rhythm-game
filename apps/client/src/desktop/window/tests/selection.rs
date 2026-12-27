@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn library() -> Result<App> {
+pub(super) fn library() -> Result<App> {
     let model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
     assert_eq!(model.page, Page::Library);
     Ok(App::new(model, [320, 280]))
@@ -49,13 +49,14 @@ fn the_first_player_tab_opens_a_preview_without_replacing_conversion_input() -> 
     }
     let failure = app.model.preview_paths(&[dir.path().join("missing.txt")]);
     app.file_result(failure);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Convert);
     assert!(app.model.notice.is_some());
     assert!(app.model.song.is_none());
     assert_eq!(app.ui.focus, Some(Action::OpenPreview));
     let preview = app.model.preview_paths(&[chart(dir.path(), "Preview")?]);
     app.file_result(preview);
-    app.changed_page(Page::Convert);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     assert_eq!(app.model.song.as_ref().context("preview")?.input.name, "Preview.txt");
     app.key(KeyCode::KeyC, false);
@@ -103,6 +104,7 @@ fn a_later_file_selection_supersedes_the_drop_even_on_the_same_page() -> Result<
     app.dropped_file(chart(dir.path(), "Dropped")?, now);
     app.selected(&[chart(dir.path(), "Chosen")?]);
     app.poll_drop(now + DROP_WINDOW);
+    drain(&mut app);
     assert_eq!(app.model.song.as_ref().context("player")?.input.name, "Chosen.txt");
     Ok(())
 }
@@ -119,6 +121,7 @@ fn a_drop_waits_for_the_last_attachment_and_only_opens_once() -> Result<()> {
     app.poll_drop(now + DROP_WINDOW);
     assert!(app.model.song.is_none());
     app.poll_drop(now + 2 * DROP_WINDOW);
+    drain(&mut app);
     let input = &app.model.song.as_ref().context("player")?.input;
     assert_eq!(input.name, "Together.txt");
     assert_eq!(input.attachments[0].0, "bg.png");

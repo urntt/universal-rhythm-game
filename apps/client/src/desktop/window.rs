@@ -24,8 +24,8 @@ use crate::convert::{Command, Preview};
 use crate::diagnostics::{Command as Log, Mode as LogMode, fault};
 use crate::gpu::Screen;
 use crate::keys;
-use crate::library::Command as Browse;
-use crate::model::{Action, Model, Page, Setting};
+use crate::library::{Command as Browse, Task as LibraryTask};
+use crate::model::{Action, Model, Page, Setting, Update};
 use crate::startup::Stage;
 use crate::ui::{Hit, Ui};
 
@@ -322,6 +322,7 @@ impl App {
         self.blur_search();
         if self.model.page == Page::Convert && self.model.studio.task().is_some() {
             // Delay reading the files until the current job releases the workspace.
+            self.model.library.cancel_open();
             self.cancel_files();
             self.model.studio.queued_input = Some(files.to_vec());
             self.ui.focus = None;
@@ -335,16 +336,8 @@ impl App {
     fn file_result(&mut self, result: Result<()>) {
         self.cancel_files();
         if let Err(error) = result {
-            self.model.logs.record(LogEvent::LoadFailed);
-            let title = self
-                .model
-                .t("无法打开，请选择一份谱面及其媒体", "Choose one chart and its media");
-            let message = self
-                .model
-                .media_problem(&error)
-                .unwrap_or_else(|| format!("{title} · {error}"));
-            self.model.tell(message);
-        } else {
+            self.model.library_problem(LibraryTask::Files, &error);
+        } else if !self.model.library.opening() {
             self.ui.focus = None;
             self.output_return = None;
         }
@@ -418,7 +411,7 @@ impl App {
                 if let Some(files) = selected_paths(picker.pick_files()) {
                     self.cancel_files();
                     if let Err(error) = self.model.reselect(card, level, &files) {
-                        self.model.tell(format!("{title} · {error}"));
+                        self.model.library_problem(LibraryTask::Reselect, &error);
                     }
                 }
             }
@@ -572,7 +565,13 @@ impl App {
         let page = self.model.page;
         let writing = self.model.studio.writing();
         let vsync = self.model.settings.vsync;
-        if self.model.poll() {
+        let update = self.model.poll();
+        if update != Update::Idle {
+            if update == Update::FileOpened {
+                self.ui.focus = None;
+                self.output_return = None;
+                self.cancel_input();
+            }
             if vsync != self.model.settings.vsync {
                 self.refresh_sync();
             }
@@ -688,6 +687,11 @@ impl App {
             KeyCode::Escape if repeat => {}
             KeyCode::Escape if self.model.calibration.active() => {
                 self.dispatch(Action::Calibrate(Calibrate::Stop), false, None);
+            }
+            KeyCode::Escape if self.model.library.opening() || self.dropped.is_some() => {
+                self.model.library.cancel_open();
+                self.cancel_files();
+                self.redraw();
             }
             KeyCode::Tab => {
                 self.ui.tab(self.modifiers.shift_key());
@@ -900,6 +904,8 @@ impl ApplicationHandler for App {
                     self.model.tell(issue.message(self.model.settings.language));
                     self.redraw();
                 } else {
+                    self.model.library.cancel_open();
+                    self.cancel_files();
                     events.exit();
                 }
             }

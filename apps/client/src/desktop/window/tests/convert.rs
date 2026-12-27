@@ -109,6 +109,7 @@ fn pointer_preview_returns_without_focus_and_opening_another_file_forgets_it() -
     let other = dir.path().join("maidata.txt");
     std::fs::write(&other, "&title=Other\n&inote_5=(120){4}1,2,E\n")?;
     app.selected(&[other]);
+    drain(&mut app);
     assert_eq!(app.model.song.as_ref().context("new chart")?.input.name, "maidata.txt");
     app.key(KeyCode::Escape, false);
     assert_eq!(app.model.page, Page::Library);

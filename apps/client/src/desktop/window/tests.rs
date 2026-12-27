@@ -1,6 +1,7 @@
 //! Exercise actual app routing without creating a window or opening an OS dialog.
 
 mod convert;
+mod opening;
 mod queued;
 mod selection;
 
@@ -430,17 +431,17 @@ fn returning_to_the_library_follows_the_keyboard_pick_across_reordering() -> Res
     Ok(())
 }
 
+fn drain(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.model.library.busy() {
+        app.poll_model();
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn a_background_keyboard_pick_returns_to_search_if_the_favorite_disappears() -> Result<()> {
-    fn drain(app: &mut App) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while app.model.library.busy() {
-            app.poll_model();
-            assert!(Instant::now() < deadline);
-            std::thread::yield_now();
-        }
-    }
-
     let root = tempfile::tempdir()?;
     let chart = root.path().join("maidata.txt");
     std::fs::write(&chart, b"&title=Orbit\n&artist=Local\n&inote_5=(120){4}1,2,E\n")?;
@@ -449,6 +450,7 @@ fn a_background_keyboard_pick_returns_to_search_if_the_favorite_disappears() -> 
     {
         let mut source = App::new(Model::load(&options)?, [320, 280]);
         source.selected(&[chart]);
+        drain(&mut source);
         source.dispatch(Action::Favorite, false, None);
         drain(&mut source);
         assert!(source.model.library.favorite());

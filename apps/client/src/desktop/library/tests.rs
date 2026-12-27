@@ -269,7 +269,7 @@ mod integration {
         let root = temp.path().join("library");
         let path = source(temp.path())?;
         let mut first = load(&root)?;
-        first.open_paths(std::slice::from_ref(&path))?;
+        first.open_and_wait(std::slice::from_ref(&path))?;
         assert_eq!(selected(&first)?.card.title, "Orbit");
         assert!(!root.join("originals").exists());
         first.apply(Action::Mark, false, None)?;
@@ -309,15 +309,18 @@ mod integration {
         let root = tempdir()?;
         let path = source(root.path())?;
         let mut first = load(root.path())?;
-        first.open_paths(std::slice::from_ref(&path))?;
+        first.open_and_wait(std::slice::from_ref(&path))?;
         let mut next = load(root.path())?;
         let card = index(&next, "simai")?;
         assert!(next.library.needs_files(card));
         let other = root.path().join("other.txt");
         std::fs::copy(&path, &other)?;
-        assert!(next.reselect(card, 0, &[other]).is_err());
+        next.reselect(card, 0, &[other])?;
+        drain(&mut next);
+        assert!(next.notice.is_some());
         assert_eq!(next.page, Page::Library);
         next.reselect(card, 0, &[path])?;
+        drain(&mut next);
         assert_eq!(next.page, Page::Player);
         next.library.clear_recent()?;
         assert_eq!(load(root.path())?.library.entries.len(), 2);
@@ -414,7 +417,7 @@ mod integration {
                     let card = index(&model, "adx")?;
                     browse(&mut model, Command::Pick(card, 0))?;
                 } else {
-                    model.open_paths(std::slice::from_ref(&input))?;
+                    model.open_and_wait(std::slice::from_ref(&input))?;
                 }
                 Ok(model)
             };
@@ -429,7 +432,7 @@ mod integration {
             assert!(Store::new(root.path()).load()?.is_empty());
 
             let Some(action) = action else {
-                first.open_paths(std::slice::from_ref(&input))?;
+                first.open_and_wait(std::slice::from_ref(&input))?;
                 let entry = selected(&first)?;
                 assert!(entry.last_opened.is_some());
                 assert!(entry.marks.is_empty() && entry.visual_offsets_ms.is_empty());
@@ -466,7 +469,7 @@ mod integration {
         std::fs::write(&db, b"unrelated file")?;
         let mut model = load(root.path())?;
         assert!(model.library.issue);
-        model.open_paths(&[source(root.path())?])?;
+        model.open_and_wait(&[source(root.path())?])?;
         model.apply(Action::Mark, false, None)?;
         model.apply(Action::Favorite, false, None)?;
         assert!(!model.library.favorite());
@@ -480,7 +483,7 @@ mod integration {
         for title in ["First", "Second"] {
             let path = root.join(format!("{title}.txt"));
             std::fs::write(&path, format!("&title={title}\n&inote_5=(120){{4}}1,2,E\n"))?;
-            first.open_paths(&[path])?;
+            first.open_and_wait(&[path])?;
             first.apply(Action::Favorite, false, None)?;
             drain(&mut first);
             assert!(first.library.favorite());
@@ -516,7 +519,7 @@ mod integration {
     fn a_queued_pick_preserves_an_in_progress_save_and_opens_the_requested_card() -> Result<()> {
         let root = tempdir()?;
         let (mut model, _, _) = saved_pair(root.path())?;
-        model.open_paths(&[source(root.path())?])?;
+        model.open_and_wait(&[source(root.path())?])?;
         model.apply(Action::Favorite, false, None)?;
         assert!(model.library.writing());
         model.apply(Action::Page(Page::Library), false, None)?;
@@ -560,7 +563,7 @@ mod integration {
         let root = tempdir()?;
         let (mut model, first, _) = saved_pair(root.path())?;
         browse(&mut model, Command::Pick(first, 0))?;
-        assert!(model.open_paths(&[root.path().join("missing.txt")]).is_err());
+        assert!(model.open_and_wait(&[root.path().join("missing.txt")]).is_err());
         drain(&mut model);
         assert_eq!(model.page, Page::Library);
         assert!(model.song.is_none());
@@ -574,7 +577,7 @@ mod integration {
     fn another_page_cancels_late_reopen_without_losing_the_saved_card() -> Result<()> {
         let root = tempdir()?;
         let mut first = load(root.path())?;
-        first.open_paths(&[source(root.path())?])?;
+        first.open_and_wait(&[source(root.path())?])?;
         first.apply(Action::Favorite, false, None)?;
         drain(&mut first);
         let mut model = load(root.path())?;

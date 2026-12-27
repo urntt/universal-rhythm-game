@@ -362,12 +362,19 @@ impl Ui {
             self.symbol(favorite, Icon::Heart, color, Action::Favorite);
         }
         self.symbol(preferences, Icon::Settings, c.text, Action::Page(Page::Settings));
-        self.scene.panel(open, 10.0, Paint::hex(PINK));
-        self.scene.icon(Icon::Folder, open.x + 22.0, cy, 19.0, INK);
+        let opening = model.library.opening();
+        self.scene
+            .panel(open, 10.0, Paint::hex(if opening { MINT } else { PINK }));
+        let icon = if opening { Icon::Loop } else { Icon::Folder };
+        self.scene.icon(icon, open.x + 22.0, cy, 19.0, INK);
         if !tiny {
             self.scene.label(
                 Rect::new(open.x + 38.0, open.y, 84.0, open.h),
-                model.t("打开文件", "Open file"),
+                if opening {
+                    model.t("正在打开…", "Opening…")
+                } else {
+                    model.t("打开文件", "Open file")
+                },
                 14.0,
                 INK,
                 700,

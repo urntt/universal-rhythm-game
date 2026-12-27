@@ -621,12 +621,12 @@ fn bad_cli_arguments_and_mixed_selections_do_not_replace_a_valid_preview() -> Re
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary");
     assert!(
         model
-            .open_paths(&[assets.join("Unary.adx"), assets.join("Unary.pez")])
+            .open_and_wait(&[assets.join("Unary.adx"), assets.join("Unary.pez")])
             .is_err()
     );
-    assert!(model.open_paths(&[assets.join("cover.png")]).is_err());
+    assert!(model.open_and_wait(&[assets.join("cover.png")]).is_err());
     assert_eq!(model.song.as_ref().context("song")?.player.id(), "remaster");
-    model.open_paths(&[assets.join("Unary.pez")])?;
+    model.open_and_wait(&[assets.join("Unary.pez")])?;
     let song = model.song.as_ref().context("song")?;
     assert_eq!(song.player.view().field(), PlayfieldKind::Lines);
     assert_eq!(song.title(), "Unary");

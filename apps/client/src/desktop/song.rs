@@ -29,6 +29,10 @@ const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
 const PEZ: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.pez");
 const COVER: &[u8] = include_bytes!("../../../../assets/songs/unary/cover.png");
 
+#[derive(Debug, thiserror::Error)]
+#[error("selection exceeds {0} MiB")]
+pub struct SelectionLimit(pub u64);
+
 #[derive(Clone)]
 pub struct Input {
     pub name: String,
@@ -57,7 +61,7 @@ impl Input {
 
     pub fn selected(paths: &[PathBuf]) -> Result<Self> {
         let mut remaining = CHOICES.max_open_bytes();
-        let limit_message = || format!("selection exceeds {} MiB", CHOICES.max_open_mib);
+        let limit_message = || SelectionLimit(CHOICES.max_open_mib);
         let mut source = None;
         let mut attachments = Vec::new();
         for path in paths {

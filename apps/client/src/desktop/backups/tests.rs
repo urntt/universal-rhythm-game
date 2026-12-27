@@ -56,7 +56,7 @@ fn full(root: &Path) -> Result<(Model, PathBuf)> {
     let path = root.join("maidata.txt");
     std::fs::write(&path, b"&title=Orbit\n&artist=Local\n&inote_5=(120){4}1,2,E\n")?;
     let mut model = load(&root.join("from"))?;
-    model.open_paths(&[path])?;
+    model.open_and_wait(&[path])?;
     model.apply(Action::Mark, false, None)?;
     model.apply(Action::Favorite, false, None)?;
     drain(&mut model);
@@ -413,7 +413,7 @@ fn tampered_archive_or_concurrent_catalog_write_does_not_publish_staged_content(
             bytes[pos] = b'x';
             std::fs::write(&zip, bytes)?;
         } else {
-            load(&path)?.open_paths(&[root.path().join("maidata.txt")])?;
+            load(&path)?.open_and_wait(&[root.path().join("maidata.txt")])?;
         }
         let before = store.load()?;
         command(&mut model, Command::Arm)?;

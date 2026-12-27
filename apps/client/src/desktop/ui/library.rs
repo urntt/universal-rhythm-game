@@ -85,8 +85,13 @@ impl Ui {
             self.scene.label(heading, count, 15.0, c.muted, 650, Align::Right);
             y += 42.0;
             if wide || area.h > 500.0 {
-                let prompt = if model.library.busy() {
-                    model.t("正在核对原始文件…", "Checking original files…")
+                let prompt = if model.library.opening() {
+                    model.t(
+                        "正在打开谱面，可改选或按 Esc 取消",
+                        "Opening chart. Choose another or press Esc to cancel.",
+                    )
+                } else if model.library.writing() {
+                    model.t("正在保存原始文件…", "Saving original files…")
                 } else {
                     model.t(
                         "拖入谱包，或选择难度开始预览",

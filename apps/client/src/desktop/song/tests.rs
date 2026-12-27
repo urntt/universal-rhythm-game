@@ -85,7 +85,7 @@ fn local_library_selection_reuses_only_the_active_package() -> Result<()> {
     let path = sample.media_paths(Some("remaster"))?.music.context("track")?;
     std::fs::write(&track, sample.file_bytes(path).context("song file")?)?;
     let mut model = Model::new(&Options::try_parse_from(["urg-player"])?)?;
-    model.open_paths(&[chart, track])?;
+    model.open_and_wait(&[chart, track])?;
     let local = model.library.active().context("local card")?.card.id.clone();
     let card = model
         .library

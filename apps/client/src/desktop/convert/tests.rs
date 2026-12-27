@@ -170,7 +170,7 @@ fn a_damaged_original_is_distinct_from_an_absent_one_in_both_languages() -> Resu
     bytes[at] ^= 1;
     fs::write(&package, bytes)?;
     let mut model = app("pez")?;
-    model.open_paths(&[package])?;
+    model.open_and_wait(&[package])?;
     wait(&mut model.studio)?;
     model.studio.change(Choice::Restore, false)?;
     wait(&mut model.studio)?;
@@ -291,7 +291,7 @@ fn loose_charts_convert_unpack_and_reopen_without_inheriting_the_previous_previe
         ("pec/features/chart.pec", Format::Adx, 5, 0),
         ("pbc/features/chart.pbc", Format::Adx, 1, 0),
     ] {
-        model.open_paths(&[root.join(file)])?;
+        model.open_and_wait(&[root.join(file)])?;
         assert!(model.studio.product.is_none());
         let studio = &mut model.studio;
         wait(studio)?;
@@ -463,14 +463,14 @@ fn named_pez_without_info_opens_in_the_player_and_converter() -> Result<()> {
 
     let paths = &[package];
     let mut player = Model::new(&Options::try_parse_from(["urg-player", "--temporary"])?)?;
-    player.open_paths(paths)?;
+    player.open_and_wait(paths)?;
     assert_eq!(
         player.song.as_ref().context("song")?.player.source().format(),
         Format::Pez
     );
 
     let mut model = app("adx")?;
-    model.open_paths(paths)?;
+    model.open_and_wait(paths)?;
     wait(&mut model.studio)?;
     let loaded = model.studio.loaded.as_ref().context("loaded")?;
     assert_eq!(loaded.source.chart.format(), Format::Pez);
@@ -500,7 +500,7 @@ fn a_missing_pez_resource_cannot_replace_another_file_with_the_same_name() -> Re
     fs::write(&package, zip.finish()?.into_inner())?;
     fs::write(&music, b"new music")?;
     let mut model = app("pez")?;
-    model.open_paths(&[music, package.clone()])?;
+    model.open_and_wait(&[music, package.clone()])?;
     assert!(wait(&mut model.studio).is_err());
     let mut ui = Ui::default();
     for (language, hint) in [
@@ -511,7 +511,7 @@ fn a_missing_pez_resource_cannot_replace_another_file_with_the_same_name() -> Re
         ui.render(&mut model, [1440.0, 900.0])?;
         assert!(ui.scene.words.iter().any(|word| word.value.contains(hint)));
     }
-    model.open_paths(&[package])?;
+    model.open_and_wait(&[package])?;
     wait(&mut model.studio)?;
     let source = &model.studio.loaded.as_ref().context("reopened")?.source;
     assert_eq!(source.inspection.missing[0].path, "a/mix.ogg");
