@@ -219,6 +219,45 @@ test("pausing while waiting for B silences audio immediately and keeps the loop"
     assert.deepEqual(player.state.loop, state.loop);
 });
 
+test("changing views preserves the chart session but selecting or reopening starts a new one", async (test) => {
+    const { player, calls } = pendingPlayer(test);
+    elements.loading = {};
+    elements.chart = {};
+    test.after(() => { delete elements.loading; delete elements.chart; });
+    for (const method of ["details", "control"]) test.mock.method(player, method, () => {});
+    test.mock.method(player.mixer, "load", () => {});
+    test.mock.method(player.timeline, "set", () => {});
+    const source = { files: [] };
+    const changes = [];
+    player.onchartchange = () => changes.push([player.openingChart, player.info?.id]);
+    const open = async (request, id) => {
+        await new Promise(setImmediate);
+        calls.shift().resolve({ info: { id }, media: {} });
+        await request;
+        assert.equal(player.info.id, id);
+        return player.chartSession;
+    };
+    const first = await open(player.open(source), "easy");
+    assert.ok(first);
+    const info = player.info;
+    assert.equal(await open(player.layout("lines"), "easy"), first);
+    assert.notEqual(player.info, info);
+    const next = await open(player.select("hard"), "hard");
+    assert.notEqual(next, first);
+    const retry = player.select("easy");
+    await new Promise(setImmediate);
+    calls.shift().reject(Error("missing chart"));
+    await assert.rejects(retry);
+    assert.equal(player.chartSession, next);
+    assert.notEqual(await open(player.open(source), "hard"), next);
+    assert.deepEqual(changes, [
+        [true, undefined], [false, "easy"],
+        [true, "easy"], [false, "hard"],
+        [true, "hard"], [false, "hard"],
+        [true, "hard"], [false, "hard"],
+    ]);
+});
+
 test("a chart switch discards pending marks and controls for the old chart", async (test) => {
     const { player, calls } = timedPlayer(test);
     elements.loading = {};

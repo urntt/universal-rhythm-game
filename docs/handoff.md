@@ -105,6 +105,7 @@
 - [桌面键盘恢复](development/m3-review.md#桌面键盘恢复)按 [D517](decisions/501-600.md#d517) 在确认时聚焦取消。320 × 280 的中英文窗口已用键盘选包、预览、取消、确认并核对修复前后的文件。
 - [网页键盘恢复](development/m3-review.md#网页键盘恢复)按 [D517](decisions/501-600.md#d517) 聚焦预览摘要，重算后保留类别焦点，取消后回到恢复按钮。已在三种浏览器的 320 × 280 视口验证按键、按钮边界和离线恢复。
 - [网页备份的打开和重试](development/m3-review.md#网页备份的打开和重试)按 [D605](decisions/601-700.md#d605) 处理暂停未完成时关闭弹窗、存储恢复后重试和多个标签页的独立设置。
+- [换视图和换谱时的曲库操作](development/m3-review.md#换视图和换谱时的曲库操作)按 [D606](decisions/601-700.md#d606) 保留同一难度正在保存的书签和校正，隔离先前难度的操作。
 - [网页曲库键盘返回](development/m3-review.md#网页曲库键盘返回)按 [D518](decisions/501-600.md#d518) 修复地址变化导致的焦点丢失。三种引擎已核对原难度、谱包卡片、排序变化、空筛选和触摸返回。
 - [桌面曲库键盘返回](development/m3-review.md#桌面曲库键盘返回)按 [D518](decisions/501-600.md#d518) 区分打开时的难度与之后切换到的难度。已核对内置 ADX、后台读取 Simai、收藏筛选与触摸重开。
 - [桌面连续选谱](development/m3-review.md#桌面连续选谱)按 [D564](decisions/501-600.md#d564) 让换页和改选取消未收齐的拖放。曲库后台读取时只保留最新的待选曲目，正在写入的收藏仍可完成。 按 [D565](decisions/501-600.md#d565)，首次点击播放器标签可直接选谱预览，返回后保留转换页输入。
@@ -264,11 +265,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 修复跨视图的网页曲库编辑。** 在 Chromium、Firefox、WebKit 中用另一笔 IndexedDB 事务暂时占用曲库。提交 32 毫秒本谱校正后从圆环切到下落式，再打开混音，实际保存 32，面板仍显示 0。标记后切回圆环并打开书签列表，原先为空，重开才显示一条。切换视图会替换绘制信息，同一难度的编辑应随当前预览继续。换难度或重新打开另一首歌仍需隔离过期操作。
+**继续在 `feat/player` 修复网页快速换难度。** Chromium、Firefox 和 WebKit 中，打开《Unary》ADX，从 Basic 连续选择 Advanced、Expert 和 Master，界面与曲库最后都停在 Advanced。选 Master 后立即改回 Basic，仍停在 Master。另在选择请求发往播放线程后立即按播放，三个引擎都会从新谱开始播放。先核对最后一次选择、暂停起点、共享媒体、弹窗和曲库记录，再验收载入失败与切换视图重叠时的表现。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `29e0243` 的[网页本谱校正与弹窗提示](https://github.com/urntt/universal-rhythm-game/actions/runs/52083044383)六项均通过，包含 macOS Arm64。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `81c3711` 的[挂起时回收保调线程与书签面板](https://github.com/urntt/universal-rhythm-game/actions/runs/52084280433)五项通过，macOS Arm64 因托管运行器容量不足未启动。
 
 ### 其他跟进事项
 

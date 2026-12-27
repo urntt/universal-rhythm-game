@@ -235,9 +235,10 @@ export class Library {
         return !this.#available;
     }
 
-    async setChartOffset(player, value, info = player.info) {
+    async setChartOffset(player, value, session = player.chartSession) {
         const entry = this.#active;
-        if (!entry || info !== player.info || entry.card.id !== player.source?.key) {
+        const { info } = player;
+        if (!entry || session !== player.chartSession || entry.card.id !== player.source?.key) {
             throw Error(t("请重新打开谱面", "Please reopen the chart."));
         }
         await this.#queue(async () => {

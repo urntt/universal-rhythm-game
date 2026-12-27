@@ -138,14 +138,14 @@ function chartOffsets(player, library) {
     const pending = new WeakMap();
     const warnings = new WeakMap();
     return {
-        current(info) {
-            return pending.get(info)?.value ?? player.chartOffsetMs;
+        current(session) {
+            return pending.get(session)?.value ?? player.chartOffsetMs;
         },
-        controls(info, initial, preview) {
+        controls(session, initial, preview) {
             const limit = options.offsetLimitMs;
             const chart = slider(t("本谱画面", "This chart"), initial, (n) => {
                 // A pending write must never move the thumb underneath a new drag.
-                const previous = pending.get(info);
+                const previous = pending.get(session);
                 if (previous) previous.restore = undefined;
                 preview(n);
             }, -limit, limit, " ms");
@@ -155,27 +155,27 @@ function chartOffsets(player, library) {
                 input.value = n;
                 input.oninput();
             };
-            const previous = pending.get(info);
+            const previous = pending.get(session);
             if (previous) previous.restore = show;
 
             const submit = async (value) => {
                 const request = { value, restore: show };
-                pending.set(info, request);
+                pending.set(session, request);
                 try {
-                    await library.setChartOffset(player, value, info);
-                    warnings.get(info)?.();
-                    warnings.delete(info);
+                    await library.setChartOffset(player, value, session);
+                    warnings.get(session)?.();
+                    warnings.delete(session);
                 } catch (cause) {
                     // The library logs failed transactions. A newer edit already supersedes this one.
-                    if (pending.get(info) !== request) return;
-                    if (info === player.info) request.restore?.(player.chartOffsetMs);
+                    if (pending.get(session) !== request) return;
+                    if (session === player.chartSession) request.restore?.(player.chartOffsetMs);
                     const error = Error(t(
                         "本谱画面校正未保存，请检查浏览器存储空间和权限后重试。",
                         "Chart offset not saved. Check site storage and permissions, then try again.",
                     ), { cause });
-                    warnings.set(info, report(error));
+                    warnings.set(session, report(error));
                 } finally {
-                    if (pending.get(info) === request) pending.delete(info);
+                    if (pending.get(session) === request) pending.delete(session);
                 }
             };
             input.onchange = act(() => submit(input.valueAsNumber));
@@ -186,6 +186,34 @@ function chartOffsets(player, library) {
             return { chart, reset };
         },
     };
+}
+
+// A file picker may finish after the dialog opens. Cover both that case and
+// opening the dialog while a selection is still reading its library record.
+function chartPanel(player, title, show) {
+    let first;
+    const render = () => {
+        let focus;
+        if (player.openingChart) {
+            const status = el("p", $("loading").textContent, "hint");
+            status.setAttribute("role", "status");
+            panel(title, [status]);
+            focus = $("close");
+        } else {
+            focus = show(title);
+        }
+        first = $("panelContent").firstElementChild;
+        return focus;
+    };
+    const focus = render();
+    const refresh = act(() => {
+        if ($("panel").open && first.isConnected) render();
+    });
+    player.onchartchange = refresh;
+    onPanelClose(() => {
+        if (player.onchartchange === refresh) player.onchartchange = undefined;
+    });
+    return focus;
 }
 
 export function panels(player, library, refresh, offline, backups) {
@@ -201,11 +229,12 @@ export function panels(player, library, refresh, offline, backups) {
         set(key, yes);
     });
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
-    const audio = () => {
-        const { info } = player;
+    const audio = () => chartPanel(player, t("音量和同步", "Mixer & sync"), showAudio);
+    const showAudio = (title) => {
+        const { info, chartSession } = player;
         const limit = options.offsetLimitMs;
         const total = el("p", undefined, "hint");
-        let adjustment = offsets.current(info);
+        let adjustment = offsets.current(chartSession);
         const sum = () => {
             const ms = outputOffset(prefs) + adjustment;
             const level = $("chart").selectedOptions[0]?.textContent ?? info.id;
@@ -242,7 +271,7 @@ export function panels(player, library, refresh, offline, backups) {
             output,
         ];
         if (Number.isInteger(adjustment)) {
-            const { chart, reset } = offsets.controls(info, adjustment, (n) => {
+            const { chart, reset } = offsets.controls(chartSession, adjustment, (n) => {
                 adjustment = n;
                 sum();
             });
@@ -260,7 +289,7 @@ export function panels(player, library, refresh, offline, backups) {
                 "Increase the offset if notes appear late. Profiles leave audio routing unchanged."), "hint"),
             launch,
         );
-        panel(t("音量和同步", "Mixer & sync"), controls);
+        panel(title, controls);
         return launch;
     };
     const zoom = () => choice(t("缩放时间轴", "Zoom timeline"),
@@ -366,13 +395,13 @@ export function panels(player, library, refresh, offline, backups) {
 function bookmarkControls(player, library) {
     const dialog = $("panel");
     let refresh;
-    const change = async (at) => {
-        const info = player.info;
+    const change = async (session, at) => {
+        if (session !== player.chartSession || player.openingChart) return;
         const remove = at != null;
         at ??= await player.bookmarkPosition();
-        if (at == null || info !== player.info) return;
+        if (at == null || session !== player.chartSession) return;
         const added = await library.mark(player, at, { remove });
-        if (info !== player.info) return;
+        if (session !== player.chartSession) return;
         player.invalidate();
         // A save belongs to the chart. Only refresh the list visible when it finishes.
         if (dialog.open && !refresh?.()) return;
@@ -380,18 +409,21 @@ function bookmarkControls(player, library) {
         notice(label + format(at, true));
     };
 
-    $("marks").onclick = () => {
-        const add = button(t("标记当前位置", "Bookmark this position"), () => change(), "plus", "primary");
-        panel(t("书签", "Bookmarks"), [add]);
+    $("marks").onclick = () => chartPanel(player, t("书签", "Bookmarks"), showMarks);
+    const showMarks = (title) => {
+        const session = player.chartSession;
+        const add = button(t("标记当前位置", "Bookmark this position"), () => change(session), "plus", "primary");
+        panel(title, [add]);
         const entries = new Map();
         const create = (at) => {
             const item = el("div", undefined, "row bookmark");
             const go = button("", async () => {
+                if (session !== player.chartSession || player.openingChart) return;
                 await player.control("seek", at);
                 // A different panel, even another opening of Bookmarks, owns its own close action.
                 if (dialog.open && add.isConnected) dialog.close();
             });
-            const remove = button("", () => change(at), "trash", "square");
+            const remove = button("", () => change(session, at), "trash", "square");
             remove.setAttribute("aria-label", t("移除书签 ", "Remove bookmark ") + format(at, true));
             item.append(go, remove);
             entries.set(at, item);
@@ -426,7 +458,7 @@ function bookmarkControls(player, library) {
         onPanelClose(() => { refresh = undefined; });
         refresh();
     };
-    return () => change();
+    return () => change(player.chartSession);
 }
 
 export function playbackControls(player, library) {

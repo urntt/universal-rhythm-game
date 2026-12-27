@@ -18,7 +18,7 @@ export class Player {
     #confirmed = 0;
     #motion;
     #intent;
-    #busy = false;
+    #switchingViews = false;
     #dirty = false;
     #tick = 0;
     #lastTick;
@@ -32,7 +32,8 @@ export class Player {
     #loopNotice;
     #hasTruncated = false;
     #lastDraw;
-    #song = 0;
+    #song = {};
+    openingChart = false;
     info;
     source;
     chartOffsetMs;
@@ -96,6 +97,16 @@ export class Player {
         this.invalidate();
     }
 
+    get #busy() {
+        return this.openingChart || this.#switchingViews;
+    }
+
+    // Layout changes replace info, but pending library edits still belong to the same chart.
+    // A successful open or difficulty change starts a fresh session, even for the same file.
+    get chartSession() {
+        return this.#song;
+    }
+
     async open(source, id, at, field, signal) {
         const { files, format, level } = source;
         await this.#replace("open", { files, format, level, id, field }, source, at, signal);
@@ -107,13 +118,14 @@ export class Player {
 
     async #replace(operation, data, source, at, signal) {
         if (this.#busy) throw Error(t("请等待当前谱面载入", "Please wait for the current chart to finish loading."));
-        this.#busy = true;
+        this.openingChart = true;
         $("loading").hidden = false;
         try {
+            this.onchartchange?.();
             await this.suspend();
             ++this.#revision;
             const { info, media, retained } = await this.#read(operation, data, source, signal);
-            this.#song++;
+            this.#song = {};
             const generation = this.#song;
             this.info = info;
             this.source = source;
@@ -147,7 +159,8 @@ export class Player {
             throw error;
         } finally {
             $("loading").hidden = true;
-            this.#busy = false;
+            this.openingChart = false;
+            this.onchartchange?.();
             this.invalidate();
         }
     }
@@ -189,7 +202,7 @@ export class Player {
 
     async layout(field, strategy = this.prefs.strategy) {
         if (!this.info || this.#busy) return;
-        this.#busy = true;
+        this.#switchingViews = true;
         ++this.#revision;
         try {
             const { info } = await this.#client.call("layout", { field, settings: { strategy } });
@@ -201,7 +214,7 @@ export class Player {
             if (this.#playing && !this.mixer.starting) this.#readHead();
             this.details();
         } finally {
-            this.#busy = false;
+            this.#switchingViews = false;
             this.invalidate();
         }
     }

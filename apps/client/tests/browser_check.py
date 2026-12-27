@@ -469,6 +469,65 @@ def difficulties(page: Page):
     print("Verified independent paused selections with shared music and artwork across all five difficulties.")
 
 
+def chart_panels(page: Page):
+    # Same time, different labels. A button rendered from one difficulty must never edit the other.
+    result = page.evaluate("""async () => {
+        const $ = id => document.getElementById(id);
+        const db = await import("./database.mjs");
+        const chart = $("chart");
+        const start = chart.value;
+        const other = start === "basic" ? "advanced" : "basic";
+        const select = id => {
+            chart.value = id;
+            return chart.onchange();
+        };
+        const entry = (await db.snapshot()).entries.find(e => e.card.format === "adx");
+        await db.update(entry, row => {
+            row.marks = {
+                [other]: [{ position: 25, label: "Original level" }],
+                [start]: [{ position: 25, label: "Target level" }],
+            };
+            row.visual_offsets_ms = { [other]: 32, [start]: -45 };
+            return row;
+        });
+        await select(other);
+        const content = $("panelContent");
+        $("marks").click();
+        const oldRemove = content.querySelector("button.square");
+        $("close").click();
+        const changing = select(start);
+        $("marks").click();
+        const results = { waiting: content.textContent, active: Boolean(content.querySelector("button")) };
+        await changing;
+        results.target = content.textContent;
+        results.focus = document.activeElement === $("close");
+        await oldRemove.onclick();
+        const current = (await db.snapshot()).entries.find(e => e.card.id === entry.card.id);
+        results.saved = current.marks[start]?.[0]?.label;
+        $("close").click();
+        const back = select(other);
+        $("audio").click();
+        results.mixer = content.textContent;
+        await back;
+        results.offset = [...content.querySelectorAll("input[type=range]")].at(-1)?.value;
+        $("close").click();
+        await db.update(entry, row => ({ ...row, marks: entry.marks, visual_offsets_ms: entry.visual_offsets_ms }));
+        const final = select(start);
+        $("marks").click();
+        $("close").click();
+        $("settings").click();
+        await final;
+        results.title = $("panelTitle").textContent;
+        $("close").click();
+        return results;
+    }""")
+    assert result["waiting"] == result["mixer"] == "Opening chart…" and not result["active"], result
+    assert "Target level" in result["target"] and "Original level" not in result["target"], result
+    assert result.get("saved") == "Target level" and result["focus"], result
+    assert result.get("offset") == "32" and result["title"] == "Settings", result
+    print("Verified chart-specific bookmarks and offsets in dialogs opened during a difficulty change.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#settings").tap()
@@ -2456,6 +2515,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
             difficulties(page)
+            chart_panels(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

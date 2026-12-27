@@ -169,7 +169,7 @@ async function backupChecks(library, saved, id) {
 
 async function offsetChecks(record, bookmarkTolerance) {
     const make = (id) => ({
-        source: {}, info: { record, id, bookmarkTolerance }, timeline: {}, invalidate() {},
+        source: {}, info: { record, id, bookmarkTolerance }, chartSession: {}, timeline: {}, invalidate() {},
     });
     const view = new Library();
     const other = new Library();
@@ -197,7 +197,12 @@ async function offsetChecks(record, bookmarkTolerance) {
     await view.mark(a, 8);
     a.info = original;
     await view.mark(a, 8);
-    await rejects(() => view.setChartOffset(a, 0, b.info), "An obsolete settings panel cannot edit a new chart");
+    const session = a.chartSession;
+    a.info = { ...a.info, field: "lines" };
+    await view.setChartOffset(a, 23, session);
+    check(a.chartOffsetMs === 23, "The same difficulty accepts a chart offset after switching views");
+    a.chartSession = {};
+    await rejects(() => view.setChartOffset(a, 0, session), "An obsolete panel cannot edit a reopened chart");
     const before = await db.snapshot();
     await rejects(() => view.setChartOffset(a, 1.2), "Invalid offset rejected inside transaction");
     check((await db.snapshot()).revision === before.revision, "A rejected offset does not change the library");
