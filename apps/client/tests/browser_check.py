@@ -17,6 +17,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import Page, expect, sync_playwright
 
+from playback_output import Output, PRIVATE_SINK
 from storage_server import Handler, loopback, storage_case, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
@@ -2784,11 +2785,14 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
 
 
 @contextmanager
-def virtual_output(root: Path, engine: str):
+def virtual_output(root: Path, engine: str, *, required=False):
     # Linux Firefox may keep Web Audio suspended forever without an output.
     # Restrict the private server and its null sink to the current test profile.
-    server = shutil.which("pulseaudio") if sys.platform == "linux" and engine != "chromium" else None
+    use_server = sys.platform == "linux" and (engine != "chromium" or required)
+    server = shutil.which("pulseaudio") if use_server else None
     if not server:
+        if required:
+            raise RuntimeError("Checking digital output requires Linux and pulseaudio")
         yield None
         return
     runtime = root / "audio"
@@ -2799,7 +2803,7 @@ def virtual_output(root: Path, engine: str):
     )
     with subprocess.Popen([
         server, "-n", "--daemonize=no", "--use-pid-file=no", "--exit-idle-time=-1",
-        "--load=module-null-sink sink_name=urg rate=48000 channels=2 norewinds=true",
+        PRIVATE_SINK,
         "--load=module-native-protocol-unix",
     ], env=dict(env, HOME=str(runtime), XDG_CONFIG_HOME=str(runtime))) as child:
         try:
@@ -2818,7 +2822,8 @@ def virtual_output(root: Path, engine: str):
 
 
 def check(site: Path, engine: str, executable: str | None, video_only: bool = False,
-          backup_only: Path | None = None, playback_seconds: int | None = None, library_only: bool = False):
+          backup_only: Path | None = None, playback_seconds: int | None = None, library_only: bool = False,
+          check_output: bool = False):
     chromium = engine == "chromium"
     errors = []
     expect.set_options(timeout=30000)
@@ -2827,13 +2832,14 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         www = root / "www"
         shutil.copytree(site, www / "player")
 
-        def launch(profile="profile", env=None):
+        def launch(profile="profile", env=None, output=None):
             # Use only this test's throwaway profile. No browser, site or account setup is shared.
             flags = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
             context = getattr(driver, engine).launch_persistent_context(
                 root / profile, executable_path=executable, headless=True, locale="en-US", has_touch=True,
                 is_mobile=engine != "firefox", viewport={"width": 390, "height": 844}, device_scale_factor=2,
                 args=flags if chromium else [], env=env,
+                ignore_default_args=["--mute-audio"] if chromium and output else None,
             )
             context.set_default_timeout(45000)
             context.on("weberror", lambda event: errors.append(str(event.error)))
@@ -2843,15 +2849,16 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             import playback_case
 
             webkit = engine == "webkit"
-            with virtual_output(root, engine) as env:
+            with virtual_output(root, engine, required=check_output) as env:
+                output = Output(root, env) if check_output else None
                 with loopback(www, NoStore) as origin, launch(env=env) as context:
                     url = origin + "/player/"
                     playback_case.prepare(context.pages[0], url)
-                with launch(env=env) as context:
+                with launch(env=env, output=output) as context:
                     page = offline_page(context, url + "#unary-adx", webkit)
                     preview(page, "ring")
                     seek_tail(page)
-                    playback_case.run(page, playback_seconds, webkit)
+                    playback_case.run(page, playback_seconds, webkit, output)
             assert not errors, errors
             return
         if backup_only:
@@ -2939,7 +2946,10 @@ if __name__ == "__main__":
     case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
     case.add_argument("--playback-seconds", type=int, help="Compare live and direct offline draws for at least 15s")
     case.add_argument("--library-only", action="store_true", help="Profile a private library of 10,000 local entries")
+    parser.add_argument("--check-output", action="store_true", help="Match loop music on a private Linux null sink")
     args = parser.parse_args()
+    if args.check_output and args.playback_seconds is None:
+        parser.error("--check-output requires --playback-seconds")
     if args.playback_seconds is not None and args.playback_seconds < 15:
         parser.error("Allow at least 15 seconds for looping and switching.")
     browser = args.browser
@@ -2948,4 +2958,4 @@ if __name__ == "__main__":
         if not browser:
             parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
     check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only, args.playback_seconds,
-          args.library_only)
+          args.library_only, args.check_output)

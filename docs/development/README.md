@@ -255,6 +255,14 @@ URG_PLAYBACK_SECONDS=15 xvfb-run -a cargo test --release --locked -p urg-client 
 
 网页输出的 `wall` 从首次收到三帧后开始计时，包含后续切换、定位与暂停操作。`activeSeconds` 累计循环音源从启动到停止的实际时长，`audioSeconds` 累计相同区间内音频上下文前进的时间，`clock` 则计到每段最后一个完成绘制的请求。三者单位均为秒，不乘播放倍率。音源会在开始等待第三帧前启动，`activeSeconds` 可以大于 `wall`。先对比相同区间的 `activeSeconds` 与 `audioSeconds`，再查画面还有多久未更新。
 
+在 Linux 单独检查实际交给虚拟输出的音乐。需要 PulseAudio、`pulseaudio-utils` 中的 `pactl` 与 `parec`、ALSA 的 PulseAudio 插件和 NumPy。用 Debian 13 x86_64、PulseAudio 17、NumPy 2.3.5 和 Chromium 156 在干净副本验证了以下命令。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player --playback-seconds 15 --check-output
+```
+
+此选项只监听脚本自己启动的空输出 `urg.monitor`。起播和中途定位后各读取 1.28 秒，在内存中按 128 毫秒分段，与准备好的循环音乐比对。两行结果中，`matches` 是匹配段数，`best` 是最高相关系数。两声道在首末有效信号之间同时连续至少 5 毫秒低于或等于满幅的 0.5% 时，计入 `quietRuns` 和 `quietFrames`。帧数按 `monitorRate` 换算时长。这些数值只代表两次抽样，见[数字输出验收记录](m3-review.md#网页循环的数字输出)。不加此选项时，浏览器可能保持静音，仍可核对时钟和画面。
+
 ## 更新网页安装图标
 
 网页安装图标沿用项目的 [SVG 源文件](../../apps/client/web/icon.svg)。更新图形后，在仓库根目录用 librsvg 的 `rsvg-convert`（已验证 2.60.0）重新导出下列三个 PNG，随源码提交。普通网页构建直接打包这些文件。可裁剪图标用源图的底色填满四角，主要图形应落在以图像中心为圆心、边长的 40% 为半径的安全区内。

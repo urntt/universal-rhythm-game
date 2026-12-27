@@ -33,7 +33,7 @@ def prepare(page: Page, url: str):
     }""", CASE)
 
 
-def run(page: Page, seconds: int, webkit: bool):
+def run(page: Page, seconds: int, webkit: bool, output=None):
     expect(page.locator("#chart")).to_have_value(CASE["chart"])
     expect(page.locator("#rate")).to_have_value(str(CASE["rate"]))
     page.evaluate(PROBE.read_text(encoding="utf-8"), CASE)
@@ -58,6 +58,8 @@ def run(page: Page, seconds: int, webkit: bool):
         return data
 
     previous = report()
+    if output:
+        output.sample()
     while True:
         deadline = min(seconds, switch * interval, seconds if sought else seconds / 2, previous["wall"] + 30)
         remaining = start + deadline - time.monotonic()
@@ -72,6 +74,8 @@ def run(page: Page, seconds: int, webkit: bool):
         if not sought and deadline >= seconds / 2:
             page.evaluate("() => playback.seek()")
             page.wait_for_function("() => playback.read().starts >= 2")
+            if output:
+                output.sample()
             sought = True
         if deadline >= seconds:
             break
@@ -87,6 +91,8 @@ def run(page: Page, seconds: int, webkit: bool):
     assert sought and final["starts"] == 2, final
     assert final["laps"] > 0 and final["layouts"] == switch - 1, final
     assert final["ring"] and final["lines"], final
+    if output:
+        output.verify(page.evaluate("() => playback.reference()"))
     sync_review(page)
     music_review(page)
 

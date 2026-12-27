@@ -167,6 +167,20 @@ async (test) => {
             ...stats, ...elapsed(), view, online: navigator.onLine, nodes: document.querySelectorAll("*").length,
         }),
         leads: () => leads,
+        // Read the prepared samples only after pausing. Transfer one mono period, not the whole song.
+        reference() {
+            const buffer = clip.buffer;
+            const left = buffer.getChannelData(0);
+            const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+            const mono = left.map((value, i) => (value + right[i]) / 2);
+            const bytes = new Uint8Array(mono.buffer);
+            let raw = "";
+            const chunk = 8192;
+            for (let i = 0; i < bytes.length; i += chunk) {
+                raw += String.fromCharCode(...bytes.subarray(i, i + chunk));
+            }
+            return { rate: buffer.sampleRate, mono: btoa(raw) };
+        },
         finish: async () => {
             await pending;
             reference.dispose();

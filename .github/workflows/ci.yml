@@ -175,13 +175,9 @@ jobs:
       - name: Check touch and offline startup, conversion and readback in Chrome
         run: |
           python3 -m pip install --disable-pip-version-check --only-binary=:all: \
-            --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0
+            --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0 numpy==2.3.5
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
             --browser "$(command -v google-chrome)"
-      - name: Compare offline Chrome playback with direct seeks in a second worker
-        run: |
-          PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
-            --browser "$(command -v google-chrome)" --playback-seconds 15
       - name: Check independent offline PWA installations in an isolated Chrome profile
         run: |
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/pwa_check.py dist/player \
@@ -190,7 +186,13 @@ jobs:
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -m playwright install --with-deps firefox webkit
-          sudo apt-get install -y --no-install-recommends pulseaudio
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
+      - name: Check offline Chrome music on a private null sink and compare draws with direct seeks
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
+          python3 -B apps/client/tests/test_playback_output.py
+          python3 -B apps/client/tests/browser_check.py dist/player \
+            --browser "$(command -v google-chrome)" --playback-seconds 15 --check-output
       - name: Check offline media and conversion in Firefox
         timeout-minutes: 20
         run: |
