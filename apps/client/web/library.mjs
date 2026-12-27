@@ -63,6 +63,7 @@ export class Library {
     #scroll = 0;
     #returnFocus;
     #save = Promise.resolve();
+    #pendingEdits = new Map();
     #available = true;
 
     async load() {
@@ -160,45 +161,68 @@ export class Library {
         if (player.info === info) this.#sync(player, entry);
     }
 
+    // Decide a toggle from what this tab showed at input plus its own earlier successful edits.
+    // An unrelated write can pick up another tab's bookmarks before our turn in the queue.
+    #edit(player, entry, decide) {
+        // Inputs from the same visible record share one copy. Each commit updates it once.
+        let batch = this.#pendingEdits.get(entry);
+        if (!batch) {
+            const view = { card: { ...entry.card }, ids: entry.ids, marks: { ...entry.marks } };
+            batch = { view, waiting: 0 };
+            this.#pendingEdits.set(entry, batch);
+        }
+        batch.waiting++;
+        return this.#queue(async () => {
+            if (--batch.waiting === 0) this.#pendingEdits.delete(entry);
+            const { enabled, update } = await decide(batch.view);
+            const result = this.#available ? await db.update(entry, update) :
+                update(this.#records.get(entry.card.id) ?? entry);
+            for (const { view } of this.#pendingEdits.values()) {
+                if (view.card.id === entry.card.id) update(view);
+            }
+            this.#records.set(result.card.id, result);
+            this.#sync(player, result);
+            return enabled;
+        });
+    }
+
     async favorite(player) {
         if (!this.#available) throw Error(t("本地存储不可用", "Local storage unavailable"));
         const entry = this.#active;
         if (!entry || entry.card.id !== player.source?.key) return;
-        const next = !entry.card.favorite;
         const files = player.source.files;
-        await this.#queue(async () => {
-            const keep = next;
+        const next = await this.#edit(player, entry, async (view) => {
+            const keep = !view.card.favorite;
             if (keep) await retainFiles(entry, files);
-            const result = await db.update(entry, (current) => {
-                current.card.favorite = next;
+            const update = (current) => {
+                current.card.favorite = keep;
                 current.managed ||= keep;
                 return current;
-            });
-            this.#records.set(result.card.id, result);
-            this.#sync(player, result);
+            };
+            return { enabled: keep, update };
         });
+        if (player.source?.key !== entry.card.id) return;
         notice(next ? t("已在本机收藏", "Added to favorites") :
             t("已取消收藏，保留已保存的副本", "Removed from favorites. Saved copies kept."));
     }
 
-    async mark(player, at) {
+    async mark(player, at, { remove = false } = {}) {
         const entry = this.#active;
         const { id, bookmarkTolerance } = player.info;
-        const { marks } = player.timeline;
-        const index = marks.findIndex((pos) => Math.abs(pos - at) <= bookmarkTolerance);
-        const add = index < 0;
+        const near = (position) => Math.abs(position - at) <= bookmarkTolerance;
         if (!entry || entry.card.id !== player.source?.key) {
+            const { marks } = player.timeline;
+            const index = marks.findIndex(near);
+            const add = !remove && index < 0;
             if (add) marks.push(at);
-            else marks.splice(index, 1);
+            else if (index >= 0) marks.splice(index, 1);
             marks.sort((a, b) => a - b);
             return add;
         }
-        return this.#queue(async () => {
+        return this.#edit(player, entry, (view) => {
+            const add = !remove && !bookmarks(view, id).some((mark) => near(mark.position));
             const update = (current) => changeMark(current, id, at, add, bookmarkTolerance);
-            const result = this.#available ? await db.update(entry, update) : update(entry);
-            this.#records.set(result.card.id, result);
-            this.#sync(player, result);
-            return add;
+            return { enabled: add, update };
         });
     }
 

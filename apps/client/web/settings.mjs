@@ -318,9 +318,10 @@ export function playbackControls(player, library) {
     const loop = () => player.toggleLoop();
     const bookmark = async (at) => {
         const info = player.info;
+        const remove = at != null;
         at ??= await player.bookmarkPosition();
         if (at == null || info !== player.info) return;
-        const added = await library.mark(player, at);
+        const added = await library.mark(player, at, { remove });
         if (info !== player.info) return;
         player.invalidate();
         const label = added ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ");

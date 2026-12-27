@@ -153,6 +153,17 @@ async function offsetChecks(record, bookmarkTolerance) {
     check(saved.visual_offsets_ms[a.info.id] === 18 && saved.visual_offsets_ms[b.info.id] === -22,
         "Concurrent corrections stay separate by difficulty");
     check(saved.selected === b.info.id, "Editing an offset preserves the last selected difficulty");
+    const addA = view.mark(a, 8);
+    const original = a.info;
+    a.info = b.info;
+    const addB = view.mark(a, 8);
+    await Promise.all([addA, addB]);
+    const marks = (await lookup()).marks;
+    check([original, b.info].every(({ id }) => marks[id].some(({ position }) => position === 8)),
+        "Queued bookmark keys keep both difficulties, even when the current chart changes");
+    await view.mark(a, 8);
+    a.info = original;
+    await view.mark(a, 8);
     await rejects(() => view.setChartOffset(a, 0, b.info), "An obsolete settings panel cannot edit a new chart");
     const before = await db.snapshot();
     await rejects(() => view.setChartOffset(a, 1.2), "Invalid offset rejected inside transaction");
@@ -320,6 +331,48 @@ async function diagnosticChecks() {
     check((await journal.read()).crashCount === 1, "The demo library has a synthetic report for preview");
 }
 
+async function rapidChanges(library, player) {
+    const { id, bookmarkTolerance: tolerance } = player.info;
+    const lookup = async () => (await db.snapshot()).entries.find((row) => row.card.id === player.source.key);
+    const mark = (at, options) => library.mark(player, at, options);
+    const pair = await Promise.all([mark(3), mark(3 + tolerance / 2)]);
+    check(pair[0] && !pair[1] && !player.timeline.marks.includes(3),
+        "Repeated bookmark keys toggle the same position in order, including nearby positions");
+    const moves = await Promise.all([mark(3), mark(4), mark(3), mark(4)]);
+    check(moves.join() === "true,true,false,false" && (await lookup()).marks[id].length === 2,
+        "Interleaved keys see the earlier changes for each position");
+    await mark(3);
+    const removals = await Promise.all([mark(3, { remove: true }), mark(3, { remove: true })]);
+    await mark(3, { remove: true });
+    check(!removals.some(Boolean) && !player.timeline.marks.includes(3),
+        "Repeated explicit removals never add the bookmark back");
+
+    // A same-position addition from another tab must not turn this tab's add into a deletion.
+    await db.update(await lookup(), (row) => {
+        row.marks[id].push({ position: 4, label: "Other tab" });
+        return row;
+    });
+    const [, added] = await Promise.all([library.setChartOffset(player, 0), mark(4)]);
+    check(added && library.label(id, 4) === "Other tab",
+        "An unrelated write cannot turn an earlier request to add into deletion of another tab's label");
+    await mark(4);
+    await Promise.all([library.favorite(player), library.favorite(player)]);
+    const updated = await lookup();
+    check(!updated.card.favorite && updated.managed && $("favorite").getAttribute("aria-pressed") === "false",
+        "Two rapid favorite presses keep the saved copy and return to the original state");
+    const files = player.source.files;
+    player.source.files = [];
+    const rejected = rejects(() => library.favorite(player), "A favorite with missing originals fails");
+    player.source.files = files;
+    await Promise.all([rejected, library.favorite(player)]);
+    check((await lookup()).card.favorite, "A failed favorite does not reverse the queued retry");
+    await library.favorite(player);
+
+    const temporary = { source: {}, info: player.info, timeline: { marks: [5] } };
+    await library.mark(temporary, 1, { remove: true });
+    check(temporary.timeline.marks.join() === "5", "Removing an absent temporary bookmark leaves other marks intact");
+}
+
 async function run() {
     if (location.hostname !== "127.0.0.1") throw Error("Loopback only");
     if (localStorage.getItem("urg.preferences.1") !== null) throw Error("Existing settings. Restart the test server.");
@@ -380,6 +433,7 @@ async function run() {
     };
     await library.opened(player);
     await library.favorite(player);
+    await rapidChanges(library, player);
     await library.mark(player, 0.25);
     await db.update(saved, (entry) => {
         entry.marks[id].push({ position: 2, label: "Outro" });
