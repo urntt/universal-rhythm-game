@@ -499,6 +499,8 @@ mod tests {
             (44100, 44100, 0.9, Pitch::Keep),
             (44100, 48000, 0.75, Pitch::Keep),
             (24000, 48000, 1.25, Pitch::Shift(12.0)),
+            // At 60 Hz the search radius rounds to zero, leaving fractional grain starts at unit stride.
+            (60, 120, 1.25, Pitch::Shift(12.0)),
             (48000, 48000, 0.5, Pitch::FollowSpeed),
             (8000, 8000, 4.0, Pitch::Keep),
             (7, 7, 0.25, Pitch::Keep),
