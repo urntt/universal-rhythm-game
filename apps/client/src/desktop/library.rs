@@ -239,12 +239,14 @@ impl Library {
         Ok(self.active.insert(saved))
     }
 
-    pub fn mark(&mut self, position: f64, remove: bool) -> Result<Bookmarks> {
+    pub fn mark(&mut self, position: f64, visible: &Bookmarks) -> Result<Bookmarks> {
         let saved = self.change_level(|entry| {
             let mut marks = entry.bookmarks()?;
-            if remove {
-                marks.remove_near(position, SAME_BOOKMARK);
-            } else {
+            // Select against the displayed list. A different window may already have removed
+            // this bookmark or added a named one while we still showed an empty spot.
+            if let Some(mark) = visible.get_near(position, SAME_BOOKMARK) {
+                marks.remove_near(mark.position, 0.0);
+            } else if marks.get_near(position, SAME_BOOKMARK).is_none() {
                 marks.add(position, "")?;
             }
             entry.set_bookmarks(&marks);

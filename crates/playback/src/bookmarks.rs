@@ -81,6 +81,12 @@ impl Bookmarks {
         Ok(true)
     }
 
+    /// The closest bookmark within `tolerance` seconds, preferring the earlier bookmark on ties.
+    /// Use its position to identify the selected item across edits to a saved list.
+    pub fn get_near(&self, position: f64, tolerance: f64) -> Option<&Bookmark> {
+        self.nearest(position, tolerance).map(|index| &self.marks[index])
+    }
+
     /// Removes and gives the bookmark nearest `position`, if one is within `tolerance` seconds of it, so that a tap
     /// on the progress bar can remove the mark under the finger.
     pub fn remove_near(&mut self, position: f64, tolerance: f64) -> Option<Bookmark> {
@@ -162,6 +168,19 @@ mod tests {
         assert_eq!(bookmarks.previous_before(3.0).unwrap().position, 1.0);
         assert_eq!(bookmarks.previous_before(3.5).unwrap().position, 3.0);
         assert!(bookmarks.previous_before(1.0).is_none());
+    }
+
+    #[test]
+    fn selecting_a_bookmark_preserves_the_list_and_breaks_ties_like_removal() {
+        let step = 1.0 / 2048.0;
+        let mut saved = marks(&[1.0, 1.0 + 4.0 * step]);
+        assert_eq!(saved.get_near(1.0 + 2.0 * step, SAME_BOOKMARK), saved.list().first());
+        let position = 1.0 + 3.0 * step;
+        let selected = saved.get_near(position, SAME_BOOKMARK).cloned();
+        assert_eq!(selected.as_ref(), saved.list().last());
+        assert!(saved.get_near(position, 0.0).is_none());
+        assert!(saved.get_near(f64::NAN, SAME_BOOKMARK).is_none());
+        assert_eq!(saved.remove_near(position, SAME_BOOKMARK), selected);
     }
 
     #[test]

@@ -47,11 +47,26 @@ function setMarks(entry, id, positions) {
     else delete entry.marks[id];
 }
 
+// Stored marks carry labels. Temporary previews keep just the numbers. Both are in time order,
+// so on a tie keep the earlier mark, as in urg_playback::Bookmarks.
+export function nearestMark(marks, at, tolerance) {
+    let index = -1;
+    let best = Infinity;
+    for (let i = 0; i < marks.length; ++i) {
+        const distance = Math.abs((marks[i].position ?? marks[i]) - at);
+        if (distance <= tolerance && distance < best) {
+            index = i;
+            best = distance;
+        }
+    }
+    return index;
+}
+
 // Apply one intent to the most recent database row, preserving the labels of all unaffected bookmarks.
 export function changeMark(entry, id, at, add, tolerance) {
     if (!Number.isFinite(at)) throw Error("Invalid bookmark");
     const next = bookmarks(entry, id).slice();
-    const near = next.findIndex((mark) => Math.abs(mark.position - at) <= tolerance);
+    const near = nearestMark(next, at, tolerance);
     if (add && near === -1) {
         next.push({ position: at, label: "" });
         next.sort((a, b) => a.position - b.position);

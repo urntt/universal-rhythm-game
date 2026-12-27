@@ -368,9 +368,31 @@ async function rapidChanges(library, player) {
     check((await lookup()).card.favorite, "A failed favorite does not reverse the queued retry");
     await library.favorite(player);
 
+    const old = 5;
+    const replacement = old + tolerance / 2;
+    const replaceElsewhere = async () => db.update(await lookup(), (row) => {
+        row.marks[id] = row.marks[id].filter((item) => item.position !== old);
+        row.marks[id].push({ position: replacement, label: "Moved" });
+        return row;
+    });
+    for (const explicit of [false, true]) {
+        await mark(old);
+        await replaceElsewhere();
+        const [, removed] = await Promise.all([library.setChartOffset(player, 0), mark(old, { remove: explicit })]);
+        check(!removed && library.label(id, replacement) === "Moved" && !player.timeline.marks.includes(old),
+            "Deleting a visible mark leaves another tab's replacement intact, including after a queued offset");
+        await mark(replacement, { remove: true });
+    }
+
     const temporary = { source: {}, info: player.info, timeline: { marks: [5] } };
     await library.mark(temporary, 1, { remove: true });
     check(temporary.timeline.marks.join() === "5", "Removing an absent temporary bookmark leaves other marks intact");
+    const step = 1 / 2048;
+    temporary.timeline.marks = [1, 1 + 3 * step];
+    await library.mark(temporary, 1 + 2 * step);
+    check(temporary.timeline.marks.join() === "1", "The closer of two temporary marks is removed");
+    await library.mark(temporary, 1 + step, { remove: true });
+    check(temporary.timeline.marks.join() === "1", "A stale list item cannot remove a nearby temporary mark");
 }
 
 async function run() {

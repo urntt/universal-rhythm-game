@@ -3,7 +3,9 @@ import { logEvent } from "./journal.mjs";
 import { $, act, button, choice, el, keyboardTrigger, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
 import { Client, localChart, trackPicker } from "./client.mjs";
-import { bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit } from "./catalog.mjs";
+import {
+    bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, nearestMark, recordView, visit,
+} from "./catalog.mjs";
 import { digest, reopen, retainFiles, verify } from "./originals.mjs";
 import * as db from "./database.mjs";
 
@@ -209,10 +211,9 @@ export class Library {
     async mark(player, at, { remove = false } = {}) {
         const entry = this.#active;
         const { id, bookmarkTolerance } = player.info;
-        const near = (position) => Math.abs(position - at) <= bookmarkTolerance;
         if (!entry || entry.card.id !== player.source?.key) {
             const { marks } = player.timeline;
-            const index = marks.findIndex(near);
+            const index = nearestMark(marks, at, remove ? 0 : bookmarkTolerance);
             const add = !remove && index < 0;
             if (add) marks.push(at);
             else if (index >= 0) marks.splice(index, 1);
@@ -220,8 +221,12 @@ export class Library {
             return add;
         }
         return this.#edit(player, entry, (view) => {
-            const add = !remove && !bookmarks(view, id).some((mark) => near(mark.position));
-            const update = (current) => changeMark(current, id, at, add, bookmarkTolerance);
+            // Resolve the target in this tab. A later transaction can find a different mark
+            // within the same tolerance, even after the selected one has already been removed.
+            const marks = bookmarks(view, id);
+            const target = remove ? at : marks[nearestMark(marks, at, bookmarkTolerance)]?.position;
+            const add = target === undefined;
+            const update = (current) => changeMark(current, id, target ?? at, add, add ? bookmarkTolerance : 0);
             return { enabled: add, update };
         });
     }

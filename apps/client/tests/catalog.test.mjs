@@ -120,3 +120,15 @@ test("an edit to a deleted preview starts from the inventory alone and leaves th
     assert.deepEqual(previous.ids, ["hard", "__proto__"]);
     assert.equal(previous.card.levels[0].name, "Hard");
 });
+
+test("a toggle between two bookmarks removes the nearer one, preferring the earlier one on ties", () => {
+    const tolerance = 0.001;
+    const step = 1 / 2048;
+    const row = record();
+    changeMark(row, "hard", 1 + 3 * step, true, tolerance);
+    changeMark(row, "hard", 1 + 2 * step, false, tolerance);
+    assert.deepEqual(bookmarks(row, "hard"), record().marks.hard);
+    changeMark(row, "hard", 1 + 4 * step, true, tolerance);
+    changeMark(row, "hard", 1 + 2 * step, false, tolerance);
+    assert.equal(bookmarks(row, "hard")[0].position, 1 + 4 * step);
+});

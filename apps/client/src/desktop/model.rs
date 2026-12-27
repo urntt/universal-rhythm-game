@@ -1263,12 +1263,7 @@ impl Model {
                 }
             }
             Action::Mark => {
-                let remove = player
-                    .bookmarks()
-                    .list()
-                    .iter()
-                    .any(|mark| (mark.position - position).abs() <= SAME_BOOKMARK);
-                match self.library.mark(position, remove) {
+                match self.library.mark(position, player.bookmarks()) {
                     Ok(marks) => *player.bookmarks_mut() = marks,
                     Err(_) => self.tell(self.t(
                         "未能保存书签，请检查曲库权限后重试",

@@ -327,6 +327,47 @@ mod integration {
     }
 
     #[test]
+    fn a_stale_bookmark_key_protects_another_windows_label_and_replacement() -> Result<()> {
+        let temp = tempdir()?;
+        let root = temp.path().join("library");
+        let path = source(temp.path())?;
+        let mut first = load(&root)?;
+        let mut second = load(&root)?;
+        first.open_and_wait(std::slice::from_ref(&path))?;
+        second.open_and_wait(std::slice::from_ref(&path))?;
+        first.apply(Action::Mark, false, None)?;
+        let seed = selected(&first)?.clone();
+        let at = seed.bookmarks()?.list()[0].position;
+        let store = Store::new(&root);
+        let save = |position, label: &str| -> Result<Bookmarks> {
+            let mut marks = Bookmarks::new();
+            marks.add(position, label)?;
+            store.edit(&seed, |row| {
+                row.set_bookmarks(&marks);
+                row.set_visual_offset_ms(-31)?;
+                Ok(())
+            })?;
+            Ok(marks)
+        };
+
+        let named = save(at, "Intro")?;
+        // This window still shows an empty timeline. Adding here must not rename the saved mark.
+        second.apply(Action::Mark, false, None)?;
+        assert_eq!(selected(&second)?.bookmarks()?, named);
+        assert_eq!(store.load()?[0].bookmarks()?, named);
+
+        // Now this window shows Intro. A nearby replacement is not the item selected for removal.
+        let replacement = save(at + urg_playback::SAME_BOOKMARK / 2.0, "Revised")?;
+        second.apply(Action::Mark, false, None)?;
+        assert_eq!(selected(&second)?.bookmarks()?, replacement);
+        assert_eq!(store.load()?[0].bookmarks()?, replacement);
+        assert_eq!(second.library.chart_offset(), -31);
+        second.apply(Action::Mark, false, None)?;
+        assert!(store.load()?[0].bookmarks()?.list().is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn retain_explicitly_then_reopen_permanent_original_after_unstar_and_clear() -> Result<()> {
         let temp = tempdir()?;
         let root = temp.path().join("library");
