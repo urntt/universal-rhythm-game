@@ -18,7 +18,7 @@ mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use thiserror::Error;
 use urg_converter::Options;
@@ -73,6 +73,43 @@ pub struct Player {
     transport: Transport,
     bookmarks: Bookmarks,
     preview: urg_renderer::Preview,
+}
+
+/// Work for a host that wants to prepare a new layout while the current one keeps playing.
+pub struct ViewRequest {
+    source: Arc<Chart>,
+    id: String,
+    field: PlayfieldKind,
+}
+
+impl ViewRequest {
+    /// Build the native or mapped view from the immutable package. May run on another thread.
+    ///
+    /// # Errors
+    ///
+    /// Reports the same mapping and scene errors as [`Player::switch`].
+    pub fn prepare(self) -> Result<PreparedView, PlayerError> {
+        let view = View::prepare(&self.source, &self.id, self.field, &Options::default())?;
+        Ok(PreparedView {
+            source: Arc::downgrade(&self.source),
+            id: self.id,
+            view,
+        })
+    }
+}
+
+/// A completed layout, bound to the original package and difficulty without retaining its media.
+pub struct PreparedView {
+    source: Weak<Chart>,
+    id: String,
+    view: View,
+}
+
+impl PreparedView {
+    /// Access the view before installation, e.g. to prepare its timeline density.
+    pub fn view(&self) -> &View {
+        &self.view
+    }
 }
 
 struct Selection {
@@ -217,22 +254,59 @@ impl Player {
     ///
     /// Reports a mapping or scene error without replacing a working view.
     pub fn switch_with(&mut self, field: PlayfieldKind, options: &Options) -> Result<(), PlayerError> {
+        if !self.switch_cached(field, options) {
+            let view = View::prepare(&self.source, &self.selection.id, field, options)?;
+            self.install_view(view);
+        }
+        Ok(())
+    }
+
+    /// Switch immediately if the default layout is already cached. Otherwise keep displaying the
+    /// current view and return work for [`ViewRequest::prepare`]. The host can discard a superseded request.
+    #[must_use]
+    pub fn begin_switch(&mut self, field: PlayfieldKind) -> Option<ViewRequest> {
+        if self.switch_cached(field, &Options::default()) {
+            return None;
+        }
+        Some(ViewRequest {
+            source: self.source.clone(),
+            id: self.selection.id.clone(),
+            field,
+        })
+    }
+
+    /// Install a completed layout without touching the current playback clock or controls.
+    /// Returns false and leaves the player unchanged for another package or difficulty.
+    #[must_use]
+    pub fn finish_switch(&mut self, ready: PreparedView) -> bool {
+        if ready.id != self.selection.id || !ready.source.ptr_eq(&Arc::downgrade(&self.source)) {
+            return false;
+        }
+        self.install_view(ready.view);
+        true
+    }
+
+    fn switch_cached(&mut self, field: PlayfieldKind, options: &Options) -> bool {
         let selection = &mut self.selection;
         if selection.active.matches(field, options) {
-            return Ok(());
+            return true;
         }
         if let Some(other) = &mut selection.other
             && other.matches(field, options)
         {
             std::mem::swap(&mut selection.active, other);
-            return Ok(());
+            return true;
         }
-        let next = View::prepare(&self.source, &selection.id, field, options)?;
+        false
+    }
+
+    fn install_view(&mut self, next: View) {
+        let selection = &mut self.selection;
+        let field = next.field();
         let previous = std::mem::replace(&mut selection.active, next);
         if previous.field() != field {
             selection.other = Some(previous);
         }
-        Ok(())
     }
 
     /// Beat, measure and tempo map of the selected difficulty.

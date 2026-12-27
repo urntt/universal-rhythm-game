@@ -53,6 +53,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
     });
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;
+        model.wait_for_layout();
         for (lang, avg, mapping, geometry) in [
             (
                 Language::English,
@@ -308,6 +309,7 @@ fn small_previews_keep_the_stage_clear_and_all_layout_buttons_reachable() -> Res
     let mut ui = Ui::default();
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;
+        model.wait_for_layout();
         for language in [Language::English, Language::Chinese] {
             model.settings.language = language;
             for size in [
@@ -390,6 +392,7 @@ fn compact_score_and_status_fit_at_full_combo() -> Result<()> {
     model.apply(Action::End, false, None)?;
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;
+        model.wait_for_layout();
         for lang in [Language::English, Language::Chinese] {
             model.settings.language = lang;
             let labels = match field {
@@ -584,9 +587,11 @@ fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame(
     let seek = ui.hits.iter().find(|h| h.action == Action::Seek).context("timeline")?;
     model.apply(Action::Seek, false, seek.fraction(seek.area.right()))?;
     say(&mut model, Action::Switch(Field::Lines))?;
+    model.wait_for_layout();
     ui.render(&mut model, size)?;
     assert!(ui.scene.words.iter().any(|t| t.value == "Approximate"));
     say(&mut model, Action::Switch(Field::Ring))?;
+    model.wait_for_layout();
     say(&mut model, Action::NextMark)?;
     ui.render(&mut model, size)?;
     assert_eq!(stage, ui.scene.stage.batch.data());

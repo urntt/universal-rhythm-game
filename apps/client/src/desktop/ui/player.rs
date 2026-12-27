@@ -306,17 +306,28 @@ impl Ui {
         .enumerate()
         {
             let active = (field == Field::Ring) == ring;
-            let color = if active { INK } else { MUTED };
+            let pending = model.requested_layout() == Some(field);
+            let color = if active {
+                INK
+            } else if pending {
+                MINT
+            } else {
+                MUTED
+            };
             let cell = Rect::new(bx + width * i as f32, by, width, row.h);
             if active {
                 self.scene.panel(cell, 8.0, Paint::hex(WHITE));
             }
-            self.scene
-                .icon(icon, cell.x + FIELD_ICON_WIDTH / 2.0, cell.cy(), 17.0, color);
+            if pending && width <= FIELD_ICON_WIDTH {
+                self.scene.label(cell, "…", 20.0, color, 800, Align::Center);
+            } else {
+                self.scene
+                    .icon(icon, cell.x + FIELD_ICON_WIDTH / 2.0, cell.cy(), 17.0, color);
+            }
             if width > FIELD_ICON_WIDTH {
                 self.scene.label(
                     Rect::new(cell.x + 33.0, by, width - FIELD_ICON_WIDTH, row.h),
-                    name,
+                    if pending { model.t("准备中", "Loading") } else { name },
                     13.0,
                     color,
                     700,

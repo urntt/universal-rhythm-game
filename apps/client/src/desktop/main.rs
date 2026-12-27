@@ -35,6 +35,15 @@ enum Field {
     Lines,
 }
 
+impl Field {
+    fn kind(self) -> urg_urc::PlayfieldKind {
+        match self {
+            Self::Ring => urg_urc::PlayfieldKind::Ring,
+            Self::Lines => urg_urc::PlayfieldKind::Lines,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Sample {
     Adx,

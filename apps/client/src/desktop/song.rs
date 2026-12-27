@@ -24,7 +24,7 @@ use urg_wasm::{Chart, Format};
 
 use crate::movie::{Issue, Movie};
 use crate::reading::ReadControl;
-use crate::{Field, Language, Sample};
+use crate::{Language, Sample};
 
 const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
 const PEZ: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.pez");
@@ -66,10 +66,7 @@ impl PreviewSource {
         let mut song = Song::open_with(self.file, self.id.as_deref(), false, loading, &mut check)?;
         if let Some(field) = self.field {
             check()?;
-            song.switch(match field {
-                PlayfieldKind::Ring => Field::Ring,
-                PlayfieldKind::Lines => Field::Lines,
-            })?;
+            song.switch(field)?;
         }
         Ok(song)
     }
@@ -473,11 +470,8 @@ impl Song {
         self.cover.is_some() || self.pending_cover.is_some()
     }
 
-    pub fn switch(&mut self, field: Field) -> Result<()> {
-        self.player.switch(match field {
-            Field::Ring => PlayfieldKind::Ring,
-            Field::Lines => PlayfieldKind::Lines,
-        })?;
+    pub fn switch(&mut self, field: PlayfieldKind) -> Result<()> {
+        self.player.switch(field)?;
         self.density = self.player.view().notes().density(self.bucket);
         Ok(())
     }

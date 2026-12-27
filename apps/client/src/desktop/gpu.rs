@@ -516,12 +516,14 @@ mod tests {
         assert_eq!(ring.get_pixel(0, 0).0, [13, 14, 22, 255]);
         assert!(ring.pixels().filter(|p| p.0[0] > 235 && p.0[1] < 140).count() > 1000);
         model.apply(Action::Switch(Field::Lines), false, None)?;
+        model.wait_for_layout();
         let lines = draw(&mut model, 997, 641)?;
         let changed = ring.pixels().zip(lines.pixels()).filter(|(a, b)| a != b).count();
         assert!(changed > 3000, "only {changed} changed pixels");
         let portrait = draw(&mut model, 390, 844)?;
         assert_eq!(portrait.dimensions(), (390, 844));
         model.apply(Action::Switch(Field::Ring), false, None)?;
+        model.wait_for_layout();
         let restored = draw(&mut model, 997, 641)?;
         let changed = ring.pixels().zip(restored.pixels()).filter(|(a, b)| a != b).count();
         assert_eq!(changed, 0, "restored view is not pixel-identical");

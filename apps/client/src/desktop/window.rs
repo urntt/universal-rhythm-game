@@ -735,11 +735,14 @@ impl App {
             KeyCode::Home if self.ui.scroll_limit > 0.0 => self.scroll(-self.ui.scroll_limit),
             KeyCode::End if self.ui.scroll_limit > 0.0 => self.scroll(self.ui.scroll_limit),
             _ => {
-                let ring = self
-                    .model
-                    .song
-                    .as_ref()
-                    .is_some_and(|s| s.player.view().field() == PlayfieldKind::Ring);
+                let ring = match self.model.requested_layout() {
+                    Some(field) => field.kind() == PlayfieldKind::Ring,
+                    None => self
+                        .model
+                        .song
+                        .as_ref()
+                        .is_some_and(|s| s.player.view().field() == PlayfieldKind::Ring),
+                };
                 let binding = keys::shortcut(code, self.modifiers, page, self.ui.focus, ring, repeat);
                 if let Some((action, reverse)) = binding {
                     self.dispatch(action, reverse, None);
@@ -1000,6 +1003,7 @@ impl ApplicationHandler for App {
             || self.model.backups.task().is_some()
             || self.model.outputs.busy()
             || self.model.artwork.busy()
+            || self.model.layout_busy()
             || self.model.library.busy()
             || self.model.logs.busy()
             || self.model.song.as_ref().is_some_and(|s| s.scanning())

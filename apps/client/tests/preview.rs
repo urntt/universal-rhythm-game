@@ -296,6 +296,72 @@ fn time_bounds_match_all_native_notes_even_if_the_first_view_is_empty() -> Resul
 }
 
 #[test]
+fn deferred_layouts_use_the_live_clock_and_leave_both_cached_views_available() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    let native = player.frame_at(0.75);
+    assert!(player.begin_switch(Ring).is_none());
+    let request = player.begin_switch(Lines).ok_or("uncached view")?;
+    let pending = std::thread::spawn(move || request.prepare());
+    assert_eq!(player.frame_at(0.75), native);
+    player.begin_loop(0.0, 0.5, 1.25)?;
+    player.play(1.0);
+    player.set_rate(1.25, 1.5)?;
+    player.seek(1.5, 0.875)?;
+    player.set_scroll_rate(2.0)?;
+    player.bookmarks_mut().add(0.75, "slide")?;
+    let adjusted = player.frame_at(0.75);
+    let before = player.transport().position(2.25);
+    let ready = pending.join().map_err(|_| "view worker")??;
+    assert_eq!(ready.view().field(), Lines);
+    assert_eq!(player.view().field(), Ring);
+    assert!(player.finish_switch(ready));
+    assert_eq!(player.transport().position(2.25), before);
+    assert_eq!(player.transport().rate(), 1.5);
+    assert_eq!(player.scroll_rate(), 2.0);
+    assert!(player.is_playing(2.25));
+    assert_eq!(player.bookmarks().list().len(), 1);
+    let mapped = player.frame_at(0.75);
+    assert_eq!(player.view().field(), Lines);
+    assert!(player.view().report().is_some());
+    player.pause(2.25);
+    assert!(player.begin_switch(Ring).is_none());
+    assert_eq!(player.frame_at(0.75), adjusted);
+    assert!(player.begin_switch(Lines).is_none());
+    assert_eq!(player.frame_at(0.75), mapped);
+    assert!(!player.is_playing(3.0));
+    Ok(())
+}
+
+#[test]
+fn a_prepared_view_cannot_replace_another_package_or_difficulty() -> Result {
+    let data = b"&title=Levels\n&inote_4=(120){4}1,E\n&inote_5=(120){4}2,E\n";
+    let mut player = Player::read(data, None, None)?;
+    let first = player.id().to_owned();
+    let second = player
+        .source()
+        .document()
+        .charts
+        .iter()
+        .find(|c| c.id != first)
+        .ok_or("second")?
+        .id
+        .clone();
+    let other_level = player.begin_switch(Lines).ok_or("uncached view")?.prepare()?;
+    let other_package = player.begin_switch(Lines).ok_or("still uncached")?.prepare()?;
+    player.select(&second)?;
+    let expected = player.frame_at(0.0);
+    assert!(!player.finish_switch(other_level));
+    assert_eq!(player.frame_at(0.0), expected);
+    drop(player);
+    let mut reopened = Player::read(data, None, Some(&first))?;
+    let original = reopened.frame_at(0.0);
+    assert!(!reopened.finish_switch(other_package));
+    assert_eq!(reopened.frame_at(0.0), original);
+    assert!(reopened.begin_switch(Lines).is_some());
+    Ok(())
+}
+
+#[test]
 fn failed_strict_mapping_retains_both_working_views() -> Result {
     let mut player = Player::read(SLIDE, None, None)?;
     let original = player.frame_at(1.125);

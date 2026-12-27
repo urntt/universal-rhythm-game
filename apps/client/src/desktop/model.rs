@@ -1,5 +1,6 @@
 //! Desktop state transitions. Window events and clickable controls use the same operations.
 
+mod layout;
 mod loading;
 mod memory;
 mod monitor;
@@ -25,7 +26,6 @@ use urg_client::stage::Layers;
 use urg_library::local::Package;
 use urg_platform::graphics::VSync;
 use urg_playback::{SAME_BOOKMARK, Unit};
-use urg_urc::PlayfieldKind;
 
 use crate::backups::{Backups, Command as Backup, Task as BackupTask};
 use crate::calibrate::{Calibration, Command as Calibrate};
@@ -240,6 +240,7 @@ pub struct Model {
     pub outputs: Outputs,
     pub logs: Viewer,
     pub song: Option<Song>,
+    layout: layout::Layout,
     pub settings: Settings,
     pub page: Page,
     pub studio: Studio,
@@ -304,6 +305,7 @@ impl Model {
             logs: Viewer::default(),
             profile,
             song: None,
+            layout: layout::Layout::default(),
             settings,
             page: Page::Library,
             studio: Studio::default(),
@@ -354,7 +356,11 @@ impl Model {
             model.open(input, options.chart.as_deref(), options.at)?;
         }
         if let Some(field) = options.view {
-            model.song.as_mut().context("a view requires a chart")?.switch(field)?;
+            model
+                .song
+                .as_mut()
+                .context("a view requires a chart")?
+                .switch(field.kind())?;
         }
         if options.settings {
             model.page = Page::Settings;
@@ -597,6 +603,7 @@ impl Model {
         if let Some(at) = at.or(featured.then_some(68.25)) {
             player.seek(0.0, at)?;
         }
+        self.layout.retire();
         self.timeline = [player.start(), player.end()];
         self.clear_monitor();
         self.zoom = 1.0;
@@ -776,6 +783,7 @@ impl Model {
             changed |= self.poll_calibration();
         }
         let update = self.poll_library();
+        changed |= self.poll_layout();
         if self.notice.as_ref().is_some_and(|(_, until)| self.clock() >= *until) {
             self.notice = None;
             changed = true;
@@ -1127,6 +1135,10 @@ impl Model {
                     return Ok(());
                 }
             }
+            Action::Switch(field) => {
+                self.request_layout(field);
+                return Ok(());
+            }
             Action::Difficulty => {
                 if let Some(song) = &self.song {
                     let charts = &song.player.source().document().charts;
@@ -1225,18 +1237,6 @@ impl Model {
                 self.settings.unit = cycle(self.settings.unit, UNITS.len(), reverse);
                 return Ok(());
             }
-            Action::Switch(field) => {
-                let ring = player.view().field() == PlayfieldKind::Ring;
-                if ring == (field == Field::Ring) {
-                    return Ok(());
-                }
-                song.switch(field)?;
-                self.logs.record(Event::Layout);
-                if song.player.view().report().is_some() {
-                    self.logs.record(Event::Approximation);
-                }
-                self.plan = None;
-            }
             Action::Speed => {
                 let rate = next(&CHOICES.rates, self.settings.rate, reverse);
                 player.seek(at, position)?;
@@ -1272,7 +1272,7 @@ impl Model {
         if let Some(event) = event {
             self.logs.record(event);
         }
-        let mix_only = matches!(action, Action::Adjust(_) | Action::Switch(_));
+        let mix_only = matches!(action, Action::Adjust(_));
         if let Err(error) = self.sync(at, start, mix_only) {
             self.output_failure(at, error);
         }

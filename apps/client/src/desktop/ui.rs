@@ -176,7 +176,8 @@ impl Ui {
                 card.x = card.x.min(title.right() - width).max(12.0);
                 card.y = (title.cy() - height * 0.5).max(body.y);
             }
-            let card = self.avoid_focus(card, body.y, size[1]);
+            let pending = model.requested_layout().map(Action::Switch);
+            let card = self.avoid_controls(card, body.y, size[1], pending);
             // Hit testing runs front to back. The temporary overlay absorbs a
             // tap without adding an extra stop to keyboard navigation.
             self.hits.push(Hit {
@@ -199,26 +200,34 @@ impl Ui {
         Ok(())
     }
 
-    fn avoid_focus(&self, mut card: Rect, top: f32, height: f32) -> Rect {
+    fn avoid_controls(&self, mut card: Rect, top: f32, height: f32, pending: Option<Action>) -> Rect {
         const GAP: f32 = 6.0;
-        let Some(hit) = self
-            .focus
-            .and_then(|focus| self.hits.iter().find(|hit| hit.action == focus))
-        else {
-            return card;
+        let protected = |action: Option<Action>| {
+            let action = action?;
+            let hit = self.hits.iter().find(|hit| hit.action == action)?;
+            let area = hit.area.inset(-GAP, -GAP);
+            (area.x < card.right() && area.right() > card.x).then_some(area)
         };
-        let area = hit.area.inset(-GAP, -GAP);
-        let overlap = area.intersection(card);
-        if overlap.w == 0.0 || overlap.h == 0.0 {
+        let focus = protected(self.focus);
+        let loading = protected(pending);
+        let clears = |y: f32, area: Option<Rect>| area.is_none_or(|r| y + card.h <= r.y || y >= r.bottom());
+        if clears(card.y, focus) && clears(card.y, loading) {
             return card;
         }
-        // Prefer the other end of the content area. On very short screens
-        // a multi-line notice may need the full window.
-        let candidates = [top + GAP, area.bottom(), GAP, height - card.h - GAP];
-        if let Some(y) = candidates
+        // A media notice can overlap the only indication of a pending switch.
+        // Preserve keyboard focus first if the window is too short to avoid both.
+        let choices = [
+            Some(top + GAP),
+            focus.map(|r| r.bottom()),
+            loading.map(|r| r.bottom()),
+            Some(GAP),
+            Some(height - card.h - GAP),
+        ];
+        let mut allowed = choices
             .into_iter()
-            .find(|&y| y >= 0.0 && y + card.h <= height && (y + card.h <= area.y || y >= area.bottom()))
-        {
+            .flatten()
+            .filter(|&y| y >= 0.0 && y + card.h <= height && clears(y, focus));
+        if let Some(y) = allowed.clone().find(|&y| clears(y, loading)).or_else(|| allowed.next()) {
             card.y = y;
         }
         card

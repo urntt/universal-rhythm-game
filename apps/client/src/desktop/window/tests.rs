@@ -1,6 +1,7 @@
 //! Exercise actual app routing without creating a window or opening an OS dialog.
 
 mod convert;
+mod layout;
 mod opening;
 mod output;
 mod queued;
@@ -1111,6 +1112,10 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         app.model.pause();
         app.dispatch(Action::Switch(Field::Lines), false, None);
         app.dispatch(Action::Seek, false, Some(0.375));
+        assert!(app.paint()?);
+        assert_eq!(app.model.requested_layout(), Some(Field::Lines));
+        // This trial drives paint directly, without the event loop polling the layout worker.
+        app.model.wait_for_layout();
         assert!(app.paint()?);
         let before = app
             .model
