@@ -305,18 +305,208 @@ test("an early frame still needs data and cannot release a seek to another targe
     assert.equal(requests.size, 0);
 });
 
-test("an early video frame cannot replace the cover while the media clock disagrees", async (test) => {
-    const { seek, next } = await presented(test);
+test("a paused clock advancing after an early frame requires a fresh seek and picture", async (test) => {
+    const { seek, next, requests } = await presented(test);
     seek(1.3);
     movie.seeking = true;
     next()(1.3);
-    movie.currentTime = 1.5;
+    const previous = next();
+    movie.currentTime = 1.310208;
     movie.seeking = false;
     movie.onseeked({ type: "seeked" });
     assert.equal(movie.hidden, true);
-    movie.currentTime = 1.3;
+    assert.equal(movie.currentTime, 1.3);
+    previous(1.333);
     movie.oncanplay({ type: "canplay" });
+    assert.equal(movie.hidden, true);
+    next()(1.3);
     assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("a frame just beyond a paused seek is too late even inside the playback tolerance", async (test) => {
+    const { seek, next } = await presented(test);
+    seek(1.3);
+    next()(1.333);
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.currentTime, 1.3);
+    next()(1.292);
+    assert.equal(movie.hidden, false);
+    seek(0.1);
+    next()(0.1000005);
+    assert.equal(movie.hidden, false);
+});
+
+test("a paused clock advance detected by the callback alone still respects the original timeout", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    seek(1.3);
+    test.mock.timers.tick(210);
+    movie.currentTime = 1.316;
+    next()(1.3);
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.currentTime, 1.3);
+    test.mock.timers.tick(40);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("a rate change can advance a paused picture even when the clock stays still", async (test) => {
+    test.mock.method(performance, "now", () => 0);
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, rate: 1 }, true);
+    seek(1.3);
+    next()(1.3);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.currentTime, 1.3);
+    next()(1.333);
+    const load = test.mock.method(movie, "load");
+    assert.equal(movie.hidden, true);
+    test.mock.timers.tick(100);
+    assert.equal(movie.hidden, true);
+    assert.equal(load.mock.callCount(), 1);
+    assert.equal(requests.size, 0);
+    movie.duration = 9;
+    movie.onloadedmetadata();
+    assert.equal(movie.currentTime, 1.3);
+    next()(1.333);
+    next()(1.3);
+    assert.equal(load.mock.callCount(), 1);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("only the rest of the current rate interval is needed to confirm the last submitted picture", async (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, rate: 1 }, true);
+    now = 230;
+    movie.onratechange();
+    now += 50;
+    seek(1.3);
+    next()(1.82);
+    movie.seeking = true;
+    next()(1.3);
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    test.mock.timers.tick(49);
+    assert.equal(movie.hidden, true);
+    test.mock.timers.tick(1);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("pausing in place within a rate change still checks for unexpected decoder progress", async (test) => {
+    test.mock.method(performance, "now", () => 0);
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, rate: 1 }, true);
+    const current = movie.currentTime;
+    seek(current);
+    assert.equal(movie.hidden, true);
+    next()(current);
+    movie.currentTime += 0.0005;
+    test.mock.timers.tick(100);
+    assert.equal(movie.hidden, true);
+    assert.ok(Number.isNaN(movie.duration));
+    seek(3.65);
+    movie.duration = 9;
+    movie.onloadedmetadata();
+    assert.equal(movie.currentTime, 3.65);
+    next()(3.65);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("pausing in a gesture still checks the held frame when the worker confirms the same position", async (test) => {
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    movie.currentTime = 1.3;
+    mixer.pause();
+    seek(1.3);
+    assert.equal(movie.hidden, true);
+    next()(1.333);
+    assert.equal(movie.hidden, true);
+    next()(1.3);
+    assert.equal(movie.hidden, false);
+    seek(1.3);
+    assert.equal(requests.size, 0);
+});
+
+test("a queued future picture arriving during the seek cannot stay on screen until timeout", async (test) => {
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    movie.currentTime = 1.3;
+    seek(1.3);
+    movie.seeking = true;
+    next()(1.333);
+    movie.currentTime += 0.0003;
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.currentTime, 1.3);
+    assert.equal(movie.hidden, true);
+    next()(1.3);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("a resumed decoder can advance the clock before submitting a new picture", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    seek(1.3);
+    const old = next();
+    await movie.play();
+    movie.currentTime = 1.315;
+    movie.onplay();
+    assert.equal(movie.paused, true);
+    assert.equal(movie.currentTime, 1.3);
+    old(1.333);
+    assert.equal(movie.hidden, true);
+    next()(1.3);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("when a stuck decoder cannot reopen, the cover stays visible and pending work is cancelled", async (test) => {
+    test.mock.method(performance, "now", () => 0);
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, rate: 1 }, true);
+    seek(1.3);
+    const reload = test.mock.method(movie, "load", () => { throw new DOMException("Unavailable"); });
+    try {
+        next()(1.333);
+        test.mock.timers.tick(300);
+        assert.equal(reload.mock.callCount(), 1);
+        assert.equal(requests.size, 0);
+        assert.equal(movie.hidden, true);
+        assert.match(elements.notice.textContent, /Video unavailable/);
+    } finally {
+        reload.mock.restore();
+    }
+});
+
+test("a second picture after a rate change cannot overtake playback or reopen a closed movie", async (test) => {
+    test.mock.method(performance, "now", () => 0);
+    const { mixer, seek, next, requests } = await presented(test);
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, rate: 1 }, true);
+    seek(1.3);
+    next()(1.3);
+    const previous = next();
+    mixer.sync({ ...frame, visual: 2.2 }, true);
+    previous(1.333);
+    test.mock.timers.tick(300);
+    assert.equal(movie.currentTime, 2.2);
+    assert.equal(movie.paused, false);
+    seek(1.3);
+    mixer.clear();
+    test.mock.timers.tick(300);
+    assert.equal(movie.hasAttribute("src"), false);
+    assert.equal(movie.currentTime, 0);
+    assert.equal(requests.size, 0);
 });
 
 test("a future frame after seeking is retried once and old callbacks cannot replace a new seek", async (test) => {

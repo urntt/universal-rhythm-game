@@ -61,7 +61,7 @@ async function read(seconds, expected) {
     const [red, green, blue] = context.getImageData(32, 18, 1, 1).data;
     // A browser can convert through YUV on presentation. Allow one 8-bit step per component.
     const close = (a, b) => Math.abs(a - b) <= 1;
-    if (!close(red, expected) || !close(green, 250 - expected) || !close(blue, 65)) {
+    if (!close(red, expected) || !close(green, 250 - expected) || !close(blue, 65 + 16 * (expected % 4))) {
         throw Error(`At ${seconds}s expected frame ${expected}, decoded RGB (${red}, ${green}, ${blue})`);
     }
     check(movie.paused && !movie.seeking && !movie.hidden && still.hidden,
@@ -111,6 +111,8 @@ async function run() {
     // A native play event can arrive after the seek and the first correct frame.
     await new Promise((resolve) => setTimeout(resolve, 150));
     check(movie.paused && Math.abs(movie.currentTime - 1.3) < 0.01, "A paused seek stays still after a rate change");
+    // A paused clock can stay fixed even while the decoder advances.
+    await read(1.3, 31);
     await videoBoundaries();
     prefs.video = false;
     mixer.volume();

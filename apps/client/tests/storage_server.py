@@ -46,7 +46,8 @@ def video_case(output: Path) -> None:
     program = Path(os.environ.get("URG_FFMPEG") or shutil.which("ffmpeg") or "")
     if not program.is_absolute() or not program.is_file() or (os.name == "nt" and program.suffix.lower() != ".exe"):
         raise ValueError("Provide an absolute URG_FFMPEG path for the video test.")
-    data = b"".join(bytes((frame, 250 - frame, 65)) * 64 * 36 for frame in range(90))
+    # Separate adjacent frames by more than the YUV rounding tolerance in video.mjs.
+    data = b"".join(bytes((frame, 250 - frame, 65 + 16 * (frame % 4))) * 64 * 36 for frame in range(90))
     subprocess.run(
         [
             str(program), "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", "24", "-pix_fmt", "rgb24",

@@ -1,7 +1,7 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
 import { firstCue, LoopAudio } from "./loop-audio.mjs";
-import { loopEnd, MediaClock } from "./media-clock.mjs";
+import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
@@ -20,7 +20,6 @@ const START_TIMEOUT_SECONDS = 3;
 // A cold pitch worker can need several hundred milliseconds even with compiled code.
 const LOOP_WAIT_SECONDS = 1;
 const START_SETTLE_SECONDS = 0.16;
-const SEEK_TOLERANCE = 0.002;
 const AUDIO_BLOCK_SECONDS = 0.05;
 const CUE_LOOKAHEAD = 0.085;
 const CUE_LEAD = 0.060;
@@ -215,6 +214,7 @@ export class Mixer extends EventTarget {
             this.#deferredMusicSeek = false;
             if (this.#state) this.#syncTrack(music, this.#state, true);
         };
+        movie.onratechange = () => this.#video.rateChanged(clock());
         movie.onplay = () => {
             // WebKit can resume after a rate change completes. A newer play
             // request owns its own attempt, so stale events must leave it alone.
@@ -818,7 +818,7 @@ export class Mixer extends EventTarget {
                 movie.onloadeddata = movie.onseeked = movie.oncanplay = (event) => {
                     if (generation !== this.#generation) return;
                     if (event?.type === "seeked") this.#video.settled(this.time);
-                    this.#video.acceptEarlyFrame();
+                    this.#video.mediaReady();
                     if (this.#movieState) this.#presentMovie(this.#movieState);
                 };
                 continue;
@@ -1265,28 +1265,26 @@ export class Mixer extends EventTarget {
                 if (defer) return playing && (jumped || !this.#starting);
             }
             let seek = jumped || (!track.seeking && (!playing || starting));
+            let verifyPause = false;
             if (track === movie) {
-                if (playing || position < 0) this.#video.cancelFrame();
-                const continuous = playing && !jumped;
-                const action = this.#video.adjust(track, where, state.rate, videoAt, clock(), continuous);
+                if (playing || position < 0 || this.#video.target !== where) this.#video.cancelFrame();
+                const action = this.#video.adjust(track, where, state.rate, videoAt, clock(), playing, jumped);
                 if (action.limited) this.#mediaNotice("videoRate");
-                if (continuous) seek = action.seek;
+                if (playing && !jumped) seek = action.seek;
+                verifyPause = position >= 0 && action.verifyPause && !track.seeking;
             } else if (track.playbackRate !== state.rate) {
                 track.playbackRate = state.rate;
             }
             const beyond = track === movie && !playing && track.currentTime > state.visualEnd;
             // Even a sub-tolerance seek must leave the ended state before play().
-            seek = seek && (beyond || drift > SEEK_TOLERANCE || (finished && position < duration));
+            seek = verifyPause || (seek && (beyond || drift > SEEK_TOLERANCE || (finished && position < duration)));
             if (seek) {
-                track.currentTime = where;
-                if (track === movie) {
-                    this.#video.settled(clock());
-                    if (!playing && position >= 0) {
-                        this.#video.watchFrame(movie, where, () => {
-                            if (this.#movieState) this.#presentMovie(this.#movieState);
-                        }, () => this.#failed(movie));
-                    }
-                }
+                if (track === movie && !playing && position >= 0) {
+                    this.#video.seekPaused(movie, where, clock(), () => {
+                        if (this.#movieState) this.#presentMovie(this.#movieState);
+                    }, () => this.#failed(movie));
+                } else track.currentTime = where;
+                if (track === movie) this.#video.settled(clock());
             }
             if (playing && track.paused) this.#playTrack(track, state, where);
             if (track === movie) this.#presentMovie(state);

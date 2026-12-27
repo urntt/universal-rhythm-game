@@ -1,6 +1,7 @@
 // Adjust the host's position estimate, never playbackRate or the media cursor.
 // A blocked decoder must still accumulate error and reach the player's resync guard.
 const MAX_SLEW = 0.125;
+export const SEEK_TOLERANCE = 0.002;
 
 // A seek past B leaves the loop inactive until a seek back into it.
 // The song may have become shorter since the range was selected.

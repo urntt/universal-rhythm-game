@@ -1,3 +1,5 @@
+import { SEEK_TOLERANCE } from "./media-clock.mjs";
+
 // Time errors are in output seconds unless stated otherwise. A browser can spend
 // longer seeking a keyframe than playing through a small difference in position.
 const BEGIN_CORRECTION = 0.025;
@@ -33,62 +35,117 @@ export class VideoSync {
     #pending;
     #nextRate = -Infinity;
     #nextSeek = -Infinity;
+    #rateUntil = -Infinity;
     #factor = 1;
     #fixed = false;
+    #playing = false;
 
     get waiting() {
         return !!this.#pending;
     }
 
+    get target() {
+        return this.#pending?.target;
+    }
+
     cancelFrame() {
         if (!this.#pending) return;
-        const { video, id, timer } = this.#pending;
+        const { video, id, timer, delay } = this.#pending;
         this.#pending = undefined;
-        video.cancelVideoFrameCallback(id);
+        if (id !== undefined) video.cancelVideoFrameCallback(id);
+        clearTimeout(delay);
         clearTimeout(timer);
     }
 
-    // A paused decoder may submit the target before seeked or canplay and never
-    // submit it again. Require the clock and the submitted frame to agree.
-    acceptEarlyFrame() {
-        const frame = this.#pending;
-        if (!frame?.matched) return;
-        const { video, target } = frame;
-        if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) <= MEDIA_TICK) {
-            this.cancelFrame();
-        }
+    rateChanged(now) {
+        // A blocking native rate change can take longer than the correction
+        // interval. Start the interval when the browser acknowledges it.
+        if (this.#rateUntil === Infinity) this.#rateUntil = now + RATE_INTERVAL;
+    }
+
+    mediaReady() {
+        this.#pending?.ready();
     }
 
     // seeked describes the media clock. The browser may still present an
     // earlier picture, a blank surface, or even a later keyframe on first load.
-    watchFrame(video, target, present, failed) {
+    seekPaused(video, target, now, present, failed) {
+        if (this.#pending?.target === target) return this.mediaReady();
         this.cancelFrame();
-        if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) return;
+        if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) {
+            video.currentTime = target;
+            return;
+        }
+        const transition = Math.min(RATE_INTERVAL, this.#rateUntil - now);
         const frame = this.#pending = { video, target };
         const done = () => {
             if (this.#pending !== frame) return;
             this.cancelFrame();
             present();
         };
-        const check = (_, { mediaTime }) => {
-            if (this.#pending !== frame) return;
-            frame.matched = Math.abs(mediaTime - target) <= MEDIA_TICK;
-            if (!video.seeking && video.readyState >= 2) {
-                if (mediaTime <= target + SEEK_THRESHOLD || frame.retried || !video.paused) return done();
-                frame.retried = true;
-                try {
-                    video.currentTime = target;
-                } catch {
+        const watch = () => {
+            const id = video.requestVideoFrameCallback((_, { mediaTime }) => {
+                if (this.#pending !== frame || frame.id !== id) return;
+                // An exact frame can arrive before seeked and never arrive again.
+                frame.early = video.seeking || video.readyState < 2;
+                frame.time = mediaTime;
+                if (frame.early || frame.delay !== undefined) watch();
+                else frame.ready();
+            });
+            frame.id = id;
+        };
+        const seek = () => {
+            if (frame !== this.#pending) return;
+            try {
+                video.currentTime = target;
+                watch();
+            } catch {
+                this.cancelFrame();
+                failed();
+            }
+        };
+        frame.ready = () => {
+            if (frame.delay !== undefined || video.seeking || video.readyState < 2) return;
+            const drift = Math.abs(video.currentTime - target);
+            // Playback can catch up gradually. A paused picture whose presentation
+            // timestamp lies beyond the target can never cover that instant.
+            const late = frame.time > target + MEDIA_TICK;
+            const tolerance = transition > 0 ? MEDIA_TICK : SEEK_TOLERANCE;
+            if (video.paused && !frame.retried && (late || drift > tolerance)) {
+                if (transition > 0) {
+                    // Another seek can leave the same running decoder in place.
+                    // Reopen this local source once. The metadata handler reads
+                    // the latest position, including any newer user request.
+                    this.#rateUntil = -Infinity;
                     this.cancelFrame();
-                    failed();
+                    try {
+                        video.load();
+                    } catch {
+                        failed();
+                    }
                     return;
                 }
+                frame.retried = true;
+                frame.time = undefined;
+                video.cancelVideoFrameCallback(frame.id);
+                seek();
+                return;
             }
-            frame.id = video.requestVideoFrameCallback(check);
+            if (frame.early && (Math.abs(frame.time - target) > MEDIA_TICK || drift > MEDIA_TICK)) return;
+            if (frame.time !== undefined) done();
         };
-        frame.id = video.requestVideoFrameCallback(check);
+        // After a rate change WebKit can keep advancing the decoder behind a
+        // frozen clock. Check the latest picture once the rate transition ends.
+        if (transition > 0) {
+            frame.delay = setTimeout(() => {
+                if (frame !== this.#pending) return;
+                frame.delay = undefined;
+                frame.ready();
+            }, Math.ceil(transition * 1000));
+        }
+        seek();
         // Some engines suppress callbacks while the cover is visible.
-        frame.timer = setTimeout(done, PRESENT_TIMEOUT_MS);
+        if (this.#pending === frame) frame.timer = setTimeout(done, PRESENT_TIMEOUT_MS);
     }
 
     get nextCorrection() {
@@ -103,7 +160,12 @@ export class VideoSync {
 
     // Compare clocks sampled together, before the worker prepared the frame.
     // Keep the current position for small errors and always honor explicit jumps.
-    adjust(video, target, rate, observed, now, continuous) {
+    adjust(video, target, rate, observed, now, playing, jumped) {
+        // Pause may have run inside the gesture before the worker replied. A
+        // queued picture can still advance even after currentTime has frozen.
+        const verifyPause = !playing && (this.#playing || now < this.#rateUntil);
+        this.#playing = playing;
+        const continuous = playing && !jumped;
         const error = target - (observed ?? video.currentTime);
         const drift = error / rate;
         const late = Math.abs(drift) > SEEK_THRESHOLD || Math.abs(error) > MAX_SONG_DRIFT;
@@ -129,6 +191,7 @@ export class VideoSync {
         if (video.playbackRate !== corrected) {
             try {
                 video.playbackRate = corrected;
+                if (!video.paused) this.#rateUntil = Infinity;
             } catch (error) {
                 if (this.#factor === 1 || error.name !== "NotSupportedError") throw error;
                 // Some decoders only support a subset of playback rates. Keep the
@@ -139,6 +202,6 @@ export class VideoSync {
                 if (video.playbackRate !== rate) video.playbackRate = rate;
             }
         }
-        return { seek, limited };
+        return { seek, limited, verifyPause };
     }
 }

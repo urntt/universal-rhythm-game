@@ -17,7 +17,13 @@ fn only_playing_can_briefly_keep_a_previous_frame() {
     assert!(!sample.visible(59, true));
 }
 
-// Encode only synthetic, numbered frames. The first channel is the source frame index.
+// Match the browser probe. Red encodes the index, blue separates adjacent
+// frames even after a one-step YUV rounding error on each channel.
+fn numbered_pixel(frame: u8) -> [u8; 4] {
+    [frame, 250 - frame, 65 + 16 * (frame % 4), 255]
+}
+
+// Encode only synthetic, numbered frames.
 // A 24 fps source forces fractional boundaries on a 30 fps output grid.
 fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
     use std::io::Write;
@@ -51,7 +57,7 @@ fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
     let mut child = cmd.arg(&path).spawn()?;
     let mut input = child.stdin.take().expect("piped input");
     for frame in 0..90_u8 {
-        input.write_all(&[frame, 250 - frame, 65].repeat(64 * 36))?;
+        input.write_all(&numbered_pixel(frame)[..3].repeat(64 * 36))?;
     }
     drop(input);
     anyhow::ensure!(child.wait()?.success(), "could not encode the test video");
@@ -70,9 +76,9 @@ fn check_grid(bytes: Arc<[u8]>) {
         image.get_pixel(0, 0).0
     };
     let continuous = (0..120_u64).map(&mut read).collect::<Vec<_>>();
-    assert_eq!(continuous[0], [0, 250, 65, 255]);
-    assert_eq!(continuous[39], [31, 219, 65, 255]);
-    assert_eq!(continuous[119], [89, 161, 65, 255]);
+    assert_eq!(continuous[0], numbered_pixel(0));
+    assert_eq!(continuous[39], numbered_pixel(31));
+    assert_eq!(continuous[119], numbered_pixel(89));
     for index in [39, 31, 0, 82, 10, 67, 30, 89, 98, 109, 117, 61, 1] {
         assert_eq!(read(index), continuous[index as usize], "jump to frame {index}");
     }
@@ -116,7 +122,7 @@ fn interactive_scrubs_finish_the_last_request_and_stop_cleanly() -> anyhow::Resu
         thread::sleep(Duration::from_millis(5));
     }
     let ready = movie.frame(1.3, false, true).expect("fetch").expect("ready image");
-    assert_eq!(ready.get_pixel(0, 0).0, [31, 219, 65, 255]);
+    assert_eq!(ready.get_pixel(0, 0).0, numbered_pixel(31));
     assert!(!movie.pending());
     assert!(movie.frame(0.0, false, true).expect("rewind").is_none());
     movie.reset();
@@ -176,12 +182,12 @@ fn simai_video_uses_the_sampled_position_and_respects_host_settings() -> anyhow:
     assert_eq!(check(&mut model, &mut ui)?, None);
     model.apply(Action::Adjust(Setting::Brightness), false, Some(0.25))?;
     model.apply(Action::Adjust(Setting::Video), false, None)?;
-    assert_eq!(check(&mut model, &mut ui)?, Some(([31, 219, 65, 255], 0.25)));
+    assert_eq!(check(&mut model, &mut ui)?, Some((numbered_pixel(31), 0.25)));
     model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
     assert!(model.settings.video);
     assert_eq!(check(&mut model, &mut ui)?, None);
     model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
-    assert_eq!(check(&mut model, &mut ui)?, Some(([31, 219, 65, 255], 0.25)));
+    assert_eq!(check(&mut model, &mut ui)?, Some((numbered_pixel(31), 0.25)));
     model.apply(Action::Adjust(Setting::Brightness), false, Some(0.0))?;
     assert_eq!(check(&mut model, &mut ui)?, None);
     let movie = model
