@@ -486,6 +486,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D568](../decisions/501-600.md#d568)，桌面转换的 `Task::Opening` 使用转换工作区的后台任务读取所选原件。`Studio::accept` 收到文件后启动 `Task::Reading` 校验，按启动成功的结果切换输入。读文件失败透过 `Model::poll_studio` 提示，工作区保留旧报告与写入结果。同步截图和测试需要等到工作区空闲。
 
+按 [D569](../decisions/501-600.md#d569)，`Studio::preview` 给出 `PreviewSource`，包含写出的文件、难度、视图和可选时间。曲库处理 `Task::Output` 时在后台完成视图准备。`Model` 只在成功安装后报告 `Update::OutputOpened`，窗口由此启用返回目标。保存或解包先于预览完成时，保留写入结果并丢弃未完成的预览。
+
 两端复用 `exchange::Inspection`、`Destination`、`Request::write` 和 `html_report`。诊断说明来自同一份[中文文案](../../apps/client/diagnostics.zh-CN.json)，网页构建时放入按需下载的转换模块。说明按稳定代码匹配，原始诊断仍保留在报告中。
 
 音频以听到的时刻定位。切换视图或改混音只替换未混音部分的提示音和音量。重定位、改倍率或改变循环区间时从当前听到的位置计算目标，设备改用新的队列版本。时间轴和 HUD 通过 `Timeline::bpm_at` 二分查找当前速度，变速当刻显示新 BPM。

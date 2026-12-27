@@ -8,27 +8,27 @@ use urg_client::audio::Loading;
 use urg_library::local::{Entry, Package};
 
 use super::{Library, Store};
-use crate::song::{Input, Song};
+use crate::song::{Input, PreviewSource, Song};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Task {
     Save,
     Files,
+    Output,
     Reselect,
     Reopen,
 }
 
 pub enum Event {
     Saved(Box<Entry>),
-    Identified(Box<Selection>),
-    Prepared(Box<Song>, Package, Loading),
+    Identified(Box<PreviewSource>, Package),
+    Prepared {
+        song: Box<Song>,
+        package: Package,
+        loading: Loading,
+        at: Option<f64>,
+    },
     Cancelled,
-}
-
-pub struct Selection {
-    input: Input,
-    package: Package,
-    id: Option<String>,
 }
 
 pub(super) struct Job {
@@ -39,6 +39,7 @@ pub(super) struct Job {
 
 pub(super) enum Request {
     Files(Vec<PathBuf>),
+    Output(PreviewSource),
     Reselect(Vec<PathBuf>, Package, String),
     Reopen(Box<Entry>, String),
 }
@@ -47,30 +48,35 @@ impl Request {
     fn task(&self) -> Task {
         match self {
             Self::Files(_) => Task::Files,
+            Self::Output(_) => Task::Output,
             Self::Reselect(..) => Task::Reselect,
             Self::Reopen(..) => Task::Reopen,
         }
     }
 
     fn read(self, store: Option<Store>) -> Result<Event> {
-        let (input, package, id) = match self {
+        let (source, package) = match self {
             Self::Files(paths) => {
                 let input = Input::selected(&paths)?;
                 let package = input.package()?;
-                (input, package, None)
+                (PreviewSource::new(input, None), package)
+            }
+            Self::Output(source) => {
+                let package = source.file.package()?;
+                (source, package)
             }
             Self::Reselect(paths, package, id) => {
                 let input = Input::selected(&paths)?;
                 ensure!(input.package()? == package, "original files do not match");
-                (input, package, Some(id))
+                (PreviewSource::new(input, Some(id)), package)
             }
             Self::Reopen(entry, id) => {
                 // Store::reopen already checks every original against this package.
                 let input = store.context("cannot read originals")?.reopen(&entry)?;
-                (input, entry.package, Some(id))
+                (PreviewSource::new(input, Some(id)), entry.package)
             }
         };
-        Ok(Event::Identified(Box::new(Selection { input, package, id })))
+        Ok(Event::Identified(Box::new(source), package))
     }
 }
 
@@ -84,15 +90,22 @@ impl Library {
     }
 
     pub fn opening(&self) -> bool {
-        self.next_open.is_some()
-            || self
-                .job
-                .as_ref()
-                .is_some_and(|job| !job.cancelled && job.task != Task::Save)
+        self.opening_task().is_some()
+    }
+
+    pub fn opening_task(&self) -> Option<Task> {
+        self.next_open.as_ref().map(Request::task).or_else(|| {
+            let job = self.job.as_ref()?;
+            (!job.cancelled && job.task != Task::Save).then_some(job.task)
+        })
     }
 
     pub fn preview(&mut self, paths: &[PathBuf]) -> Result<()> {
         self.request(Request::Files(paths.to_vec()))
+    }
+
+    pub fn preview_output(&mut self, source: PreviewSource) -> Result<()> {
+        self.request(Request::Output(source))
     }
 
     pub fn reselect(&mut self, card: usize, level: usize, paths: &[PathBuf]) -> Result<()> {
@@ -120,13 +133,20 @@ impl Library {
         self.spawn(request.task(), move || request.read(store))
     }
 
-    pub fn prepare(&mut self, task: Task, selection: Selection, loading: Loading) -> Result<()> {
-        let Selection { input, package, id } = selection;
+    pub fn prepare(&mut self, task: Task, mut source: PreviewSource, package: Package, loading: Loading) -> Result<()> {
         // Resolve the preference against the current catalog without sending a copy of the catalog to the worker.
-        let id = id.or_else(|| self.preferred(&package).map(str::to_owned));
+        if source.id.is_none() {
+            source.id = self.preferred(&package).map(str::to_owned);
+        }
         self.spawn(task, move || {
-            let song = Song::open(input, id.as_deref(), false, loading)?;
-            Ok(Event::Prepared(Box::new(song), package, loading))
+            let at = source.at;
+            let song = Box::new(source.prepare(loading)?);
+            Ok(Event::Prepared {
+                song,
+                package,
+                loading,
+                at,
+            })
         })
     }
 

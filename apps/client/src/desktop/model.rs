@@ -29,7 +29,7 @@ use urg_urc::PlayfieldKind;
 
 use crate::backups::{Backups, Command as Backup, Task as BackupTask};
 use crate::calibrate::{Calibration, Command as Calibrate};
-use crate::convert::{Command, Done, Studio, Task as Conversion};
+use crate::convert::{Choice, Command, Done, Section, Studio, Task as Conversion};
 use crate::diagnostics::{Command as Log, Viewer};
 use crate::gpu::{Backend, Selection};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library, Task as LibraryTask};
@@ -228,6 +228,7 @@ pub enum Update {
     Idle,
     Changed,
     FileOpened,
+    OutputOpened,
 }
 
 pub struct Model {
@@ -668,11 +669,16 @@ impl Model {
                 }
                 return Update::Changed;
             }
-            Ok(LibraryEvent::Identified(selection)) => self
+            Ok(LibraryEvent::Identified(source, package)) => self
                 .library
-                .prepare(task, *selection, self.settings.music_loading.options())
+                .prepare(task, *source, package, self.settings.music_loading.options())
                 .map(|()| Update::Changed),
-            Ok(LibraryEvent::Prepared(mut song, package, loading)) => {
+            Ok(LibraryEvent::Prepared {
+                mut song,
+                package,
+                loading,
+                at,
+            }) => {
                 // The settings page stays usable during preparation. Apply any change before starting the scan.
                 let current = self.settings.music_loading.options();
                 if current != loading
@@ -680,12 +686,10 @@ impl Model {
                 {
                     *music = Arc::new(music.with_loading(current));
                 }
-                self.install_song(*song, package, None).map(|()| {
-                    if task == LibraryTask::Files {
-                        Update::FileOpened
-                    } else {
-                        Update::Changed
-                    }
+                self.install_song(*song, package, at).map(|()| match task {
+                    LibraryTask::Files => Update::FileOpened,
+                    LibraryTask::Output => Update::OutputOpened,
+                    _ => Update::Changed,
                 })
             }
             Err(error) => Err(error),
@@ -722,6 +726,10 @@ impl Model {
             return;
         }
         self.tell(match task {
+            LibraryTask::Output => self.t(
+                "无法预览成品，请检查转换报告",
+                "Could not preview the output. Check the report.",
+            ),
             LibraryTask::Reselect => self.t(
                 "请选择原谱面和相同的媒体文件",
                 "Select the original chart and the same media files.",
@@ -735,6 +743,10 @@ impl Model {
     }
 
     fn poll_studio(&mut self) -> bool {
+        // Preserve the result and retry controls of a write started after requesting an output preview.
+        if self.studio.writing() && self.library.opening_task() == Some(LibraryTask::Output) {
+            self.library.cancel_open();
+        }
         let Some(result) = self.studio.poll() else {
             return false;
         };
@@ -917,6 +929,17 @@ impl Model {
     }
 
     fn convert(&mut self, command: Command, reverse: bool) -> Result<()> {
+        // Reading other report sections or expanding the form leaves the requested chart and timing row intact.
+        let changes_output = match command {
+            Command::Change(choice) => choice != Choice::Advanced,
+            Command::Run | Command::Browse(Section::Timing) => true,
+            _ => false,
+        };
+        if matches!(command, Command::Current | Command::Demo(_))
+            || (changes_output && self.library.opening_task() == Some(LibraryTask::Output))
+        {
+            self.library.cancel_open();
+        }
         match command {
             Command::Current => {
                 let song = self.song.as_ref().context("no chart in the player")?;
@@ -934,19 +957,7 @@ impl Model {
                 Ok(())
             }
             Command::Browse(section) => self.studio.browse(section, reverse),
-            Command::Preview(kind) => {
-                let selection = self.studio.preview(kind)?;
-                self.open(selection.file, selection.id.as_deref(), selection.at)?;
-                if let Some(field) = selection.field
-                    && let Some(song) = &mut self.song
-                {
-                    song.switch(match field {
-                        PlayfieldKind::Ring => Field::Ring,
-                        PlayfieldKind::Lines => Field::Lines,
-                    })?;
-                }
-                Ok(())
-            }
+            Command::Preview(kind) => self.library.preview_output(self.studio.preview(kind)?),
             // The window handles the path picker.
             Command::Save(_) | Command::Unpack(_) => Ok(()),
         }

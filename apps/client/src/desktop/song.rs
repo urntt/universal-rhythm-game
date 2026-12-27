@@ -43,6 +43,36 @@ pub struct Input {
     pub level: Option<String>,
 }
 
+/// A requested view of one file, including an optional position in the written chart.
+pub struct PreviewSource {
+    pub file: Input,
+    pub id: Option<String>,
+    pub field: Option<PlayfieldKind>,
+    pub at: Option<f64>,
+}
+
+impl PreviewSource {
+    pub fn new(file: Input, id: Option<String>) -> Self {
+        Self {
+            file,
+            id,
+            field: None,
+            at: None,
+        }
+    }
+
+    pub fn prepare(self, loading: Loading) -> Result<Song> {
+        let mut song = Song::open(self.file, self.id.as_deref(), false, loading)?;
+        if let Some(field) = self.field {
+            song.switch(match field {
+                PlayfieldKind::Ring => Field::Ring,
+                PlayfieldKind::Lines => Field::Lines,
+            })?;
+        }
+        Ok(song)
+    }
+}
+
 impl Input {
     pub fn demo(which: Sample) -> Self {
         let (name, data) = match which {

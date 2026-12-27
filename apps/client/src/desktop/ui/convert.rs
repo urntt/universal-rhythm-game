@@ -274,6 +274,9 @@ impl Ui {
             Some(Task::Converting) => model.t("转换中…", "Converting…"),
             Some(Task::Saving) => model.t("保存中…", "Saving…"),
             Some(Task::Unpacking) => model.t("解包中…", "Unpacking…"),
+            None if model.library.opening_task() == Some(crate::library::Task::Output) => {
+                model.t("准备预览…", "Opening…")
+            }
             None => model.t("本地处理", "Local only"),
         };
         let status = if model.studio.queued_input.is_none() {

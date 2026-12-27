@@ -76,6 +76,7 @@ struct App {
     ui: Ui,
     library_focus: Option<(String, String)>,
     output_return: Option<OutputReturn>,
+    pending_preview_focus: Option<Preview>,
     error: Option<anyhow::Error>,
     failure: Cause,
     first_window: bool,
@@ -100,6 +101,7 @@ impl App {
             ui: Ui::default(),
             library_focus: None,
             output_return: None,
+            pending_preview_focus: None,
             error: None,
             failure: Cause::Window,
             first_window: true,
@@ -302,6 +304,7 @@ impl App {
     }
 
     fn cancel_files(&mut self) {
+        self.pending_preview_focus = None;
         self.model.studio.queued_input = None;
         self.dropped = None;
         self.files.clear();
@@ -456,12 +459,18 @@ impl App {
                 }
             }
             _ => {
-                if matches!(action, Action::Browse(Browse::Pick(..))) {
+                if matches!(
+                    action,
+                    Action::Browse(Browse::Pick(..))
+                        | Action::Convert(Command::Current | Command::Demo(_) | Command::Preview(_))
+                ) {
                     self.cancel_files();
                 }
                 if let Err(error) = self.model.apply(action, reverse, fraction) {
                     let title = self.model.t("操作未完成", "Could not finish");
                     self.model.tell(format!("{title} · {error}"));
+                } else if let Action::Convert(Command::Preview(kind)) = action {
+                    self.pending_preview_focus = (self.ui.focus == Some(action)).then_some(kind);
                 }
                 if action == Action::Adjust(Setting::Vsync) {
                     self.refresh_sync();
@@ -488,13 +497,6 @@ impl App {
             }
         }
         if page != self.model.page {
-            if let Action::Convert(Command::Preview(kind)) = action {
-                self.output_return = Some(if self.ui.focus == Some(action) {
-                    OutputReturn::Keyboard(kind)
-                } else {
-                    OutputReturn::Pointer
-                });
-            }
             self.changed_page(page);
         } else if mode != self.model.logs.mode && self.model.logs.fields.editor.field.is_none() {
             self.ui.focus = None;
@@ -571,6 +573,15 @@ impl App {
                 self.ui.focus = None;
                 self.output_return = None;
                 self.cancel_input();
+            } else if update == Update::OutputOpened {
+                self.output_return = Some(
+                    self.pending_preview_focus
+                        .take()
+                        .map_or(OutputReturn::Pointer, OutputReturn::Keyboard),
+                );
+            }
+            if self.model.library.opening_task() != Some(LibraryTask::Output) {
+                self.pending_preview_focus = None;
             }
             if vsync != self.model.settings.vsync {
                 self.refresh_sync();

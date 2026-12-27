@@ -116,7 +116,9 @@
    如果 Phira 谱包没有 `info.yml`、`info.txt` 或 `info.csv`，保留 `.pez` 扩展名即可自动识别。如果文件名以 `.zip` 结尾，请在输入格式中手选 PEZ。
 3. 点击选项循环切换，右键反向切换，也可以用 `Tab` 和左右键。选择输出格式、难度、转换策略及详细规则。切换策略会重设该策略的详细规则。打包选“URC 谱包”，导出纯文本选 `urc.json`。修改设置会撤下旧成品。
 4. 点击“转换并检查”或“打包并检查”。成品区按实际写入的内容重新读取，分别显示写出前后的判定数和假音符数。数量变化的行会突出显示。点击“转换明细”或“读写诊断”逐条查看。中英文界面保留诊断代码，中文解释尚未覆盖的条目显示原始英文。 用键盘执行成功后会选中“打开成品”，按一次 `Tab` 到“保存文件”。保存或解包成功后可继续按 `Tab` 选择下一项。
-5. “定位起点”和“定位终点”分别跳到成品中按时间排序后偏移最大的起音和结束位置。序号从 1 开始。正值表示成品较晚，小于 0.001 毫秒的差值也会保留。两组时间独立排序，偏移为零也不能证明逐个音符等价。点击“打开成品”可直接预览。返回转换页仍可保存这份成品。 从这三个按钮进入预览后，用 `Esc` 或 `C` 回到结果。用键盘打开时会回到原按钮。
+5. “定位起点”和“定位终点”分别跳到成品中按时间排序后偏移最大的起音和结束位置。序号从 1 开始。正值表示成品较晚，小于 0.001 毫秒的差值也会保留。两组时间独立排序，偏移为零也不能证明逐个音符等价。点击“打开成品”可直接预览。返回转换页仍可保存这份成品。从这三个按钮进入预览后，用 `Esc` 或 `C` 回到结果。用键盘打开时会回到原按钮。
+
+   准备预览时，可改点另一个预览按钮，也可按 `Esc` 或换页取消。改选输入、更改转换选项或切换时间对照会取消原预览请求。此时开始保存或解包会留在转换页，便于查看写入结果。
 6. 为成品、JSON 或 HTML 报告选择新文件名。已有文件不会被替换。输入和输出谱包均可直接解到空目录。先检查选定目录，校验失败时修复谱包再试。只打包且没有附加玩法时提供 JSON 报告。
 
 窄窗口可用滚轮、上下键或翻页键浏览各区。用 `--convert`、输入文件和 `--snapshot` 一起启动会显示默认选项的转换检查结果，只写 PNG。
@@ -995,6 +997,8 @@ If the main thread panics or a window or rendering failure stops the player, the
 3. Click to cycle options, right-click to reverse or use `Tab` and the arrow keys. Select the output format, difficulty, strategy and advanced options. Changing the strategy resets its detailed rules. Choose “URC archive” to pack assets or `urc.json` for plain text. Changing export settings clears the old output.
 4. Choose “Convert and check” or “Pack and check”. The output is read back from the actual bytes. Compare judged and fake note counts before and after encoding. The player highlights any change in these counts. Click Changes or Diagnostics to cycle through the entries. Both languages retain the diagnostic codes. Where a Chinese explanation is unavailable, the English original is shown. After a successful keyboard conversion, focus moves to Preview. Press `Tab` once to reach Save file. After saving or unpacking, use `Tab` to continue to the next action.
 5. “Go to start” and “Go to end” open the exported chart at the largest shift in the ordered attack and release times respectively. Ranks start at 1. Positive values mean the output is later. Shifts smaller than 0.001 ms remain visible. The two lists are sorted independently. A zero shift does not prove note-by-note equivalence. Preview opens the output directly. You can still save it when you return to Convert. From any of these three previews, press `Esc` or `C` to return to the result. If you used the keyboard, focus returns to the original button.
+
+   While a preview loads, you can choose another preview button, press `Esc` or switch pages to cancel. Choosing new files, changing conversion options or selecting a different timing comparison cancels the pending preview. If you start saving or extracting, the app stays on Convert to show the result.
 6. Choose a new filename for each chart, JSON or HTML report. Existing files are preserved. Input and output packages can be extracted directly to an empty folder. Check the folder first and repair the package if verification fails. Packing without adding a playfield provides a JSON report.
 
 In narrow windows use the wheel, Up, Down or the page keys to scroll. Combining `--convert`, an input and `--snapshot` shows the result with default settings and writes only a PNG.

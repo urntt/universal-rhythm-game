@@ -2,6 +2,7 @@
 
 mod convert;
 mod opening;
+mod output;
 mod queued;
 mod selection;
 

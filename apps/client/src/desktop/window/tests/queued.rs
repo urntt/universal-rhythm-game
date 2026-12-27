@@ -14,7 +14,7 @@ fn converter() -> Result<App> {
     Ok(App::new(model, [320, 280]))
 }
 
-fn finish(app: &mut App) {
+pub(super) fn finish(app: &mut App) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while app.model.studio.task().is_some() {
         app.poll_model();
@@ -23,11 +23,11 @@ fn finish(app: &mut App) {
     }
 }
 
-fn source(app: &App) -> Result<&str> {
+pub(super) fn source(app: &App) -> Result<&str> {
     Ok(&app.model.studio.input.as_ref().context("conversion input")?.name)
 }
 
-fn converted(dir: &std::path::Path) -> Result<App> {
+pub(super) fn converted(dir: &std::path::Path) -> Result<App> {
     let mut app = converter()?;
     app.selected(&[chart(dir, "Source")?]);
     finish(&mut app);

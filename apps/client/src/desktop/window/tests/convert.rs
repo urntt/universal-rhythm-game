@@ -71,6 +71,7 @@ fn leaving_an_output_preview_returns_to_the_same_conversion_control() -> Result<
         app.ui.render(&mut app.model, SMALL)?;
         control(&app, action)?;
         app.key(KeyCode::Enter, false);
+        drain(&mut app);
         assert_eq!(app.model.page, Page::Player);
         app.ui.render(&mut app.model, SMALL)?;
         app.key(back, false);
@@ -100,11 +101,13 @@ fn pointer_preview_returns_without_focus_and_opening_another_file_forgets_it() -
     let preview = Action::Convert(Command::Preview(Preview::File));
     app.ui.render(&mut app.model, SMALL)?;
     app.pointer_action(preview, false, None);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     app.key(KeyCode::Escape, false);
     assert_eq!(app.model.page, Page::Convert);
     assert_eq!(app.ui.focus, None);
     app.pointer_action(preview, false, None);
+    drain(&mut app);
     let dir = tempfile::tempdir()?;
     let other = dir.path().join("maidata.txt");
     std::fs::write(&other, "&title=Other\n&inote_5=(120){4}1,2,E\n")?;

@@ -17,6 +17,20 @@ fn wait(studio: &mut Studio) -> Result<()> {
     Ok(())
 }
 
+fn preview(model: &mut Model, kind: Preview) -> Result<()> {
+    use std::time::{Duration, Instant};
+
+    model.apply(Action::Convert(Command::Preview(kind)), false, None)?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while model.library.busy() {
+        model.poll();
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    ensure!(model.page == Page::Player, "preview failed: {:?}", model.notice);
+    Ok(())
+}
+
 fn app(demo: &str) -> Result<Model> {
     let options = Options::try_parse_from(["urg-player", "--convert", "--demo", demo, "--language", "en"])?;
     let mut model = Model::new(&options)?;
@@ -74,7 +88,7 @@ fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_withou
     assert!(wait(studio).is_err());
     assert_eq!(fs::read_dir(destination.path())?.count(), 4);
     let at = studio.preview(Preview::Start)?.at.context("start")?;
-    model.apply(Action::Convert(Command::Preview(Preview::Start)), false, None)?;
+    preview(&mut model, Preview::Start)?;
     let song = model.song.as_ref().context("preview")?;
     assert_eq!(song.player.view().field(), Target::Lines);
     assert_eq!(song.player.sample(0.0, None, 0.0).at, at);
@@ -320,7 +334,7 @@ fn loose_charts_convert_unpack_and_reopen_without_inheriting_the_previous_previe
         studio.unpack(Side::Output, destination.path().join(file))?;
         wait(studio)?;
         assert!(matches!(studio.done, Some(Done::Extracted(n)) if n > 0));
-        model.apply(Action::Convert(Command::Preview(Preview::File)), false, None)?;
+        preview(&mut model, Preview::File)?;
         let song = model.song.as_ref().context("preview")?;
         assert_eq!(song.player.source().format(), format);
         assert_eq!(song.player.id(), check.written);
@@ -347,7 +361,7 @@ fn timing_rows_open_the_written_native_layout_during_pre_roll() -> Result<()> {
     assert_eq!(model.studio.count(Section::Timing), 2);
     for (field, kind) in [(Target::Lines, Preview::Start), (Target::Ring, Preview::End)] {
         model.studio.browse(Section::Timing, false)?;
-        model.apply(Action::Convert(Command::Preview(kind)), false, None)?;
+        preview(&mut model, kind)?;
         let player = &model.song.as_ref().context("preview")?.player;
         assert_eq!(player.id(), "master");
         assert_eq!(player.view().field(), field);

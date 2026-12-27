@@ -22,7 +22,7 @@ pub use form::{Choice, Destination, Form};
 
 use crate::Sample;
 use crate::model::{cycle, next};
-use crate::song::Input;
+use crate::song::{Input, PreviewSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -320,23 +320,18 @@ impl Studio {
         })
     }
 
-    pub fn preview(&self, kind: Preview) -> Result<Selection> {
+    pub fn preview(&self, kind: Preview) -> Result<PreviewSource> {
         let output = self.product.as_ref().context("convert the chart first")?;
         let file = output.file.clone();
         let Some(current) = output.comparisons().get(self.timing_index) else {
-            return Ok(Selection {
-                file,
-                id: None,
-                field: None,
-                at: None,
-            });
+            return Ok(PreviewSource::new(file, None));
         };
         let shift = match kind {
             Preview::File => None,
             Preview::Start => current.timing.starts,
             Preview::End => current.timing.ends,
         };
-        Ok(Selection {
+        Ok(PreviewSource {
             file,
             id: Some(current.written.clone()),
             field: Some(current.field),
@@ -394,11 +389,4 @@ impl Studio {
                 .as_ref()
                 .is_some_and(|l| files::is_package(l.source.chart.format()))
     }
-}
-
-pub struct Selection {
-    pub file: Input,
-    pub id: Option<String>,
-    pub field: Option<Target>,
-    pub at: Option<f64>,
 }
