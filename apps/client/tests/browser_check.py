@@ -1448,6 +1448,152 @@ def timing_links(page: Page):
     print("Verified both native URC layouts, exact pre-roll and keyboard return to the matching timing row.")
 
 
+def chart_selection(page: Page, url: str):
+    """Unblock earlier reads only after another file or page has taken their place."""
+    def chart(title):
+        return {
+            "name": title + ".txt", "mimeType": "text/plain",
+            "buffer": f"&title={title}\n&inote_5=(120){{4}}1,2,3,E\n".encode(),
+        }
+
+    page.goto(url + "#convert")
+    page.reload()
+    files = page.locator("#files")
+    convert = page.locator('nav a[href="#convert"]')
+    player = page.locator('nav a[href="#player"]')
+    checked = page.locator("#checked strong")
+    with page.expect_file_chooser() as picker:
+        button(page, "Choose chart and media").tap()
+    picker.value.set_files(chart("Convert"))
+    expect(checked).to_have_text("Convert")
+    with page.expect_file_chooser() as picker:
+        player.tap()
+    picker.value.set_files(chart("Preview"))
+    expect(page.locator("#player")).to_be_visible()
+    expect(page.locator("#song")).to_have_text("Preview")
+    page.evaluate("""() => {
+        const read = File.prototype.arrayBuffer;
+        window.restoreRead = () => { File.prototype.arrayBuffer = read; };
+        window.reads = [];
+        File.prototype.arrayBuffer = async function() {
+            window.reads.push(this.name);
+            const bytes = await read.call(this);
+            if (this.name === "First.txt") await new Promise(resolve => { window.releaseFile = resolve; });
+            return bytes;
+        };
+    }""")
+
+    def start():
+        files.set_input_files(chart("First"))
+        page.wait_for_function("() => !!window.releaseFile")
+
+    def release():
+        # Let all continuations of the pending File read run before checking the chosen chart.
+        page.evaluate("""() => new Promise(resolve => {
+            window.releaseFile();
+            delete window.releaseFile;
+            setTimeout(resolve, 0);
+        })""")
+
+    start()
+    convert.tap()
+    expect(checked).to_have_text("Convert")
+    release()
+    expect(checked).to_have_text("Convert")
+
+    start()
+    files.set_input_files(chart("Latest"))
+    expect(checked).to_have_text("Latest")
+    release()
+    expect(checked).to_have_text("Latest")
+
+    # Deliver another picker result while the previous validation is keeping the form inert.
+    page.evaluate("""async () => {
+        const { Client } = await import(new URL("./client.mjs", document.baseURI).href);
+        const call = Client.prototype.call;
+        Client.prototype.call = async function(type, ...args) {
+            if (type === "inspect") {
+                Client.prototype.call = call;
+                await new Promise(resolve => { window.releaseCheck = resolve; });
+            }
+            return call.call(this, type, ...args);
+        };
+    }""")
+    files.set_input_files(chart("Validating"))
+    page.wait_for_function("() => !!window.releaseCheck")
+    expect(page.locator("#job-state")).to_contain_text("Validating")
+    files.set_input_files(chart("During validation"))
+    page.evaluate("() => window.releaseCheck()")
+    expect(checked).to_have_text("During validation")
+
+    page.evaluate("""() => {
+        const request = window.fetch;
+        window.fetch = async (...args) => {
+            if (String(args[0]).endsWith("/Unary.pez")) {
+                window.fetch = request;
+                window.sampleSignal = args[1]?.signal;
+                await new Promise(resolve => { window.releaseSample = resolve; });
+            }
+            return request(...args);
+        };
+    }""")
+    button(page, "Unary · PEZ").tap()
+    page.wait_for_function("() => !!window.releaseSample")
+    files.set_input_files(chart("Local"))
+    expect(checked).to_have_text("Local")
+    assert page.evaluate("() => { window.releaseSample(); return window.sampleSignal.aborted; }")
+    player.tap()
+    expect(page.locator("#player")).to_be_visible()
+    start()
+    files.set_input_files(chart("Second"))
+    expect(page.locator("#song")).to_have_text("Second")
+    page.locator("#loading").wait_for(state="hidden")
+    release()
+    expect(page.locator("#loading")).to_be_hidden()
+    expect(page.locator("#song")).to_have_text("Second")
+    # Drop an unsorted loose selection. The drag store is no longer available after drop returns.
+    source = chart("Dropped")
+    attachments = [
+        {"name": name, "mimeType": "application/octet-stream", "buffer": name.encode()}
+        for name in ("track.ogg", "bg.png")
+    ]
+    page.evaluate("""files => {
+        const data = new DataTransfer();
+        for (const [name, content] of files) data.items.add(new File([content], name));
+        const drop = new Event("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(drop, "dataTransfer", { value: data });
+        document.dispatchEvent(drop);
+        data.items.clear();
+    }""", [[file["name"], file["buffer"].decode()] for file in [attachments[0], source, attachments[1]]])
+    expect(page.locator("#song")).to_have_text("Dropped")
+    library = page.locator('nav a[href="#library"]')
+    library.tap()
+    card = page.locator("#library .song-banner").filter(has_text="Dropped")
+    expect(card).to_contain_text("Temporary")
+    with page.expect_file_chooser() as picker:
+        card.tap()
+    convert.tap()
+    expect(checked).to_have_text("Local")
+    page.evaluate("window.reads.length = 0")
+    picker.value.set_files([source, *attachments])
+    assert page.evaluate("window.reads") == []
+    expect(checked).to_have_text("Local")
+    page.evaluate("window.restoreRead()")
+
+    library.tap()
+    with page.expect_file_chooser() as picker:
+        card.tap()
+    picker.value.set_files([source, attachments[0], {**attachments[1], "buffer": b"xx.png"}])
+    expect(page.locator("#notice")).to_contain_text("matching original files")
+    expect(card).to_be_visible()
+    with page.expect_file_chooser() as picker:
+        card.tap()
+    picker.value.set_files([*reversed(attachments), source])
+    expect(page.locator("#player")).to_be_visible()
+    expect(page.locator("#song")).to_have_text("Dropped")
+    print("Verified preview from Convert, navigation, competing selections, drop and temporary library reopens.")
+
+
 def remove_samples(page: Page, url: str):
     page.locator("#settings").tap()
     button(page, "Offline use").tap()
@@ -1765,6 +1911,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             missing_pez_media(page)
             pez_without_info(page)
             timing_links(page)
+            chart_selection(page, url)
             remove_samples(page, url)
             missing_shell(page)
     assert not errors, errors

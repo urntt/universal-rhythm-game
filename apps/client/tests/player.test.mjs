@@ -42,6 +42,35 @@ function timedPlayer(test, muted = true) {
     return { ...pending, tick };
 }
 
+test("cancelling a pending chart only disposes the candidate worker", async (test) => {
+    const { player, calls } = pendingPlayer(test);
+    elements.loading = {};
+    elements.chart = {};
+    test.after(() => { delete elements.loading; delete elements.chart; });
+    const previous = player.info;
+    previous.id = "original";
+    player.state = { ...frame, playing: false };
+    const lookup = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    player.preferred = () => { started.resolve(); return lookup.promise; };
+    const disposed = test.mock.method(Client.prototype, "dispose", () => {});
+    const next = new AbortController();
+    const loading = player.open({ files: [] }, undefined, undefined, undefined, next.signal);
+    await Promise.resolve();
+    assert.equal(calls.length, 1);
+    calls[0].resolve({ info: { id: "replacement", record: {} } });
+    await started.promise;
+    next.abort();
+    assert.equal(disposed.mock.callCount(), 1);
+    lookup.resolve("another");
+    await assert.rejects(loading, { name: "AbortError" });
+    assert.equal(calls.length, 1);
+    assert.equal(disposed.mock.callCount(), 1);
+    assert.equal(player.info, previous);
+    assert.equal(elements.chart.value, "original");
+    assert.equal(elements.loading.hidden, true);
+});
+
 test("completing a loop cannot send a late seek after the next input", async (test) => {
     const { player, calls } = timedPlayer(test);
     player.state = { ...frame, at: 5, playing: false };

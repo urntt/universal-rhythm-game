@@ -107,3 +107,46 @@ export async function localFiles(files) {
         data: new Uint8Array(await file.arrayBuffer()),
     })));
 }
+
+// A drop's FileList is only live during the event. Keep the original attachment order for v1 library IDs.
+export async function localChart(selection) {
+    const list = [...selection];
+    const files = await localFiles(list);
+    const name = files[0].name;
+    const names = [name, ...list.map((file) => file.name).filter((file) => file !== name)];
+    return { name, names, files };
+}
+
+let selection;
+let picker;
+
+// A file dialog may return after Back, a second picker, or a drop. Do not cancel the live read just for opening it.
+export function trackPicker() {
+    const from = location.hash;
+    const current = () => picker === current && location.hash === from;
+    picker = current;
+    return current;
+}
+
+export function cancelSelection() {
+    picker = undefined;
+    selection?.abort();
+    selection = undefined;
+}
+
+// A local read, library lookup or sample fetch can finish after the page or the intended chart has changed.
+// Start the request at the user's selection, before awaiting any of those operations.
+export async function selectChart(input, apply) {
+    cancelSelection();
+    const current = new AbortController();
+    selection = current;
+    const { signal } = current;
+    try {
+        const source = typeof input === "function" ? await input(signal) : input;
+        if (!signal.aborted) await apply(source, signal);
+    } catch (error) {
+        if (!signal.aborted) throw error;
+    } finally {
+        if (selection === current) selection = undefined;
+    }
+}

@@ -2,7 +2,7 @@
 import { logEvent } from "./journal.mjs";
 import { $, act, button, choice, el, keyboardTrigger, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
-import { Client, localFiles } from "./client.mjs";
+import { Client, localChart, trackPicker } from "./client.mjs";
 import { bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit } from "./catalog.mjs";
 import { digest, reopen, retainFiles, verify } from "./originals.mjs";
 import * as db from "./database.mjs";
@@ -240,42 +240,47 @@ export class Library {
         });
     }
 
-    async #files(item, open) {
+    #files(item, open) {
         const legacy = this.#legacy.get(item.key);
         const entry = this.#records.get(item.key);
         if (legacy?.favorite) {
-            const files = await db.legacyFiles(item.key);
-            if (!files) throw mismatch();
-            await checkLegacy(legacy, files);
-            return open({ files, legacyKey: legacy.key, names: files.map((f) => f.name), name: item.name });
-        }
-        if (entry?.managed) {
-            return open({
-                files: await reopen(entry), name: item.name, format: item.format,
-                level: entry.package.selector ?? undefined,
+            return open(async () => {
+                const files = await db.legacyFiles(item.key);
+                if (!files) throw mismatch();
+                await checkLegacy(legacy, files);
+                return { files, legacyKey: legacy.key, names: files.map((f) => f.name), name: item.name };
             });
         }
-        if (item.sample) return open(await example(item.format));
+        if (entry?.managed) {
+            return open(async () => ({
+                files: await reopen(entry), name: item.name, format: item.format,
+                level: entry.package.selector ?? undefined,
+            }));
+        }
+        if (item.sample) return open((signal) => example(item.format, signal));
+        const current = trackPicker();
         const picker = el("input");
         picker.type = "file";
         picker.multiple = true;
-        picker.onchange = act(async () => {
-            if (!picker.files.length) return;
-            const files = await localFiles(picker.files);
-            const names = [files[0].name, ...[...picker.files].map((f) => f.name).filter((n) => n !== files[0].name)];
-            if (entry) {
-                if (files.length !== entry.package.files.length) throw mismatch();
-                for (const [i, file] of files.entries()) {
-                    if (file.name !== entry.package.files[i].name) throw mismatch();
-                    await verify(entry.package.files[i], file.data);
+        picker.onchange = act(() => {
+            if (!current() || !picker.files.length) return;
+            return open(async () => {
+                const source = await localChart(picker.files);
+                const { files, names } = source;
+                if (entry) {
+                    if (files.length !== entry.package.files.length) throw mismatch();
+                    for (const [i, file] of files.entries()) {
+                        if (file.name !== entry.package.files[i].name) throw mismatch();
+                        await verify(entry.package.files[i], file.data, mismatch);
+                    }
+                } else if (legacy) {
+                    const sorted = new Map(files.map((f) => [f.name, f]));
+                    await checkLegacy(legacy, names.map((name) => sorted.get(name)));
                 }
-            } else if (legacy) {
-                const sorted = new Map(files.map((f) => [f.name, f]));
-                await checkLegacy(legacy, names.map((name) => sorted.get(name)));
-            }
-            await open({
-                files, names, legacyKey: legacy?.key, name: files[0].name, format: item.format,
-                level: entry?.package.selector ?? undefined,
+                return {
+                    ...source, legacyKey: legacy?.key, format: item.format,
+                    level: entry?.package.selector ?? undefined,
+                };
             });
         });
         notice(t("请选择原谱面及配套文件", "Choose the original chart and matching media files."));

@@ -93,23 +93,23 @@ export class Player {
         this.invalidate();
     }
 
-    async open(source, id, at, field) {
+    async open(source, id, at, field, signal) {
         const { files, format, level } = source;
-        await this.#replace("open", { files, format, level, id, field }, source, at);
+        await this.#replace("open", { files, format, level, id, field }, source, at, signal);
     }
 
     async select(id) {
         if (id !== this.info.id) await this.#replace("select", { id, reusable: this.mixer.reusable }, this.source);
     }
 
-    async #replace(operation, data, source, at) {
+    async #replace(operation, data, source, at, signal) {
         if (this.#busy) throw Error(t("请等待当前谱面载入", "Please wait for the current chart to finish loading."));
         this.#busy = true;
         $("loading").hidden = false;
         try {
             await this.suspend();
             ++this.#revision;
-            const { info, media, retained } = await this.#read(operation, data, source);
+            const { info, media, retained } = await this.#read(operation, data, source, signal);
             this.#song++;
             const generation = this.#song;
             this.info = info;
@@ -137,7 +137,7 @@ export class Player {
             logEvent("loaded");
             if (info.mapping) logEvent("approximation");
         } catch (error) {
-            logEvent("loadFailed");
+            if (!signal?.aborted) logEvent("loadFailed");
             if (this.info) $("chart").value = this.info.id;
             throw error;
         } finally {
@@ -147,16 +147,20 @@ export class Player {
         }
     }
 
-    async #read(operation, data, source) {
+    async #read(operation, data, source, signal) {
         if (operation !== "open") return this.#client.call(operation, data);
+        signal?.throwIfAborted();
         // Keep the last preview alive until the next worker has a valid scene and media manifest.
         // A fresh module also releases the old Wasm heap, which cannot shrink after a large package.
         const candidate = new Client();
+        const cancel = () => candidate.dispose(signal.reason);
+        signal?.addEventListener("abort", cancel, { once: true });
         try {
             let result = await candidate.call("open", data);
             if (data.id === undefined && result.info.record) {
                 const record = result.info.record;
                 const id = await this.preferred?.(record, source);
+                signal?.throwIfAborted();
                 if (id && id !== result.info.id) {
                     // Reuse the first transfer before attaching any URLs to the page.
                     const { media, info } = result;
@@ -166,12 +170,15 @@ export class Player {
                     result.info.record = record;
                 }
             }
+            signal?.throwIfAborted();
             this.#client.dispose();
             this.#client = candidate;
             return result;
         } catch (error) {
-            candidate.dispose();
+            if (!signal?.aborted) candidate.dispose();
             throw error;
+        } finally {
+            signal?.removeEventListener("abort", cancel);
         }
     }
 

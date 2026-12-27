@@ -120,6 +120,8 @@
 
 按[开发指南](development/README.md#m3-网页播放器)构建并启动服务，在同一浏览器和地址使用。进入曲库后可以按需加载《Unary》的两套官方谱面。在播放器地址末尾加 `#unary-adx` 或 `#unary-pez` 可直接打开相应样例。刷新或通过浏览器后退回到这个地址时，会重新打开样例。也可以拖入本机谱包，或用 `Ctrl+O`（macOS 上用 `⌘+O`）同时选择一张谱面和配套音乐、图片、视频。同名资源有多个时请先整理文件名。文件在浏览器内处理，无须登录。
 
+在转换页选择文件或拖入谱面会开始校验。如果还没打开预览，点“播放器”可以直接选谱预览，保留转换页的输入。连续选谱时以最后一次选择为准。转换页已有任务时，先等它完成。换页后，原页面上尚未读完的选择会失效。
+
 在曲库按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索。用 `Tab` 选中谱包或难度，按回车预览。用浏览器后退或点“曲库”后，焦点会回到原来的按钮，即使最近播放顺序已经改变。若谱包已不在当前筛选结果中，焦点回到搜索框。
 
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，点“近似映射”查看报告。较小的横屏和分屏窗口用“≈”标记这个按钮。演示成绩来自自动判定。没有音乐时也可以看谱。同包换难度会暂停，回到所选难度的起点并载入对应的书签与校正。浏览器可以保留共用的音乐、波形、视频和曲绘。
@@ -990,6 +992,8 @@ In narrow windows use the wheel, Up, Down or the page keys to scroll. Combining 
 ## M3 browser player prototype
 
 Follow the [build instructions](development/README.md#m3-网页播放器) and keep using the same browser and address. The library loads the two official Unary charts on demand. Add `#unary-adx` or `#unary-pez` to the player URL to open a sample directly. Reloading or going back to that URL opens the sample again. Drop a local package or use `Ctrl+O` (`⌘+O` on macOS) to select one chart with its music, images and video. Resolve duplicate media filenames first. Files stay in the browser. No sign-in is required.
+
+On the Convert page, choose or drop a chart to validate it. If no preview is open, select Player to choose a chart for preview while keeping the input on Convert. When you choose several charts in succession, the last selection wins. Any conversion job already running finishes first. Leaving the page discards pending file selections from that page.
 
 In Library, press `Ctrl+F` (`⌘+F` on macOS) to search. Use `Tab` to choose a package or difficulty and press Enter to preview it. Browser Back and the Library tab return focus to the same button, even if the recent list has changed order. If the current filter hides that package, focus returns to the search box.
 

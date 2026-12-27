@@ -1,6 +1,6 @@
 import { journal, logEvent } from "./journal.mjs";
 import { backups } from "./backups.mjs";
-import { localFiles } from "./client.mjs";
+import { cancelSelection, localChart, selectChart, trackPicker } from "./client.mjs";
 import { watchInstallation } from "./install.mjs";
 import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
@@ -30,7 +30,7 @@ const pages = ["player", "library", "convert"];
 let active;
 let converter;
 let opening;
-let sampleRequest;
+let picker;
 
 player.preferred = (record, source) => library.preferred(record, source);
 player.onopen = async () => {
@@ -41,25 +41,30 @@ player.onopen = async () => {
     }
 };
 
-async function open(source, id, at, { link, field, trigger } = {}) {
-    if (opening) return;
-    if (!link) sampleRequest?.abort();
+function open(input, id, at, { link, field, trigger } = {}) {
     const from = location.hash;
-    $("open").disabled = true;
-    try {
-        opening = player.open(source, id, at, field);
-        await opening;
-        if (link?.aborted || location.hash !== from) return;
-        if (active === "convert") converter?.rememberPreview(source, trigger);
-        // A native hash jump blurs the library selection before show() can save
-        // it and dispatches a second navigation. Keep Back without moving focus.
-        if (!link && from !== "#player") history.pushState(null, "", "#player");
-        await show("player", Boolean(link), trigger);
-        $("stage").focus({ preventScroll: true });
-    } finally {
-        $("open").disabled = false;
-        opening = undefined;
-    }
+    return selectChart(input, async (source, signal) => {
+        // Wait for an earlier preview to release its controls, including after a cancelled worker read.
+        if (opening) await Promise.allSettled([opening]);
+        if (signal.aborted || location.hash !== from) return;
+        $("open").disabled = true;
+        const loading = player.open(source, link ? source.id : id, at, field, signal);
+        opening = loading;
+        try {
+            await loading;
+            if (signal.aborted || location.hash !== from) return;
+            if (active === "convert") converter?.rememberPreview(source, trigger);
+            // Preserve Back without a native hash jump blurring the library selection.
+            if (!link && from !== "#player") history.pushState(null, "", "#player");
+            await show("player", Boolean(link), trigger);
+            if (!signal.aborted && active === "player") $("stage").focus({ preventScroll: true });
+        } finally {
+            if (opening === loading) {
+                $("open").disabled = false;
+                opening = undefined;
+            }
+        }
+    });
 }
 
 async function show(page, keepLink = false, trigger) {
@@ -105,17 +110,16 @@ async function show(page, keepLink = false, trigger) {
     tip($("open"), t("打开文件", "Open file"));
 }
 
-async function choose(files) {
-    const selected = await localFiles(files);
-    const source = { name: selected[0].name, files: selected };
-    if (active === "convert") {
-        if (!converter) throw Error(t("请先载入转换模块", "Load the converter first."));
-        await converter.load(source);
-    } else {
-        const chart = selected[0].name;
-        source.names = [chart, ...[...files].map((file) => file.name).filter((name) => name !== chart)];
-        await open(source);
-    }
+function pick(target = active) {
+    picker = { target, current: trackPicker() };
+    $("files").click();
+}
+
+function choose(files, target = active) {
+    const read = () => localChart(files);
+    if (target !== "convert") return open(read);
+    if (!converter) throw Error(t("请先载入转换模块", "Load the converter first."));
+    return converter.load(read);
 }
 
 function reflectFullscreen(yes) {
@@ -145,11 +149,15 @@ async function fullscreen() {
 const refresh = () => show(active);
 panels(player, library, () => refresh().catch(report), () => offline.open(), () => backups(player, library, refresh));
 playbackControls(player, library);
-$("open").onclick = () => $("files").click();
+$("open").onclick = () => pick();
+$("files").oncancel = () => { picker = undefined; };
 $("files").onchange = act(async () => {
     const files = [...$("files").files];
     $("files").value = "";
-    if (files.length) await choose(files);
+    const destination = picker;
+    picker = undefined;
+    if (destination && !destination.current()) return;
+    if (files.length) await choose(files, destination?.target);
 });
 $("fullscreen").onclick = act(fullscreen);
 document.onfullscreenchange = () => reflectFullscreen(Boolean(document.fullscreenElement));
@@ -165,7 +173,7 @@ document.addEventListener("keydown", (event) => {
         if (!event.repeat) library.favorite(player).catch(report);
     } else if (modifier && key === "o") {
         event.preventDefault();
-        if (!event.repeat) $("files").click();
+        if (!event.repeat) pick();
     } else if (event.key === "Escape" && !document.fullscreenElement) {
         reflectFullscreen(false);
     }
@@ -178,7 +186,7 @@ window.addEventListener("pagehide", () => player.suspend().catch(report));
 document.querySelector('a[href="#player"][data-icon]').addEventListener("click", (event) => {
     if (!player.info) {
         event.preventDefault();
-        $("files").click();
+        pick("player");
     }
 });
 document.ondragover = (event) => {
@@ -195,26 +203,18 @@ document.ondrop = act(async (event) => {
 });
 
 async function navigate() {
-    sampleRequest?.abort();
+    cancelSelection();
     const hash = location.hash;
     if (!["#unary-adx", "#unary-pez"].includes(hash)) return show(hash.slice(1));
-    // A sample link must work on an already open page. Preserve the link for reload and
-    // Back instead of pushing another #player entry each time the browser revisits it.
-    const request = new AbortController();
-    sampleRequest = request;
-    const current = () => !request.signal.aborted && location.hash === hash;
+    // Keep the sample link for reload and Back, including on an already open page.
+    const format = hash.slice(-3);
     try {
-        const source = await example(hash.slice(-3), request.signal);
-        // The previous caller reports its own error. Wait for it to release the preview worker.
-        if (opening) await Promise.allSettled([opening]);
-        const at = source.format === "adx" ? 68.25 : undefined;
-        if (current()) await open(source, source.id, at, { link: request.signal });
+        const start = format === "adx" ? 68.25 : undefined;
+        await open((signal) => example(format, signal), undefined, start, { link: true });
     } catch (error) {
-        if (!current()) return;
+        if (location.hash !== hash) return;
         report(error);
         await show("library");
-    } finally {
-        if (sampleRequest === request) sampleRequest = undefined;
     }
 }
 

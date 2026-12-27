@@ -1,6 +1,6 @@
 // Conversion owns a separate worker. A cancelled job can never dispose the live player.
 import { logEvent } from "./journal.mjs";
-import { Client } from "./client.mjs";
+import { Client, cancelSelection, selectChart } from "./client.mjs";
 import { example } from "./library.mjs";
 import { explanations } from "./messages.mjs";
 import { blockingResource, conversion, describe, fileSize, safeTitle } from "./model.mjs";
@@ -59,9 +59,15 @@ function repaint() {
     if (!$("convert").hidden) render(host, open);
 }
 
-async function run(label, work, destination) {
+function run(label, work, destination) {
     if (busy) return;
-    busy = label;
+    const job = { label };
+    busy = job;
+    job.done = perform(work, destination);
+    return job.done;
+}
+
+async function perform(work, destination) {
     failure = undefined;
     repaint();
     const previous = document.activeElement;
@@ -89,28 +95,35 @@ function initial(info, id) {
     };
 }
 
-export async function load(input, prefs = {}) {
-    if (busy) return;
-    source = input;
-    selection = { format: input.format, level: input.level, restore: false, ...prefs };
-    invalidate();
-    checked = undefined;
-    worker?.dispose();
-    worker = new Client();
-    await run(t("正在校验…", "Validating…"), async () => {
-        checked = await worker.call("inspect", { files: input.files, ...selection });
-        const id = input === host.source ? host.info.id : input.id;
-        options = initial(checked.info, id);
-    }, "checked");
+export function load(input, prefs = {}) {
+    const from = location.hash;
+    return selectChart(input, async (next, signal) => {
+        // A drop can arrive through the header while the form is inert. Do not discard a newer selection.
+        if (busy) await busy.done;
+        if (signal.aborted || location.hash !== from) return;
+        source = next;
+        selection = { format: next.format, level: next.level, restore: false, ...prefs };
+        invalidate();
+        checked = undefined;
+        worker?.dispose();
+        worker = new Client();
+        await run(t("正在校验…", "Validating…"), async () => {
+            checked = await worker.call("inspect", { files: next.files, ...selection });
+            const id = next === host.source ? host.info.id : next.id;
+            options = initial(checked.info, id);
+        }, "checked");
+    });
 }
 
 function close() {
+    cancelSelection();
     worker?.dispose();
     source = checked = result = extracted = failure = worker = returnFocus = undefined;
     repaint();
 }
 
 function change(key, value) {
+    cancelSelection();
     options[key] = value;
     invalidate();
     const control = document.activeElement;
@@ -144,6 +157,7 @@ function extra(field) {
         width.placeholder = t("自动", "Auto");
         width.value = options.lane_width ?? "";
         width.oninput = () => {
+            cancelSelection();
             options.lane_width = width.value;
             invalidate();
         };
@@ -161,6 +175,7 @@ function extra(field) {
 }
 
 function execute() {
+    cancelSelection();
     invalidate();
     return run(t("正在写出并回读…", "Writing and checking…"), async () => {
         if (options.lane_width && describe(options.to, options.field).target === "ring"
@@ -218,6 +233,7 @@ function configure() {
 
 function unpack(file) {
     if (busy) return;
+    cancelSelection();
     extracted = undefined;
     return run(t("正在解包…", "Unpacking…"), async () => {
         const checked = await worker.call("unpack", { data: file.files[0].data });
@@ -321,9 +337,9 @@ export function render(player, launch) {
     if (player.source && source !== player.source) {
         bar.append(button(t("使用正在预览的谱面", "Use current chart"), () => load(player.source), "disc", "secondary"));
     }
-    bar.append(button(t("选择谱面和资源", "Choose chart and media"), () => $("files").click(), "folder", "secondary"));
+    bar.append(button(t("选择谱面和资源", "Choose chart and media"), () => $("open").click(), "folder", "secondary"));
     for (const type of ["adx", "pez"]) {
-        bar.append(button("Unary · " + type.toUpperCase(), async () => load(await example(type))));
+        bar.append(button("Unary · " + type.toUpperCase(), () => load((signal) => example(type, signal))));
     }
     const work = el("div", undefined, "exchange");
     if (source) work.append(inputPanel());
@@ -341,7 +357,7 @@ export function render(player, launch) {
     for (const node of [bar, work]) node.inert = Boolean(busy);
     root.replaceChildren(title, bar);
     if (busy || failure) {
-        const status = el("p", busy ?? t("操作未完成。", "Could not finish. ") + failure, "job-state");
+        const status = el("p", busy?.label ?? t("操作未完成。", "Could not finish. ") + failure, "job-state");
         status.id = "job-state";
         status.setAttribute("role", busy ? "status" : "alert");
         root.append(status);

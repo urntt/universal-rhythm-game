@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { localFiles } from "../web/client.mjs";
+import { cancelSelection, localChart, localFiles, selectChart, trackPicker } from "../web/client.mjs";
 
 globalThis.document = { documentElement: { lang: "en" } };
 
@@ -17,6 +17,73 @@ test("single unknown extensions remain eligible for content detection", async ()
     const [item] = await localFiles([new File(["chart"], "unusual")]);
     assert.equal(item.name, "unusual");
     assert.equal(new TextDecoder().decode(item.data), "chart");
+});
+
+test("dropping files captures the original order before the browser clears the drag data", async () => {
+    const dropped = ["c.png", "song.txt", "a.ogg"].map((name) => new File([name], name));
+    const loading = localChart(dropped);
+    dropped.length = 0;
+    const result = await loading;
+    assert.equal(result.name, "song.txt");
+    assert.deepEqual(result.names, ["song.txt", "c.png", "a.ogg"]);
+    assert.deepEqual(result.files.map((f) => f.name), ["song.txt", "a.ogg", "c.png"]);
+});
+
+test("only the latest input can finish loading, even when an earlier file cannot be cancelled", async () => {
+    const loaded = [];
+    const accept = (source) => loaded.push(source);
+    const first = Promise.withResolvers();
+    const later = Promise.withResolvers();
+    let request;
+    const slow = selectChart((signal) => { request = signal; return first.promise; }, accept);
+    const current = selectChart(() => later.promise, accept);
+    assert.ok(request.aborted);
+    first.resolve("old");
+    await slow;
+    later.resolve("new");
+    await current;
+    assert.deepEqual(loaded, ["new"]);
+});
+
+test("navigation cancels pending reads and old failures do not mask current errors", async () => {
+    const stop = () => assert.fail("unexpected selection");
+    const read = Promise.withResolvers();
+    const opening = selectChart(() => read.promise, stop);
+    cancelSelection();
+    read.reject(Error("gone"));
+    await opening;
+    await assert.rejects(selectChart(() => Promise.reject(Error("invalid")), stop), /invalid/);
+    await assert.rejects(selectChart({}, async () => { throw Error("cannot open"); }), /cannot open/);
+    const picks = [];
+    await selectChart("retry", (name) => picks.push(name));
+    assert.deepEqual(picks, ["retry"]);
+});
+
+test("picker results expire on another dialog, navigation or drop without preempting a pending read", async () => {
+    globalThis.location = { hash: "#library" };
+    try {
+        const pending = Promise.withResolvers();
+        const accepted = [];
+        const opening = selectChart(() => pending.promise, (chart) => accepted.push(chart));
+        const first = trackPicker();
+        const second = trackPicker();
+        assert.equal(first(), false);
+        assert.equal(second(), true);
+        pending.resolve("preview");
+        await opening;
+        assert.deepEqual(accepted, ["preview"]);
+        globalThis.location.hash = "#convert";
+        assert.equal(second(), false);
+        cancelSelection();
+        globalThis.location.hash = "#library";
+        assert.equal(second(), false);
+        const third = trackPicker();
+        await selectChart("drop", (chart) => accepted.push(chart));
+        assert.equal(third(), false);
+        assert.deepEqual(accepted, ["preview", "drop"]);
+    } finally {
+        delete globalThis.location;
+    }
 });
 
 test("reject ambiguous, duplicate or oversized selections before reading any bytes", async () => {

@@ -22,9 +22,9 @@ function checkFile(file) {
         file.bytes < 0 || file.bytes > options.maxOpenMiB * 1024 * 1024) throw damaged();
 }
 
-export async function verify(file, bytes) {
+export async function verify(file, bytes, mismatch = damaged) {
     checkFile(file);
-    if (file.bytes !== bytes.byteLength || file.hash !== await digest(bytes)) throw damaged();
+    if (file.bytes !== bytes.byteLength || file.hash !== await digest(bytes)) throw mismatch();
     return bytes;
 }
 
