@@ -4,11 +4,20 @@ const scope = self.registration.scope;
 const startPage = new URL("index.html", scope).href;
 const cacheName = "urg-browser-player:" + scope;
 const files = new Map();
+const DOWNLOAD_KEY = "urg-cache";
+const SHELL_KEY = "urg-shell";
+
+function cacheKey(url, name, integrity) {
+    const key = new URL(url);
+    key.searchParams.set(name, integrity);
+    return key.href;
+}
+
 for (const [name, entry] of Object.entries(assets)) {
     const url = new URL(name, scope).href;
-    const key = new URL(url);
-    key.searchParams.set("urg-cache", entry.integrity);
-    files.set(url, { ...entry, url, key: key.href });
+    // The same bytes can move between the required shell and a removable group across revisions.
+    const key = cacheKey(url, entry.group === "shell" ? SHELL_KEY : DOWNLOAD_KEY, entry.integrity);
+    files.set(url, { ...entry, url, key });
 }
 const groups = {
     player: ["shell", "player"],
@@ -18,11 +27,21 @@ const groups = {
 };
 
 const selected = (names) => Array.from(files.values()).filter((file) => names.includes(file.group));
+const removable = (group) => selected(group === "samples" ? ["samples"] : ["player", "converter", "notices"]);
+
+function cachedUrl(request) {
+    const key = new URL(request.url);
+    if (!key.searchParams.get(DOWNLOAD_KEY)?.startsWith("sha256-")) return;
+    key.searchParams.delete(DOWNLOAD_KEY);
+    return key.href;
+}
 
 // Serialize Cache writes and removals, never the network. Each caller still receives its own
 // failure. A failed write must not prevent another tab from clearing the cache or retrying.
 let pending = Promise.resolve();
 const downloads = { optional: new AbortController(), samples: new AbortController() };
+// Only current inventory keys can enter this set. A new preview or download reclaims its own key.
+const removed = new Set();
 
 function change(action) {
     const result = pending.then(action);
@@ -70,6 +89,7 @@ function unavailable(navigation = false) {
 async function serve(request, file) {
     // Removing downloads prevents late cache writes, but a preview already in flight can finish.
     const guard = file.group === "shell" ? undefined : downloads.optional.signal;
+    if (file.group !== "samples") removed.delete(file.key);
     let cache;
     // An installed worker always prepared its shell. If the first read after a cold
     // start fails, reopen the same store once before trying the network.
@@ -111,11 +131,17 @@ async function serve(request, file) {
     return response;
 }
 
-async function prepare(cache, names, signal) {
+async function prepare(cache, names, { signal, previous } = {}) {
     for (const file of selected(names)) {
         signal?.throwIfAborted();
+        if (signal) removed.delete(file.key);
         if (await verified(cache, file)) continue;
-        const response = await download(file, signal);
+        // Older shells used the download key too. Copy a verified hit during installation
+        // and keep the old key usable until every window switches to the new version.
+        const old = file.group === "shell" && previous?.has(file.url)
+            ? await verified(cache, { ...file, key: cacheKey(file.url, DOWNLOAD_KEY, file.integrity) }, true)
+            : undefined;
+        const response = old ?? await download(file, signal);
         await change(() => {
             signal?.throwIfAborted();
             return cache.put(file.key, response);
@@ -128,12 +154,12 @@ async function install() {
     const cache = await caches.open(cacheName);
     // Reuse unchanged objects and update only groups previously cached on this device. Never promote a
     // temporary sample preview to a persistent copy. A failed update leaves the old revision usable.
-    const previous = new Set((await cache.keys()).map((request) => request.url.split("?")[0]));
+    const previous = new Set((await cache.keys()).map(cachedUrl));
     const wanted = new Set(["shell"]);
     for (const file of files.values()) {
         if (previous.has(file.url)) wanted.add(file.group);
     }
-    await prepare(cache, [...wanted]);
+    await prepare(cache, [...wanted], { previous });
 }
 
 async function activate() {
@@ -159,23 +185,51 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(serve(request, file));
 });
 
-async function command({ action, group }) {
+// A failed installation can leave another digest (or a late copy of an unchanged file)
+// in this cache. The next install infers the desired groups from URLs, so removing just
+// the current version can cause a group to be downloaded again.
+async function removeDownloads(group, currentUrls) {
+    downloads[group].abort();
+    downloads[group] = new AbortController();
+    const entries = removable(group);
+    for (const file of entries) removed.add(file.key);
+    const cache = await change(async () => {
+        const store = await caches.open(cacheName);
+        for (const file of entries) await store.delete(file.key);
+        return store;
+    });
+
+    // Release the write queue while an installer finishes. With two live versions, only
+    // sweep URLs both classify as removable. The other version may need one for its shell.
+    const update = self.registration.installing;
+    if (update?.state === "installing") {
+        await new Promise((resolve) => update.addEventListener("statechange", resolve, { once: true }));
+    }
+    await change(async () => {
+        const keys = await cache.keys();
+        if (self.registration.installing) return;
+        const urls = new Set(entries.map((file) => file.url));
+        const allowed = self.registration.waiting ? new Set(Array.isArray(currentUrls) ? currentUrls : []) : urls;
+        for (const request of keys) {
+            const url = cachedUrl(request);
+            if (!urls.has(url) || !allowed.has(url)) continue;
+            const file = files.get(url);
+            if (file.key !== request.url || removed.has(file.key)) await cache.delete(request);
+        }
+    });
+    return cache;
+}
+
+async function command({ action, group, currentUrls }) {
     const signal = action === "prepare" ? (group === "samples" ? downloads.samples : downloads.optional).signal : null;
     let cache;
     if (action === "remove" && Object.hasOwn(downloads, group)) {
-        downloads[group].abort();
-        downloads[group] = new AbortController();
-        const names = group === "samples" ? ["samples"] : ["player", "converter", "notices"];
-        cache = await change(async () => {
-            const store = await caches.open(cacheName);
-            for (const file of selected(names)) await store.delete(file.key);
-            return store;
-        });
+        cache = await removeDownloads(group, currentUrls);
     } else {
         await pending;
         cache = await caches.open(cacheName);
         if (action === "prepare" && Object.hasOwn(groups, group)) {
-            await prepare(cache, groups[group], signal);
+            await prepare(cache, groups[group], { signal });
         } else if (action !== "status") {
             throw new TypeError("Unknown offline operation");
         }
@@ -196,13 +250,17 @@ async function command({ action, group }) {
     if (signal && status[group].saved !== status[group].size) {
         throw new DOMException("Incomplete offline download", "NotReadableError");
     }
-    return status;
+    if (action === "remove") {
+        const urls = removable(group).filter((file) => removed.has(file.key)).map((file) => file.url);
+        return { status, urls };
+    }
+    return { status };
 }
 
 self.addEventListener("message", (event) => {
     const [port] = event.ports;
     if (!port || !event.source?.url?.startsWith(scope)) return;
     // Do not forward browser diagnostics that can include URLs or local storage details.
-    event.waitUntil(command(event.data).then((status) => port.postMessage({ status }),
+    event.waitUntil(command(event.data).then((reply) => port.postMessage(reply),
         (error) => port.postMessage({ error: error.name })));
 });

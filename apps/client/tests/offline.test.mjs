@@ -69,7 +69,7 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
             },
         };
     }
-    const entries = Object.entries(inventory).map(([path, group]) => [
+    const entries = Object.entries(faults.inventory ?? inventory).map(([path, group]) => [
         path, { group, size: 200, integrity: integrity(path) },
     ]);
     const code = script.replace("__URG_ASSETS__", JSON.stringify(Object.fromEntries(entries)));
@@ -84,7 +84,7 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
         return response;
     }
     return {
-        files, calls, warnings,
+        files, calls, warnings, registration: self.registration,
         disconnect() { online = false; },
         install: () => dispatch("install"),
         activate: () => dispatch("activate"),
@@ -92,16 +92,16 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
             const request = { url: url(path), method: "GET", headers: new Headers(), ...other };
             return dispatch("fetch", { request });
         },
-        async send(action, group, sender = scope) {
+        async send(action, group, sender = scope, currentUrls) {
             let reply;
             await dispatch("message", {
                 ports: [{ postMessage(data) { reply = data; } }],
-                data: { action, group }, source: { url: sender },
+                data: { action, group, currentUrls }, source: { url: sender },
             });
             return reply;
         },
-        async postMessage({ action, group }, [port]) {
-            port.postMessage(await this.send(action, group));
+        async postMessage({ action, group, currentUrls }, [port]) {
+            port.postMessage(await this.send(action, group, scope, currentUrls));
             port.close();
         },
     };
@@ -362,6 +362,37 @@ test("removing just the samples leaves a separate converter request running", as
     assert.equal(status.converter.saved, status.converter.size);
 });
 
+test("a legacy shell is verified and reused until activation without promoting stale bytes", async () => {
+    const old = installWorker();
+    await old.install();
+    const files = new Map();
+    for (const [key, value] of old.files) {
+        const legacy = key.replace("?urg-shell=", "?urg-cache=");
+        files.set(legacy, value.path === "index.html" ? value : {
+            ...value, async arrayBuffer() { return new ArrayBuffer(200); },
+        });
+    }
+    const next = installWorker(files);
+    await next.install();
+    assert.deepEqual(next.calls, ["app.mjs"]);
+    assert.equal(files.size, 4);
+    next.disconnect();
+    assert.equal((await next.request("index.html")).digest, "stable");
+    await next.activate();
+    assert.equal(files.size, 2);
+    assert.ok([...files.keys()].every((key) => new URL(key).searchParams.has("urg-shell")));
+});
+
+test("unrelated queries in the scoped cache never select or lose a group", async () => {
+    const keys = ["?language=zh", "?urg-cache=sha256-x&other=yes", "?urg-cache=unknown", ""];
+    const files = new Map(keys.map((query) => [url("pkg/player.wasm" + query), {}]));
+    const worker = installWorker(files);
+    await worker.install();
+    await worker.send("remove", "optional");
+    assert.deepEqual(worker.calls.sort(), ["app.mjs", "index.html"]);
+    for (const query of keys) assert.ok(files.has(url("pkg/player.wasm" + query)));
+});
+
 test("a new worker reuses identical files and leaves the active revision intact until activation", async () => {
     const first = installWorker();
     await first.install();
@@ -566,6 +597,131 @@ test("removal reaches the active and waiting workers, including a pending instal
         waiting.disconnect();
         await assert.rejects(waiting.request("convert.mjs"), /offline/);
     }
+});
+
+test("a failed update cannot bring back an explicitly removed player or sample", async () => {
+    for (const group of ["optional", "samples"]) {
+        const optional = group === "optional";
+        const changed = [optional ? "pkg/player.wasm" : "samples/Unary.pez", "convert.mjs"];
+        const active = installWorker(new Map(), "1", { changed });
+        await active.install();
+        await active.activate();
+        await active.send("prepare", "converter");
+        await active.send("prepare", "samples");
+
+        // Fail after the new digest for a previously downloaded file has entered the shared cache.
+        const failed = installWorker(active.files, "2", {
+            changed,
+            beforeFetch(path) {
+                if (path === "convert.mjs") throw Error("interrupted");
+            },
+            inventory: { [changed[0]]: inventory[changed[0]], ...inventory },
+        });
+        await assert.rejects(failed.install(), /interrupted/);
+        const removed = await active.send("remove", group);
+        assert.equal(removed.status.player.saved, optional ? 400 : 600);
+        assert.equal(removed.status.samples.saved, optional ? 200 : 0);
+
+        const next = installWorker(active.files, "3", { changed });
+        await next.install();
+        const { status } = await next.send("status");
+        assert.equal(status.player.saved, removed.status.player.saved);
+        assert.equal(status.samples.saved, removed.status.samples.saved);
+        assert.equal(next.calls.includes(changed[0]), false);
+        assert.equal([...active.files.values()].some((file) => file.path === changed[0]), false);
+        await next.activate();
+        await next.send("prepare", optional ? "player" : "samples");
+        next.disconnect();
+        assert.equal((await next.request(changed[0])).digest, "3");
+    }
+});
+
+test("a late failed install cannot restore unchanged bytes or erase a newer request", async () => {
+    for (const retry of [false, true]) {
+        const active = installWorker();
+        await active.install();
+        await active.send("prepare", "converter");
+        await active.send("prepare", "samples");
+        const started = Promise.withResolvers();
+        const finish = Promise.withResolvers();
+        const changed = ["app.mjs", "convert.mjs", "samples/Unary.pez"];
+        const pending = installWorker(active.files, "2", {
+            changed,
+            async beforeFetch(path) {
+                if (path === "app.mjs") {
+                    started.resolve();
+                    await finish.promise;
+                }
+                if (path === "samples/Unary.pez") throw Error("interrupted");
+            },
+        });
+        const update = Object.assign(new EventTarget(), { state: "installing" });
+        active.registration.installing = update;
+        const installation = pending.install();
+        await started.promise;
+        const removal = active.send("remove", "optional");
+        await new Promise(setImmediate);
+        assert.equal((await active.send("status")).status.player.saved, 400);
+        if (retry) await active.send("prepare", "player");
+        finish.resolve();
+        await assert.rejects(installation, /interrupted/);
+        active.registration.installing = undefined;
+        update.state = "redundant";
+        update.dispatchEvent(new Event("statechange"));
+        await removal;
+        const { status } = await active.send("status");
+        assert.equal(status.player.saved, retry ? 600 : 400);
+        assert.equal(status.converter.saved, status.player.saved);
+        assert.equal(status.samples.saved, 200);
+        assert.equal([...active.files.values()].some((item) => item.path === "convert.mjs"), false);
+    }
+});
+
+test("an optional module and a required startup file can share a URL or even the same bytes", async () => {
+    const path = "pkg/player.wasm";
+    for (const changed of [[path], []]) {
+        for (const first of ["player", "shell"]) {
+            const last = first === "player" ? "shell" : "player";
+            const active = installWorker(new Map(), "1", { changed, inventory: { ...inventory, [path]: first } });
+            await active.install();
+            await active.send("prepare", "player");
+            const waiting = installWorker(active.files, "2", { changed, inventory: { ...inventory, [path]: last } });
+            await waiting.install();
+            active.registration.waiting = waiting;
+            waiting.registration.waiting = waiting;
+            await manageDownloads({ active, waiting }, "remove", "optional");
+            const [shell, optional] = first === "shell" ? [active, waiting] : [waiting, active];
+            shell.disconnect();
+            optional.disconnect();
+            const expected = changed.length ? (first === "shell" ? "1" : "2") : "stable";
+            assert.equal((await shell.request(path)).digest, expected);
+            await assert.rejects(optional.request(path), /offline/);
+        }
+    }
+});
+
+test("a second waiting update cannot recover a removed group from an earlier failed one", async () => {
+    const changed = ["pkg/player.wasm", "convert.mjs"];
+    const active = installWorker(new Map(), "1", { changed });
+    await active.install();
+    await active.send("prepare", "converter");
+    const failed = installWorker(active.files, "2", {
+        changed,
+        beforeFetch(path) {
+            if (path === "convert.mjs") throw Error("interrupted");
+        },
+    });
+    await assert.rejects(failed.install(), /interrupted/);
+    const waiting = installWorker(active.files, "3", { changed });
+    await waiting.install();
+    active.registration.waiting = waiting;
+    waiting.registration.waiting = waiting;
+    const { status } = await manageDownloads({ active, waiting }, "remove", "optional");
+    assert.equal(status.player.saved, 400);
+    const latest = installWorker(active.files, "4", { changed });
+    await latest.install();
+    assert.equal((await latest.send("status")).status.player.saved, 400);
+    assert.deepEqual(latest.calls, []);
 });
 
 test("a failed install leaves the old offline controls available", async () => {

@@ -17,13 +17,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_web import HERE, manifest
 
 
-def previous_version(folder: Path):
-    """Keep the shipped worker logic but give the test copy a distinct, valid file inventory."""
+def revise(folder: Path, changes: dict[str, bytes]):
+    """Keep the shipped worker logic but change the test copy's inventory."""
     script = folder / "sw.js"
     start, end = (HERE / "service-worker.js").read_text(encoding="utf-8").split("__URG_ASSETS__")
     program = script.read_text(encoding="utf-8")
     assert program.startswith(start) and program.endswith(end)
     assets = json.loads(program[len(start):-len(end)])
+    for name, body in changes.items():
+        assets.update(manifest({assets[name]["group"]: {name: body}}))
+    script.write_bytes((start + json.dumps(assets, sort_keys=True, indent=4) + end).encode())
+
+
+def previous_version(folder: Path):
+    changes = {}
     for name in ["index.html", "worker.mjs", "convert.mjs"]:
         file = folder / name
         body = file.read_bytes()
@@ -32,8 +39,8 @@ def previous_version(folder: Path):
         else:
             body += b"\n// Previous version.\n"
         file.write_bytes(body)
-        assets.update(manifest({assets[name]["group"]: {name: body}}))
-    script.write_bytes((start + json.dumps(assets, sort_keys=True, indent=4) + end).encode())
+        changes[name] = body
+    revise(folder, changes)
 
 
 def standalone(context, browser, url):
@@ -88,6 +95,43 @@ def prepare(page, groups):
         expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
 
 
+def partial_update(app, folder: Path):
+    """Interrupt an update after caching the first changed player module."""
+    script = folder / "sw.js"
+    previous = script.read_bytes()
+    module = folder / "archives.mjs"
+    original = module.read_bytes()
+    module.write_bytes(original + b"\n// Staged update.\n")
+    # The last file of the player group has not reached this server yet.
+    revise(folder, {"archives.mjs": module.read_bytes(), "worker.mjs": b"// Unavailable revision.\n"})
+    try:
+        state = app.evaluate("""async () => {
+            const service = await navigator.serviceWorker.ready;
+            await service.update();
+            const worker = service.installing;
+            if (worker?.state === "installing") {
+                await new Promise(resolve => worker.addEventListener("statechange", resolve, { once: true }));
+            }
+            return worker?.state;
+        }""")
+        assert state in (None, "redundant"), state
+    finally:
+        module.write_bytes(original)
+        script.write_bytes(previous)
+    count = """async () => {
+        const { scope } = await navigator.serviceWorker.ready;
+        const cache = await caches.open("urg-browser-player:" + scope);
+        return (await cache.keys()).filter(key => new URL(key.url).pathname.endsWith("/archives.mjs")).length;
+    }"""
+    assert app.evaluate(count) == 2
+    button(app, "Remove optional modules").click()
+    expect(button(app, "Download Player")).to_be_visible()
+    expect(button(app, "Ready Both Unary samples")).to_be_disabled()
+    assert app.evaluate(count) == 0
+    prepare(app, ["Player"])
+    print("Verified removal after a partial update without losing offline samples.")
+
+
 def upgrade(context, browser, url, tab, folder, site):
     app = standalone(context, browser, url)
     app.locator("#settings").click()
@@ -95,6 +139,7 @@ def upgrade(context, browser, url, tab, folder, site):
     expect(app.locator("#installOptions")).to_contain_text("You are in an app window")
     expect(button(app, "Install app")).to_have_count(0)
     prepare(app, ["Player", "Both Unary samples"])
+    partial_update(app, folder)
     # Change the uncached file first. The running app cannot download this
     # revision against the old integrity metadata, even with the server online.
     shutil.copyfile(site / "convert.mjs", folder / "convert.mjs")

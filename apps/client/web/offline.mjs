@@ -91,7 +91,7 @@ export async function start() {
     }
 }
 
-function request(worker, action, group) {
+function request(worker, action, group, currentUrls) {
     return new Promise((resolve, reject) => {
         const channel = new MessageChannel();
         const close = () => {
@@ -108,10 +108,10 @@ function request(worker, action, group) {
             if (data.error) {
                 const code = data.error.split(" ")[0];
                 reject(new OfflineError(storageIssue(code), code));
-            } else resolve(data.status);
+            } else resolve(data);
         };
         try {
-            worker.postMessage({ action, group }, [channel.port2]);
+            worker.postMessage({ action, group, currentUrls }, [channel.port2]);
         } catch (error) {
             close();
             channel.port2.close();
@@ -164,9 +164,9 @@ export async function manageDownloads(service, action, group, failure) {
                 if (data === kind) cancelled = new OfflineError(storageIssue("AbortError"));
             };
         }
-        const send = (target) => {
+        const send = (target, currentUrls) => {
             if (cancelled) throw cancelled;
-            return request(target, action, group);
+            return request(target, action, group, currentUrls);
         };
         const result = await applyDownload(service, action, failure, send);
         if (cancelled) throw cancelled;
@@ -187,7 +187,8 @@ async function applyDownload(service, action, failure, send) {
     // Installation can start during a download or copy files before removal.
     // Apply the same choice to that revision before reporting its saved size.
     const next = await nextVersion(service);
-    const status = next === target ? result : await send(next);
+    // The waiting worker can remove abandoned versions of files in both inventories.
+    const { status } = next === target ? result : await send(next, result.urls);
     return { status, updating: next !== service.active };
 }
 

@@ -191,7 +191,7 @@ python -B apps/client/tests/browser_check.py dist/player
 python -B apps/client/tests/browser_check.py dist/player --backup-only dist/backup-cases/native.zip
 ```
 
-在支持 DevTools Protocol 的 `PWA` 安装命令的 Linux 版 Chromium 或 Google Chrome 中，还可用相同的 Playwright 环境运行[独立窗口检查](m3-review.md#网页安装与独立窗口)。以下命令已在 Chromium 156、带 `xdg-utils` 的 Debian 13 上验证。测试只在临时 HOME、XDG 和浏览器资料目录中安装两份应用。第一份从独立窗口补下载，核对[更新期间的失败与重试](m3-review.md#已安装窗口中的更新)。第二份在安装前下载。停止本机服务、退出浏览器后，分别断网启动、核对内容并卸载。离线启动时也会解码安装图标，检查尺寸和裁剪安全区。
+在支持 DevTools Protocol 的 `PWA` 安装命令的 Linux 版 Chromium 或 Google Chrome 中，还可用相同的 Playwright 环境运行[独立窗口检查](m3-review.md#网页安装与独立窗口)。以下命令已在 Chromium 156、带 `xdg-utils` 的 Debian 13 上验证。测试只在临时 HOME、XDG 和浏览器资料目录中安装两份应用。第一份从独立窗口补下载，核对[安装中断后的移除](m3-review.md#移除中断更新的文件)和[更新期间的失败与重试](m3-review.md#已安装窗口中的更新)。第二份在安装前下载。停止本机服务、退出浏览器后，分别断网启动、核对内容并卸载。离线启动时也会解码安装图标，检查尺寸和裁剪安全区。
 
 ```bash
 python -B apps/client/tests/pwa_check.py dist/player
