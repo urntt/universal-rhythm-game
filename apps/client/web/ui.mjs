@@ -259,17 +259,42 @@ export function toggle(title, checked, change) {
     return row(title, input);
 }
 
+function sliderReading(value, unit) {
+    if (unit === " ms") {
+        const name = t("毫秒", Math.abs(value) === 1 ? "millisecond" : "milliseconds");
+        return [value + unit, value + " " + name];
+    }
+    // Desktop backups store percentages converted from single-precision gains.
+    const percent = Number(value.toFixed(2));
+    if (value > 0 && percent === 0) return ["<0.01%", t("低于 0.01%", "Less than 0.01%")];
+    return [percent + unit];
+}
+
 export function slider(title, value, change, min = 0, max = 100, unit = "%") {
     const input = el("input");
     input.type = "range";
     input.min = min;
     input.max = max;
+    // A restored percentage can be fractional. Keep it intact until the user moves the slider.
+    if (!Number.isInteger(value)) input.step = "any";
     input.value = value;
-    const out = el("output", value + unit);
+    const out = el("span", undefined, "range-value");
+    out.setAttribute("aria-hidden", "true");
     const label = row(title, input);
     label.append(out);
+    const show = () => {
+        const [text, reading = text] = sliderReading(input.valueAsNumber, unit);
+        input.setAttribute("aria-valuetext", reading);
+        updateText(out, text);
+    };
+    show();
     input.oninput = () => {
-        out.textContent = input.value + unit;
+        if (input.step === "any") {
+            const next = Math.round(input.valueAsNumber);
+            input.step = "1";
+            input.valueAsNumber = next;
+        }
+        show();
         change(input.valueAsNumber);
     };
     return label;

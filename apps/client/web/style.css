@@ -473,7 +473,7 @@ dialog h2 { font-size: 18px; }
     text-align: start;
 }
 #panelContent .row input[type=range] { flex: 1; min-width: 72px; }
-#panelContent .row output { min-width: 44px; text-align: end; }
+#panelContent .row .range-value { min-width: 44px; text-align: end; }
 #panelContent .row:has(input[type=checkbox]) { flex-wrap: nowrap; min-height: 44px; }
 #panelContent .row input[type=checkbox] { flex: none; width: 19px; height: 19px; margin: 0; }
 #panelContent button:not(.square,.primary), .secondary { background: var(--raised); }

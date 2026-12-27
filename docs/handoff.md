@@ -158,6 +158,7 @@
 - [桌面小窗预览](development/m3-review.md#桌面小窗预览)按 [D526](decisions/501-600.md#d526) 将标题、成绩和按钮移到盘面外。320 × 280 仍可点按同包难度与两种视图，竖屏下 Combo 不再挡住下落音符。
 - [网页缩放与临时提示](development/m3-review.md#网页缩放与临时提示)按 [D520](decisions/501-600.md#d520) 保留时间轴和播放栏，点按可关闭。已实测 Chromium 100% 至 250% 缩放。
 - [网页本谱校正和弹窗提示](development/m3-review.md#网页本谱校正和弹窗提示)按 [D601](decisions/601-700.md#d601) 和 [D602](decisions/601-700.md#d602) 修复快速调节、重置和重开面板时显示旧校正的问题。保存失败后可在弹窗里看到提示，重试成功可清除。
+- [网页设置滑块的读数](development/m3-review.md#网页设置滑块的读数)按 [D611](decisions/601-700.md#d611) 直接包含百分比或毫秒单位，重置与保存失败回退同步更新。导入的小数百分比首次调节后才取整。
 - [桌面转换与键盘回读](development/m3-review.md#桌面转换与键盘回读)按 [D521](decisions/501-600.md#d521) 保留后台任务与成品预览的焦点。GTK 和 Zenity 已分别走通 ADX 转 PEZ 和 PEZ 转 ADX，包内文件与 CLI 逐件一致。
 - [网页转换与键盘回读](development/m3-review.md#网页转换与键盘回读)按 [D522](decisions/501-600.md#d522) 返回原成品或对应玩法的起终点按钮。三种引擎已核对点按和键盘交替操作。校验结束后保留已移到导航的焦点。
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
@@ -274,7 +275,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `e1d8b28` 的[桌面播放与校准断连](https://github.com/urntt/universal-rhythm-game/actions/runs/52089457136)五项通过，macOS Arm64 因托管运行器容量不足未启动。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `e650dd0` 的[桌面音频参数回退与设备刷新焦点](https://github.com/urntt/universal-rhythm-game/actions/runs/52091238256)六项通过，含 macOS Arm64。
 
 ### 其他跟进事项
 

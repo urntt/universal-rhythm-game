@@ -1096,6 +1096,49 @@ def compact_calibration(page: Page):
     expect(launch).to_be_focused()
 
 
+def mixer_readings(page: Page):
+    panel = page.locator("#panelContent")
+    music = panel.get_by_role("slider", name="Music", exact=True)
+    start = int(music.input_value())
+    expect(music).to_have_attribute("aria-valuetext", f"{start}%")
+    expect(music.locator("..").get_by_role("status")).to_have_count(0)
+    music.press("ArrowLeft")
+    expect(music).to_have_attribute("aria-valuetext", f"{start - 1}%")
+    music.press("ArrowRight")
+    expect(music).to_have_value(str(start))
+
+    # Backups may contain fractional percentages. Opening a panel must leave the thumb,
+    # readout and underlying setting in agreement until the first deliberate edit.
+    panel.evaluate("""async node => {
+        const { slider } = await import("./ui.mjs");
+        const row = slider("Imported", 25.75, value => row.dataset.saved = value);
+        node.append(row);
+    }""")
+    imported = panel.get_by_role("slider", name="Imported", exact=True)
+    try:
+        expect(imported).to_have_value("25.75")
+        expect(imported).to_have_attribute("aria-valuetext", "25.75%")
+        expect(imported.locator("..")).to_have_text("Imported25.75%")
+        assert imported.locator("..").get_attribute("data-saved") is None
+        imported.press("ArrowRight")
+        expect(imported).to_have_value("27")
+        expect(imported).to_have_attribute("aria-valuetext", "27%")
+        expect(imported.locator("..")).to_have_attribute("data-saved", "27")
+    finally:
+        imported.evaluate("node => node.labels[0].remove()")
+
+    # Desktop volume controls store f32 gains. Do not read out the conversion noise or
+    # describe a very quiet nonzero value as muted.
+    readings = page.evaluate("""async () => {
+        const { slider } = await import("./ui.mjs");
+        return [Math.fround(.28) * 100, 6.54823, .001, 0].map(value => {
+            const row = slider("Volume", value, () => {});
+            return [row.lastChild.textContent, row.control.getAttribute("aria-valuetext")];
+        });
+    }""")
+    assert readings == [["28%", "28%"], ["6.55%", "6.55%"], ["<0.01%", "Less than 0.01%"], ["0%", "0%"]], readings
+
+
 def chart_offset_edits(page: Page):
     # Use real IndexedDB transactions. Keep the first request pending long enough for all inputs
     # in a burst to reach the mixer, then fail just that write without touching the previous row.
@@ -1122,8 +1165,10 @@ def chart_offset_edits(page: Page):
             const { entries } = await db.snapshot();
             const entry = entries.find(e => e.card.format === "adx");
             const total = [...node("panelContent").querySelectorAll("p")].find(p => p.textContent.includes("Total "));
-            return [row().control.valueAsNumber, row().querySelector("output").textContent,
-                total.textContent.split("Total ").at(-1), entry.visual_offsets_ms?.[entry.selected] ?? 0];
+            const input = row().control;
+            return [input.valueAsNumber, row().querySelector(".range-value").textContent,
+                input.getAttribute("aria-valuetext"), total.textContent.split("Total ").at(-1),
+                entry.visual_offsets_ms?.[entry.selected] ?? 0];
         };
 
         const put = IDBObjectStore.prototype.put;
@@ -1141,7 +1186,7 @@ def chart_offset_edits(page: Page):
             await Promise.all([reset(), submit(63)]);
             results.reset = await read();
             results.focus = row().control === document.activeElement;
-            const saving = submit(-54);
+            const saving = submit(-1);
             reopen();
             await saving;
             results.reopened = await read();
@@ -1169,14 +1214,16 @@ def chart_offset_edits(page: Page):
             await reset();
         }
     }""")
-    assert result["repeated"] == [42, "42 ms", "+42 ms", 42], result
-    assert result["reset"] == [63, "63 ms", "+63 ms", 63] and result["focus"], result
-    assert result["reopened"] == [-54, "-54 ms", "-54 ms", -54], result
-    assert result["rollback"] == [12, "12 ms", "+12 ms", 12], result
+    assert result["repeated"] == [42, "42 ms", "42 milliseconds", "+42 ms", 42], result
+    assert result["reset"] == [63, "63 ms", "63 milliseconds", "+63 ms", 63] and result["focus"], result
+    assert result["reopened"] == [-1, "-1 ms", "-1 millisecond", "-1 ms", -1], result
+    assert result["rollback"] == [12, "12 ms", "12 milliseconds", "+12 ms", 12], result
     assert "Chart offset not saved" in result["warning"] and "Synthetic" not in result["warning"]
     assert result["visible"] and result["dismissed"], result
-    assert result["drag"] == [-31, "-31 ms", "-31 ms", 12], result
-    assert result["retry"] == [-31, "-31 ms", "-31 ms", -31], result
+    assert result["drag"] == [-31, "-31 ms", "-31 milliseconds", "-31 ms", 12], result
+    assert result["retry"] == [-31, "-31 ms", "-31 milliseconds", "-31 ms", -31], result
+    chart = page.locator("#panelContent").get_by_role("slider", name="This chart", exact=True)
+    expect(chart).to_have_attribute("aria-valuetext", "0 milliseconds")
     print("Verified chart offset edits, reset, retry, focus and reopening during a pending write.")
 
 
@@ -1205,6 +1252,7 @@ def compact_keyboard(page: Page):
         page.keyboard.press("Escape")
         expect(page.locator("#settings")).to_be_focused()
         page.locator("#audio").press("Enter")
+        mixer_readings(page)
         chart_offset_edits(page)
         # Return from the last slider to the first. Neither the header nor
         # a following row can cover a focused control, even in a split pane.
