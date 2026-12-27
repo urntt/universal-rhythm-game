@@ -965,6 +965,90 @@ def compact_calibration(page: Page):
     expect(launch).to_be_focused()
 
 
+def chart_offset_edits(page: Page):
+    # Use real IndexedDB transactions. Keep the first request pending long enough for all inputs
+    # in a burst to reach the mixer, then fail just that write without touching the previous row.
+    result = page.evaluate("""async () => {
+        const db = await import("./database.mjs");
+        const node = id => document.getElementById(id);
+        const row = () => [...node("panelContent").querySelectorAll("label")]
+            .find(label => label.firstChild.textContent === "This chart");
+        const reopen = () => {
+            node("close").click();
+            node("audio").click();
+        };
+        const move = value => {
+            const input = row().control;
+            input.focus();
+            input.value = value;
+            input.dispatchEvent(new Event("input"));
+            return input;
+        };
+        const submit = value => move(value).onchange();
+        const reset = () => [...node("panelContent").querySelectorAll("button")]
+            .find(button => button.textContent.includes("Reset chart offset")).onclick();
+        const read = async () => {
+            const { entries } = await db.snapshot();
+            const entry = entries.find(e => e.card.format === "adx");
+            const total = [...node("panelContent").querySelectorAll("p")].find(p => p.textContent.includes("Total "));
+            return [row().control.valueAsNumber, row().querySelector("output").textContent,
+                total.textContent.split("Total ").at(-1), entry.visual_offsets_ms?.[entry.selected] ?? 0];
+        };
+
+        const put = IDBObjectStore.prototype.put;
+        let untilFailure = 1;
+        IDBObjectStore.prototype.put = function (...args) {
+            if (this.name === "records" && --untilFailure === 0) {
+                throw new DOMException("Synthetic full disk", "QuotaExceededError");
+            }
+            return put.apply(this, args);
+        };
+        try {
+            const results = {};
+            await Promise.all([submit(42), submit(18), submit(42)]);
+            results.repeated = await read();
+            await Promise.all([reset(), submit(63)]);
+            results.reset = await read();
+            results.focus = row().control === document.activeElement;
+            const saving = submit(-54);
+            reopen();
+            await saving;
+            results.reopened = await read();
+            untilFailure = 2;
+            const failure = Promise.all([submit(12), submit(28)]);
+            reopen();
+            await failure;
+            results.rollback = await read();
+            const notice = node("notice");
+            results.warning = notice.textContent;
+            const box = notice.getBoundingClientRect();
+            results.visible = node("panel").contains(notice) &&
+                document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === notice;
+            untilFailure = 1;
+            const pending = submit(27);
+            const drag = move(-31);
+            await pending;
+            results.drag = await read();
+            await drag.onchange();
+            results.retry = await read();
+            results.dismissed = notice.hidden;
+            return results;
+        } finally {
+            IDBObjectStore.prototype.put = put;
+            await reset();
+        }
+    }""")
+    assert result["repeated"] == [42, "42 ms", "+42 ms", 42], result
+    assert result["reset"] == [63, "63 ms", "+63 ms", 63] and result["focus"], result
+    assert result["reopened"] == [-54, "-54 ms", "-54 ms", -54], result
+    assert result["rollback"] == [12, "12 ms", "+12 ms", 12], result
+    assert "Chart offset not saved" in result["warning"] and "Synthetic" not in result["warning"]
+    assert result["visible"] and result["dismissed"], result
+    assert result["drag"] == [-31, "-31 ms", "-31 ms", 12], result
+    assert result["retry"] == [-31, "-31 ms", "-31 ms", -31], result
+    print("Verified chart offset edits, reset, retry, focus and reopening during a pending write.")
+
+
 def compact_keyboard(page: Page):
     # Exercise the windowed fallback in engines with or without a fullscreen permission.
     size = page.viewport_size
@@ -990,6 +1074,7 @@ def compact_keyboard(page: Page):
         page.keyboard.press("Escape")
         expect(page.locator("#settings")).to_be_focused()
         page.locator("#audio").press("Enter")
+        chart_offset_edits(page)
         # Return from the last slider to the first. Neither the header nor
         # a following row can cover a focused control, even in a split pane.
         for width, height in [(568, 320), (320, 280)]:

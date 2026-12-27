@@ -134,8 +134,9 @@ function noticeArea(stage) {
 export function bindNotices() {
     const node = $("notice");
     const stage = $("stage");
+    const dialog = $("panel");
     const place = () => {
-        if (node.hidden) return;
+        if (node.hidden || node.parentElement === dialog) return;
         const box = noticeArea(stage);
         node.style.left = box.left + box.width / 2 + "px";
         node.style.top = box.bottom - 8 + "px";
@@ -147,7 +148,24 @@ export function bindNotices() {
     const observer = new ResizeObserver(place);
     observer.observe(stage);
     for (const control of stage.querySelectorAll("button, select")) observer.observe(control);
-    new MutationObserver(place).observe(node, { attributeFilter: ["hidden"] });
+    const restore = () => {
+        if (node.parentElement === dialog) dialog.after(node);
+        place();
+    };
+    const show = () => {
+        if (node.hidden) return;
+        if (!dialog.open) return restore();
+        // showModal makes the rest of the document inert, including live regions. Give the
+        // message its own row inside the dialog and return it to the player on close.
+        if (node.parentElement !== dialog) {
+            node.removeAttribute("style");
+            dialog.append(node);
+            onPanelClose(restore);
+        }
+        const active = document.activeElement;
+        if ($("panelContent").contains(active)) active.scrollIntoView({ block: "nearest" });
+    };
+    new MutationObserver(show).observe(node, { childList: true, attributeFilter: ["hidden"] });
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place);
     document.addEventListener("focusin", place);
@@ -175,7 +193,7 @@ export function notice(text, duration = 4200) {
 
 export function report(error) {
     logEvent("actionFailed");
-    notice(t("操作未完成。", "Could not complete this action. ") + error.message, 7200);
+    return notice(t("操作未完成。", "Could not complete this action. ") + error.message, 7200);
 }
 
 export const act = (task) => async (...args) => {
@@ -241,7 +259,7 @@ export function toggle(title, checked, change) {
     return row(title, input);
 }
 
-export function slider(title, value, change, min = 0, max = 100, unit = "%", commit) {
+export function slider(title, value, change, min = 0, max = 100, unit = "%") {
     const input = el("input");
     input.type = "range";
     input.min = min;
@@ -254,20 +272,6 @@ export function slider(title, value, change, min = 0, max = 100, unit = "%", com
         out.textContent = input.value + unit;
         change(input.valueAsNumber);
     };
-    // IDB changes are serialized. Keep keyboard focus while saves run, and roll back only the latest preview.
-    if (commit) input.onchange = act(async () => {
-        const next = input.valueAsNumber;
-        try {
-            await commit(next);
-            value = next;
-        } catch (error) {
-            if (input.valueAsNumber === next) {
-                input.value = value;
-                input.oninput();
-            }
-            throw error;
-        }
-    });
     return label;
 }
 

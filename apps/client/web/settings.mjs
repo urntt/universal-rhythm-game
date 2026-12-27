@@ -1,5 +1,5 @@
 import { logEvent } from "./journal.mjs";
-import { $, act, button, choice, el, format, notice, panel, row, slider, t, toggle, translate } from "./ui.mjs";
+import { $, act, button, choice, el, format, notice, panel, report, row, slider, t, toggle, translate } from "./ui.mjs";
 import options from "./options.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
@@ -121,7 +121,64 @@ export function appearance(prefs) {
     $("unit").value = prefs.unit;
 }
 
+// Each difficulty can still be saving while the mixer is closed or another one opens.
+// Share only the latest submitted value across openings. A drag stays local until release.
+function chartOffsets(player, library) {
+    const pending = new WeakMap();
+    const warnings = new WeakMap();
+    return {
+        current(info) {
+            return pending.get(info)?.value ?? player.chartOffsetMs;
+        },
+        controls(info, initial, preview) {
+            const limit = options.offsetLimitMs;
+            const chart = slider(t("本谱画面", "This chart"), initial, (n) => {
+                // A pending write must never move the thumb underneath a new drag.
+                const previous = pending.get(info);
+                if (previous) previous.restore = undefined;
+                preview(n);
+            }, -limit, limit, " ms");
+            const input = chart.control;
+            const show = (n) => {
+                if (!input.isConnected) return;
+                input.value = n;
+                input.oninput();
+            };
+            const previous = pending.get(info);
+            if (previous) previous.restore = show;
+
+            const submit = async (value) => {
+                const request = { value, restore: show };
+                pending.set(info, request);
+                try {
+                    await library.setChartOffset(player, value, info);
+                    warnings.get(info)?.();
+                    warnings.delete(info);
+                } catch (cause) {
+                    // The library logs failed transactions. A newer edit already supersedes this one.
+                    if (pending.get(info) !== request) return;
+                    if (info === player.info) request.restore?.(player.chartOffsetMs);
+                    const error = Error(t(
+                        "本谱画面校正未保存，请检查浏览器存储空间和权限后重试。",
+                        "Chart offset not saved. Check site storage and permissions, then try again.",
+                    ), { cause });
+                    warnings.set(info, report(error));
+                } finally {
+                    if (pending.get(info) === request) pending.delete(info);
+                }
+            };
+            input.onchange = act(() => submit(input.valueAsNumber));
+            const reset = button(t("重置本谱校正", "Reset chart offset"), () => {
+                show(0);
+                return submit(0);
+            }, "close");
+            return { chart, reset };
+        },
+    };
+}
+
 export function panels(player, library, refresh, offline, backups) {
+    const offsets = chartOffsets(player, library);
     const prefs = player.prefs;
     const set = (key, value) => {
         prefs[key] = value;
@@ -137,7 +194,7 @@ export function panels(player, library, refresh, offline, backups) {
         const { info } = player;
         const limit = options.offsetLimitMs;
         const total = el("p", undefined, "hint");
-        let adjustment = player.chartOffsetMs;
+        let adjustment = offsets.current(info);
         const sum = () => {
             const ms = outputOffset(prefs) + adjustment;
             const level = $("chart").selectedOptions[0]?.textContent ?? info.id;
@@ -174,14 +231,11 @@ export function panels(player, library, refresh, offline, backups) {
             output,
         ];
         if (Number.isInteger(adjustment)) {
-            const chart = slider(t("本谱画面", "This chart"), adjustment, (n) => {
+            const { chart, reset } = offsets.controls(info, adjustment, (n) => {
                 adjustment = n;
                 sum();
-            }, -limit, limit, " ms", (n) => library.setChartOffset(player, n, info));
-            controls.push(chart, total, button(t("重置本谱校正", "Reset chart offset"), async () => {
-                await library.setChartOffset(player, 0, info);
-                if (total.isConnected && $("panel").open) audio();
-            }, "close"));
+            });
+            controls.push(chart, total, reset);
             if (library.temporary) {
                 controls.push(el("p", t("曲库不可用，本谱校正仅本次有效。",
                     "Library unavailable. Chart offset lasts for this session."), "hint"));
