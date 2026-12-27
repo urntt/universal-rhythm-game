@@ -150,7 +150,8 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
         plan.set_output_profile(profile)?;
         output.apply(plan, start)?;
         let mut previous = start;
-        let mut switched = false;
+        let fields = [field, player.view().field(), field];
+        let mut switched = 0;
         loop {
             output.check()?;
             let wall = now();
@@ -170,16 +171,23 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
             let elapsed = (heard - start) * speed;
             let played = cursor.position - seek + cursor.laps as f64 * 0.125;
             assert!((played - elapsed).abs() < 1e-9);
-            if !switched && cursor.laps >= 1 {
-                player.switch(field)?;
+            if switched < fields.len() && cursor.laps > switched as u64 {
+                let target = fields[switched];
+                if let Some(request) = player.begin_switch(target) {
+                    let ready = thread::spawn(move || request.prepare())
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("view preparation failed"))??;
+                    assert!(player.finish_switch(ready));
+                }
+                assert_eq!(player.view().field(), target);
                 assert_eq!(player.transport().position(heard), cursor);
                 let mut mix = Plan::new(&player, controls);
                 mix.set_output_profile(profile)?;
                 output.update_mix(mix)?;
-                switched = true;
+                switched += 1;
             }
             assert_eq!(player.frame(heard), player.frame_at(cursor.position));
-            if cursor.laps >= 3 {
+            if switched == fields.len() && cursor.laps >= 4 {
                 let frame = player.frame(heard);
                 player.pause(heard);
                 assert_eq!(player.frame(wall + 1.0), frame);

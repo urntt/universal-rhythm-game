@@ -217,13 +217,8 @@ impl Tones {
             return 0.0;
         }
         let tempo = plan.transport.rate();
-        let earliest = state.first.max(position - TONE_SECONDS * tempo);
-        let last = state.schedule.partition_point(|cue| cue.start <= position);
         let mut sum = 0.0;
-        for cue in state.schedule[..last].iter().rev().take(usize::from(plan.max_voices)) {
-            if cue.start < earliest {
-                break;
-            }
+        for cue in state.voices(position, true) {
             let index = ((position - cue.start) * rate / tempo).round() as usize;
             if let Some(tones) = self.samples.get(index) {
                 let hit = cue.hit.map_or(0.0, |i| tones[i] * controls.hits);
@@ -237,6 +232,8 @@ impl Tones {
 struct Playing {
     plan: Plan,
     schedule: Arc<[Trigger]>,
+    view_start: f64,
+    ringing: Vec<Trigger>,
     sampler: Stretch,
     since: f64,
     written: u64,
@@ -245,6 +242,49 @@ struct Playing {
 }
 
 impl Playing {
+    /// Newest first, across all layout changes since the current seek or lap.
+    fn voices(&self, position: f64, include_now: bool) -> impl Iterator<Item = &Trigger> {
+        let earliest = self.first.max(position - TONE_SECONDS * self.plan.transport.rate());
+        let end = self.schedule.partition_point(|cue| {
+            if include_now {
+                cue.start <= position
+            } else {
+                cue.start < position
+            }
+        });
+        self.schedule[..end]
+            .iter()
+            .rev()
+            .take_while(|cue| cue.start >= self.view_start)
+            .chain(self.ringing.iter())
+            .take(usize::from(self.plan.max_voices))
+            .take_while(move |cue| cue.start >= earliest)
+    }
+
+    fn change_view(&mut self, output: f64) {
+        let head = self.sample_head(output);
+        if head.has_ended || head.laps != self.laps {
+            // The next render will discard all previous voices at the boundary.
+            return;
+        }
+        // Voices that have started belong to the previous mix. Keep only their remaining
+        // samples, even across rapid switches. The exact next onset belongs to the new view.
+        let old = self.plan.controls;
+        self.ringing = self
+            .voices(head.position, false)
+            .copied()
+            .filter_map(|mut cue| {
+                // A simultaneous gain increase cannot start a previously muted layer retroactively.
+                if old.hits == 0.0 {
+                    cue.hit = None;
+                }
+                cue.guide &= old.guide > 0.0;
+                (cue.hit.is_some() || cue.guide).then_some(cue)
+            })
+            .collect();
+        self.view_start = head.position;
+    }
+
     fn sample_head(&self, output: f64) -> Playhead {
         // Calculate from the first frame rather than accumulating fractional durations.
         let elapsed = self.written as f64 / output;
@@ -317,6 +357,8 @@ impl Mixer {
         let head = plan.transport.position(now);
         self.playing = plan.active(now).then(|| Playing {
             schedule: plan.schedule(head.position),
+            view_start: head.position,
+            ringing: Vec::new(),
             plan,
             sampler,
             since: now,
@@ -348,9 +390,13 @@ impl Mixer {
         let old = state.plan.controls;
         let gains_changed = state.plan.hitsound_offset != 0.0
             && ((old.hits == 0.0) != (plan.controls.hits == 0.0) || (old.guide == 0.0) != (plan.controls.guide == 0.0));
+        let view_changed = !Arc::ptr_eq(&state.plan.cues, &plan.cues);
+        if view_changed {
+            state.change_view(f64::from(self.output.get()));
+        }
         state.plan.controls = plan.controls;
         state.plan.max_voices = plan.max_voices;
-        if gains_changed || !Arc::ptr_eq(&state.plan.cues, &plan.cues) {
+        if gains_changed || view_changed {
             state.plan.cues = plan.cues;
             state.schedule = state.plan.schedule(state.first);
         }
@@ -384,6 +430,8 @@ impl Mixer {
             if state.laps != head.laps {
                 state.laps = head.laps;
                 let first = range.map_or(head.position, |r| r.start());
+                state.view_start = first;
+                state.ringing.clear();
                 if state.first != first {
                     state.first = first;
                     state.schedule = state.plan.schedule(first);

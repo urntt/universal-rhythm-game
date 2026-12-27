@@ -5,6 +5,133 @@ use urg_audio::devices::Profile;
 
 const HZ: u32 = 8_000;
 
+/// Give one native layout a note at 0.5 seconds and leave the other silent.
+fn dual_view() -> Result<Player> {
+    use urg_converter::Options;
+    use urg_urc::PlayfieldKind::Lines;
+    use urg_wasm::Chart;
+
+    let (source, _) = Chart::read(b"&first=0\n&inote_5=(120){4},1,,E\n", None)?.convert(Lines, &Options::default())?;
+    let mut document = source.document().clone();
+    let lines = document.charts[0].lines.as_mut().context("native lines")?;
+    for line in &mut lines.lines {
+        line.notes.clear();
+    }
+    let mut player = Player::open(Chart::from_document(document), None)?;
+    player.seek(0.0, 0.25)?;
+    player.set_loop(0.0, Some((0.25, 0.75)))?;
+    player.play(0.0);
+    Ok(player)
+}
+
+#[test]
+fn a_view_change_finishes_playing_tones_and_never_sounds_past_notes() -> Result<()> {
+    use urg_urc::PlayfieldKind::{Lines, Ring};
+
+    for offset in [0.0, 0.03125, -0.03125] {
+        let mut player = dual_view()?;
+        let gains = (1.0, 0.0);
+        let reference = render(plan(&player, gains, offset)?, 12_000, 97)?;
+        let first = onset(&reference).context("audible ring")?;
+        let mut mixer = Mixer::new(None, HZ)?;
+        mixer.apply(plan(&player, gains, offset)?, 0.0)?;
+        let mut actual = vec![[0.0; 2]; reference.len()];
+        let mut done = 0;
+        // Change layouts inside the tone, visit both again before it fades, then switch back
+        // just after a note which was absent from the silent layout on the second lap.
+        for (stop, field) in [
+            (first + 48, Lines),
+            (first + 64, Ring),
+            (first + 87, Lines),
+            (first + 4048, Ring),
+        ] {
+            mixer.render(&mut actual[done..stop])?;
+            done = stop;
+            if let Some(request) = player.begin_switch(field) {
+                assert!(player.finish_switch(request.prepare()?));
+            }
+            assert_eq!(player.view().field(), field);
+            mixer.update_mix(plan(&player, gains, offset)?)?;
+            assert_eq!(mixer.next_time(), Some(stop as f64 / f64::from(HZ)));
+        }
+        mixer.render(&mut actual[done..])?;
+        assert_eq!(actual[..4000].iter().zip(&reference).position(|(a, b)| a != b), None);
+        assert_eq!(onset(&actual[4000..8000]), None);
+        assert_eq!(
+            actual[8000..].iter().zip(&reference[8000..]).position(|(a, b)| a != b),
+            None
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_view_change_does_not_join_the_middle_of_a_hit_or_replay_a_compensated_onset() -> Result<()> {
+    use urg_urc::PlayfieldKind::{Lines, Ring};
+
+    let mut player = dual_view()?;
+    player.switch(Lines)?;
+    let mut mixer = Mixer::new(None, HZ)?;
+    let gains = (1.0, 1.0);
+    let delay = 0.03125;
+    mixer.apply(plan(&player, gains, delay)?, 0.0)?;
+    // The hit would have started at sample 1750. The guide is due at sample 2000.
+    mixer.render(&mut [[0.0; 2]; 1800])?;
+    player.switch(Ring)?;
+    mixer.update_mix(plan(&player, gains, delay)?)?;
+    let mut output = [[0.0; 2]; 800];
+    mixer.render(&mut output)?;
+    assert_eq!(onset(&output), Some(201));
+    let guide = render(plan(&player, (0.0, 1.0), delay)?, 2600, 103)?;
+    assert_eq!(output, guide[1800..]);
+    Ok(())
+}
+
+#[test]
+fn a_view_change_at_the_first_sample_uses_the_new_view_and_discards_the_old_lap() -> Result<()> {
+    use urg_urc::PlayfieldKind::{Lines, Ring};
+
+    let mut player = dual_view()?;
+    player.set_loop(0.0, Some((0.5, 0.53125)))?;
+    player.seek(0.0, 0.5)?;
+    player.switch(Lines)?;
+    let mut mixer = Mixer::new(None, HZ)?;
+    let gains = (1.0, 0.0);
+    mixer.apply(plan(&player, gains, 0.0)?, 0.0)?;
+    let mut data = [[0.0; 2]; 750];
+    mixer.render(&mut data[..250])?;
+    player.switch(Ring)?;
+    mixer.update_mix(plan(&player, gains, 0.0)?)?;
+    mixer.render(&mut data[250..266])?;
+    player.switch(Lines)?;
+    mixer.update_mix(plan(&player, gains, 0.0)?)?;
+    mixer.render(&mut data[266..])?;
+    assert_eq!(onset(&data), Some(251));
+    assert!(data[375][0].abs() > 1e-6);
+    assert_eq!(onset(&data[500..]), None);
+    Ok(())
+}
+
+#[test]
+fn a_view_change_only_carries_the_layers_that_sounded_before_the_change() -> Result<()> {
+    use urg_urc::PlayfieldKind::Lines;
+
+    for gains in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0)] {
+        let mut player = dual_view()?;
+        let mut mixer = Mixer::new(None, HZ)?;
+        let initial = plan(&player, gains, 0.0)?;
+        let reference = render(initial.clone(), 2600, 104)?;
+        mixer.apply(initial, 0.0)?;
+        mixer.render(&mut [[0.0; 2]; 2048])?;
+        player.switch(Lines)?;
+        mixer.update_mix(plan(&player, (1.0, 1.0), 0.0)?)?;
+        let mut actual = [[0.0; 2]; 552];
+        mixer.render(&mut actual)?;
+        assert!(actual == reference[2048..], "old gains {gains:?}");
+    }
+    Ok(())
+}
+
 fn plan(player: &Player, gain: (f32, f32), delay: f64) -> Result<Plan> {
     let mut plan = Plan::new(
         player,
