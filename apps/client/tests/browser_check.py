@@ -1747,6 +1747,62 @@ def video_seeks(page: Page, url: str, clip: Path):
     print("Verified a burst of 32 seeks sends only the final target to music and video and shows frame 52.")
 
 
+def video_loop(page: Page):
+    # Continue with the same silent WAV, numbered frames and real chart worker.
+    page.evaluate("""async () => {
+        const { Client } = await import("./client.mjs");
+        const probe = window.loopAudio = { voices: [], laps: 0, native: 0, stopped: 0, frames: 0 };
+        document.getElementById("music").addEventListener("play", () => ++probe.native);
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function(...args) {
+            if (this.loop) {
+                probe.voices.push([this.buffer.duration, this.buffer.length, this.playbackRate.value]);
+            }
+            return start.apply(this, args);
+        };
+        // WebKit may not emit ended after the stopped source is disconnected.
+        const stop = AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.stop = function(...args) {
+            if (this.loop) ++probe.stopped;
+            return stop.apply(this, args);
+        };
+        const call = Client.prototype.call;
+        Client.prototype.call = async function(type, data, transfer) {
+            const value = await call.call(this, type, data, transfer);
+            if (type === "stretchLoop") probe.frames = value.length;
+            if (type === "control" && value.playing) probe.laps = value.laps;
+            return value;
+        };
+        const slider = document.getElementById("seek");
+        for (const at of [0.5, 2]) {
+            slider.valueAsNumber = at;
+            slider.dispatchEvent(new Event("input", { bubbles: true }));
+            document.getElementById("loop").click();
+        }
+    }""")
+    expect(page.locator("#notice")).to_have_text("Loop enabled")
+    page.locator("#rate").select_option(value="1.5")
+    page.wait_for_function("() => loopAudio.frames > 0")
+    # A gesture unlocks the context. Keep the keyboard target visible between returns.
+    play = page.locator("#play")
+    play.focus()
+    page.keyboard.press("Space")
+    page.wait_for_function("() => loopAudio.laps >= 2")
+    page.keyboard.press("Space")
+    expect(play).to_have_attribute("data-icon", "play")
+    result = page.evaluate("() => loopAudio")
+    assert result["frames"] == 48000 and result["voices"] == [[1, 48000, 1]], result
+    assert not result["native"] and result["stopped"] == 1, result
+    page.wait_for_function("""() => {
+        const at = document.getElementById("seek").valueAsNumber;
+        return at >= 0.5 && at < 2 && ["music", "movie"].every(id => {
+            const el = document.getElementById(id);
+            return !el.seeking && el.paused && Math.abs(el.currentTime - at) < 0.01;
+        });
+    }""")
+    print("Verified one pitch-preserving source across two returns, then paused music and video together.")
+
+
 def offline_page(context, url: str, webkit: bool):
     # Playwright's WebKit offline switch also blocks service worker navigation.
     # The server is already stopped and no-store prevents ordinary HTTP cache hits.
@@ -1902,7 +1958,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
 @contextmanager
 def virtual_output(root: Path, engine: str):
     # Linux Firefox may keep Web Audio suspended forever without an output.
-    # Restrict the private server and its null sink to this cold browser restart.
+    # Restrict the private server and its null sink to the current test profile.
     server = shutil.which("pulseaudio") if sys.platform == "linux" and engine != "chromium" else None
     if not server:
         yield None
@@ -1960,9 +2016,10 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             return
         if video_only:
             video_case(www / "player")
-            with loopback(www, NoStore) as origin, launch() as context:
+            with virtual_output(root, engine) as env, loopback(www, NoStore) as origin, launch(env=env) as context:
                 video(context.pages[0], origin)
                 video_seeks(context.pages[0], origin, www / "player" / "numbered.webm")
+                video_loop(context.pages[0])
             assert not errors, errors
             return
 

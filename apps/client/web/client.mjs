@@ -2,6 +2,8 @@ import { t } from "./ui.mjs";
 import options from "./options.mjs";
 import { journal } from "./journal.mjs";
 
+let compiled;
+
 function unavailable() {
     return Error(t("无法启动谱面引擎，请在设置中下载离线模块后重试。",
         "Could not start the engine. Download the offline modules in Settings and retry."));
@@ -34,6 +36,10 @@ export class Client {
     #start() {
         this.#worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
         this.#worker.onmessage = ({ data }) => {
+            if (data.compiled) {
+                compiled = data.compiled;
+                return;
+            }
             if (data.recording) journal.configure(data.recording);
             if (data.trap) {
                 journal.fault("worker", { trap: true });
@@ -59,7 +65,16 @@ export class Client {
         return new Promise((resolve, reject) => {
             if (!this.#worker) this.#start();
             const serial = ++this.#serial;
-            this.#worker.postMessage({ ...params, type, serial, requestLogOptions: !journal.options }, transfer);
+            const message = { ...params, type, serial, requestLogOptions: !journal.options };
+            if (type === "open" && !compiled) message.requestModule = true;
+            if (type === "stretchLoop" && compiled) message.compiled = compiled;
+            try {
+                this.#worker.postMessage(message, transfer);
+            } catch (error) {
+                if (!message.compiled || error?.name !== "DataCloneError") throw error;
+                delete message.compiled;
+                this.#worker.postMessage(message, transfer);
+            }
             this.#waiting.set(serial, { resolve, reject });
         });
     }

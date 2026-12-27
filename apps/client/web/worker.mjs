@@ -1,5 +1,5 @@
 import init, {
-    WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, stretchLoop,
+    WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, playerModule, stretchLoop,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
@@ -173,7 +173,7 @@ self.onmessage = async ({ data }) => {
     const { serial } = data;
     let memory;
     try {
-        ready ??= init();
+        ready ??= data.compiled ? init({ module_or_path: data.compiled }) : init();
         memory = (await ready).memory;
     } catch {
         self.postMessage({ serial, unavailable: true });
@@ -181,6 +181,14 @@ self.onmessage = async ({ data }) => {
     }
     // Do not start the chart engine solely to log a visit to the library shell.
     const recording = data.requestLogOptions ? JSON.parse(logOptions()) : undefined;
+    if (data.requestModule) {
+        try {
+            self.postMessage({ compiled: playerModule() });
+        } catch (error) {
+            // Structured cloning of modules is optional. Keep the normal loader.
+            console.warn("Using separate compilation for loop audio", error?.name);
+        }
+    }
     try {
         const [value, transfer = []] = await run(data, memory);
         self.postMessage({ serial, value, recording }, transfer);

@@ -1,0 +1,348 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+
+import { Audio, music, prefs, tones } from "./media-fixture.mjs";
+
+const { Client } = await import("../web/client.mjs");
+const { Mixer } = await import("../web/media.mjs");
+const { RATE } = await import("../web/pcm.mjs");
+const section = {
+    playing: true, position: 0.125, at: 0.125, visual: 0.125, rate: 1, end: 1, auto: true, laps: 0,
+    loop: [0.125, 0.375],
+};
+
+function audioOutput(test) {
+    const sources = [];
+    const audio = new Audio();
+    audio.createBuffer = (channels, length, rate) => ({
+        channels, length, duration: length / rate, samples: [],
+        copyToChannel(data, channel) { this.samples[channel] = data; },
+    });
+    const createGain = audio.createGain;
+    audio.createGain = () => ({ ...createGain(), disconnect() { this.disconnected = true; } });
+    audio.createBufferSource = () => {
+        const source = {
+            playbackRate: {}, connect(gain) { this.gain = gain; },
+            start(when, offset) { Object.assign(this, { when, offset }); },
+            stop() { this.stopped = true; }, disconnect() { this.disconnected = true; },
+        };
+        sources.push(source);
+        return source;
+    };
+    const original = globalThis.AudioContext;
+    globalThis.AudioContext = class { constructor() { return audio; } };
+    test.after(() => { globalThis.AudioContext = original; });
+    return { audio, sources };
+}
+
+async function mixerTest(test, hold, settings = {}) {
+    const output = audioOutput(test);
+    const options = { ...prefs, ...settings };
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    let wall = 0;
+    test.mock.method(performance, "now", () => wall);
+    const tick = (ms) => {
+        wall += ms;
+        test.mock.timers.tick(ms);
+    };
+    const events = { ready: 0, interrupted: 0, decodes: 0 };
+    const mixer = new Mixer(options, () => ++events.interrupted);
+    mixer.onReady = () => ++events.ready;
+    const peaks = Promise.withResolvers();
+    globalThis.OfflineAudioContext = class {
+        constructor(_, length, rate) { this.rate = rate; }
+        async decodeAudioData() {
+            if (this.rate === RATE) {
+                events.decodes++;
+                await hold;
+            }
+            const samples = new Float32Array(this.rate / 2).fill(-1).fill(1, this.rate / 8, 3 * this.rate / 8);
+            return {
+                length: samples.length, sampleRate: this.rate, duration: 0.5, numberOfChannels: 1,
+                getChannelData: () => samples,
+            };
+        }
+    };
+    test.after(() => {
+        mixer.clear();
+        delete music.muted;
+        delete globalThis.OfflineAudioContext;
+    });
+    tones.length = 0;
+    await mixer.load({ media: { music: "loop.wav" } }, { music: new Uint8Array(8) }, () => {}, peaks.resolve);
+    music.duration = 0.5;
+    music.onloadedmetadata();
+    await peaks.promise;
+    mixer.unlock();
+    return { ...output, mixer, tick, events, options };
+}
+
+async function prepare(mixer, state = section) {
+    mixer.sync({ ...state, playing: false }, true);
+    await setImmediate();
+}
+
+test("the same source spans a late lap reply and both clocks stay on the rendered samples", async (test) => {
+    const { mixer, audio, sources, events, tick, options } = await mixerTest(test);
+    await prepare(mixer);
+    mixer.sync(section, true);
+    assert.equal(music.paused, true);
+    assert.equal(mixer.starting, false);
+    const [voice] = sources;
+    assert.equal(voice.loop, true);
+    assert.equal(voice.offset, 0);
+    assert.equal(voice.buffer.duration, 0.25);
+    assert.ok(voice.buffer.samples[0].every((sample) => sample === 1));
+    assert.equal(voice.gain.gain.value, 0.7);
+    options.music = 31;
+    mixer.volume();
+    assert.equal(voice.gain.gain.value, 0.31);
+    tick(800);
+    audio.currentTime += 0.125;
+    const frame = { ...section, position: 0.25, at: 0.25, visual: 0.25 };
+    const sample = mixer.sampleFrame();
+    assert.equal(sample.now, 0.125);
+    assert.equal(sample.audible, undefined);
+    audio.currentTime += 0.015625;
+    const report = mixer.frameAudio(frame, sample);
+    assert.equal(report.buffered, 0.25);
+    assert.equal(report.leadMs, -15.625);
+    mixer.syncFrame(frame, sample);
+    assert.equal(mixer.elapsed, 0.015625);
+    audio.currentTime += 0.125;
+    assert.ok(mixer.holdLoop());
+    assert.equal(voice.stopped, undefined);
+    audio.currentTime += 0.5;
+    const back = { ...section, position: 0.140625, at: 0.140625, laps: 3 };
+    mixer.sync(back);
+    mixer.cues(back, [[0.12], [0.125], [0.16], [0.375]]);
+    assert.equal(tones.length, 2);
+    assert.equal(sources.length, 1);
+    assert.equal(events.decodes, 1);
+    assert.equal(mixer.time, 0.765625);
+    mixer.pause();
+    assert.ok(voice.stopped && voice.disconnected && voice.gain.disconnected);
+    assert.equal(mixer.time, 0.765625);
+    audio.currentTime += 10;
+    tick(1000);
+    assert.equal(mixer.time, 1.765625);
+    assert.equal(events.interrupted, 0);
+});
+
+test("seek, resume and pitch-follow speed changes reuse only the selected audio", async (test) => {
+    const { mixer, sources, events } = await mixerTest(test, undefined, { pitch: false });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    const seek = { ...section, position: 0.25, rate: 1.5 };
+    mixer.sync(seek, true);
+    assert.equal(sources[0].stopped, true);
+    assert.equal(sources[1].buffer, sources[0].buffer);
+    assert.equal(sources[1].playbackRate.value, 1.5);
+    assert.equal(sources[1].offset, 0.125);
+    mixer.pause();
+    mixer.sync({ ...seek, playing: false }, true);
+    assert.equal(music.currentTime, 0.25);
+    mixer.sync(seek, true);
+    assert.equal(sources.length, 3);
+    assert.equal(events.decodes, 1);
+    mixer.sync({ ...section, position: 0.4 }, true);
+    assert.equal(sources[2].stopped, true);
+    assert.equal(music.currentTime, 0.4);
+    assert.equal(music.paused, false);
+    mixer.sync(section, true);
+    assert.equal(sources.length, 4);
+    assert.equal(music.paused, true);
+    mixer.sync({ ...section, loop: null }, true);
+    assert.equal(sources[3].stopped, true);
+    assert.equal(music.paused, false);
+});
+
+test("a short wait holds the head, cancellation never starts an old source", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, sources, events, tick } = await mixerTest(test, gate.promise);
+    mixer.sync(section, true);
+    assert.equal(mixer.starting, true);
+    assert.equal(music.paused, true);
+    tick(80);
+    assert.equal(mixer.time, 0);
+    assert.equal(events.ready, 0);
+    mixer.pause();
+    gate.resolve();
+    await setImmediate();
+    tick(500);
+    assert.equal(sources.length, 0);
+    assert.equal(events.ready, 0);
+    mixer.sync(section, true);
+    assert.equal(sources.length, 1);
+    mixer.clear();
+    tick(4000);
+    assert.equal(sources[0].stopped, true);
+    assert.equal(events.interrupted, 0);
+});
+
+test("a slow decode leaves the current native lap alone until a fresh start", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, sources, events, tick } = await mixerTest(test, gate.promise);
+    mixer.sync(section, true);
+    tick(400);
+    assert.equal(events.ready, 0);
+    tick(650);
+    assert.equal(events.ready, 1);
+    mixer.sync(section);
+    assert.equal(music.paused, false);
+    music.currentTime = 0.14;
+    tick(20);
+    gate.resolve();
+    await setImmediate();
+    mixer.sync({ ...section, position: 0.15 });
+    assert.equal(music.paused, false);
+    assert.equal(sources.length, 0);
+    mixer.holdLoop();
+    mixer.sync({ ...section, laps: 1 });
+    assert.equal(sources.length, 1);
+    assert.equal(music.paused, true);
+});
+
+test("audio interruption, output changes and frozen rendering retire a looping source", async (test) => {
+    const { mixer, audio, sources, events, tick } = await mixerTest(test);
+    await prepare(mixer);
+    mixer.sync(section, true);
+    audio.state = "interrupted";
+    audio.onstatechange();
+    assert.equal(events.interrupted, 1);
+    audio.state = "running";
+    audio.onstatechange();
+    assert.equal(sources.length, 1);
+    mixer.sync(section, true);
+    audio.onsinkchange();
+    assert.equal(events.interrupted, 2);
+    mixer.sync(section, true);
+    audio.currentTime += 0.15;
+    tick(3000);
+    assert.equal(events.interrupted, 2);
+    tick(3000);
+    assert.equal(events.interrupted, 3);
+    assert.ok(sources.every((source) => source.stopped && source.disconnected));
+});
+
+test("discard intermediate ranges without a second concurrent full-song decode", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, events, sources } = await mixerTest(test, gate.promise);
+    await prepare(mixer);
+    assert.equal(events.decodes, 1);
+    await prepare(mixer, { ...section, loop: [0.25, 0.375] });
+    const last = { ...section, loop: [0.125, 0.1875] };
+    await prepare(mixer, last);
+    assert.equal(events.decodes, 1);
+    gate.resolve();
+    await setImmediate();
+    assert.equal(events.decodes, 2);
+    mixer.sync(last, true);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].buffer.duration, 0.0625);
+});
+
+test("a stale pitch worker is terminated and cannot override the user's latest tempo", async (test) => {
+    const { mixer, sources } = await mixerTest(test);
+    const jobs = [];
+    test.mock.method(Client.prototype, "call", function(type, args, transfer) {
+        const job = Promise.withResolvers();
+        jobs.push({ ...job, worker: this, type, args, transfer });
+        return job.promise;
+    });
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    await prepare(mixer, { ...section, rate: 2 });
+    const [old] = jobs;
+    assert.equal(old.type, "stretchLoop");
+    assert.equal(old.transfer[0], old.args.left.buffer);
+    const next = { ...section, rate: 0.5 };
+    await prepare(mixer, next);
+    assert.equal(disposed.mock.calls[0].this, old.worker);
+    old.resolve(new Float32Array(RATE / 8));
+    await setImmediate();
+    assert.equal(jobs.length, 2);
+    jobs[1].resolve(new Float32Array(RATE / 2).fill(0.5));
+    await setImmediate();
+    mixer.sync(next, true);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].buffer.duration, 0.5);
+    assert.equal(sources[0].playbackRate.value, 1);
+    assert.equal(sources[0].buffer.samples[0][0], 0.5);
+});
+
+test("a failed or unsupported loop uses native music without retrying on each lap", async (test) => {
+    const { mixer, audio, sources, events } = await mixerTest(test);
+    const warnings = test.mock.method(console, "warn", () => {});
+    const attempt = test.mock.method(audio, "createBufferSource", () => { throw Error("private name"); });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    assert.equal(music.paused, false);
+    mixer.holdLoop();
+    mixer.sync({ ...section, laps: 1 });
+    assert.equal(music.paused, false);
+    assert.equal(attempt.mock.callCount(), 1);
+    assert.equal(warnings.mock.callCount(), 1);
+    assert.doesNotMatch(JSON.stringify(warnings.mock.calls[0].arguments), /private name/);
+    for (const loop of [[-0.1, 0.3], [0.25, 0.55], [0.1, 0.1]]) {
+        mixer.sync({ ...section, loop }, true);
+        assert.equal(music.paused, false);
+    }
+    music.muted = true;
+    mixer.sync(section, true);
+    assert.equal(mixer.starting, false);
+    assert.equal(sources.length, 0);
+    assert.equal(events.decodes, 1);
+});
+
+test("a ready clip starts at the requested position after the cold worker finishes", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, sources, events, tick } = await mixerTest(test, gate.promise);
+    const state = { ...section, position: 0.25 };
+    mixer.sync(state, true);
+    tick(450);
+    assert.equal(mixer.time, 0);
+    assert.equal(music.paused, true);
+    gate.resolve();
+    await setImmediate();
+    tick(20);
+    assert.equal(events.ready, 1);
+    assert.equal(mixer.starting, false);
+    mixer.sync(state);
+    assert.equal(music.paused, true);
+    assert.equal(sources[0].offset, 0.125);
+    assert.equal(mixer.time, 0);
+});
+
+test("if a worker cannot receive the compiled module it gets one ordinary load with intact samples", async (test) => {
+    const compiled = {};
+    const attempts = [];
+    globalThis.Worker = class {
+        postMessage({ serial, type, requestModule, compiled: code, left }, transfer) {
+            if (code) {
+                assert.equal(code, compiled);
+                attempts.push(type);
+                throw new DOMException("unavailable", "DataCloneError");
+            }
+            if (left) {
+                attempts.push(type);
+                assert.equal(transfer[0], left.buffer);
+                assert.deepEqual([...left], [0.25, 0.5]);
+            }
+            queueMicrotask(() => {
+                if (requestModule) this.onmessage({ data: { compiled } });
+                this.onmessage({ data: { serial, value: type } });
+            });
+        }
+        terminate() {}
+    };
+    test.after(() => { delete globalThis.Worker; });
+    const chart = new Client();
+    const clip = new Client();
+    assert.equal(await chart.call("open"), "open");
+    const left = new Float32Array([0.25, 0.5]);
+    assert.equal(await clip.call("stretchLoop", { left }, [left.buffer]), "stretchLoop");
+    assert.deepEqual(attempts, ["stretchLoop", "stretchLoop"]);
+    chart.dispose();
+    clip.dispose();
+});

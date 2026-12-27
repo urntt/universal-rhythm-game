@@ -31,6 +31,12 @@ pub fn bookmark_tolerance() -> f64 {
     urg_playback::SAME_BOOKMARK
 }
 
+/// Share compiled code with a short-lived audio worker without sharing player memory.
+#[wasm_bindgen(js_name = playerModule)]
+pub fn player_module() -> JsValue {
+    wasm_bindgen::module()
+}
+
 /// Render just one cropped loop at the requested tempo, preserving pitch.
 /// The worker sends one or two planar channels and gets the same layout back.
 ///

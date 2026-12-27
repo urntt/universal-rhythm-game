@@ -1,5 +1,6 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
+import { LoopAudio } from "./loop-audio.mjs";
 import { loopEnd, MediaClock } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, temporaryPcm } from "./pcm.mjs";
@@ -16,6 +17,8 @@ const START_CHECK_MS = 16;
 // Allow half a polling interval of rounding before counting a stall.
 const START_PRECISION = START_CHECK_MS / 1000 / 2;
 const START_TIMEOUT_SECONDS = 3;
+// A cold pitch worker can need several hundred milliseconds even with compiled code.
+const LOOP_WAIT_SECONDS = 1;
 const START_SETTLE_SECONDS = 0.16;
 const SEEK_TOLERANCE = 0.002;
 const AUDIO_BLOCK_SECONDS = 0.05;
@@ -186,6 +189,8 @@ export class Mixer extends EventTarget {
     #sampled;
     #mediaWall;
     #clock = new MediaClock();
+    #loop = new LoopAudio();
+    #loopTimer;
     onReady;
 
     #route = 0;
@@ -199,6 +204,9 @@ export class Mixer extends EventTarget {
         this.volume();
         music.onpause = () => {
             if (!this.#checkPause()) this.#usePreparedMusic();
+        };
+        music.onplay = () => {
+            if (this.#loop.active && !music.paused) music.pause();
         };
         music.onseeked = () => {
             this.#usePreparedMusic();
@@ -254,7 +262,9 @@ export class Mixer extends EventTarget {
     volume() {
         music.volume = this.prefs.music / 100;
         music.preservesPitch = this.prefs.pitch;
+        this.#loop.volume = music.volume;
         if (!this.#hasMusic) {
+            this.#stopLoop();
             this.#endSettling();
             this.#clock.reset(clock());
         }
@@ -401,6 +411,7 @@ export class Mixer extends EventTarget {
     }
 
     pause() {
+        this.#stopLoop();
         this.#cancelTail();
         this.#stopCueStart();
         this.#finishStart();
@@ -421,6 +432,7 @@ export class Mixer extends EventTarget {
     }
 
     #timeAt(wall, audible) {
+        if (this.#loop.active) return this.#loop.time;
         if (this.#starting) return this.#starting.now;
         const now = this.#clock.read(wall);
         const start = this.#settling;
@@ -511,11 +523,18 @@ export class Mixer extends EventTarget {
         wait.timer = setTimeout(poll, START_CHECK_MS);
     }
 
-    // Hold both streams at the boundary while the worker resolves the current lap.
-    // Do not turn a native pause waiting for its DOM event into an automatic restart.
+    // The clipped source wraps on the audio thread. Only native streams need
+    // holding at B while the worker resolves the current lap.
     holdLoop() {
         if (this.#checkPause()) return false;
-        this.pause();
+        if (this.#loop.active) {
+            this.cancel();
+            this.#cancelMovie();
+            this.#attempts.delete(movie);
+            movie.pause();
+        } else {
+            this.pause();
+        }
         return true;
     }
 
@@ -587,6 +606,7 @@ export class Mixer extends EventTarget {
     clear(keep = []) {
         ++this.#generation;
         this.pause();
+        this.#loop.clear();
         this.#stopDuration?.();
         this.#stopDuration = undefined;
         this.#dismissNotice?.();
@@ -691,7 +711,7 @@ export class Mixer extends EventTarget {
                     const blob = await mediaBlob(name, bytes);
                     if (generation !== this.#generation) return;
                     asset = { name, url: URL.createObjectURL(blob) };
-                    if (key === "music") asset.limit = limit;
+                    if (key === "music") Object.assign(asset, { limit, blob });
                     this.#assets.set(key, asset);
                 } catch {
                     if (generation !== this.#generation) return;
@@ -819,17 +839,22 @@ export class Mixer extends EventTarget {
         asset.waveform ??= waveform(original, asset.end, undefined, () => this.#assets.get("music") === asset);
         asset.bytes = undefined;
         asset.waveform.then((data) => {
+            asset.analysis = data;
             // Only the first analysis owns the input bytes. Shared difficulties
             // reuse its pending result. Preserve playable audio until the copy opens.
             const issue = data.framesOnly ? "shortMusic" : data.seekCopy ? "seekMusic" : undefined;
             if (original && issue && !asset.recovering) this.#recoverMusic(asset, original, issue);
-            if (generation === this.#generation) peaks(data);
+            if (generation === this.#generation) {
+                peaks(data);
+                this.#prepareLoop();
+            }
         }).catch(() => {
             if (generation === this.#generation) this.#mediaNotice("waveform");
         });
     }
 
     async #recoverMusic(asset, original, copyIssue) {
+        asset.copying = true;
         const optional = !!copyIssue;
         const current = () => this.#assets.get("music") === asset &&
             (!optional || (!music.error && !this.#muted.has(music)));
@@ -861,7 +886,9 @@ export class Mixer extends EventTarget {
             // Use the same localized recovery as a failed native decoder.
         } finally {
             clearTimeout(progress);
+            asset.copying = false;
             if (!optional) asset.recovering = false;
+            if (current()) this.#prepareLoop();
         }
         if (!current()) return;
         if (optional) this.#mediaNotice(copyIssue);
@@ -937,7 +964,7 @@ export class Mixer extends EventTarget {
     }
 
     audible() {
-        if (!this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return undefined;
+        if (this.#loop.active || !this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return;
         const at = music.currentTime - this.#musicStart;
         return at >= 0 && at < this.musicEnd ? at : undefined;
     }
@@ -956,8 +983,15 @@ export class Mixer extends EventTarget {
     }
 
     // Sample after submission, before syncFrame can move either cursor. Reading the
-    // HTML media buffer cannot measure hardware latency. Web Audio serves cues only.
+    // HTML media buffer or the Web Audio render clock cannot measure hardware latency.
     frameAudio(state, sample) {
+        if (this.#loop.active) {
+            const elapsed = this.#loop.time - sample.now;
+            const end = loopEnd(state);
+            const same = this.#laps === state.laps && state.position + elapsed * state.rate < end;
+            const leadMs = same ? ((state.visual - state.position) / state.rate - elapsed) * 1000 : undefined;
+            return { buffered: end - state.loop[0], leadMs, ...this.#cueLatency(state) };
+        }
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
         const cursor = present ? music.currentTime : undefined;
         const at = cursor - this.#musicStart;
@@ -968,12 +1002,16 @@ export class Mixer extends EventTarget {
         const valid = sameLap && !state.resync && this.#hasMusic && !this.starting && !music.paused &&
             music.readyState >= 2 && !music.ended && Number.isFinite(sample.audible) && at >= sample.audible;
         const leadMs = valid ? (state.visual - at) * 1000 / state.rate : undefined;
+        return { buffered, leadMs, ...this.#cueLatency(state) };
+    }
+
+    #cueLatency(state) {
         const cues = !this.#toneFailure && this.#audio?.state === "running" &&
             ((state.auto && this.prefs.hits) || this.prefs.guide);
         const ms = (seconds) => Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
         const baseMs = cues ? ms(this.#audio.baseLatency) : undefined;
         const outputMs = cues ? ms(this.#audio.outputLatency) : undefined;
-        return { buffered, leadMs, baseMs, outputMs };
+        return { baseMs, outputMs };
     }
 
     syncFrame(state, sample) {
@@ -1022,13 +1060,87 @@ export class Mixer extends EventTarget {
         // transport only inside the previously known music interval, with the same
         // startup timeout as an ordinary seek. A late header reads the latest state.
         const asset = this.#assets.get("music");
+        if (this.#syncLoop(state, now, jumped, force)) {
+            this.#syncMovie(jumped, videoAt);
+            return;
+        }
         const opening = asset?.reopening && state.playing && this.#waitsForMusic &&
             state.position >= 0 && state.position < asset.duration;
         const start = opening ? jumped || !this.#starting : this.#syncTrack(music, state, jumped);
         if (start) this.#waitForStart(state, now);
-        else if (!state.playing || (music.paused && !opening && !this.#deferredMusicSeek)) this.#finishStart();
-        else if (this.#starting) this.#starting.rate = state.rate;
+        else if (!state.playing || !this.#hasMusic || (music.paused && !opening && !this.#deferredMusicSeek)) {
+            this.#finishStart();
+        } else if (this.#starting) this.#starting.rate = state.rate;
         this.#syncMovie(jumped, videoAt);
+    }
+
+    #prepareLoop() {
+        const asset = this.#assets.get("music");
+        if (!this.#hasMusic || !window.AudioContext || !this.#state?.loop || asset?.copying) return this.#loop.clear();
+        return this.#loop.select(asset, this.#state, this.prefs.pitch);
+    }
+
+    #stopLoop() {
+        clearTimeout(this.#loopTimer);
+        this.#loopTimer = undefined;
+        const time = this.#loop.stop();
+        if (time !== undefined) this.#clock.reset(clock(), time);
+    }
+
+    #watchLoop() {
+        const last = this.#loop.time;
+        this.#loopTimer = setTimeout(() => {
+            if (!this.#loop.active) return;
+            // Some devices stop advancing while the context still reports running.
+            if (this.#loop.time > last) this.#watchLoop();
+            else this.#interrupt();
+        }, timerDelay(START_TIMEOUT_SECONDS));
+    }
+
+    #waitForLoop(clip, now) {
+        this.#finishStart();
+        const wait = this.#starting = { loop: clip, now, since: clock() };
+        const poll = () => {
+            if (this.#starting !== wait) return;
+            if (this.#hasMusic && (clip.pending || this.#cueStart) && clock() - wait.since < LOOP_WAIT_SECONDS) {
+                wait.timer = setTimeout(poll, START_CHECK_MS);
+                return;
+            }
+            // Only delay startup once. A slow decode can join on the next return to A.
+            clip.waited = clip.pending || this.#audio?.state !== "running";
+            this.#finishStart();
+            this.onReady();
+        };
+        wait.timer = setTimeout(poll, START_CHECK_MS);
+    }
+
+    #syncLoop(state, now, jumped, force) {
+        const clip = this.#prepareLoop();
+        const inside = state.playing && clip && state.position >= clip.start && state.position < clip.stop;
+        if (this.#loop.active) {
+            if (inside && !force && !state.resync && this.#loop.matches(clip, state.rate)) return true;
+            this.#stopLoop();
+        }
+        if (this.#starting?.loop) {
+            if (inside && !jumped && this.#starting.loop === clip) return true;
+            this.#finishStart();
+        }
+        // Avoid doubling a playing native decoder, even when a background
+        // decode finishes halfway through a lap. Switch at a new start or seek.
+        if (!inside || !this.#audio || (!jumped && !music.paused)) return false;
+        if (this.#audio.state !== "running" && !this.#cueStart) return false;
+        if (clip.pending || this.#audio.state !== "running") {
+            if (!this.onReady || clip.waited) return false;
+            this.finishMusic();
+            this.#waitForLoop(clip, now);
+            return true;
+        }
+        if (!this.#loop.play(clip, this.#audio, music.volume, state, now)) return false;
+        this.#finishStart();
+        this.finishMusic();
+        this.#mediaWall = undefined;
+        this.#watchLoop();
+        return true;
     }
 
     #cancelMovie() {
@@ -1070,6 +1182,7 @@ export class Mixer extends EventTarget {
         this.#muted.add(track);
         track.pause();
         if (track === music) {
+            this.#stopLoop();
             this.#cancelTail();
             this.#stopDuration?.();
             this.#stopDuration = undefined;

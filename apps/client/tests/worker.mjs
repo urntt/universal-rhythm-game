@@ -19,12 +19,16 @@ if (!isMainThread) {
     parentPort.on("message", (data) => self.onmessage({ data }));
 }
 
-async function exercise(offline = false) {
+async function exercise(offline = false, compiled) {
     const site = resolve(process.argv[2]);
     const thread = new Worker(new URL(import.meta.url), { workerData: { site, offline } });
     const pending = new Map();
     let serial = 0;
     thread.on("message", (data) => {
+        if (data.compiled) {
+            compiled = data.compiled;
+            return;
+        }
         const handler = pending.get(data.serial);
         pending.delete(data.serial);
         if (data.error || data.unavailable) handler.reject(Error(data.error ?? "offline"));
@@ -40,6 +44,12 @@ async function exercise(offline = false) {
     const source = { name: "Unary.adx", data: await readFile(resolve(site, "samples/Unary.adx")) };
     const files = [source];
     try {
+        if (compiled) {
+            const left = new Float32Array([0.5, 0.25, 0, 0]);
+            const result = await call("stretchLoop", { compiled, left, rate: 2 });
+            assert.deepEqual([...result], [0.5, 0.25]);
+            return;
+        }
         if (offline) {
             await assert.rejects(call("open", { files }), /offline/);
             return;
@@ -47,7 +57,9 @@ async function exercise(offline = false) {
         await diagnostics(call);
         await calibration(call);
         await loopAudio(call);
-        const { info, media } = await call("open", { files, id: "remaster" });
+        const { info, media } = await call("open", { files, id: "remaster", requestModule: true });
+        assert.ok(compiled instanceof WebAssembly.Module);
+        await exercise(true, compiled);
         assert.equal(info.sounds.length, 1111);
         const official = JSON.parse(await readFile(new URL("../official.json", import.meta.url)))[0];
         const entry = info.record;
