@@ -6,7 +6,7 @@ mod result;
 
 use super::*;
 use crate::Sample;
-use crate::convert::{Choice, Command, Done, FileKind, Preview, Section, Side, Task};
+use crate::convert::{Choice, Command, FileKind, Preview, Section, Side, Task};
 use urg_client::exchange::Restoration;
 
 #[derive(Clone, Copy)]
@@ -275,6 +275,13 @@ impl Ui {
             Some(Task::Saving) => model.t("保存中…", "Saving…"),
             Some(Task::Unpacking) => model.t("解包中…", "Unpacking…"),
             None => model.t("本地处理", "Local only"),
+        };
+        let status = if model.studio.queued_input.is_none() {
+            status.to_owned()
+        } else if width < 420.0 {
+            model.t("待换谱", "Queued").to_owned()
+        } else {
+            format!("{status} · {}", model.t("下一份谱面已排队", "Next chart queued"))
         };
         self.scene.label(head, status, 13.0, c.muted, 500, Align::Right);
 

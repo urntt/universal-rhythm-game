@@ -8,7 +8,7 @@ fn library() -> Result<App> {
     Ok(App::new(model, [320, 280]))
 }
 
-fn chart(dir: &std::path::Path, title: &str) -> Result<PathBuf> {
+pub(super) fn chart(dir: &std::path::Path, title: &str) -> Result<PathBuf> {
     let path = dir.join(format!("{title}.txt"));
     std::fs::write(&path, format!("&title={title}\n&inote_5=(120){{4}}1,2,E\n"))?;
     Ok(path)

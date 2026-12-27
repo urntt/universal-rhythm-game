@@ -866,6 +866,12 @@ Linux Xvfb 窗口用 GTK 途径和关闭门户后的 Zenity 分别实测。以 `
 - [桌面转换测试](../../apps/client/src/desktop/convert/tests.rs)保留同一窗口连续选择 7 份散装谱面的用例，检查旧成品失效、读取警告、解包、生成的新难度 ID、原生玩法和空媒体状态。Simai、MajSimai 和 MA2 导出 PEZ 分别为 124、157 和 51 个判定，另有 1、1 和 2 个假音符。RPE、官方 JSON、PEC 和 PBC 导出 ADX 分别为 7、5、5 和 1 个判定。与编码前比较，七组起止最大偏移均为 0。
 - 原先网页播放器沿用了独立对照工具的预览起点，跳过零偏移和负时间，定位也不传递玩法。用 MajSimai 样谱打包附加下落玩法的 URC，两个玩法在第一位都没有可点击的偏移。按 [D470](../decisions/401-500.md#d470) 修复后，[网页](../../apps/client/tests/browser_check.py)和[桌面](../../apps/client/src/desktop/convert/tests.rs)均可从下落式起点、圆环式终点进入 `master` 的原生视图，停在音乐开始前 0.25 秒。CLI 对照的两行最大偏移均为 0，位次为 1。
 
+### 桌面转换时改选文件
+
+按 [D566](../decisions/501-600.md#d566)，[窗口回归](../../apps/client/src/desktop/window/tests/queued.rs)先在原实现上复现五项失败。修复后八项都通过。覆盖校验与转换期间的连续选取、拖放附件尚未收齐、离页取消、原件移动和窄屏提示。保存与解包成功时保留提示和新焦点，写入失败时保留原输入、成品及重试入口。重试另存后逐字节核对结果和原目标。
+
+Linux 独立 Xvfb 窗口使用开发构建、960 × 640 和软件 OpenGL。在转换页每隔约 0.4 秒用 Xdnd 拖入含 9 万、7 和 20 个音符的自制 Simai 谱面。修复前校验结束仍显示 `Big.txt`。修复后先显示 `Reading… · Next chart queued`，完成后显示 `Last.txt`。间隔用于复现操作顺序。
+
 ### 桌面转换与键盘回读
 
 按 [D521](../decisions/501-600.md#d521) 核对后台转换及成品定位。修复前，任务期间重绘后表单焦点消失，任务结束还会清空已经移到导航的焦点。预览退出直接转到曲库。[窗口事件测试](../../apps/client/src/desktop/window/tests/convert.rs)覆盖处理期间重复激活、首帧前完成、用户移动焦点、读入失败、连续保存、离开预览和另开文件。实窗用 Debian 13、X11 和 Mesa 软件 OpenGL，文件操作都用临时目录。
@@ -1412,6 +1418,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `d459575` 的[原谱损坏回退和 CLI 选读检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52018988558)五项通过。覆盖率任务通过 2,323 项常规测试、两项隔离音频测试和八项图形与视频测试。macOS Arm64 任务取消，GitHub 注明多次尝试仍未分配到托管运行器，并提示该机型容量受限。
 
 `c90e2a3` 的[网页解包与分块下载检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52043348358)六项均通过。覆盖率任务通过 2,324 项常规测试、两项隔离音频测试和八项图形与视频测试。
+
+`ac0a418` 的[网页连续选谱检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52044578563)六项均通过。覆盖率任务通过 2,324 项常规测试、两项隔离音频测试和八项图形与视频测试。
 
 ## 待验证范围
 

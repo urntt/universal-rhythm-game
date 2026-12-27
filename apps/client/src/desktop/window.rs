@@ -296,11 +296,13 @@ impl App {
     fn dropped_file(&mut self, path: PathBuf, now: Instant) {
         // winit sends one event per path, including each asset in a single drop.
         self.model.library.cancel_open();
+        self.model.studio.queued_input = None;
         self.dropped = Some(now + DROP_WINDOW);
         self.files.push(path);
     }
 
-    fn cancel_drop(&mut self) {
+    fn cancel_files(&mut self) {
+        self.model.studio.queued_input = None;
         self.dropped = None;
         self.files.clear();
     }
@@ -318,12 +320,20 @@ impl App {
 
     fn selected(&mut self, files: &[PathBuf]) {
         self.blur_search();
+        if self.model.page == Page::Convert && self.model.studio.task().is_some() {
+            // Delay reading the files until the current job releases the workspace.
+            self.cancel_files();
+            self.model.studio.queued_input = Some(files.to_vec());
+            self.ui.focus = None;
+            self.redraw();
+            return;
+        }
         let result = self.model.open_paths(files);
         self.file_result(result);
     }
 
     fn file_result(&mut self, result: Result<()>) {
-        self.cancel_drop();
+        self.cancel_files();
         if let Err(error) = result {
             self.model.logs.record(LogEvent::LoadFailed);
             let title = self
@@ -406,7 +416,7 @@ impl App {
                     .t("选择原谱面及相同的媒体", "Select the original chart and its media");
                 let picker = rfd::FileDialog::new().set_title(title);
                 if let Some(files) = selected_paths(picker.pick_files()) {
-                    self.cancel_drop();
+                    self.cancel_files();
                     if let Err(error) = self.model.reselect(card, level, &files) {
                         self.model.tell(format!("{title} · {error}"));
                     }
@@ -454,7 +464,7 @@ impl App {
             }
             _ => {
                 if matches!(action, Action::Browse(Browse::Pick(..))) {
-                    self.cancel_drop();
+                    self.cancel_files();
                 }
                 if let Err(error) = self.model.apply(action, reverse, fraction) {
                     let title = self.model.t("操作未完成", "Could not finish");
@@ -501,7 +511,7 @@ impl App {
     }
 
     fn changed_page(&mut self, previous: Page) {
-        self.cancel_drop();
+        self.cancel_files();
         let focus = self.ui.focus.take();
         // Returning to the converter consumes the preview's back destination.
         // Leaving it normally must not send the user around the same loop.
@@ -531,8 +541,36 @@ impl App {
         self.cancel_input();
     }
 
+    fn continue_selection(&mut self, writing: bool) {
+        if self.model.studio.task().is_some() || self.model.page != Page::Convert {
+            return;
+        }
+        if writing && (self.dropped.is_some() || self.model.studio.queued_input.is_some()) {
+            // A write can finish while the last drop is still collecting attachments.
+            // Keep the output and the error together so the user can retry a failed write.
+            if self.model.studio.error.is_some() {
+                self.cancel_files();
+                self.model.tell(self.model.t(
+                    "写入未完成，已保留原输入。请检查错误后重试。",
+                    "Could not finish writing. Kept the previous input so you can retry.",
+                ));
+                return;
+            }
+            if let Some(message) = self.model.saved_message() {
+                self.model.tell(message);
+            }
+        }
+        if let Some(files) = self.model.studio.queued_input.take() {
+            let focus = self.ui.focus;
+            let result = self.model.open_paths(&files);
+            self.file_result(result);
+            self.ui.focus = focus;
+        }
+    }
+
     fn poll_model(&mut self) {
         let page = self.model.page;
+        let writing = self.model.studio.writing();
         let vsync = self.model.settings.vsync;
         if self.model.poll() {
             if vsync != self.model.settings.vsync {
@@ -540,6 +578,8 @@ impl App {
             }
             if page != self.model.page {
                 self.changed_page(page);
+            } else {
+                self.continue_selection(writing);
             }
             self.redraw();
         }

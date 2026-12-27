@@ -29,7 +29,7 @@ use urg_urc::PlayfieldKind;
 
 use crate::backups::{Backups, Command as Backup, Task as BackupTask};
 use crate::calibrate::{Calibration, Command as Calibrate};
-use crate::convert::{Command, Studio, Task as Conversion};
+use crate::convert::{Command, Done, Studio, Task as Conversion};
 use crate::diagnostics::{Command as Log, Viewer};
 use crate::gpu::{Backend, Selection};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
@@ -509,6 +509,17 @@ impl Model {
         if let Some(output) = self.output.take() {
             self.outputs.remember(&output);
         }
+    }
+
+    pub fn saved_message(&self) -> Option<String> {
+        Some(match self.studio.done? {
+            Done::Saved => self.t("已保存文件", "Saved file").to_owned(),
+            Done::Extracted(n) => format!(
+                "{} {}",
+                self.t("已解包", "Extracted"),
+                self.count(n, "个文件", "file", "files")
+            ),
+        })
     }
 
     fn selected_input(&mut self, paths: &[PathBuf]) -> Result<Input> {

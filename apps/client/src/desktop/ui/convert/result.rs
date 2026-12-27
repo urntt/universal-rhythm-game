@@ -12,17 +12,8 @@ impl Pane {
             let message = model.media_problem(error).unwrap_or_else(|| error.to_string());
             pane.message(&message, Tone::Normal);
         }
-        match studio.done {
-            Some(Done::Saved) => pane.text(model.t("已保存文件", "Saved file"), Tone::Good),
-            Some(Done::Extracted(n)) => pane.text(
-                format!(
-                    "{} {}",
-                    model.t("已解包", "Extracted"),
-                    model.count(n, "个文件", "file", "files")
-                ),
-                Tone::Good,
-            ),
-            None => {}
+        if let Some(message) = model.saved_message() {
+            pane.text(message, Tone::Good);
         }
         let Some(out) = &studio.product else {
             if studio.error.is_none() {

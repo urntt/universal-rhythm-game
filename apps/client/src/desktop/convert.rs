@@ -124,6 +124,7 @@ struct Pending {
 #[derive(Default)]
 pub struct Studio {
     pub input: Option<Input>,
+    pub queued_input: Option<Vec<PathBuf>>,
     pub restore: bool,
     pub loaded: Option<Loaded>,
     pub product: Option<Arc<Product>>,
