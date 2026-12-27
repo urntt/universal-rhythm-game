@@ -155,7 +155,7 @@ fn completed_conversion_respects_keyboard_navigation_during_the_job() -> Result<
     app.ui.render(&mut app.model, SMALL)?;
     app.key(KeyCode::Tab, false);
     let header = app.ui.focus.context("navigation")?;
-    assert!(matches!(header, Action::Page(_)));
+    assert_eq!(header, Action::OpenPreview);
     app.model.studio.finish();
     app.ui.render(&mut app.model, SMALL)?;
     assert_eq!(app.ui.focus, Some(header));

@@ -338,7 +338,13 @@ impl Ui {
                     Align::Left,
                 );
             }
-            self.bind(r, Action::Page(page));
+            // Back still returns to the library when there is no preview. Only activating the tab opens a picker.
+            let action = if page == Page::Player && model.song.is_none() {
+                Action::OpenPreview
+            } else {
+                Action::Page(page)
+            };
+            self.bind(r, action);
             x += w + 4.0;
         }
         let width = if tiny { 42.0 } else { 132.0 };

@@ -89,6 +89,7 @@ pub enum Action {
     Calibrate(Calibrate),
     Log(Log),
     Open,
+    OpenPreview,
     DismissNotice,
     Browse(Browse),
     Favorite,
@@ -510,17 +511,26 @@ impl Model {
         }
     }
 
-    pub fn open_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
+    fn selected_input(&mut self, paths: &[PathBuf]) -> Result<Input> {
         anyhow::ensure!(
             self.backups.task() != Some(BackupTask::Restore),
             self.t("正在恢复", "Restore in progress")
         );
         self.library.cancel_open();
-        let input = Input::selected(paths)?;
+        Input::selected(paths)
+    }
+
+    pub fn preview_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
+        let input = self.selected_input(paths)?;
+        self.open(input, None, None)
+    }
+
+    pub fn open_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
         if self.page == Page::Convert {
+            let input = self.selected_input(paths)?;
             self.studio.select(input, None)
         } else {
-            self.open(input, None, None)
+            self.preview_paths(paths)
         }
     }
 
@@ -848,9 +858,8 @@ impl Model {
     }
 
     pub fn reselect(&mut self, card: usize, level: usize, files: &[PathBuf]) -> Result<()> {
-        self.library.cancel_open();
+        let input = self.selected_input(files)?;
         let (entry, id) = self.library.pick(card, level)?;
-        let input = Input::selected(files)?;
         anyhow::ensure!(
             input.package()? == entry.package,
             self.t(

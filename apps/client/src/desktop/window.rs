@@ -32,6 +32,11 @@ use crate::ui::{Hit, Ui};
 const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
 
+// The Linux portal and Zenity can return a successful empty multi-selection on cancellation (rfd 0.17).
+fn selected_paths(paths: Option<Vec<PathBuf>>) -> Option<Vec<PathBuf>> {
+    paths.filter(|files| !files.is_empty())
+}
+
 // This clock excludes other threads and time blocked on presentation.
 fn thread_time() -> Option<Duration> {
     Some(cpu_time::ThreadTime::try_now().ok()?.as_duration())
@@ -312,9 +317,14 @@ impl App {
     }
 
     fn selected(&mut self, files: &[PathBuf]) {
-        self.cancel_drop();
         self.blur_search();
-        if let Err(error) = self.model.open_paths(files) {
+        let result = self.model.open_paths(files);
+        self.file_result(result);
+    }
+
+    fn file_result(&mut self, result: Result<()>) {
+        self.cancel_drop();
+        if let Err(error) = result {
             self.model.logs.record(LogEvent::LoadFailed);
             let title = self
                 .model
@@ -348,7 +358,7 @@ impl App {
             let title = self
                 .model
                 .t("选择完整备份及后续增量", "Select the full backup and its increments");
-            let Some(paths) = picker.set_title(title).pick_files() else {
+            let Some(paths) = selected_paths(picker.set_title(title).pick_files()) else {
                 return;
             };
             (BackupTask::Inspect, paths)
@@ -394,7 +404,8 @@ impl App {
                 let title = self
                     .model
                     .t("选择原谱面及相同的媒体", "Select the original chart and its media");
-                if let Some(files) = rfd::FileDialog::new().set_title(title).pick_files() {
+                let picker = rfd::FileDialog::new().set_title(title);
+                if let Some(files) = selected_paths(picker.pick_files()) {
                     self.cancel_drop();
                     if let Err(error) = self.model.reselect(card, level, &files) {
                         self.model.tell(format!("{title} · {error}"));
@@ -404,11 +415,17 @@ impl App {
             Action::Backup(command @ (Backup::Inspect | Backup::Export | Backup::Increment)) => {
                 self.backup_dialog(command);
             }
-            Action::Open => {
+            Action::Open | Action::OpenPreview => {
                 self.model.pause();
                 let title = self.model.t("选择一份谱面及其媒体", "Choose a chart and its media");
-                if let Some(files) = rfd::FileDialog::new().set_title(title).pick_files() {
-                    self.selected(&files);
+                let picker = rfd::FileDialog::new().set_title(title);
+                if let Some(files) = selected_paths(picker.pick_files()) {
+                    if action == Action::OpenPreview {
+                        let result = self.model.preview_paths(&files);
+                        self.file_result(result);
+                    } else {
+                        self.selected(&files);
+                    }
                 }
             }
             Action::Fullscreen => self.fullscreen(),
