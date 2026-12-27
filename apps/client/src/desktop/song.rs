@@ -18,6 +18,7 @@ use urg_client::Player;
 use urg_client::audio::{LoadStatus, Loading, Recording, Track};
 use urg_client::choices::CHOICES;
 use urg_client::exchange::PickedFiles;
+use urg_library::local::EntryTemplate;
 use urg_urc::PlayfieldKind;
 use urg_urc::source::SourcePolicy;
 use urg_wasm::{Chart, Format};
@@ -256,6 +257,7 @@ impl MediaIssues {
 pub struct Song {
     pub input: Input,
     pub player: Player,
+    pub catalog: Arc<EntryTemplate>,
     pub cover: Option<Arc<RgbaImage>>,
     pending_cover: Option<Arc<[u8]>>,
     pub movie: Option<Movie>,
@@ -285,13 +287,12 @@ impl Song {
         let chart = input.read(false)?;
         check()?;
         let player = Player::open(chart, id)?;
-        check()?;
-        Self::prepare(input, player, sync, None, loading)
+        Self::prepare(input, player, sync, None, loading, check)
     }
 
     pub fn for_difficulty(&self, id: &str, sync: bool, loading: Loading) -> Result<Self> {
         let player = self.player.for_difficulty(id)?;
-        Self::prepare(self.input.clone(), player, sync, Some(self), loading)
+        Self::prepare(self.input.clone(), player, sync, Some(self), loading, || Ok(()))
     }
 
     fn prepare(
@@ -300,7 +301,19 @@ impl Song {
         sync: bool,
         previous: Option<&Self>,
         loading: Loading,
+        mut check: impl FnMut() -> Result<()>,
     ) -> Result<Self> {
+        // Only immutable level summaries can be shared. Visit times, marks and favorite
+        // state are resolved when the window accepts this selection.
+        let catalog = match previous {
+            Some(song) => song.catalog.clone(),
+            None => Arc::new(EntryTemplate::try_new(
+                player.source().document(),
+                player.source().format().name(),
+                &mut check,
+            )?),
+        };
+        check()?;
         let paths = player.source().media_paths(Some(player.id()))?;
         let mut issues = MediaIssues::default();
         // Snapshots and the installation check need a complete picture before their only frame.
@@ -365,6 +378,7 @@ impl Song {
         Ok(Self {
             input,
             player,
+            catalog,
             cover,
             pending_cover,
             movie,

@@ -22,6 +22,55 @@ fn opened() -> Entry {
 }
 
 #[test]
+fn building_the_catalog_can_stop_between_levels_without_publishing_a_partial_card() {
+    let doc = urg_format_simai::Simai.import(CHART).unwrap().document;
+    for stop in [1, 2] {
+        let mut calls = 0;
+        let template = EntryTemplate::try_new(&doc, "simai", || {
+            calls += 1;
+            if calls == stop { Err("replaced") } else { Ok(()) }
+        });
+        assert_eq!(template.unwrap_err(), "replaced");
+        assert_eq!(calls, stop);
+    }
+}
+
+#[test]
+fn sharing_level_summaries_does_not_copy_a_previous_visits_history_or_preferences() {
+    let mut doc = urg_format_simai::Simai.import(CHART).unwrap().document;
+    let levels = Card::of("example", &doc, "simai", 0).levels;
+    doc.metadata.title.clear();
+    let template = EntryTemplate::new(&doc, "simai");
+    let mut first = template.opened(package(), "local", "basic", 10).unwrap();
+    assert_eq!(first.card.title, "notes.txt");
+    first.card.favorite = true;
+    first.managed = true;
+    first.set_visual_offset_ms(42).unwrap();
+    first.card.levels.clear();
+    let next = template.opened(package(), "official", "master", 23).unwrap();
+    assert_eq!(next.card.levels, levels);
+    assert_eq!(next.selected, "master");
+    assert_eq!(next.card.source, "official");
+    assert_eq!(next.last_opened, Some(23));
+    assert_eq!(next.card.added_at, 23);
+    assert!(!next.managed && !next.card.favorite && next.visual_offsets_ms.is_empty());
+    assert_eq!(
+        next,
+        Entry::opened(package(), &doc, "simai", "official", "master", 23).unwrap()
+    );
+    assert!(matches!(
+        template.opened(package(), "local", "unknown", 42),
+        Err(Error::Difficulty)
+    ));
+    let mut broken = package();
+    broken.files.clear();
+    assert!(matches!(
+        template.opened(broken, "local", "basic", 1),
+        Err(Error::Files)
+    ));
+}
+
+#[test]
 fn checking_an_original_can_stop_inside_one_file_without_describing_a_prefix() {
     let contents = (0..2 * HASH_CHUNK_BYTES + 3).map(|i| i as u8).collect::<Vec<_>>();
     let mut checks = 0;

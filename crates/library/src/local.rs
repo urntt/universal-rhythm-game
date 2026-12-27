@@ -172,8 +172,69 @@ fn valid_visual_offset(ms: i32) -> bool {
     f64::from(ms).abs() <= MAX_OFFSET * 1000.0
 }
 
+/// The immutable part of a local index entry. Reuse only for the same parsed document.
+/// Building it computes every level's content hash. It contains no visit history or personal settings.
+#[derive(Clone, Debug)]
+pub struct EntryTemplate {
+    card: Card,
+    ids: Vec<String>,
+}
+
+impl EntryTemplate {
+    /// Summarize a document once, before any difficulty is added to the catalog.
+    pub fn new(document: &Document, format: &str) -> Self {
+        let Ok(template) = Self::try_new(document, format, || Ok::<_, std::convert::Infallible>(()));
+        template
+    }
+
+    /// Check for cancellation before summarizing each level of a multi-chart package.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from `check` without publishing a partial template.
+    pub fn try_new<E>(document: &Document, format: &str, check: impl FnMut() -> Result<(), E>) -> Result<Self, E> {
+        Ok(Self {
+            card: Card::try_of("", document, format, 0, check)?,
+            ids: document.charts.iter().map(|chart| chart.id.clone()).collect(),
+        })
+    }
+
+    /// Create a fresh visit after a successful preview, without carrying over any earlier user's state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the package or selected difficulty is invalid.
+    pub fn opened(&self, package: Package, source: &str, selected: &str, now: i64) -> Result<Entry, Error> {
+        let key = package.key()?;
+        self.clone().visit(package, key, source, selected, now)
+    }
+
+    fn visit(self, package: Package, key: String, source: &str, selected: &str, now: i64) -> Result<Entry, Error> {
+        let mut card = self.card;
+        card.id = key;
+        card.added_at = now;
+        if card.title.trim().is_empty() {
+            card.title.clone_from(&package.files[0].name);
+        }
+        card.source = source.to_owned();
+        let entry = Entry {
+            card,
+            package,
+            ids: self.ids,
+            selected: selected.to_owned(),
+            last_opened: Some(now),
+            managed: false,
+            marks: BTreeMap::new(),
+            visual_offsets_ms: BTreeMap::new(),
+        };
+        entry.check()?;
+        Ok(entry)
+    }
+}
+
 impl Entry {
     /// Index a successful preview without implicitly importing the files.
+    /// For repeated visits to the same immutable document, reuse an [`EntryTemplate`].
     ///
     /// # Errors
     ///
@@ -187,23 +248,7 @@ impl Entry {
         now: i64,
     ) -> Result<Self, Error> {
         let key = package.key()?;
-        let mut card = Card::of(&key, document, format, now);
-        if card.title.trim().is_empty() {
-            card.title.clone_from(&package.files[0].name);
-        }
-        card.source = source.to_owned();
-        let entry = Self {
-            card,
-            package,
-            ids: document.charts.iter().map(|chart| chart.id.clone()).collect(),
-            selected: selected.to_owned(),
-            last_opened: Some(now),
-            managed: false,
-            marks: BTreeMap::new(),
-            visual_offsets_ms: BTreeMap::new(),
-        };
-        entry.check()?;
-        Ok(entry)
+        EntryTemplate::new(document, format).visit(package, key, source, selected, now)
     }
 
     /// Validate an index entry before trusting names or using the selected difficulty.

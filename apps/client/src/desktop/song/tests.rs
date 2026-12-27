@@ -42,10 +42,10 @@ fn previews_and_the_converter_reuse_selected_media_without_copying_their_bytes()
 }
 
 #[test]
-fn superseded_previews_stop_between_parsing_indexing_media_and_mapping() -> Result<()> {
+fn superseded_previews_stop_between_parsing_indexing_catalog_media_and_mapping() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("short.txt");
-    std::fs::write(&path, b"&title=Quick\n&inote_5=(120){4}1,2,3,E\n")?;
+    std::fs::write(&path, b"&title=Quick\n&inote_4=(120){4}1,E\n&inote_5=(120){4}1,2,3,E\n")?;
     let input = Input::selected(&[path])?;
     let requested = || PreviewSource {
         file: input.clone(),
@@ -53,7 +53,8 @@ fn superseded_previews_stop_between_parsing_indexing_media_and_mapping() -> Resu
         field: Some(PlayfieldKind::Lines),
         at: Some(0.5),
     };
-    for stop in 1..=4 {
+    // Parsing, creating the view, two individual catalog levels, preparing media, then mapping.
+    for stop in 1..=6 {
         let mut source = requested();
         // These would fail if cancellation let the next phase run.
         if stop == 1 {
@@ -83,6 +84,7 @@ fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     let song = model.song.as_mut().context("demo")?;
     let audio = song.audio.clone().context("music")?;
+    let catalog = song.catalog.clone();
     let cover = song.pending_cover.clone().context("illustration")?;
     let scan = song.scan.as_ref().context("waveform")?.cancel.clone();
     song.pending_loop = Some(1.0);
@@ -94,6 +96,7 @@ fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result
     model.apply(Action::Difficulty, false, None)?;
     let song = model.song.as_ref().context("new difficulty")?;
     assert_eq!(song.player.id(), "basic");
+    assert!(Arc::ptr_eq(&catalog, &song.catalog));
     assert!(Arc::ptr_eq(&audio, song.audio.as_ref().context("same music")?));
     assert!(Arc::ptr_eq(&cover, song.pending_cover.as_ref().context("same cover")?));
     assert!(!scan.load(Ordering::Relaxed));
@@ -133,7 +136,7 @@ fn selecting_different_media_in_the_same_package_does_not_inherit_a_decoded_trac
         chart.set_file(&format!("alternate/{path}"), b"bad media".to_vec())?;
     }
     let player = Player::open(chart, Some("remaster"))?;
-    let mut first = Song::prepare(input, player, false, None, Loading::default())?;
+    let mut first = Song::prepare(input, player, false, None, Loading::default(), || Ok(()))?;
     first.cover = Some(Arc::new(RgbaImage::new(2, 2)));
     first.pending_cover = None;
     first.waveform = Some(Waveform::new(&[0.5; 512], 2, 8192));

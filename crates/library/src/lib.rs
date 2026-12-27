@@ -162,15 +162,31 @@ impl Card {
     /// The card of a document read from `format`, with every chart as a level. The host fills in the source,
     /// folder, tags and favorite.
     pub fn of(id: &str, document: &Document, format: &str, added_at: i64) -> Self {
-        Self {
+        let Ok(card) = Self::try_of(id, document, format, added_at, || Ok::<_, std::convert::Infallible>(()));
+        card
+    }
+
+    fn try_of<E>(
+        id: &str,
+        document: &Document,
+        format: &str,
+        added_at: i64,
+        mut check: impl FnMut() -> Result<(), E>,
+    ) -> Result<Self, E> {
+        let mut levels = Vec::with_capacity(document.charts.len());
+        for chart in &document.charts {
+            check()?;
+            levels.push(Level::of(chart));
+        }
+        Ok(Self {
             id: id.to_owned(),
             title: document.metadata.title.clone(),
             artist: document.metadata.artist.clone(),
             format: format.to_owned(),
             added_at,
-            levels: document.charts.iter().map(Level::of).collect(),
+            levels,
             ..Self::default()
-        }
+        })
     }
 }
 

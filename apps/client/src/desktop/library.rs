@@ -189,15 +189,7 @@ impl Library {
         } else {
             "local"
         };
-        let chart = player.source();
-        let mut seed = Entry::opened(
-            package,
-            chart.document(),
-            chart.format().name(),
-            source,
-            player.id(),
-            now,
-        )?;
+        let mut seed = song.catalog.opened(package, source, player.id(), now)?;
         let result = self.store.as_ref().map(|store| {
             store.change(&seed, |entry| {
                 entry.selected.clone_from(&seed.selected);
