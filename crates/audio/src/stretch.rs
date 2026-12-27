@@ -15,6 +15,7 @@ const HOP_SECONDS: f64 = 0.016;
 const SEARCH_SECONDS: f64 = 0.008;
 const COMPARE: usize = 48;
 const SEARCH_RATE: f64 = 16000.0;
+const ENERGY_FLOOR: f32 = 1e-8;
 
 /// Two grains running at the desired pitch. A new one starts every hop near the tempo clock.
 ///
@@ -144,7 +145,7 @@ impl Stretch {
         // on the stack so the audio callback never allocates.
         let offsets: [usize; COMPARE] = std::array::from_fn(|i| (width * i as f64 / COMPARE as f64) as usize);
         let previous = &frames[reference..];
-        let cost = |position: usize| {
+        let cost = |position: usize, max_error: f32| {
             let candidate = &frames[position..];
             let mut energy = 0.0;
             let mut error = 0.0;
@@ -155,23 +156,49 @@ impl Stretch {
                 let right = a[1] - b[1];
                 error += left * left;
                 error += right * right;
+                if error > max_error {
+                    return f32::INFINITY;
+                }
                 energy += a[0] * a[0] + b[0] * b[0];
                 energy += a[1] * a[1] + b[1] * b[1];
             }
             // Silence and repeated waves have many equivalent matches. Prefer the one nearest the clock.
             let distance = position.abs_diff(center) as f32 / radius as f32;
-            error / (energy + 1e-8) + 0.002 * distance * distance
+            error / (energy + ENERGY_FLOOR) + 0.002 * distance * distance
         };
-        let mut best = (cost(center), center);
+        let mut best = (cost(center, f32::INFINITY), center);
+        if best.0 == 0.0 {
+            return center as f64 + self.previous.fract();
+        }
+
+        // At slow tempos a candidate near the previous grain often matches closely. Probe a point
+        // on the original grid for a score ceiling, keeping the original visit order for ties.
+        let nearest = (reference.saturating_sub(low) + step / 2) / step;
+        let probe = low + nearest.min((high - low) / step) * step;
+        let ceiling = cost(probe, f32::INFINITY);
+        let end = high
+            .max(reference)
+            .saturating_add(offsets[COMPARE - 1])
+            .min(frames.len() - 1);
+        let scale = error_scale(&frames[low.min(reference)..=end], previous, &offsets);
+        let cutoff = |score: f32| {
+            if score <= 0.25 {
+                score * scale / (1.0 - 2.0 * score)
+            } else {
+                f32::INFINITY
+            }
+        };
+        let mut limit = cutoff(best.0.min(ceiling));
         for index in (low..=high).step_by(step) {
-            let score = cost(index);
+            let score = cost(index, limit);
             if score < best.0 {
                 best = (score, index);
+                limit = cutoff(score.min(ceiling));
             }
         }
         if step > 1 {
             for index in best.1.saturating_sub(step).max(low)..=best.1.saturating_add(step).min(high) {
-                let score = cost(index);
+                let score = cost(index, limit);
                 if score < best.0 {
                     best = (score, index);
                 }
@@ -179,6 +206,29 @@ impl Stretch {
         }
         best.1 as f64 + self.previous.fract()
     }
+}
+
+// Let A be the reference energy and D the squared error. Candidate energy is at most
+// 2(A + D), even for a shorter overlap. Matching a score s therefore requires
+// D <= s * (3A + ENERGY_FLOOR) / (1 - 2s). Partial errors only grow. For s <= 1/4 the
+// denominator stays >= 1/2 and 3.05 leaves over 1% headroom for rounding 96 positive terms.
+fn error_scale(window: &[Stereo], previous: &[Stereo], offsets: &[usize; COMPARE]) -> f32 {
+    // Keep the scan bounded in the callback. Fall back to complete scores if the f32 energy
+    // or error could overflow, including unusual samples supplied by external callers.
+    const MAX_FRAMES: usize = 4096;
+    const MAX_SAMPLE: f32 = 1e16;
+    if window.len() > MAX_FRAMES
+        || !window
+            .iter()
+            .all(|s| s[0].abs() <= MAX_SAMPLE && s[1].abs() <= MAX_SAMPLE)
+    {
+        return f32::INFINITY;
+    }
+    let energy = offsets
+        .iter()
+        .filter_map(|&offset| previous.get(offset))
+        .fold(0.0, |sum, a| sum + a[0] * a[0] + a[1] * a[1]);
+    3.05 * (energy + ENERGY_FLOOR)
 }
 
 fn interpolate(frames: &[Stereo], at: f64) -> Stereo {
@@ -260,6 +310,106 @@ mod tests {
         }
         sampler.previous = samples.len() as f64;
         assert_eq!(sampler.align(&samples, 123.25), 123.25);
+    }
+
+    #[test]
+    fn alignment_keeps_the_first_equal_match_even_when_the_reference_is_on_the_grid() {
+        let mut sampler = Stretch::new(
+            hz(48000),
+            hz(48000),
+            Speed {
+                rate: 0.5,
+                pitch: Pitch::Keep,
+            },
+        )
+        .expect("valid speed");
+        let frames: Vec<_> = (0..2000)
+            .map(|i| if i % 6 < 3 { [1.0, -1.0] } else { [-1.0, 1.0] })
+            .collect();
+        // The earlier exact match at 597 beats the identical score at 603.
+        sampler.previous = 603.375;
+        assert_eq!(sampler.align(&frames, 600.125), 597.375);
+        assert_eq!(sampler.align(&[SILENCE; 2000], 600.125), 600.375);
+    }
+
+    // Score every candidate in order with the full available stereo overlap.
+    fn exhaustive(sampler: &Stretch, frames: &[Stereo], center: usize) -> f64 {
+        let reference = sampler.previous.floor() as usize;
+        let radius = (sampler.input * SEARCH_SECONDS).round() as usize;
+        let low = center.saturating_sub(radius);
+        let high = (center + radius).min(frames.len() - 1);
+        let step = (sampler.input / SEARCH_RATE).ceil() as usize;
+        let width = sampler.stride * sampler.hop as f64;
+        let score = |start: usize| {
+            let mut energy = 0.0;
+            let mut error = 0.0;
+            for i in 0..COMPARE {
+                let offset = (width * i as f64 / COMPARE as f64) as usize;
+                let Some(a) = frames.get(reference + offset) else { break };
+                let Some(b) = frames.get(start + offset) else { break };
+                for channel in 0..2 {
+                    let delta = a[channel] - b[channel];
+                    error += delta * delta;
+                    energy += a[channel] * a[channel] + b[channel] * b[channel];
+                }
+            }
+            let distance = start.abs_diff(center) as f32 / radius as f32;
+            error / (energy + 1e-8) + 0.002 * distance * distance
+        };
+        let mut best = (score(center), center);
+        for index in (low..=high).step_by(step) {
+            let value = score(index);
+            if value < best.0 {
+                best = (value, index);
+            }
+        }
+        if step > 1 {
+            for index in best.1.saturating_sub(step).max(low)..=(best.1 + step).min(high) {
+                let value = score(index);
+                if value < best.0 {
+                    best = (value, index);
+                }
+            }
+        }
+        best.1 as f64 + sampler.previous.fract()
+    }
+
+    #[test]
+    fn alignment_matches_full_search_for_clipped_quiet_loud_and_shifted_samples() {
+        for (input, pitch) in [
+            (8000, Pitch::Keep),
+            (44100, Pitch::Shift(-7.0)),
+            (48000, Pitch::Keep),
+            (192000, Pitch::Shift(12.0)),
+        ] {
+            let mut sampler = Stretch::new(hz(input), hz(48000), Speed { rate: 0.75, pitch }).expect("valid speed");
+            for scale in [1e-21, 1e-5, 1.0, 1e18, f32::MAX] {
+                let frames: Vec<Stereo> = (0..9000)
+                    .map(|i| {
+                        let phase = i as f32 * 0.043;
+                        [phase.sin() * scale, (phase * 1.25).cos() * scale]
+                    })
+                    .collect();
+                for (center, reference) in [
+                    (0, 19),
+                    (37, 5),
+                    (1700, 1699),
+                    (1724, 1910),
+                    (1537, 4200),
+                    (7295, 1279),
+                    (7111, 8998),
+                    (8941, 8999),
+                    (8999, 6100),
+                ] {
+                    sampler.previous = reference as f64 + 0.625;
+                    assert_eq!(
+                        sampler.align(&frames, center as f64 + 0.75),
+                        exhaustive(&sampler, &frames, center),
+                        "{input} Hz, scale {scale}, target {center}, reference {reference}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
