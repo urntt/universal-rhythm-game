@@ -2208,6 +2208,55 @@ def video(page: Page, url: str):
     print(f"Verified {page.locator('#results li').count()} decoded video and synchronization checks.")
 
 
+def watch_paused_seeks(page: Page):
+    # Snapshot decoder flags and positions only. URLs, error text and file names stay local.
+    page.evaluate("""() => {
+        const tracks = ["music", "movie"].map(id => document.getElementById(id));
+        const range = document.getElementById("seek");
+        const recent = [];
+        const controller = new AbortController();
+        const state = node => [node.currentTime, node.duration, node.readyState, node.networkState,
+            node.paused, node.seeking, node.error?.code ?? 0];
+        const record = ({ target, type }) => {
+            recent.push([target.id, type, range.valueAsNumber, range.disabled, ...tracks.map(state)]);
+            if (recent.length > 16) recent.shift();
+        };
+        const options = { signal: controller.signal };
+        range.addEventListener("input", record, options);
+        for (const track of tracks) {
+            for (const event of ["loadstart", "loadedmetadata", "durationchange", "loadeddata", "seeking",
+                "seeked", "canplay", "error", "stalled", "emptied"]) {
+                track.addEventListener(event, record, options);
+            }
+        }
+        window.seekStatus = () => {
+            record({target: range, type: "snapshot"});
+            return recent;
+        };
+        window.stopSeekWatch = () => controller.abort();
+    }""")
+
+
+def wait_for_paused_seek(page: Page, seconds: float, music_only: bool = False):
+    try:
+        page.wait_for_function("""([at, audio]) => {
+            const tracks = audio ? ["music"] : ["music", "movie"];
+            return tracks.every(id => {
+                const media = document.getElementById(id);
+                return media.paused && !media.seeking && media.readyState >= 2 &&
+                    Math.abs(media.currentTime - at) < 0.01;
+            });
+        }""", arg=[seconds, music_only])
+    except Exception:
+        if not page.is_closed():
+            print(
+                f"Seek to {seconds} (target, event, input, disabled, then music and video"
+                " [position, duration, ready, network, paused, seeking, error])",
+                page.evaluate("() => window.seekStatus()"),
+            )
+        raise
+
+
 def video_seeks(page: Page, url: str, clip: Path):
     # Exercise the actual player and worker with the same numbered frames as the mixer test.
     track = BytesIO()
@@ -2216,6 +2265,7 @@ def video_seeks(page: Page, url: str, clip: Path):
         sound.writeframes(bytes(64000))
     page.goto(url + "/player/")
     page.locator("#library").wait_for()
+    watch_paused_seeks(page)
     chart = SAMPLES / "simai" / "features" / "maidata.txt"
     page.locator("#files").set_input_files([
         {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
@@ -2229,11 +2279,27 @@ def video_seeks(page: Page, url: str, clip: Path):
         node.valueAsNumber = 0.5;
         node.dispatchEvent(new Event("input", { bubbles: true }));
     }""")
-    ready = """at => ["music", "movie"].every(id => {
-        const media = document.getElementById(id);
-        return media.paused && !media.seeking && media.readyState >= 2 && Math.abs(media.currentTime - at) < 0.01;
-    })"""
-    page.wait_for_function(ready, arg=0.5)
+    wait_for_paused_seek(page, 0.5)
+    # Hold the movie's duration until a new position has reached the music.
+    # Keep the real WebM decoder, timing updates and chart worker in the loop.
+    movie = page.locator("#movie")
+    movie.evaluate("""node => {
+        Object.defineProperty(node, "duration", { configurable: true, value: Infinity });
+        node.dispatchEvent(new Event("durationchange"));
+    }""")
+    seek.evaluate("""node => {
+        node.valueAsNumber = 1.25;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    wait_for_paused_seek(page, 1.25, music_only=True)
+    expect(movie).to_be_hidden()
+    movie.evaluate("""node => {
+        delete node.duration;
+        node.dispatchEvent(new Event("durationchange"));
+    }""")
+    wait_for_paused_seek(page, 1.25)
+    expect(movie).to_be_visible()
+    print("Verified that a late video duration catches up to the paused soundtrack.")
     seek.evaluate("""node => {
         const { get, set } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
         const targets = window.seekTargets = { music: [], movie: [] };
@@ -2251,7 +2317,8 @@ def video_seeks(page: Page, url: str, clip: Path):
             node.dispatchEvent(new Event("input", { bubbles: true }));
         }
     }""")
-    page.wait_for_function(ready, arg=2.2)
+    wait_for_paused_seek(page, 2.2)
+    page.evaluate("() => window.stopSeekWatch()")
     targets = page.evaluate("() => window.seekTargets")
     for values in targets.values():
         assert values and all(abs(value - 2.2) < 0.01 for value in values), targets

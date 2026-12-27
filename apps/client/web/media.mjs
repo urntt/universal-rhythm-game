@@ -187,6 +187,7 @@ export class Mixer extends EventTarget {
     #settling;
     #video = new VideoSync();
     #movieState;
+    #movieDuration;
     #movieTimer;
     #sampled;
     #mediaWall;
@@ -621,7 +622,9 @@ export class Mixer extends EventTarget {
             if (asset && keep.includes(key) && !this.#muted.has(element)) continue;
             this.#muted.delete(element);
             if (element === music) music.onstalled = null;
-            if (element === movie) movie.onloadeddata = movie.onseeked = movie.oncanplay = null;
+            if (element === movie) {
+                movie.ondurationchange = movie.onloadeddata = movie.onseeked = movie.oncanplay = null;
+            }
             if (element === illustration) cover.src = "./icon.svg";
             element.onloadedmetadata = element.onerror = null;
             element.removeAttribute("src");
@@ -820,11 +823,23 @@ export class Mixer extends EventTarget {
                 movie.onloadedmetadata = () => {
                     if (generation === this.#generation && this.#state) this.#syncMovie(true);
                 };
+                // The header may not have a finite duration yet. A paused seek
+                // gets no more draws after the worker settles. Revisit its latest
+                // target when the decoder supplies or corrects the duration.
+                const updateDuration = () => {
+                    if (generation === this.#generation && this.#state && movie.duration !== this.#movieDuration) {
+                        this.#syncMovie(true);
+                    }
+                };
+                movie.ondurationchange = updateDuration;
                 // Rebuffering can leave a seeked video without a frame until canplay.
                 // loadeddata only covers the first frame of this source.
                 movie.onloadeddata = movie.onseeked = movie.oncanplay = (event) => {
                     if (generation !== this.#generation) return;
                     if (event?.type === "seeked") this.#video.settled(this.time);
+                    // Some decoders update duration by loadeddata or canplay
+                    // without a second durationchange.
+                    updateDuration();
                     this.#video.mediaReady();
                     if (this.#movieState) this.#presentMovie(this.#movieState);
                 };
@@ -1177,12 +1192,20 @@ export class Mixer extends EventTarget {
     #cancelMovie() {
         this.#video.cancelFrame();
         clearTimeout(this.#movieTimer);
-        this.#movieTimer = this.#movieState = undefined;
+        this.#movieTimer = this.#movieState = this.#movieDuration = undefined;
     }
 
     #syncMovie(jumped, observed, timed = false) {
         clearTimeout(this.#movieTimer);
-        if (!movie.hasAttribute("src") || this.#muted.has(movie) || !Number.isFinite(movie.duration)) return;
+        if (!movie.hasAttribute("src") || this.#muted.has(movie)) return;
+        if (!Number.isFinite(movie.duration) || movie.duration <= 0) {
+            this.#attempts.delete(movie);
+            if (!movie.paused) movie.pause();
+            this.#cancelMovie();
+            this.#showMovie(false);
+            return;
+        }
+        this.#movieDuration = movie.duration;
         const state = this.#state;
         let current = state;
         let after = Infinity;

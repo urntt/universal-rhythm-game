@@ -1964,3 +1964,55 @@ test("a frame racing the media pause event cannot restart audio or queue new hit
     assert.equal(events, 1);
     mixer.clear();
 });
+
+test("a late finite video duration restores the most recent paused seek without another draw", async (test) => {
+    const mixer = await videoTest(test);
+    for (const [initial, event] of [[Infinity, "durationchange"], [NaN, "loadeddata"], [0, "canplay"]]) {
+        movie.load();
+        movie.duration = initial;
+        mixer.sync({ ...frame, playing: false, visual: 0.5 }, true);
+        movie.onloadedmetadata();
+        mixer.sync({ ...frame, playing: false, visual: 2.2 }, true);
+        assert.equal(movie.hidden, true);
+        assert.equal(movie.currentTime, 0);
+        movie.duration = 3.75;
+        movie["on" + event]?.({ type: event });
+        assert.equal(movie.currentTime, 2.2, event);
+        assert.equal(movie.paused, true);
+        assert.equal(movie.hidden, false);
+    }
+});
+
+test("a duration update can extend a clamped frame without replaying a cleared movie", async (test) => {
+    const mixer = await videoTest(test);
+    movie.duration = 1;
+    mixer.sync({ ...frame, playing: false, visual: 2.2 }, true);
+    assert.equal(movie.currentTime, 1 - LAST_FRAME_INSET);
+    const changed = movie.ondurationchange;
+    movie.duration = 3.75;
+    changed?.();
+    assert.equal(movie.currentTime, 2.2);
+    mixer.clear();
+    assert.equal(movie.ondurationchange, null);
+    movie.duration = 3.75;
+    changed();
+    assert.equal(movie.currentTime, 0);
+    assert.equal(movie.hidden, true);
+});
+
+test("a lost video duration pauses the hidden decoder and ignores late events after detach", async (test) => {
+    const mixer = await videoTest(test);
+    movie.duration = 10;
+    mixer.sync(frame, true);
+    assert.equal(movie.paused, false);
+    movie.duration = Infinity;
+    movie.ondurationchange();
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.paused, true);
+    mixer.prefs.video = false;
+    mixer.volume();
+    movie.duration = 10;
+    movie.ondurationchange();
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.paused, true);
+});
