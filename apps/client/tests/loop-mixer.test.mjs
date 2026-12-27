@@ -6,7 +6,7 @@ import { Audio, music, prefs, tones } from "./media-fixture.mjs";
 
 const { Client } = await import("../web/client.mjs");
 const { Mixer } = await import("../web/media.mjs");
-const { RATE } = await import("../web/pcm.mjs");
+const { RATE, temporaryPcm } = await import("../web/pcm.mjs");
 const section = {
     playing: true, position: 0.125, at: 0.125, visual: 0.125, rate: 1, end: 1, auto: true, laps: 0,
     loop: [0.125, 0.375],
@@ -581,4 +581,131 @@ test("a seek, auto change and loop exit each cancel future laps of the previous 
     assert.ok(tones.slice(6).every(({ when }) => when >= audio.currentTime));
     mixer.sync({ ...fast, loop: null }, true);
     assert.ok(tones.every(({ source }) => source.stopAt === undefined));
+});
+
+async function pendingWaveform(test, { delay, rejected, seconds = 0.5, frames = 6000 } = {}) {
+    const playback = await mixerTest(test);
+    const { mixer } = playback;
+    const hold = Promise.withResolvers();
+    const peaks = Promise.withResolvers();
+    // Reopen a standard mono WAV as a fresh input with no recovery metadata.
+    const input = await temporaryPcm(new Uint8Array(8), { duration: 0.5, channels: 1 }, () => true);
+    const lengths = [];
+    test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async function(buffer) {
+        let length = frames;
+        if (this.rate === RATE) {
+            length = (buffer.byteLength - 44) / 2;
+            lengths.push(length);
+            await delay;
+            if (rejected && length < RATE / 2) throw Error("short input rejected");
+        } else {
+            await hold.promise;
+        }
+        const samples = new Float32Array(length).fill(1);
+        return {
+            length, sampleRate: this.rate, duration: length / this.rate, numberOfChannels: 1,
+            getChannelData: () => samples,
+        };
+    });
+    await mixer.load({ media: { music: "known.wav" } }, { music: input }, () => {}, peaks.resolve);
+    music.duration = seconds;
+    music.onloadedmetadata();
+    const finish = async () => {
+        hold.resolve();
+        await peaks.promise;
+        await setImmediate();
+    };
+    return { ...playback, lengths, finish, release: hold.resolve };
+}
+
+test("a verified file can play a short loop before the waveform without restarting on confirmation", async (test) => {
+    const { mixer, sources, lengths, finish } = await pendingWaveform(test);
+    await prepare(mixer);
+    assert.deepEqual(lengths, [RATE / 4]);
+    mixer.sync(section, true);
+    assert.equal(sources.length, 1);
+    await finish();
+    mixer.sync({ ...section, laps: 1 });
+    assert.deepEqual(lengths, [RATE / 4]);
+    assert.equal(sources.length, 1);
+    assert.ok(!sources[0].stopped);
+});
+
+test("confirming a waveform during the first crop does not issue a second decode", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, sources, lengths, finish } = await pendingWaveform(test, { delay: gate.promise });
+    await prepare(mixer);
+    assert.deepEqual(lengths, [RATE / 4]);
+    await finish();
+    gate.resolve();
+    await setImmediate();
+    mixer.sync(section, true);
+    assert.deepEqual(lengths, [RATE / 4]);
+    assert.equal(sources.length, 1);
+});
+
+test("a doubtful duration waits for waveform analysis and a conflicting waveform rules out a crop", async (test) => {
+    const { mixer, lengths, finish } = await pendingWaveform(test, { seconds: 1, frames: 7200 });
+    await prepare(mixer);
+    assert.deepEqual(lengths, []);
+    await finish();
+    assert.deepEqual(lengths, [RATE / 2]);
+});
+
+test("only the verified waveform may retry a rejected early section with the full track", async (test) => {
+    test.mock.method(console, "warn", () => {});
+    const { mixer, sources, lengths, finish } = await pendingWaveform(test, { rejected: true });
+    await prepare(mixer);
+    assert.deepEqual(lengths, [RATE / 4]);
+    await finish();
+    mixer.sync(section, true);
+    assert.equal(sources[0].buffer.length, RATE / 4);
+    assert.deepEqual(lengths, [RATE / 4, RATE / 2]);
+});
+
+test("a late rejection after waveform confirmation retries the full track once", async (test) => {
+    test.mock.method(console, "warn", () => {});
+    const gate = Promise.withResolvers();
+    const { mixer, sources, lengths, finish } = await pendingWaveform(test, { delay: gate.promise, rejected: true });
+    await prepare(mixer);
+    await finish();
+    assert.deepEqual(lengths, [RATE / 4]);
+    gate.resolve();
+    await setImmediate();
+    mixer.sync(section, true);
+    assert.equal(sources[0].buffer.length, RATE / 4);
+    assert.deepEqual(lengths, [RATE / 4, RATE / 2]);
+});
+
+test("a conflicting waveform invalidates the early crop even when the duration originally matched", async (test) => {
+    const { mixer, sources, lengths, finish } = await pendingWaveform(test, { frames: 7200 });
+    await prepare(mixer);
+    assert.deepEqual(lengths, [RATE / 4]);
+    await finish();
+    mixer.sync(section, true);
+    assert.equal(sources[0].buffer.length, RATE / 4);
+    assert.deepEqual(lengths, [RATE / 4, RATE / 2]);
+});
+
+test("clearing a selection while its waveform is pending never restarts a failed crop", async (test) => {
+    test.mock.method(console, "warn", () => {});
+    const { mixer, lengths, finish } = await pendingWaveform(test, { rejected: true });
+    await prepare(mixer);
+    await prepare(mixer, { ...section, rate: 2 });
+    await prepare(mixer, { ...section, loop: undefined });
+    await finish();
+    assert.deepEqual(lengths, [RATE / 4]);
+});
+
+test("a waveform finishing after close cannot retry or play the old selection", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, lengths, release, sources } = await pendingWaveform(test, { delay: gate.promise });
+    await prepare(mixer);
+    assert.deepEqual(lengths, [RATE / 4]);
+    mixer.clear();
+    release();
+    gate.resolve();
+    await setImmediate();
+    assert.deepEqual(lengths, [RATE / 4]);
+    assert.equal(sources.length, 0);
 });

@@ -30,14 +30,14 @@ function signature(bytes, offset, kind) {
 
 // Inspect the bytes already in memory during waveform analysis. Keep only
 // byte and sample positions. A granule is the end of the last complete packet.
-export function vorbisPages(bytes, decoded, rate) {
+export function vorbisLayout(bytes, rate) {
     const id = HEADER + 1;
     if (bytes.length < id + 30 || !signature(bytes, id, 1)) return;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const small = bytes[id + 28] & 15;
     const large = bytes[id + 28] >>> 4;
     if (bytes[26] !== 1 || bytes[HEADER] !== 30 || view.getUint32(id + 7, true) ||
-        bytes[id + 11] !== decoded.numberOfChannels || view.getUint32(id + 12, true) !== rate ||
+        view.getUint32(id + 12, true) !== rate ||
         small < 6 || large < small || large > 13 || bytes[id + 29] !== 1) return;
     const serial = view.getUint32(14, true);
     const pages = [];
@@ -79,9 +79,9 @@ export function vorbisPages(bytes, decoded, rate) {
         previous = frame;
         at = end;
     }
-    // The low-rate waveform may round its last sample in either direction.
-    if (pages.length > 3 && Math.abs(decoded.duration * rate - previous) <= Math.ceil(rate / decoded.sampleRate)) {
-        return pages;
+    if (pages.length > 3) {
+        // A media element may include the initial half-block in its duration.
+        return { vorbis: pages, frames: previous, channels: bytes[id + 11], overlap: 1 << (small - 1) };
     }
 }
 

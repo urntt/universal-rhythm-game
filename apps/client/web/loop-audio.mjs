@@ -17,15 +17,26 @@ export class LoopAudio {
         const stop = Math.min(end, state?.end);
         const tempo = pitch ? state?.rate : 1;
         const previous = this.#clip;
-        if (!asset?.analysis || !asset.blob || !(stop <= asset.duration)) return this.clear();
-        const same = previous && previous.asset === asset && previous.raw.blob === asset.blob &&
-            previous.raw.analysis === asset.analysis && previous.start === start && previous.stop === stop;
-        if (same && previous.tempo === tempo) return previous;
+        const analysis = asset?.analysis ?? asset?.early;
+        if (!analysis || !asset.blob || !(stop <= asset.duration)) return this.clear();
+        if (analysis.sectionOnly) {
+            const { frames, overlap } = analysis.layout;
+            if (Math.abs(Math.round(asset.duration * RATE) - frames) > overlap) return this.clear();
+        }
+        const sameCut = previous && previous.asset === asset && previous.raw.blob === asset.blob &&
+            previous.start === start && previous.stop === stop;
+        // The waveform can confirm the same layout while a crop is pending
+        // or already playing. Preserve both the work and the current voice.
+        const confirmed = sameCut && previous.raw.analysis.sectionOnly && !analysis.sectionOnly &&
+            previous.raw.analysis.layout === analysis.layout;
+        const same = sameCut && (previous.raw.analysis === analysis || confirmed);
+        if (confirmed) previous.raw.analysis = analysis;
+        if (same && previous.tempo === tempo && !(confirmed && previous.raw.missed)) return previous;
         const range = loopRange(start, stop, tempo);
-        if (!range) return this.clear();
+        if (!range || (analysis.sectionOnly && range[1] > analysis.layout.frames)) return this.clear();
         if (same) previous.worker?.dispose();
         else this.clear();
-        const raw = same ? previous.raw : { blob: asset.blob, pcm: asset.pcm, analysis: asset.analysis, range };
+        const raw = same ? previous.raw : { blob: asset.blob, pcm: asset.pcm, analysis, range };
         this.#clip = { asset, start, stop, raw, tempo, pending: true };
         this.#prepare();
         return this.#clip;
@@ -66,9 +77,19 @@ export class LoopAudio {
             // Only the latest request may send those samples to a worker.
             if (!raw.samples && !raw.buffer) {
                 const selected = () => this.#clip?.raw === raw;
-                raw.samples = raw.pcm
-                    ? await pcmSamples(raw.blob, raw.analysis.channels, raw.range, selected)
-                    : await loopSamples(raw.blob, raw.analysis, raw.range, selected);
+                if (!raw.missed) {
+                    const input = raw.analysis;
+                    raw.samples = raw.pcm
+                        ? await pcmSamples(raw.blob, input.channels, raw.range, selected)
+                        : await loopSamples(raw.blob, input, raw.range, selected);
+                    raw.missed = !raw.samples && input.sectionOnly;
+                }
+                if (raw.missed && selected() && !raw.analysis.sectionOnly) {
+                    // Confirmation can arrive before or after an early read
+                    // fails. Retry only the full track, once it is authorized.
+                    const complete = { ...raw.analysis, layout: undefined };
+                    raw.samples = await loopSamples(raw.blob, complete, raw.range, selected);
+                }
             }
             if (!current() || (!raw.samples && !raw.buffer)) return;
             if (tempo === 1) {

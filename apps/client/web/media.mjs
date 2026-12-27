@@ -3,7 +3,7 @@ import { logEvent } from "./journal.mjs";
 import { firstCue, LoopAudio } from "./loop-audio.mjs";
 import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
-import { fitsPreview, previewLayout, temporaryPcm } from "./pcm.mjs";
+import { fitsPreview, previewLayout, temporaryPcm, verifiedLayout } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
 
@@ -42,7 +42,7 @@ export async function mediaBlob(name, bytes) {
     return new Blob([bytes], { type });
 }
 
-export async function waveform(bytes, end = Infinity, count = 2400, current = () => true) {
+export async function waveform(bytes, end = Infinity, count = 2400, current = () => true, layout) {
     const context = new OfflineAudioContext(1, 1, 12000);
     const initial = await context.decodeAudioData(bytes.slice().buffer);
     const mp3 = mp3Timing(bytes);
@@ -68,7 +68,8 @@ export async function waveform(bytes, end = Infinity, count = 2400, current = ()
     }
     return {
         duration, decodedDuration: decoded.duration, end, mp3, framesOnly: !!raw,
-        ...(!mp3 && end === Infinity && current() ? previewLayout(bytes, decoded) : undefined),
+        layout: !mp3 && end === Infinity && current()
+            ? verifiedLayout(layout ?? previewLayout(bytes), decoded) : undefined,
         // Native VBR seeks can miss notes even when the reported length is correct.
         seekCopy: !!retry && !raw && verifiedMp3(mp3, decoded) && variableMp3(bytes, mp3),
         channels: decoded.numberOfChannels, peaks,
@@ -843,10 +844,19 @@ export class Mixer extends EventTarget {
         if (asset.waveformGeneration === generation) return;
         asset.waveformGeneration = generation;
         const original = asset.bytes;
-        asset.waveform ??= waveform(original, asset.end, undefined, () => this.#assets.get("music") === asset);
+        if (!asset.waveform) {
+            const active = () => this.#assets.get("music") === asset;
+            const layout = !asset.mp3 && asset.end === Infinity && previewLayout(original);
+            if (layout) {
+                asset.early = { channels: layout.channels, layout, sectionOnly: true };
+                this.#prepareLoop();
+            }
+            asset.waveform = waveform(original, asset.end, undefined, active, layout ?? false);
+        }
         asset.bytes = undefined;
         asset.waveform.then((data) => {
             asset.analysis = data;
+            asset.early = undefined;
             // Only the first analysis owns the input bytes. Shared difficulties
             // reuse its pending result. Preserve playable audio until the copy opens.
             const issue = data.framesOnly ? "shortMusic" : data.seekCopy ? "seekMusic" : undefined;
@@ -856,7 +866,11 @@ export class Mixer extends EventTarget {
                 this.#prepareLoop();
             }
         }).catch(() => {
-            if (generation === this.#generation) this.#mediaNotice("waveform");
+            asset.early = undefined;
+            if (generation === this.#generation) {
+                this.#prepareLoop();
+                this.#mediaNotice("waveform");
+            }
         });
     }
 

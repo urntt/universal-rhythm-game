@@ -1,5 +1,5 @@
 import { retainedPadding, verifiedMp3 } from "./mp3.mjs";
-import { vorbisCut, vorbisPages } from "./vorbis.mjs";
+import { vorbisCut, vorbisLayout } from "./vorbis.mjs";
 
 // Some media elements reject a local stream that the independent Web Audio decoder
 // can read. Give the element a seekable PCM file with an explicit sample count.
@@ -23,14 +23,14 @@ export function fitsPreview(channels, duration) {
 
 // Only accept uncompressed, interleaved PCM with a single data chunk.
 // Unknown chunks may describe an edit, another track or a non-linear layout.
-function waveLayout(bytes, decoded) {
+function waveLayout(bytes) {
     const word = (at) => String.fromCharCode(...bytes.subarray(at, at + 4));
     if (bytes.length < HEADER || word(0) !== "RIFF" || word(8) !== "WAVE" || word(12) !== "fmt ") return;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const channels = decoded.numberOfChannels;
+    const channels = view.getUint16(22, true);
     const stride = channels * Int16Array.BYTES_PER_ELEMENT;
     if (view.getUint32(4, true) !== bytes.length - 8 || view.getUint32(16, true) !== 16 ||
-        view.getUint16(20, true) !== 1 || view.getUint16(22, true) !== channels ||
+        view.getUint16(20, true) !== 1 ||
         view.getUint32(24, true) !== RATE || view.getUint32(28, true) !== RATE * stride ||
         view.getUint16(32, true) !== stride || view.getUint16(34, true) !== 16) return;
     let data;
@@ -43,17 +43,25 @@ function waveLayout(bytes, decoded) {
         if (at > bytes.length) return;
         if (tag === "JUNK" || (tag === "LIST" && size >= 4 && word(start) === "INFO")) continue;
         const frames = size / stride;
-        if (data || tag !== "data" || !fits(channels, frames) ||
-            Math.abs(decoded.duration * RATE - frames) > Math.ceil(RATE / decoded.sampleRate)) return;
-        data = { start, frames, stride, size: bytes.length };
+        if (data || tag !== "data" || !fits(channels, frames)) return;
+        data = { wave: { start, stride, size: bytes.length }, channels, frames, overlap: 0 };
     }
     return data;
 }
 
-export function previewLayout(bytes, decoded) {
-    if (bytes.length > LIMIT || !fitsPreview(decoded.numberOfChannels, decoded.duration)) return;
-    const wave = waveLayout(bytes, decoded);
-    return wave ? { wave } : { vorbis: vorbisPages(bytes, decoded, RATE) };
+// An early layout can authorize a bounded excerpt while the independent
+// decoder builds the waveform. It never authorizes a full-rate song decode.
+export function previewLayout(bytes) {
+    if (bytes.length > LIMIT) return;
+    const layout = waveLayout(bytes) ?? vorbisLayout(bytes, RATE);
+    if (layout && fits(layout.channels, layout.frames)) return layout;
+}
+
+export function verifiedLayout(layout, decoded) {
+    if (!layout || decoded.numberOfChannels !== layout.channels ||
+        !fitsPreview(decoded.numberOfChannels, decoded.duration)) return;
+    // The low-rate waveform may round its last sample in either direction.
+    if (Math.abs(decoded.duration * RATE - layout.frames) <= Math.ceil(RATE / decoded.sampleRate)) return layout;
 }
 
 export function fitsLoop(frames, tempo) {
@@ -122,8 +130,8 @@ function crop(decoded, start, end) {
 
 // Browsers scale positive PCM samples differently. Keep their exact
 // conversion by giving the same decoder an unmodified range of source bytes.
-async function waveCut(blob, { channels, wave }, [start, end], current) {
-    if (wave.size !== blob.size || end > wave.frames || end - start === wave.frames || !current()) return;
+async function waveCut(blob, { channels, wave, frames }, [start, end], current) {
+    if (wave.size !== blob.size || end > frames || end - start === frames || !current()) return;
     const from = wave.start + start * wave.stride;
     const size = (end - start) * wave.stride;
     const data = blob.slice(from, from + size);
@@ -134,11 +142,11 @@ async function waveCut(blob, { channels, wave }, [start, end], current) {
     if (current()) return { buffer, base: start, frames: end - start };
 }
 
-async function sectionSamples(blob, analysis, range, current) {
-    const { channels, wave, vorbis } = analysis;
+async function sectionSamples(blob, layout, range, current) {
+    const { channels, wave, vorbis } = layout;
     const [start, end] = range;
     const cut = wave
-        ? await waveCut(blob, analysis, range, current)
+        ? await waveCut(blob, layout, range, current)
         : await vorbisCut(blob, vorbis, range, current);
     if (!cut || !current() || !fits(channels, cut.frames)) return;
     const context = new OfflineAudioContext(channels, 1, RATE);
@@ -153,14 +161,15 @@ async function sectionSamples(blob, analysis, range, current) {
 export async function loopSamples(blob, analysis, range, current) {
     const [start, end] = range;
     if (blob.size > LIMIT || !fitsLoop(end - start, 1) || !Number.isSafeInteger(start) || start < 0) return;
-    if ((analysis.wave || analysis.vorbis) && fitsPreview(analysis.channels, analysis.decodedDuration)) {
+    if (analysis.layout) {
         try {
-            const tracks = await sectionSamples(blob, analysis, range, current);
+            const tracks = await sectionSamples(blob, analysis.layout, range, current);
             if (tracks && current()) return tracks;
         } catch (error) {
-            if (current()) console.warn("Retrying the original music after a section failed", error?.name);
+            if (current()) console.warn("Unable to decode a section, using the regular music path", error?.name);
         }
     }
+    if (analysis.sectionOnly) return;
     const preview = await decodePreview(blob, analysis, current);
     if (!preview || !current() || end > preview.frames) return;
     const { first, decoded } = preview;

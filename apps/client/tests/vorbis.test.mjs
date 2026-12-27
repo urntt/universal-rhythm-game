@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import "./media-fixture.mjs";
-import { loopSamples, previewLayout, RATE } from "../web/pcm.mjs";
+import { loopSamples, previewLayout, RATE, verifiedLayout } from "../web/pcm.mjs";
 import { vorbisCut } from "../web/vorbis.mjs";
 
 const { waveform } = await import("../web/media.mjs");
 const always = () => true;
-const previewPages = (bytes, decoded) => previewLayout(bytes, decoded)?.vorbis;
+const previewPages = (bytes, decoded) => verifiedLayout(previewLayout(bytes), decoded)?.vorbis;
 const total = 507;
 const decoded = { duration: total / RATE, numberOfChannels: 1, sampleRate: 12000 };
 const packet = (kind) => [kind, ...new TextEncoder().encode("vorbis")];
@@ -150,13 +150,13 @@ function samples(offset, length) {
 test("waveform metadata selects a local excerpt without re-decoding the whole track", async (test) => {
     const read = decoder(test, () => samples(320, 128));
     const analysis = await waveform(bytes);
-    assert.deepEqual(analysis.vorbis, pages);
+    assert.deepEqual(analysis.layout.vorbis, pages);
     const [track] = await loopSamples(blob, analysis, [330, 333], always);
     assert.deepEqual([...track], [330, 331, 332]);
     assert.equal(read.mock.callCount(), 2);
     assert.ok(read.mock.calls[1].arguments[0].byteLength < bytes.byteLength);
-    assert.equal((await waveform(bytes, 0.004)).vorbis, undefined);
-    assert.equal((await waveform(bytes, Infinity, 64, () => false)).vorbis, undefined);
+    assert.equal((await waveform(bytes, 0.004)).layout, undefined);
+    assert.equal((await waveform(bytes, Infinity, 64, () => false)).layout, undefined);
 });
 
 test("fall back on a rejected excerpt or even a one-sample discrepancy, unless superseded", async (test) => {
