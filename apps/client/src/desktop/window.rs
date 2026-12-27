@@ -2,6 +2,7 @@
 
 mod finger;
 mod logs;
+mod text;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -233,7 +234,7 @@ impl App {
             now + Duration::from_secs_f64(1.0 / f64::from(fps))
         };
         self.ui.render(&mut self.model, [size.width, size.height])?;
-        let editor = match self.model.logs.fields.editor.field {
+        let editor = match self.model.logs.fields.active {
             Some(field) => Some((Action::Log(Log::Edit(field)), 11.0)),
             None if self.model.library.browser.editing => Some((Action::Browse(Browse::Search), 42.0)),
             None => None,
@@ -512,7 +513,7 @@ impl App {
         } else if action == Action::Backup(Backup::Cancel) {
             self.ui.focus = Some(Action::Backup(Backup::Arm));
         }
-        if let Some(field) = self.model.logs.fields.editor.field {
+        if let Some(field) = self.model.logs.fields.active {
             self.ui.focus = Some(Action::Log(Log::Edit(field)));
             if let Some(screen) = &self.screen {
                 screen.window.set_ime_allowed(true);
@@ -526,7 +527,7 @@ impl App {
         }
         if page != self.model.page {
             self.changed_page(page);
-        } else if mode != self.model.logs.mode && self.model.logs.fields.editor.field.is_none() {
+        } else if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
             self.ui.focus = None;
             self.cancel_input();
         }
@@ -648,83 +649,13 @@ impl App {
     }
 
     fn blur_search(&mut self) {
-        if (self.model.library.browser.editing || self.model.logs.fields.editor.field.is_some())
+        if (self.model.library.browser.editing || self.model.logs.fields.active.is_some())
             && let Some(screen) = &self.screen
         {
             screen.window.set_ime_allowed(false);
         }
         self.model.library.browser.blur();
         self.model.logs.fields.blur();
-    }
-
-    fn ime(&mut self, event: Ime) {
-        if self.model.logs.fields.editor.field.is_some() {
-            self.log_ime(event);
-            return;
-        }
-        let library = &mut self.model.library;
-        if !library.browser.editing {
-            return;
-        }
-        match event {
-            Ime::Preedit(text, cursor) => library.browser.composing.update(&text, cursor),
-            Ime::Commit(text) => library.browser.type_text(Some(&text), &library.entries),
-            Ime::Disabled => library.browser.composing.clear(),
-            Ime::Enabled => return,
-        }
-        self.redraw();
-    }
-
-    fn keyboard(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
-        if let Some(field) = self.model.logs.fields.editor.field {
-            self.log_key(field, code, text, repeat);
-            return;
-        }
-        let library = &mut self.model.library;
-        if !library.browser.editing {
-            self.key(code, repeat);
-            return;
-        }
-        if !library.browser.composing.is_empty() {
-            // While composing, Enter, Space and Backspace belong to the input method.
-            return;
-        }
-        let modifier = self.modifiers.control_key() || self.modifiers.super_key();
-        match code {
-            KeyCode::Tab => {
-                self.blur_search();
-                self.ui.focus = Some(Action::Browse(Browse::Search));
-                self.key(code, repeat);
-            }
-            KeyCode::Escape => {
-                self.blur_search();
-                self.ui.focus = None;
-            }
-            KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
-                let first = library
-                    .browser
-                    .hits
-                    .first()
-                    .map(|hit| Browse::Pick(hit.card, library.preferred_level(hit)));
-                if let Some(action) = first {
-                    self.dispatch(Action::Browse(action), false, None);
-                }
-            }
-            KeyCode::Backspace => {
-                if modifier {
-                    library.browser.text.clear();
-                }
-                library.browser.type_text(None, &library.entries);
-            }
-            KeyCode::KeyO if modifier => self.key(code, repeat),
-            _ if !modifier && !self.modifiers.alt_key() => {
-                if let Some(text) = text {
-                    library.browser.type_text(Some(text), &library.entries);
-                }
-            }
-            _ => return,
-        }
-        self.redraw();
     }
 
     fn key(&mut self, code: KeyCode, repeat: bool) {

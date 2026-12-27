@@ -1,10 +1,11 @@
 //! A compact text editor for search, UTC bounds and report fields. Keep UTF-8 byte
-//! offsets on character boundaries even when an IME commits several code points at once.
+//! offsets on grapheme boundaries even when an IME commits several code points at once.
 
 use time::Date;
+use unicode_segmentation::UnicodeSegmentation;
 use urg_client::diagnostics::{Draft, Filter, MAX_TEXT};
 
-use crate::preedit::Preedit;
+use crate::editor::{Change, Edit, Editor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -30,33 +31,16 @@ impl Field {
 }
 
 #[derive(Default)]
-pub struct Editor {
-    pub field: Option<Field>,
-    pub composing: Preedit,
-    pub selected: bool,
-    cursor: usize,
-}
-
-#[derive(Default)]
 pub struct Fields {
     search: String,
     from: String,
     until: String,
     pub draft: Draft,
+    pub active: Option<Field>,
     pub editor: Editor,
 }
 
 impl Fields {
-    fn buffer(&mut self, field: Field) -> &mut String {
-        match field {
-            Field::Search => &mut self.search,
-            Field::From => &mut self.from,
-            Field::Until => &mut self.until,
-            Field::Description => &mut self.draft.description,
-            Field::Steps => &mut self.draft.steps,
-        }
-    }
-
     pub fn value(&self, field: Field) -> &str {
         match field {
             Field::Search => &self.search,
@@ -68,25 +52,22 @@ impl Fields {
     }
 
     pub fn begin(&mut self, field: Field) {
-        self.editor = Editor {
-            field: Some(field),
-            cursor: self.value(field).len(),
-            ..Editor::default()
-        };
+        self.active = Some(field);
+        self.editor = Editor::at_end(self.value(field));
     }
 
     pub fn blur(&mut self) {
+        self.active = None;
         self.editor = Editor::default();
     }
 
     /// Keep the caret visible without rendering the entire report in the input box.
     pub fn display(&self, field: Field, budget: usize) -> String {
         let text = self.value(field);
-        if self.editor.field == Some(field) {
-            let (left, right) = text.split_at(self.editor.cursor);
-            return self.editor.composing.display(left, right, budget).replace('\n', "⏎");
+        if self.active == Some(field) {
+            return self.editor.display(text, budget).replace('\n', "⏎");
         }
-        let mut chars = text.chars();
+        let mut chars = text.graphemes(true);
         let mut clipped: String = chars.by_ref().take(budget).collect();
         if chars.next().is_some() {
             clipped.push('…');
@@ -94,59 +75,18 @@ impl Fields {
         clipped.replace('\n', "⏎")
     }
 
-    /// Reject a paste that does not fit as a whole. Do not silently truncate an error description.
-    pub fn insert(&mut self, input: &str) -> bool {
-        let Some(field) = self.editor.field else { return false };
-        let remaining = field.limit().saturating_sub(if self.editor.selected {
-            0
-        } else {
-            self.value(field).chars().count()
-        });
-        let text: String = input
-            .chars()
-            .filter(|&c| !c.is_control() || (c == '\n' && field.multiline()))
-            .take(remaining + 1)
-            .collect();
-        if text.chars().count() > remaining {
-            return false;
-        }
-        if text.is_empty() {
-            return true;
-        }
-        let cursor = if self.editor.selected {
-            self.buffer(field).clear();
-            0
-        } else {
-            self.editor.cursor
+    pub fn edit(&mut self, edit: Edit<'_>) -> Change {
+        let Some(field) = self.active else {
+            return Change::Unchanged;
         };
-        self.buffer(field).insert_str(cursor, &text);
-        self.editor.cursor = cursor + text.len();
-        self.editor.selected = false;
-        self.editor.composing.clear();
-        true
-    }
-
-    pub fn shift(&mut self, right: bool, end: bool, delete: bool) {
-        let Some(field) = self.editor.field else { return };
-        let at = self.editor.cursor;
-        let text = self.value(field);
-        let all = self.editor.selected;
-        let next = match (right, all || end) {
-            (true, true) => text.len(),
-            (false, true) => 0,
-            (true, false) => text[at..].chars().next().map_or(at, |c| at + c.len_utf8()),
-            (false, false) => text[..at].char_indices().next_back().map_or(0, |(pos, _)| pos),
+        let buffer = match field {
+            Field::Search => &mut self.search,
+            Field::From => &mut self.from,
+            Field::Until => &mut self.until,
+            Field::Description => &mut self.draft.description,
+            Field::Steps => &mut self.draft.steps,
         };
-        self.editor.selected = false;
-        self.editor.cursor = if delete && all {
-            self.buffer(field).clear();
-            0
-        } else if delete {
-            self.buffer(field).replace_range(at.min(next)..at.max(next), "");
-            at.min(next)
-        } else {
-            next
-        };
+        self.editor.edit(buffer, edit, field.limit(), field.multiline())
     }
 
     pub fn reset(&mut self) {

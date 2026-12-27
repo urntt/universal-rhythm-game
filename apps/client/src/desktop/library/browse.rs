@@ -4,8 +4,8 @@ use urg_gameplay::history::{History, Playfield};
 use urg_library::local::Entry;
 use urg_library::{Hit, Query, Sort, search};
 
+use crate::editor::{Change, Edit, Editor};
 use crate::model::cycle;
-use crate::preedit::Preedit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -65,7 +65,7 @@ pub struct Browser {
     pub filter: Filter,
     pub order: Order,
     pub text: String,
-    pub composing: Preedit,
+    pub editor: Editor,
     pub editing: bool,
     pub confirming: bool,
 }
@@ -104,7 +104,7 @@ impl Browser {
 
     pub fn blur(&mut self) {
         self.editing = false;
-        self.composing.clear();
+        self.editor = Editor::default();
         self.confirming = false;
     }
 
@@ -120,6 +120,7 @@ impl Browser {
             Command::Reset => *self = Self::default(),
             Command::Search => {
                 self.editing = true;
+                self.editor = Editor::at_end(&self.text);
                 return;
             }
             Command::Clear => {
@@ -132,15 +133,12 @@ impl Browser {
         self.refresh(entries);
     }
 
-    pub fn type_text(&mut self, text: Option<&str>, entries: &[Entry]) {
-        self.composing.clear();
-        if let Some(text) = text {
-            let room = MAX_QUERY.saturating_sub(self.text.chars().count());
-            self.text.extend(text.chars().filter(|c| !c.is_control()).take(room));
-        } else {
-            self.text.pop();
+    pub fn edit(&mut self, edit: Edit<'_>, entries: &[Entry]) -> Change {
+        let change = self.editor.edit(&mut self.text, edit, MAX_QUERY, false);
+        if change == Change::Modified {
+            self.scroll = 0.0;
+            self.refresh(entries);
         }
-        self.scroll = 0.0;
-        self.refresh(entries);
+        change
     }
 }

@@ -9,6 +9,9 @@ use urg_renderer::batch::{Batch, Paint, Point};
 
 use crate::model::StageTime;
 
+/// Character budget for long or multiline scene labels.
+pub const MAX_LABEL_CHARS: usize = 256;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -189,7 +192,11 @@ impl Scene {
             return;
         }
         let value = if value.len() > 512 || value.contains(['\r', '\n']) {
-            value.chars().take(256).filter(|c| !c.is_control()).collect()
+            value
+                .chars()
+                .take(MAX_LABEL_CHARS)
+                .filter(|c| !c.is_control())
+                .collect()
         } else {
             value
         };

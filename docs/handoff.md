@@ -169,6 +169,7 @@
 - [网页校准等待声音启动](development/m3-review.md#网页校准等待声音启动)按 [D533](decisions/501-600.md#d533) 限时约 3 秒。Firefox 无音频服务时超时或主动取消，接回私有空输出后均在同页重测、采用并刷新读回。
 - [本地诊断](../apps/client/src/diagnostics.rs)的固定事件、筛选、完整日志、可删减报告及保留策略已共用。已修复带引号密钥、JSON Windows 路径和非 ASCII 邮箱的脱敏。[桌面日志页](user-guide.md#桌面日志和诊断)和[网页日志页](user-guide.md#网页日志和诊断)分别使用独立的 SQLite 和 IndexedDB。多窗口写入、筛选导出和报告预览见[验收](development/m3-review.md#本地日志和诊断)。
 - [桌面输入法与编辑焦点](development/m3-review.md#桌面输入法与编辑焦点)按 [D612](decisions/601-700.md#d612) 在曲库与日志中显示组字光标和选区。小窗口滚动后继续输入能回到当前字段。
+- [桌面文本选区与剪贴板](development/m3-review.md#桌面文本选区与剪贴板)按 [D613](decisions/601-700.md#d613) 统一曲库和诊断的键盘编辑。移动和删除保留完整字素。超长粘贴或取消组字时保留原文和选区。
 - [桌面崩溃历史](user-guide.md#桌面日志和诊断)已接入。主线程 panic、致命窗口和图形错误尽力保存在本地，支持单独清理、预览删减、根据原报告生成诊断。未实现异常中止后恢复未保存的工作。
 - [网页崩溃历史](user-guide.md#网页日志和诊断)已接入独立 IndexedDB，运行日志与报告分开清理。已验证 68 项浏览器存储检查和历史删减。两端均可单独导出运行环境，不实现自动上传。 已修复桌面与网页旧窗口在新增书签时恢复已清除历史和校正的问题。
 - [桌面背景视频](development/m3-review.md#桌面背景视频)已接入可选 FFmpeg 后端，使用共享只读资源和固定取帧网格。默认亮度两端共用，可从备份恢复。已检查 Windows MP4、WebM、GPU 纹理复用与无视频回退。平台原生后端和硬件解码实测尚未完成。
@@ -276,7 +277,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `e650dd0` 的[桌面音频参数回退与设备刷新焦点](https://github.com/urntt/universal-rhythm-game/actions/runs/52091238256)六项通过，含 macOS Arm64。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `32c42d4` 的[网页读数、偏好恢复与桌面组字](https://github.com/urntt/universal-rhythm-game/actions/runs/52093653156)四项通过。macOS Arm64 因托管运行器容量不足未启动，Firefox 等待首次暂停定位超时。
 
 ### 其他跟进事项
 

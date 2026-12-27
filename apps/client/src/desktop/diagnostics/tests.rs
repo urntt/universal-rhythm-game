@@ -7,6 +7,7 @@ use tempfile::tempdir;
 use urg_client::diagnostics::Level;
 
 use super::*;
+use crate::editor::{Change, Destination, Edit};
 
 #[test]
 fn another_window_cannot_override_a_newer_opt_out() -> Result<()> {
@@ -205,24 +206,30 @@ fn temporary_logging_is_bounded_and_never_resumes_when_disk_policy_is_unknown() 
 #[test]
 fn text_edits_keep_unicode_boundaries_and_reject_whole_oversized_pastes() {
     let mut fields = Inputs::default();
-    assert!(!fields.insert("ignored"));
+    assert_eq!(fields.edit(Edit::Insert("ignored")), Change::Unchanged);
     fields.begin(Field::Search);
-    assert!(fields.insert("声\n🌙音"));
-    fields.shift(false, false, false);
-    fields.shift(false, false, true);
+    assert_eq!(fields.edit(Edit::Insert("声\n🌙音")), Change::Modified);
+    fields.edit(Edit::Move {
+        to: Destination::Previous,
+        extend: false,
+    });
+    fields.edit(Edit::Delete(Destination::Previous));
     assert_eq!(fields.display(Field::Search, 10), "声│音");
-    assert!(!fields.insert(&"字".repeat(255)));
+    assert_eq!(fields.edit(Edit::Insert(&"字".repeat(255))), Change::TooLong);
     assert_eq!(fields.value(Field::Search), "声音");
-    fields.editor.selected = true;
-    assert!(fields.insert("graphics"));
-    fields.shift(false, true, false);
-    fields.shift(true, false, true);
+    fields.edit(Edit::SelectAll);
+    assert_eq!(fields.edit(Edit::Insert("graphics")), Change::Modified);
+    fields.edit(Edit::Move {
+        to: Destination::Start,
+        extend: false,
+    });
+    fields.edit(Edit::Delete(Destination::Next));
     assert_eq!(fields.value(Field::Search), "raphics");
     fields.begin(Field::Description);
-    assert!(fields.insert("一\r\n二"));
+    assert_eq!(fields.edit(Edit::Insert("一\r\n二")), Change::Modified);
     assert_eq!(fields.display(Field::Description, 12), "一⏎二│");
-    fields.editor.selected = true;
-    fields.shift(true, false, true);
+    fields.edit(Edit::SelectAll);
+    fields.edit(Edit::Delete(Destination::Next));
     assert_eq!(fields.value(Field::Description), "");
 }
 
@@ -231,8 +238,11 @@ fn long_composition_keeps_the_caret_visible_without_changing_the_draft() {
     let mut fields = Inputs::default();
     let field = Field::Description;
     fields.begin(field);
-    assert!(fields.insert("开头的一段文字🌙"));
-    fields.shift(false, false, false);
+    assert_eq!(fields.edit(Edit::Insert("开头的一段文字🌙")), Change::Modified);
+    fields.edit(Edit::Move {
+        to: Destination::Previous,
+        extend: false,
+    });
     let preedit = "尚未提交的输入候选音";
     fields
         .editor
@@ -260,21 +270,21 @@ fn utc_bounds_check_real_calendar_times_and_order() -> Result<()> {
     ] {
         let mut fields = Inputs::default();
         fields.begin(Field::From);
-        assert!(fields.insert(invalid));
+        assert_eq!(fields.edit(Edit::Insert(invalid)), Change::Modified);
         assert!(fields.filter().is_none(), "{invalid}");
     }
     let mut fields = Inputs::default();
     fields.begin(Field::From);
-    assert!(fields.insert("1970-01-01"));
+    assert_eq!(fields.edit(Edit::Insert("1970-01-01")), Change::Modified);
     fields.begin(Field::Until);
-    assert!(fields.insert("1970-01-01T00:00:01Z"));
+    assert_eq!(fields.edit(Edit::Insert("1970-01-01T00:00:01Z")), Change::Modified);
     let valid = fields.filter().context("range")?;
     assert_eq!((valid.from, valid.to), (Some(0), Some(1000)));
-    fields.editor.selected = true;
-    assert!(fields.insert("1970-01-01 00:00"));
+    fields.edit(Edit::SelectAll);
+    assert_eq!(fields.edit(Edit::Insert("1970-01-01 00:00")), Change::Modified);
     assert!(fields.filter().is_none());
-    fields.editor.selected = true;
-    assert!(fields.insert("1969-12-31"));
+    fields.edit(Edit::SelectAll);
+    assert_eq!(fields.edit(Edit::Insert("1969-12-31")), Change::Modified);
     assert!(fields.filter().is_none());
     Ok(())
 }
@@ -291,7 +301,7 @@ fn previews_require_applied_filters_and_export_exactly_the_reviewed_selection() 
     });
     let act = |logs: &mut Viewer, action| logs.change(action, false, "Vulkan · Private device");
     act(&mut logs, Command::Edit(Field::Search))?;
-    assert!(logs.fields.insert("graphics"));
+    assert_eq!(logs.fields.edit(Edit::Insert("graphics")), Change::Modified);
     assert!(logs.dirty());
     assert!(logs.export(Export::Filtered).is_err());
     assert!(act(&mut logs, Command::Show(Mode::Preview)).is_err());
@@ -301,7 +311,10 @@ fn previews_require_applied_filters_and_export_exactly_the_reviewed_selection() 
     assert!(logs.export(Export::All)?.contains("Preview loaded."));
     act(&mut logs, Command::Show(Mode::Draft))?;
     act(&mut logs, Command::Edit(Field::Description))?;
-    assert!(logs.fields.insert("contact me at player@example.com\n测试"));
+    assert_eq!(
+        logs.fields.edit(Edit::Insert("contact me at player@example.com\n测试")),
+        Change::Modified
+    );
     act(&mut logs, Command::Show(Mode::Preview))?;
     let text = logs.export(Export::Report)?;
     assert_eq!(text, logs.preview);

@@ -170,11 +170,11 @@ impl Ui {
                 }
                 Row::Input(field, label, placeholder) => {
                     let fields = &model.logs.fields;
-                    let active = fields.editor.field == Some(field);
+                    let active = fields.active == Some(field);
                     self.scene
                         .label(Rect::new(x, start, width, 19.0), label, 12.0, c.muted, 550, Align::Left);
                     let box_area = Rect::new(x, start + 21.0, width, 39.0);
-                    let marked = active && fields.editor.selected;
+                    let marked = active && fields.editor.marked();
                     let fill = if marked {
                         Paint::hex(c.accent).fade(0.24)
                     } else {

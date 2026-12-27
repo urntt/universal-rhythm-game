@@ -37,6 +37,7 @@ desktop = [
     "dep:sys-locale",
     "dep:taffy",
     "dep:tempfile",
+    "dep:unicode-segmentation",
     "dep:urg-audio",
     "dep:urg-video",
     "dep:wgpu",
@@ -83,6 +84,7 @@ symphonia = { workspace = true, optional = true }
 sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
+unicode-segmentation = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
 urg-video = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["counters"] }

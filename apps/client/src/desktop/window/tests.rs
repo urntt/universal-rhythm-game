@@ -1,5 +1,7 @@
 //! Exercise actual app routing without creating a window or opening an OS dialog.
 
+#[cfg(target_os = "linux")]
+mod clipboard;
 mod convert;
 mod difficulty;
 mod layout;
@@ -538,6 +540,55 @@ fn library_text_entry_handles_ime_before_shortcuts_and_searches_the_selected_pac
     };
     assert_eq!(app.model.library.pick(card, level)?.1, "remaster");
     assert!(!app.model.library.browser.editing);
+    Ok(())
+}
+
+#[test]
+fn library_selection_edits_a_whole_grapheme_and_waits_for_commit() -> Result<()> {
+    let mut app = library()?;
+    app.dispatch(Action::Browse(Browse::Search), false, None);
+    app.ime(Ime::Commit("A👩‍💻e\u{301}Z".into()));
+    app.keyboard(KeyCode::Home, None, false);
+    app.keyboard(KeyCode::ArrowRight, None, false);
+    app.modifiers = ModifiersState::SHIFT;
+    app.keyboard(KeyCode::ArrowRight, None, false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Preedit("谱".into(), None));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.ui.scene.words.iter().any(|word| word.value == "A谱e\u{301}Z"));
+    assert_eq!(app.model.library.browser.text, "A👩‍💻e\u{301}Z");
+    app.ime(Ime::Commit("曲".into()));
+    assert_eq!(app.model.library.browser.text, "A曲e\u{301}Z");
+    app.keyboard(KeyCode::Delete, None, false);
+    assert_eq!(app.model.library.browser.text, "A曲Z");
+    app.modifiers = ModifiersState::SUPER;
+    app.keyboard(KeyCode::KeyA, Some("a"), false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Commit("字".repeat(129)));
+    assert_eq!(app.model.library.browser.text, "A曲Z");
+    app.ime(Ime::Commit("unary".into()));
+    assert_eq!(app.model.library.browser.text, "unary");
+    assert!(!app.model.library.browser.hits.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_report_selection_survives_cancelled_composition() -> Result<()> {
+    use crate::diagnostics::Field;
+
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    app.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    app.dispatch(Action::Log(Log::Edit(Field::Steps)), false, None);
+    app.ime(Ime::Commit("界面 按下e\u{301}".into()));
+    app.modifiers = ModifiersState::SHIFT;
+    app.keyboard(KeyCode::ArrowLeft, None, false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Preedit("候选".into(), Some((3, 3))));
+    app.ime(Ime::Preedit(String::new(), None));
+    assert_eq!(app.model.logs.fields.value(Field::Steps), "界面 按下e\u{301}");
+    app.keyboard(KeyCode::KeyM, Some("M"), false);
+    assert_eq!(app.model.logs.fields.value(Field::Steps), "界面 按下M");
     Ok(())
 }
 
@@ -1219,7 +1270,7 @@ fn journal_search_and_draft_editing_keep_ime_and_shortcuts_separate() -> Result<
     assert_eq!(app.ui.focus, Some(steps));
     control(&app, steps)?;
     app.keyboard(KeyCode::Enter, None, false);
-    assert_eq!(app.model.logs.fields.editor.field, Some(Field::Steps));
+    assert_eq!(app.model.logs.fields.active, Some(Field::Steps));
     app.keyboard(KeyCode::Escape, None, false);
     app.keyboard(KeyCode::Escape, None, true);
     assert_eq!(app.model.logs.mode, LogMode::Draft);
@@ -1248,7 +1299,7 @@ fn editing_a_scrolled_out_report_field_reveals_it_again() -> Result<()> {
         app.scroll(app.ui.scroll_limit);
         app.ui.render(&mut app.model, SMALL)?;
         assert!(control(app, edit).is_err());
-        assert_eq!(app.model.logs.fields.editor.field, Some(field));
+        assert_eq!(app.model.logs.fields.active, Some(field));
         Ok(())
     };
     let check = |app: &mut App, expected| -> Result<()> {
@@ -1762,5 +1813,24 @@ fn choosing_an_output_clears_old_sound_trial_failures_only() -> Result<()> {
         app.model.notice.as_ref().context("bookmark confirmation")?.0,
         "Bookmark saved"
     );
+    Ok(())
+}
+
+#[test]
+fn layout_characters_are_text_and_repeated_enter_does_not_change_the_report() -> Result<()> {
+    use crate::diagnostics::Field;
+
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    app.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    app.dispatch(Action::Log(Log::Edit(Field::Description)), false, None);
+    app.ime(Ime::Commit("1".into()));
+    // Some keyboard layouts report AltGr as Control+Alt.
+    app.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
+    app.keyboard(KeyCode::KeyA, Some("ą"), false);
+    app.modifiers = ModifiersState::SHIFT;
+    app.keyboard(KeyCode::Enter, Some("\n"), false);
+    app.keyboard(KeyCode::Enter, Some("\n"), true);
+    assert_eq!(app.model.logs.fields.value(Field::Description), "1ą\n");
     Ok(())
 }

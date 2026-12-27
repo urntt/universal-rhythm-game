@@ -1,5 +1,6 @@
 //! A package is one card. Its difficulty buttons, including those outside the viewport, are tab stops.
 
+use unicode_segmentation::UnicodeSegmentation;
 use urg_gameplay::history::Playfield;
 use urg_library::Hit as SearchHit;
 
@@ -166,22 +167,28 @@ impl Ui {
             if inline { bar.w - 3.0 * (w + 8.0) } else { bar.w },
             bar.h,
         );
-        self.scene.panel(search, 11.0, Paint::hex(c.surface));
+        let fill = if browser.editing && browser.editor.marked() {
+            Paint::hex(c.accent).fade(0.24)
+        } else {
+            Paint::hex(c.surface)
+        };
+        self.scene.panel(search, 11.0, fill);
         self.scene
             .icon(Icon::Search, search.x + 21.0, search.cy(), 19.0, c.muted);
         let field = Rect::new(search.x + 42.0, search.y, search.w - 87.0, search.h);
         let budget = (field.w / 14.0) as usize;
         if browser.editing {
-            let text = browser.composing.display(&browser.text, "", budget);
+            let text = browser.editor.display(&browser.text, budget);
             self.scene.label(field, text, 14.0, c.text, 550, Align::Left);
         } else if browser.text.is_empty() {
             let hint = model.t("曲名、艺术家或谱师", "Title, artist or designer");
             self.scene.label(field, hint, 14.0, c.muted, 450, Align::Left);
         } else {
-            let skip = browser.text.chars().count().saturating_sub(budget);
+            let clusters = browser.text.graphemes(true);
+            let skip = clusters.clone().count().saturating_sub(budget);
             self.scene.label(
                 field,
-                browser.text.chars().skip(skip).collect::<String>(),
+                clusters.skip(skip).collect::<String>(),
                 14.0,
                 c.text,
                 550,

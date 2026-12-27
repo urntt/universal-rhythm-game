@@ -30,3 +30,19 @@ fn an_oversized_preedit_is_bounded_and_a_short_field_keeps_the_cursor() {
         assert!(line.contains('│'));
     }
 }
+
+#[test]
+fn clipping_keeps_the_edges_of_a_selection_on_grapheme_boundaries() {
+    let text = "A👩‍💻e\u{301}Z";
+    assert_eq!(Preedit::selection("", text, "", true, 4), "[A👩‍💻…");
+    assert_eq!(Preedit::selection("", text, "", false, 4), "…e\u{301}Z]");
+    let preedit = Preedit::default();
+    assert_eq!(preedit.display("A👩‍💻", "e\u{301}", 3), "👩‍💻│e\u{301}");
+}
+
+#[test]
+fn a_very_long_combining_sequence_cannot_push_the_caret_out_of_a_scene_label() {
+    let preedit = Preedit::default();
+    let cluster = format!("A{}", "\u{301}".repeat(crate::scene::MAX_LABEL_CHARS));
+    assert_eq!(preedit.display(&cluster, &cluster, 12), "…│…");
+}

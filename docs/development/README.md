@@ -57,6 +57,8 @@ cargo llvm-cov report --summary-only
 
 在 Debian 13 x86_64 的干净副本中用 Rust 1.101.0、cargo-nextest 0.9.154 和 cargo-llvm-cov 0.9.4 验证。前三组测试共用原始数据，最后生成报告。不要对整个工作区使用 `--run-ignored only`，其中还包括需要连接系统默认音频输出的手动检查。见[覆盖率验收记录](m3-review.md#linux-桌面测试覆盖率)。
 
+桌面测试中的[剪贴板用例](../../apps/client/src/desktop/window/tests/clipboard.rs)会单独启动 Xvfb，使用临时主目录并移除继承的图形会话变量，避免读写当前桌面的剪贴板。
+
 ## 验证独立 Rust 库
 
 在干净的工作副本中执行。已在 Windows x64、Rust 1.100.1 和 Python 3.14.3 上验证。第一步准备锁定的依赖，第二步在离线状态下运行，不需要发布权限。

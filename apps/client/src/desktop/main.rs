@@ -6,6 +6,7 @@ mod convert;
 mod database;
 mod diagnostics;
 mod draw;
+mod editor;
 mod font;
 mod gpu;
 mod icon;
