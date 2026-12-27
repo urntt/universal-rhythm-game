@@ -16,6 +16,7 @@ pub struct Loading {
     /// `None` uses the automatic preview policy.
     pub strategy: Option<Strategy>,
     /// Byte limit for retained stereo PCM, excluding the sliding window and waveform.
+    /// Auto also uses this to cap the loop length it can keep beyond a single chunk.
     pub budget: usize,
 }
 
@@ -206,6 +207,9 @@ impl Recording {
         // here would decode the intro on the UI thread even for a seek or a muted track.
         let budget = (status == LoadStatus::Cached).then_some(self.loading.budget);
         let mut reader = Reader::streaming(Stream::open(self.bytes.clone())?, budget);
+        if self.loading.strategy.is_none() {
+            reader.keep_practice_loops(self.loading.budget);
+        }
         if matches!(status, LoadStatus::Preparing | LoadStatus::Cached) {
             reader.recording = Some(self.clone());
         }

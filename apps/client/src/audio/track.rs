@@ -250,6 +250,7 @@ struct Reader {
     pcm: Vec<Stereo>,
     first: usize,
     strategy: Strategy,
+    loop_frames: usize,
     cache: Option<Cache>,
     // Cache hits advance the window independently of the packet reader.
     cursor: usize,
@@ -258,6 +259,7 @@ struct Reader {
 
 impl Track {
     /// Probe in-memory media and prepare the beginning of the recording.
+    /// Automatic loading keeps short loops in the sliding window as their packets are read.
     ///
     /// # Errors
     ///
@@ -265,7 +267,9 @@ impl Track {
     pub fn open(bytes: Arc<[u8]>) -> Result<Self> {
         let stream = Stream::open(bytes)?;
         let strategy = automatic(stream.rate, stream.length);
-        Self::prepare(Reader::new(stream, strategy, None))
+        let mut reader = Reader::new(stream, strategy, None);
+        reader.keep_practice_loops(Loading::default().budget);
+        Self::prepare(reader)
     }
 
     /// Keep recently visited stereo samples in two-second chunks, in addition to the playback window.
@@ -387,6 +391,7 @@ impl Reader {
     fn new(stream: Stream, strategy: Strategy, cache: Option<Cache>) -> Self {
         Self {
             recording: None,
+            loop_frames: (Limits::default().chunk_seconds * f64::from(stream.rate.get())).ceil() as usize,
             stream,
             pcm: Vec::new(),
             first: 0,
@@ -395,6 +400,13 @@ impl Reader {
             cursor: 0,
             decoded_end: None,
         }
+    }
+
+    // Automatic loading can keep one short section without allocating a separate cache.
+    // Grow only as playback reaches new packets. The basic sliding window is always available.
+    fn keep_practice_loops(&mut self, budget: usize) {
+        let short = (Limits::default().decode_seconds * f64::from(self.stream.rate.get())) as usize;
+        self.loop_frames = self.loop_frames.max(short.min(budget / size_of::<Stereo>()));
     }
 
     fn streaming(stream: Stream, budget: Option<usize>) -> Self {
@@ -421,8 +433,7 @@ impl Reader {
         } else if self.strategy != Strategy::Decode && low > self.first {
             // A short loop is itself the sliding window. Keep A once reached, without
             // forcing a cold seek in the middle to decode the section before it.
-            let limit = (Limits::default().chunk_seconds * rate).ceil() as usize;
-            let keep = if bounds.len() <= limit {
+            let keep = if bounds.len() <= self.loop_frames {
                 bounds.start.max(self.first)
             } else {
                 low

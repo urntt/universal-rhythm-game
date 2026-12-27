@@ -341,7 +341,13 @@ fn cached_mixing_matches_streaming_across_chunk_and_loop_boundaries() -> Result<
     let track = Track::cached(bytes.clone(), 4 * block_bytes)?;
     assert_eq!(track.strategy(), Strategy::Chunks);
     let mut cached = Mixer::new(Some(track), 8000)?;
-    let mut streaming = Mixer::new(Some(Track::open(bytes)?), 8000)?;
+    let mut automatic = Mixer::new(Some(Track::open(bytes.clone())?), 8000)?;
+    let loading = Loading {
+        strategy: Some(Strategy::Stream),
+        ..Loading::default()
+    };
+    let song = Arc::new(Recording::open(bytes, loading)?);
+    let mut streaming = Mixer::new(Some(song.track()?), 8000)?;
     let mut player = preview()?;
     player.set_audio_length(0.0, Some(30.0))?;
     player.set_loop(0.0, Some((1.75, 4.25)))?;
@@ -356,22 +362,24 @@ fn cached_mixing_matches_streaming_across_chunk_and_loop_boundaries() -> Result<
     for speed in [0.25, 0.75, 1.0, 1.5, 4.0] {
         player.set_rate(0.0, speed)?;
         let plan = Plan::new(&player, controls);
-        cached.apply(plan.clone(), 0.0)?;
-        streaming.apply(plan, 0.0)?;
+        streaming.apply(plan.clone(), 0.0)?;
         let mut expected = vec![[0.0; 2]; (48_000.0 / speed) as usize];
         let mut actual = expected.clone();
         streaming.render(&mut expected)?;
-        for chunk in actual.chunks_mut(237) {
-            cached.render(chunk)?;
-        }
         assert!(expected.iter().any(|s| s[0].abs() > 0.01));
-        let max = expected
-            .iter()
-            .flatten()
-            .zip(actual.iter().flatten())
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0f32, f32::max);
-        assert!(max < 1e-5, "speed {speed} differs by {max}");
+        for (name, mixer) in [("cached", &mut cached), ("automatic", &mut automatic)] {
+            mixer.apply(plan.clone(), 0.0)?;
+            for chunk in actual.chunks_mut(237) {
+                mixer.render(chunk)?;
+            }
+            let max = expected
+                .iter()
+                .flatten()
+                .zip(actual.iter().flatten())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(max < 1e-5, "{name} at speed {speed} differs by {max}");
+        }
     }
     Ok(())
 }
@@ -396,6 +404,9 @@ fn streamed_loop_edges_and_seeks_match_a_complete_track_at_different_rates() -> 
         (4.5, 2.0, 4.0, 6.25),
         (5.21503, 0.333, 0.25, 5.37),
         (4.375, 2.25, 1.5, 4.25),
+        (3.21503, 4.0, 1.5, 4.71503),
+        (0.25, 10.0, 4.0, 0.25),
+        (0.25, 10.000125, 2.0, 0.25),
         (11.5, 0.5, 1.0, 11.5),
         (0.0, 0.125, 0.5, 0.0),
     ] {

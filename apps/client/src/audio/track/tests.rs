@@ -105,10 +105,77 @@ fn aac_noise_substitution_restarts_on_repeated_seeks_and_cache_eviction() -> Res
 }
 
 #[test]
+fn automatic_playback_keeps_a_warmed_practice_loop_without_redecoding_it() -> Result<()> {
+    let source = unary()?;
+    let recording = Arc::new(Recording::open(source.clone(), Loading::default())?);
+    let mut track = recording.track()?;
+    assert_eq!(track.strategy(), Strategy::Stream);
+    let start = 68.25;
+    let bounds = start..72.25;
+    let first = visit(&mut track, start, bounds.clone())?;
+    let rate = track.rate().get() as usize;
+    // The first read must not decode the entire loop just to start playback.
+    assert!(work(&track).frames < 2 * rate);
+    let lap = |track: &mut Track| -> Result<Vec<Stereo>> {
+        (0..256)
+            .map(|i| visit(track, start + f64::from(i) / 64.0, bounds.clone()))
+            .collect()
+    };
+    let expected = lap(&mut track)?;
+    assert_eq!(expected[0], first);
+    let warmed = work(&track);
+    assert_eq!(lap(&mut track)?, expected);
+    assert_eq!(work(&track), warmed);
+
+    // Entering halfway cannot force the decoder to read everything before the seek.
+    let mut halfway = Track::open(source)?;
+    assert_eq!(visit(&mut halfway, 70.25, bounds.clone())?, expected[128]);
+    assert!(work(&halfway).frames < 2 * rate);
+    assert_eq!(lap(&mut halfway)?, expected);
+    let warmed = work(&halfway);
+    assert_eq!(lap(&mut halfway)?, expected);
+    assert_eq!(work(&halfway), warmed);
+    Ok(())
+}
+
+#[test]
+fn automatic_loops_stop_at_the_short_track_limit_or_the_pcm_budget() -> Result<()> {
+    let song = Arc::new(Recording::open(unary()?, Loading::default())?);
+    let rate = song.track()?.rate().get() as usize;
+    let bytes = |frames: usize| frames * size_of::<Stereo>();
+    let limit = (Limits::default().decode_seconds * rate as f64) as usize;
+    for (span, budget, retained) in [
+        (limit, bytes(limit), true),
+        (limit + 1, bytes(limit + 1), false),
+        (4 * rate, bytes(4 * rate), true),
+        (4 * rate, bytes(4 * rate) - 1, false),
+        (2 * rate, 0, true),
+    ] {
+        let loading = Loading { strategy: None, budget };
+        let mut track = Arc::new(song.with_loading(loading)).track()?;
+        let start = 64 * rate;
+        let seconds = |frame: usize| frame as f64 / rate as f64;
+        let bounds = seconds(start)..seconds(start + span);
+        let first = visit(&mut track, bounds.start, bounds.clone())?;
+        for frame in (start..start + span).step_by(rate / 4) {
+            visit(&mut track, seconds(frame), bounds.clone())?;
+        }
+        let warmed = work(&track);
+        assert_eq!(visit(&mut track, bounds.start, bounds)?, first);
+        assert_eq!(work(&track) == warmed, retained, "span={span}, budget={budget}");
+    }
+    Ok(())
+}
+
+#[test]
 fn streaming_keeps_short_loops_in_the_window_but_long_loops_still_slide() -> Result<()> {
     let source = unary()?;
     let mut reference = Track::open(source.clone())?;
-    let mut track = Track::open(source)?;
+    let streaming = Loading {
+        strategy: Some(Strategy::Stream),
+        ..Loading::default()
+    };
+    let mut track = Arc::new(Recording::open(source, streaming)?).track()?;
     assert_eq!(track.strategy(), Strategy::Stream);
     for (start, ticks) in [(68.25, 56), (5.75, 128), (105.5, 8), (53.25, 129)] {
         let bounds = start..start + f64::from(ticks) / 64.0;
