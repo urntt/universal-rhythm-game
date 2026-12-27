@@ -8,6 +8,8 @@ mod editing;
 mod layout;
 mod opening;
 mod output;
+#[cfg(target_os = "linux")]
+mod playback;
 mod queued;
 mod samples;
 mod selection;

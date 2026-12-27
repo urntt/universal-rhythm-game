@@ -16,6 +16,9 @@ mod model;
 mod movie;
 mod outputs;
 mod preedit;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../tests/audio/private.rs"]
+mod private_audio;
 mod profile;
 mod reading;
 mod scene;

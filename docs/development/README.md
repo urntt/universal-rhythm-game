@@ -218,6 +218,25 @@ python -B apps/client/tests/browser_check.py dist/player --engine firefox --vide
 python -B apps/client/tests/browser_check.py dist/player --engine webkit --video-only
 ```
 
+### 持续播放与独立定位
+
+在 Debian 13 x86_64 干净副本中验证。两端使用同一份[播放条件](../../apps/client/tests/playback.json)和《Unary》ADX 样例。用 15 秒快速复查，也可以把秒数改为 3660 进行 61 分钟长测。每次在播放中间主动定位一次。时长不到 8 分钟时按四等分切换视图，长测每 120 秒切换。
+
+网页端在已有的 `dist/player` 上运行。下载应用和样例后关闭测试服务器与浏览器，再从离线缓存启动。除了 Chromium，也可按上文选择 Firefox 或 WebKit。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player --playback-seconds 15
+```
+
+桌面端另需[隔离音频输出](#m3-桌面音频)、Xvfb、xauth 和软件 OpenGL。只在隐藏的测试窗口内运行，音乐发往临时空输出。测试结束后在终端查看每 30 秒和最后一次的记录。
+
+```bash
+URG_PLAYBACK_SECONDS=15 xvfb-run -a cargo test --release --locked -p urg-client --features desktop \
+    --bin urg-player -- --ignored --exact window::tests::playback::live_loops_keep_their_view_clock_and_direct_frames --nocapture
+```
+
+两端都用单独的暂停播放器对照绘制数据。只比较每次定位后同一段内的时钟增量。桌面分别报告混音和设备欠载，网页记录最长绘制回复间隔。用[验收记录](m3-review.md#连续播放与独立定位)中的测量范围解读这些数值。
+
 ## 更新网页安装图标
 
 网页安装图标沿用项目的 [SVG 源文件](../../apps/client/web/icon.svg)。更新图形后，在仓库根目录用 librsvg 的 `rsvg-convert`（已验证 2.60.0）重新导出下列三个 PNG，随源码提交。普通网页构建直接打包这些文件。可裁剪图标用源图的底色填满四角，主要图形应落在以图像中心为圆心、边长的 40% 为半径的安全区内。

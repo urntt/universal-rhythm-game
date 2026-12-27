@@ -2706,7 +2706,8 @@ def virtual_output(root: Path, engine: str):
                 child.kill()
 
 
-def check(site: Path, engine: str, executable: str | None, video_only: bool = False, backup_only: Path | None = None):
+def check(site: Path, engine: str, executable: str | None, video_only: bool = False,
+          backup_only: Path | None = None, playback_seconds: int | None = None):
     chromium = engine == "chromium"
     errors = []
     expect.set_options(timeout=30000)
@@ -2727,6 +2728,21 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             context.on("weberror", lambda event: errors.append(str(event.error)))
             return context
 
+        if playback_seconds is not None:
+            import playback_case
+
+            webkit = engine == "webkit"
+            with virtual_output(root, engine) as env:
+                with loopback(www, NoStore) as origin, launch(env=env) as context:
+                    url = origin + "/player/"
+                    playback_case.prepare(context.pages[0], url)
+                with launch(env=env) as context:
+                    page = offline_page(context, url + "#unary-adx", webkit)
+                    preview(page, "ring")
+                    seek_tail(page)
+                    playback_case.run(page, playback_seconds, webkit)
+            assert not errors, errors
+            return
         if backup_only:
             backup_check(launch, engine == "webkit", root, www, backup_only)
             assert not errors, errors
@@ -2800,10 +2816,13 @@ if __name__ == "__main__":
     case = parser.add_mutually_exclusive_group()
     case.add_argument("--backup-only", type=Path, help="Check only the native ZIP from backup_cases")
     case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
+    case.add_argument("--playback-seconds", type=int, help="Compare live and direct offline draws for at least 15s")
     args = parser.parse_args()
+    if args.playback_seconds is not None and args.playback_seconds < 15:
+        parser.error("Allow at least 15 seconds for looping and switching.")
     browser = args.browser
     if args.engine == "chromium" and not browser:
         browser = shutil.which("chromium") or shutil.which("google-chrome")
         if not browser:
             parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
-    check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only)
+    check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only, args.playback_seconds)

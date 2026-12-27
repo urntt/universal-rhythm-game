@@ -48,7 +48,7 @@ jobs:
       - name: Test AAC timing and playback recovery on a private null sink
         if: runner.os == 'Linux'
         run: cargo nextest run --locked --workspace --features urg-client/desktop --test audio --run-ignored only
-      - name: Test output settings, software rendering, presentation and video
+      - name: Test output settings, live loops, software rendering, presentation and video
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
       - name: Doc tests
@@ -173,6 +173,10 @@ jobs:
             --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
             --browser "$(command -v google-chrome)"
+      - name: Compare offline Chrome playback with direct seeks in a second worker
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
+            --browser "$(command -v google-chrome)" --playback-seconds 15
       - name: Check independent offline PWA installations in an isolated Chrome profile
         run: |
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/pwa_check.py dist/player \

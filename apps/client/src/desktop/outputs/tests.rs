@@ -1,8 +1,5 @@
 //! Exercise the settings and playback paths on private ALSA devices, without opening a window.
 
-#[path = "../../../tests/audio/private.rs"]
-mod private;
-
 use std::path::Path;
 use std::thread;
 
@@ -12,6 +9,7 @@ use clap::Parser;
 use super::*;
 use crate::Options;
 use crate::model::Action;
+use crate::private_audio as private;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 

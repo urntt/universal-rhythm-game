@@ -1,0 +1,18 @@
+{
+    "chart": "remaster",
+    "start": 68.25,
+    "stop": 72.25,
+    "seek": 69.75,
+    "rate": 1.5,
+    "offset_ms": 30,
+    "fps": 30,
+    "switch_seconds": 120,
+    "controls": {
+        "music": 0.75,
+        "hits": 0.28,
+        "guide": 0,
+        "pitch": {
+            "mode": "keep"
+        }
+    }
+}

@@ -1,0 +1,141 @@
+// Installed by browser_check only, after navigating to the cached player.
+// A second, paused worker draws the same chart by direct seek, without sharing the live stage.
+async (test) => {
+    const { Client } = await import("./client.mjs");
+    const { LoopAudio } = await import("./loop-audio.mjs");
+    const get = (id) => document.getElementById(id);
+    const seek = (at) => {
+        const input = get("seek");
+        input.valueAsNumber = at;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const reference = new Client();
+    const call = Client.prototype.call;
+    const check = (type, args) => call.call(reference, type, args);
+    const response = await fetch("./samples/Unary.adx");
+    if (!response.ok) throw Error("No offline ADX sample");
+    const data = new Uint8Array(await response.arrayBuffer());
+    const opened = await check("open", { files: [{ name: "Unary.adx", data }], id: test.chart });
+    if (opened.info.id !== test.chart) throw Error("Wrong reference difficulty");
+    await check("control", { command: "rate", a: test.rate, now: 0 });
+    let view = opened.info.field;
+    let directView = view;
+    let pending;
+    let next = 0;
+    const stats = {
+        frames: 0, starts: 0, stops: 0, layouts: 0, laps: 0, verified: 0, ring: 0, lines: 0,
+        maxGapMs: 0, maxError: 0, clock: 0, last: 0, problem: null,
+    };
+    const fail = (message) => {
+        stats.problem ??= message;
+    };
+    async function compare(field, size, { hud, data }) {
+        if (field !== directView) {
+            await check("layout", { field, settings: { strategy: "best_effort" } });
+            directView = field;
+        }
+        await check("control", { command: "seek", now: 0, a: hud.visual });
+        const result = await check("draw", { size, now: 0 });
+        const same = result.data.length === data.length && data.every((x, i) => x === result.data[i]);
+        const keys = ["visual", "labels", "fixed", "combo", "last", "score"];
+        if (!same || keys.some((key) => JSON.stringify(hud[key]) !== JSON.stringify(result.hud[key]))) {
+            fail(`Different direct draw on ${field} at ${hud.visual}s`);
+            return;
+        }
+        stats.verified++;
+        stats[field]++;
+    }
+
+    const select = LoopAudio.prototype.select;
+    const play = LoopAudio.prototype.play;
+    const stop = LoopAudio.prototype.stop;
+    let clip;
+    let active;
+    let seeking = false;
+    LoopAudio.prototype.select = function(...args) {
+        clip = select.apply(this, args);
+        return clip;
+    };
+    LoopAudio.prototype.play = function(cut, audio, level, state, now, ...args) {
+        const result = play.call(this, cut, audio, level, state, now, ...args);
+        if (result) {
+            if (cut.start !== test.start || cut.stop !== test.stop || cut.tempo !== test.rate) {
+                fail("Unexpected loop or stretch rate");
+            }
+            const anchor = stats.starts ? test.seek : test.start;
+            if (Math.abs(state.position - anchor) > 0.000001) fail("Loop started from the wrong seek position");
+            if (stats.starts && !seeking) fail("Unexpected restart");
+            seeking = false;
+            stats.starts++;
+            active = { now, position: state.position, laps: state.laps, last: now, previous: state.laps };
+        }
+        return result;
+    };
+    LoopAudio.prototype.stop = function() {
+        if (this.active) {
+            active = undefined;
+            stats.stops++;
+        }
+        return stop.call(this);
+    };
+
+    function observe(request, result, voice) {
+        const { now, offset, size } = request;
+        const { hud } = result;
+        const { start, stop, rate } = test;
+        if (!hud.playing || hud.ended || hud.rate !== rate || hud.position < start || hud.position >= stop) {
+            fail("Unexpected playback state");
+        }
+        if (now < voice.last || hud.laps < voice.previous) fail("Loop clock regressed");
+        const delta = hud.position - voice.position + (hud.laps - voice.laps) * (stop - start);
+        const error = Math.abs(delta - (now - voice.now) * rate);
+        stats.maxError = Math.max(stats.maxError, error);
+        if (!(error < 0.000001)) fail(`Clock disagreement of ${error}s`);
+        const expected = Math.min(stop, hud.position + rate * test.offset_ms / 1000);
+        if (offset !== test.offset_ms / 1000 || !(Math.abs(expected - hud.visual) < 0.000001)) {
+            fail("Unexpected visual timestamp");
+        }
+        stats.laps += hud.laps - voice.previous;
+        stats.clock += now - voice.last;
+        voice.previous = hud.laps;
+        voice.last = now;
+        stats.frames++;
+        const time = performance.now();
+        if (stats.last) stats.maxGapMs = Math.max(stats.maxGapMs, time - stats.last);
+        stats.last = time;
+        // Never build a backlog or block the player's worker with reference draws.
+        if (!pending && time >= next && !stats.problem) {
+            next = time + 1000;
+            pending = compare(view, size, result).catch((error) => fail(error.message)).finally(() => {
+                pending = undefined;
+            });
+        }
+    }
+    Client.prototype.call = async function(type, params, ...rest) {
+        const voice = active;
+        const result = await call.call(this, type, params, ...rest);
+        if (type === "layout") {
+            view = result.info.field;
+            stats.layouts++;
+        }
+        if (type === "draw" && voice && voice === active) observe(params, result, voice);
+        return result;
+    };
+    window.playback = {
+        ready: () => !!clip && !clip.pending && !!(clip.buffer || clip.samples),
+        seek() {
+            seeking = true;
+            seek(test.seek);
+        },
+        read: () => ({ ...stats, view, online: navigator.onLine, nodes: document.querySelectorAll("*").length }),
+        finish: async () => {
+            await pending;
+            reference.dispose();
+            return window.playback.read();
+        },
+    };
+    seek(test.start);
+    get("loop").click();
+    seek(test.stop);
+    get("loop").click();
+}
