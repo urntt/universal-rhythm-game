@@ -77,7 +77,12 @@ export class LoopAudio {
         return this.#voice?.clip === clip && this.#voice?.rate === rate;
     }
 
-    play(clip, audio, level, { position, rate }, now) {
+    get cues() {
+        return this.#voice?.cues;
+    }
+
+    play(clip, audio, level, state, now, first) {
+        const { position, rate } = state;
         if (clip !== this.#clip || (!clip.samples && !clip.buffer)) return false;
         let source, gain;
         try {
@@ -100,7 +105,8 @@ export class LoopAudio {
             gain.connect(audio.destination);
             const start = audio.currentTime;
             source.start(start, (position - clip.start) * scale);
-            this.#voice = { audio, clip, source, gain, start, rate, now };
+            const cues = new LoopCues(clip, state, start, first);
+            this.#voice = { audio, clip, source, gain, start, rate, now, cues };
             return true;
         } catch (error) {
             source?.disconnect();
@@ -120,5 +126,71 @@ export class LoopAudio {
         source.disconnect();
         gain.disconnect();
         return time;
+    }
+}
+
+// Both bounds use the same comparison as the final scheduling check. Converting
+// a time back into a song position first can duplicate a cue at a refill edge.
+function lowerBound(first, end, target, at) {
+    while (first < end) {
+        const mid = (first + end) >>> 1;
+        if (at(mid) < target) first = mid + 1;
+        else end = mid;
+    }
+    return first;
+}
+
+export function firstCue(sounds, position) {
+    return lowerBound(0, sounds.length, position, (i) => sounds[i][0]);
+}
+
+// Schedule against the source's own repeating period. The host may be waiting
+// for a video seek or a lap number when the first note of the next lap sounds.
+export class LoopCues {
+    #start;
+    #stop;
+    #rate;
+    #origin;
+    #period;
+    #through;
+
+    constructor({ start, stop }, { position, rate }, now, first = position) {
+        this.#start = start;
+        this.#stop = stop;
+        this.#rate = rate;
+        this.#origin = now - (position - start) / rate;
+        this.#period = (stop - start) / rate;
+        this.#through = this.#origin + (Math.max(first, start) - start) / rate;
+    }
+
+    cancel() {
+        this.#through = undefined;
+    }
+
+    fill(sounds, now, lateness, until, limit, play) {
+        const from = Math.max(this.#through ?? now, now - lateness);
+        if (from >= until) return from;
+        this.#through = until;
+        const begin = firstCue(sounds, this.#start);
+        const end = firstCue(sounds, this.#stop);
+        if (begin >= end) return;
+        // Jump directly to the relevant lap, even after a long main-thread stall.
+        let lap = Math.max(0, Math.floor((from - this.#origin) / this.#period));
+        const time = (i) => this.#origin + lap * this.#period + (sounds[i][0] - this.#start) / this.#rate;
+        let index = lowerBound(begin, end, from, time);
+        // Bound work even for a one-sample loop or a very dense chord.
+        for (let count = 0; count < limit; ++count) {
+            if (index === end) {
+                ++lap;
+                index = begin;
+            }
+            const when = time(index);
+            if (when >= until) return when;
+            const [at, , path] = sounds[index];
+            const previous = index === begin ? undefined : sounds[index - 1];
+            if (!previous || at !== previous[0] || path !== previous[2]) play(when, path);
+            ++index;
+        }
+        return until;
     }
 }

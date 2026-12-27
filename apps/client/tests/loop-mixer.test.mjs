@@ -346,3 +346,57 @@ test("if a worker cannot receive the compiled module it gets one ordinary load w
     chart.dispose();
     clip.dispose();
 });
+
+test("refill by audio time across A while drawing and the next worker reply are both late", async (test) => {
+    const { mixer, audio, tick } = await mixerTest(test);
+    await prepare(mixer);
+    const cues = [[0.12], [0.125], [0.125], [0.35], [0.375], [0.4]];
+    mixer.sync(section, true);
+    mixer.cues(section, cues);
+    assert.deepEqual(tones.map(({ when }) => when), [2]);
+    // The page clock and timer are well past B. The audio has 50 ms still to play.
+    audio.currentTime = 2.2;
+    tick(520);
+    assert.deepEqual(tones.map(({ when }) => when), [2, 2.225, 2.25]);
+    audio.currentTime = 2.26;
+    mixer.holdLoop();
+    assert.equal(tones[1].source.stopAt, 2.225 + 0.06);
+    assert.equal(tones[2].source.stopAt, 2.25 + 0.06);
+    const back = { ...section, at: 0.135, position: 0.135, laps: 1 };
+    audio.currentTime = 2.36;
+    mixer.sync(back, false, 0.26);
+    mixer.cues(back, cues, mixer.elapsed);
+    assert.equal(tones.length, 3);
+    audio.currentTime = 2.42;
+    tick(100);
+    assert.deepEqual(tones.map(({ when }) => when), [2, 2.225, 2.25, 2.475, 2.5]);
+    mixer.pause();
+    assert.ok(tones.every(({ source }) => source.stopAt === undefined));
+    tick(500);
+    assert.equal(tones.length, 5);
+});
+
+test("a seek, auto change and loop exit each cancel future laps of the previous queue", async (test) => {
+    const { mixer, audio, tick } = await mixerTest(test);
+    const fast = { ...section, rate: 1, loop: [0.125, 0.1875] };
+    await prepare(mixer, fast);
+    const sounds = [[0.125], [0.14], [0.1875]];
+    mixer.sync(fast, true);
+    mixer.cues(fast, sounds);
+    assert.equal(tones.length, 4);
+    mixer.sync({ ...fast, at: 0.16, position: 0.16 }, true);
+    assert.ok(tones.every(({ source }) => source.stopAt === undefined));
+    mixer.cues(fast, sounds);
+    assert.equal(tones.length, 6);
+    assert.ok(Math.abs(tones[4].when - 2.0275) < 1e-9);
+    mixer.cancel();
+    mixer.cues({ ...fast, auto: false }, sounds);
+    audio.currentTime += 0.04;
+    tick(80);
+    assert.equal(tones.length, 6);
+    mixer.cues(fast, sounds);
+    assert.ok(tones.length > 6);
+    assert.ok(tones.slice(6).every(({ when }) => when >= audio.currentTime));
+    mixer.sync({ ...fast, loop: null }, true);
+    assert.ok(tones.every(({ source }) => source.stopAt === undefined));
+});

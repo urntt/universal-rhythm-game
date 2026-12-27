@@ -750,6 +750,12 @@ def loop_without_frames(page: Page):
         // Firefox can fail after loading metadata when no system output exists.
         const muted = track.muted;
         track.muted = true;
+        // WebKit can clear muted during play. Keep the decoded-loop path
+        // unavailable for this native decoder and external pause check.
+        const create = AudioContext.prototype.createBufferSource;
+        AudioContext.prototype.createBufferSource = () => {
+            throw new DOMException("No buffer sources", "NotSupportedError");
+        };
         const probe = window.loopProbe = { previous: 68.25, wraps: 0, tones: [] };
         const start = OscillatorNode.prototype.start;
         OscillatorNode.prototype.start = function(when) {
@@ -768,6 +774,7 @@ def loop_without_frames(page: Page):
         probe.restore = () => {
             clearInterval(timer);
             track.muted = muted;
+            AudioContext.prototype.createBufferSource = create;
             OscillatorNode.prototype.start = start;
             window.requestAnimationFrame = tick;
             for (const callback of pending) requestAnimationFrame(callback);

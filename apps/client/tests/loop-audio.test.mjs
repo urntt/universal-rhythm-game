@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { LoopCues } from "../web/loop-audio.mjs";
 import { fitsLoop, loopRange, loopSamples, RATE } from "../web/pcm.mjs";
 
 const always = () => true;
@@ -79,4 +80,37 @@ test("skip oversized, incomplete and superseded decodes before retaining any loo
     assert.equal(read.mock.callCount(), 0);
     assert.equal(await run({}), undefined);
     assert.equal(read.mock.callCount(), 1);
+});
+
+test("repeated scheduling includes each distinct hit once, even at exact refill boundaries", () => {
+    const section = { start: 1.1, stop: 1.4 };
+    const sounds = [[1.099], [1.1, 0, 0], [1.1, 0, 0], [1.1, 0, 1], [1.25], [1.4]];
+    const cues = new LoopCues(section, { position: 1.1, rate: 1.5 }, 3);
+    const events = [];
+    const fill = (from, to) => cues.fill(sounds, from, 0.035, to, 64,
+        (time, path) => events.push([Math.round((time - 3) * 1000), path]));
+    assert.equal(fill(3, 3.1), 3.1);
+    fill(3.04, 3.2);
+    fill(3.14, 3.26);
+    assert.deepEqual(events, [[0, 0], [0, 1], [100, undefined], [200, 0], [200, 1]]);
+    // Skip directly over a long stall. Nothing in the missed laps is replayed.
+    fill(53.01, 53.09);
+    assert.deepEqual(events.slice(5), [[50000, 0], [50000, 1]]);
+    cues.cancel();
+    fill(53.012, 53.15);
+    assert.deepEqual(events.slice(7), [[50100, undefined]]);
+});
+
+test("a sub-frame loop cannot flood the queue and an empty section has no wake", () => {
+    const section = { start: 0, stop: 1 / RATE };
+    const state = { position: 0, rate: 4 };
+    const empty = new LoopCues(section, state, 0);
+    assert.equal(empty.fill([[section.stop]], 0, 0.035, 0.085, 64, () => assert.fail()), undefined);
+    const dense = new LoopCues(section, state, 0);
+    const times = [];
+    const wake = dense.fill([[0]], 0, 0.035, 0.085, 64, (time) => times.push(time));
+    assert.equal(wake, 0.085);
+    assert.equal(times.length, 64);
+    assert.equal(times[0], 0);
+    assert.ok(times.at(-1) < 0.001);
 });

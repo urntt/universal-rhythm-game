@@ -1,6 +1,6 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
-import { LoopAudio } from "./loop-audio.mjs";
+import { firstCue, LoopAudio } from "./loop-audio.mjs";
 import { loopEnd, MediaClock } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, temporaryPcm } from "./pcm.mjs";
@@ -25,6 +25,7 @@ const AUDIO_BLOCK_SECONDS = 0.05;
 const CUE_LOOKAHEAD = 0.085;
 const CUE_LEAD = 0.060;
 const MAX_CUE_LATENESS = 0.035;
+const MAX_QUEUED_TONES = 64;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -402,6 +403,7 @@ export class Mixer extends EventTarget {
     }
 
     cancel() {
+        this.#loop.cues?.cancel();
         if (this.#cueStart) this.#cueStart.refill = undefined;
         clearTimeout(this.#cueTimer);
         this.#cueTimer = undefined;
@@ -528,7 +530,6 @@ export class Mixer extends EventTarget {
     holdLoop() {
         if (this.#checkPause()) return false;
         if (this.#loop.active) {
-            this.cancel();
             this.#cancelMovie();
             this.#attempts.delete(movie);
             movie.pause();
@@ -1045,12 +1046,17 @@ export class Mixer extends EventTarget {
         if (!state.playing) this.#usePreparedMusic();
         this.#sampled = now;
         this.#mediaWall = mediaWall;
+        const selected = this.#prepareLoop();
+        const clip = state.playing && selected && state.position >= selected.start && state.position < selected.stop
+            ? selected : undefined;
+        if (this.#loop.active && (force || state.resync || !this.#loop.matches(clip, state.rate))) this.#stopLoop();
         if (jumped || !state.playing) {
             if (!state.playing) this.#stopCueStart();
             this.#endSettling();
             this.#clock.reset(clock());
-            this.cancel();
-            if (state.playing) {
+            // A continuing Web Audio source already owns the next lap's cues.
+            if (!this.#loop.active) this.cancel();
+            if (state.playing && !this.#loop.active) {
                 // A lap can begin between two frames. Include A even if the first frame is just after it.
                 const looped = wrapped && !force && state.loop && state.laps > 0;
                 this.#through = looped ? state.loop[0] : state.at ?? state.position;
@@ -1060,7 +1066,7 @@ export class Mixer extends EventTarget {
         // transport only inside the previously known music interval, with the same
         // startup timeout as an ordinary seek. A late header reads the latest state.
         const asset = this.#assets.get("music");
-        if (this.#syncLoop(state, now, jumped, force)) {
+        if (this.#loop.active || this.#syncLoop(clip, state, now, jumped)) {
             this.#syncMovie(jumped, videoAt);
             return;
         }
@@ -1084,7 +1090,10 @@ export class Mixer extends EventTarget {
         clearTimeout(this.#loopTimer);
         this.#loopTimer = undefined;
         const time = this.#loop.stop();
-        if (time !== undefined) this.#clock.reset(clock(), time);
+        if (time !== undefined) {
+            this.cancel();
+            this.#clock.reset(clock(), time);
+        }
     }
 
     #watchLoop() {
@@ -1114,20 +1123,14 @@ export class Mixer extends EventTarget {
         wait.timer = setTimeout(poll, START_CHECK_MS);
     }
 
-    #syncLoop(state, now, jumped, force) {
-        const clip = this.#prepareLoop();
-        const inside = state.playing && clip && state.position >= clip.start && state.position < clip.stop;
-        if (this.#loop.active) {
-            if (inside && !force && !state.resync && this.#loop.matches(clip, state.rate)) return true;
-            this.#stopLoop();
-        }
+    #syncLoop(clip, state, now, jumped) {
         if (this.#starting?.loop) {
-            if (inside && !jumped && this.#starting.loop === clip) return true;
+            if (!jumped && this.#starting.loop === clip) return true;
             this.#finishStart();
         }
         // Avoid doubling a playing native decoder, even when a background
         // decode finishes halfway through a lap. Switch at a new start or seek.
-        if (!inside || !this.#audio || (!jumped && !music.paused)) return false;
+        if (!clip || !this.#audio || (!jumped && !music.paused)) return false;
         if (this.#audio.state !== "running" && !this.#cueStart) return false;
         if (clip.pending || this.#audio.state !== "running") {
             if (!this.onReady || clip.waited) return false;
@@ -1135,7 +1138,7 @@ export class Mixer extends EventTarget {
             this.#waitForLoop(clip, now);
             return true;
         }
-        if (!this.#loop.play(clip, this.#audio, music.volume, state, now)) return false;
+        if (!this.#loop.play(clip, this.#audio, music.volume, state, now, this.#through)) return false;
         this.#finishStart();
         this.finishMusic();
         this.#mediaWall = undefined;
@@ -1309,6 +1312,24 @@ export class Mixer extends EventTarget {
             };
             return;
         }
+        const play = (when, path) => {
+            if (state.auto) this.#tone(when, path ? 740 : 470, this.prefs.hits, "triangle");
+            this.#tone(when, 1410, this.prefs.guide, "sine");
+        };
+        if (this.#loop.active) {
+            const base = audio.currentTime;
+            let next;
+            try {
+                next = this.#loop.cues.fill(
+                    sounds, base, MAX_CUE_LATENESS, base + CUE_LOOKAHEAD, MAX_QUEUED_TONES, play,
+                );
+            } catch {
+                this.#disableTones();
+                return;
+            }
+            if (next !== undefined) this.#refill(next - base, () => this.cues(state, sounds));
+            return;
+        }
         const projected = state.at + Math.max(0, elapsed) * state.rate;
         const observed = this.#tailTimer === undefined ? this.audible() : undefined;
         // Only refine the next short queue. An old media position must not
@@ -1325,13 +1346,7 @@ export class Mixer extends EventTarget {
         const from = Math.max(this.#through ?? state.at, at - MAX_CUE_LATENESS * state.rate, floor);
         if (from >= end || projected >= end) return;
         this.#through = Math.max(from, to);
-        let first = 0;
-        let last = sounds.length;
-        while (first < last) {
-            const mid = (first + last) >>> 1;
-            if (sounds[mid][0] < from) first = mid + 1;
-            else last = mid;
-        }
+        const first = firstCue(sounds, from);
         let i = first;
         const base = audio.currentTime;
         try {
@@ -1339,8 +1354,7 @@ export class Mixer extends EventTarget {
                 const [start, , path] = sounds[i];
                 if (i > first && start === sounds[i - 1][0] && path === sounds[i - 1][2]) continue;
                 const when = base + Math.max(0, (start - at) / state.rate);
-                if (state.auto) this.#tone(when, path ? 740 : 470, this.prefs.hits, "triangle");
-                this.#tone(when, 1410, this.prefs.guide, "sine");
+                play(when, path);
             }
         } catch {
             this.#disableTones();
@@ -1353,12 +1367,16 @@ export class Mixer extends EventTarget {
             // Revisit the earlier deadline if a temporarily lagging decoder
             // catches up. Never poll faster than one refill interval.
             const until = (next - Math.max(at, projected)) / state.rate;
-            const delay = Math.max(CUE_LOOKAHEAD - CUE_LEAD, until - CUE_LEAD);
-            const timer = this.#cueTimer = setTimeout(() => {
-                if (timer !== this.#cueTimer || this.#checkPause()) return;
-                this.cues(state, sounds, elapsed + (clock() - now));
-            }, timerDelay(delay));
+            this.#refill(until, () => this.cues(state, sounds, elapsed + (clock() - now)));
         }
+    }
+
+    #refill(until, fill) {
+        const delay = Math.max(CUE_LOOKAHEAD - CUE_LEAD, until - CUE_LEAD);
+        const timer = this.#cueTimer = setTimeout(() => {
+            if (timer !== this.#cueTimer || this.#checkPause()) return;
+            fill();
+        }, timerDelay(delay));
     }
 
     #voice(type) {
@@ -1371,7 +1389,7 @@ export class Mixer extends EventTarget {
     }
 
     #tone(at, pitch, volume, type, queue = this.#queued) {
-        if (!volume || queue.size >= 64) return;
+        if (!volume || queue.size >= MAX_QUEUED_TONES) return;
         const primed = queue === this.#queued && this.#primed.get(type);
         if (primed) this.#primed.delete(type);
         const { source, gain } = primed || this.#voice(type);
