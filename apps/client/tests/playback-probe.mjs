@@ -26,7 +26,7 @@ async (test) => {
     let next = 0;
     const stats = {
         frames: 0, starts: 0, stops: 0, layouts: 0, laps: 0, verified: 0, ring: 0, lines: 0,
-        maxGapMs: 0, maxError: 0, clock: 0, last: 0, problem: null,
+        maxGapMs: 0, maxError: 0, clock: 0, audioSeconds: 0, activeSeconds: 0, last: 0, problem: null,
     };
     const fail = (message) => {
         stats.problem ??= message;
@@ -67,11 +67,25 @@ async (test) => {
     let clip;
     let active;
     let seeking = false;
+
+    // The draw counter stops at the last completed request. Separately sample
+    // the audio context and wall clock across the lifetime of each loop voice.
+    function elapsed() {
+        const { audioSeconds, activeSeconds } = stats;
+        if (!active) return { audioSeconds, activeSeconds };
+        return {
+            audioSeconds: audioSeconds + (active.audio.currentTime - active.audioStart),
+            activeSeconds: activeSeconds + (performance.now() - active.wallStart) / 1000,
+        };
+    }
+
     LoopAudio.prototype.select = function(...args) {
         clip = select.apply(this, args);
         return clip;
     };
     LoopAudio.prototype.play = function(cut, audio, level, state, now, ...args) {
+        const wallStart = performance.now();
+        const audioStart = audio.currentTime;
         const result = play.call(this, cut, audio, level, state, now, ...args);
         if (result) {
             if (cut.start !== test.start || cut.stop !== test.stop || cut.tempo !== test.rate) {
@@ -85,12 +99,16 @@ async (test) => {
             seeking = false;
             stats.starts++;
             leads.length = 0;
-            active = { now, position: state.position, laps: state.laps, last: now, previous: state.laps };
+            active = {
+                now, position: state.position, laps: state.laps, last: now, previous: state.laps,
+                audio, audioStart, wallStart,
+            };
         }
         return result;
     };
     LoopAudio.prototype.stop = function() {
         if (this.active) {
+            Object.assign(stats, elapsed());
             active = undefined;
             stats.stops++;
         }
@@ -145,7 +163,9 @@ async (test) => {
             seeking = true;
             seek(test.seek);
         },
-        read: () => ({ ...stats, view, online: navigator.onLine, nodes: document.querySelectorAll("*").length }),
+        read: () => ({
+            ...stats, ...elapsed(), view, online: navigator.onLine, nodes: document.querySelectorAll("*").length,
+        }),
         leads: () => leads,
         finish: async () => {
             await pending;

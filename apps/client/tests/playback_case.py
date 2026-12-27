@@ -51,6 +51,8 @@ def run(page: Page, seconds: int, webkit: bool):
         data["wall"] = round(time.monotonic() - start, 3)
         print(json.dumps(data), flush=True)
         assert data["problem"] is None, data
+        # Each completed draw used an earlier read of the same AudioContext.
+        assert 0 <= data["clock"] <= data["audioSeconds"] + 1e-6, data
         # In WebKit the closed server and service worker response prove offline loading.
         assert webkit or not data["online"], data
         return data
@@ -63,7 +65,8 @@ def run(page: Page, seconds: int, webkit: bool):
             page.wait_for_timeout(remaining * 1000)
         current = report()
         if current["wall"] - previous["wall"] > 2:
-            assert current["clock"] > previous["clock"], current
+            for key in ("clock", "audioSeconds", "activeSeconds"):
+                assert current[key] > previous[key], current
         assert current["starts"] == current["stops"] + 1, current
         previous = current
         if not sought and deadline >= seconds / 2:
