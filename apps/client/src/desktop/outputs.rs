@@ -198,23 +198,35 @@ impl Model {
         Ok(())
     }
 
-    pub fn report_fallback(&mut self, device: bool, format: bool) {
-        let message = match (device, format) {
-            (false, false) => return,
-            (true, false) => self.t(
+    pub fn buffer_request(&self, format: StreamFormat) -> String {
+        let label = self.t("缓冲请求", "Buffer request");
+        let period = format
+            .buffer_frames
+            .map_or_else(|| self.t("自动", "Auto").to_owned(), |n| n.to_string());
+        format!("{label} {period}")
+    }
+
+    pub fn report_fallback(&mut self, device_changed: bool, format: StreamFormat, requested: Tuning) {
+        if format.differs_from(requested.profile()) {
+            // The backend may have kept one of the two preferences. Report the accepted
+            // request here. Only a later callback can establish the delivered frame count.
+            let rate = format.sample_rate;
+            let buffer = self.buffer_request(format);
+            let prefix = if device_changed {
+                self.t("备用输出 · ", "Fallback output · ")
+            } else {
+                self.t("本次采用 ", "Using ")
+            };
+            let kept = self.t("。偏好已保留", ". Preferences kept.");
+            self.tell_output(format!("{prefix}{rate} Hz · {buffer}{kept}"));
+        } else if device_changed {
+            self.tell_output(self.t(
                 "指定设备已离线，暂用其他输出。下次播放时重试",
                 "Selected device offline. Using another output until the next play.",
-            ),
-            (false, true) => self.t(
-                "参数不可用，暂用设备默认值，已保留偏好",
-                "Using device defaults. Preferences kept.",
-            ),
-            (true, true) => self.t(
-                "暂用备用设备和默认参数，已保留偏好",
-                "Fallback output and settings. Preferences kept.",
-            ),
-        };
-        self.tell(message);
+            ));
+        } else {
+            self.clear_output_notice();
+        }
     }
 
     pub fn output_label(&self) -> &str {
@@ -240,6 +252,7 @@ impl Model {
             self.page == Page::Outputs && key.is_none_or(|key| self.outputs.find(key).is_some()),
             self.t("请刷新设备列表后重试", "Refresh the output list and retry.")
         );
+        self.clear_output_notice();
         self.settings.preferred_output = key;
         self.page = Page::Settings;
         Ok(())

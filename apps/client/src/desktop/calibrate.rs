@@ -270,14 +270,14 @@ impl Model {
             audio_ms: tuning.audio_ms,
         };
         if output.is_some() && self.calibration.changed_route(route) && command == Command::Suggested {
-            self.tell(self.t("声音输出已更换，请重测声音", "Output changed. Repeat the sound trial."));
+            self.tell_output(self.t("声音输出已更换，请重测声音", "Output changed. Repeat the sound trial."));
             return Ok(());
         }
         self.calibration
             .start(mode, self.origin, gain, output, route)
             .map_err(|error| self.calibration_failure(error))?;
         if let Some(format) = route.format {
-            self.report_fallback(false, format.differs_from(tuning.profile()));
+            self.report_fallback(false, format, tuning);
         }
         Ok(())
     }
@@ -287,7 +287,7 @@ impl Model {
         if self.calibration.running.as_ref().is_some_and(Run::failed) {
             self.calibration.stop();
             self.calibration.invalidate_sound();
-            self.tell(self.t("测试音中断，请重新测试", "Audio interrupted. Repeat the trial."));
+            self.tell_output(self.t("测试音中断，请重新测试", "Audio interrupted. Repeat the trial."));
             return true;
         }
         self.calibration.finish(now)

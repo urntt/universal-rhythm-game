@@ -489,6 +489,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D608](../decisions/601-700.md#d608)，[设备详情](../../apps/client/src/desktop/ui/tuning.rs)把已显示的上次播放读数区域交给窗口布局。[提示定位](../../apps/client/src/desktop/ui.rs)沿用焦点与换谱提示的避让顺序。读数来自暂停前的实际输出，以设备标识匹配。不会把缓冲请求当作实际回调长度。
 
+按 [D609](../decisions/601-700.md#d609)，[播放](../../apps/client/src/desktop/model.rs)和[校准](../../apps/client/src/desktop/calibrate.rs)共用[回退提示](../../apps/client/src/desktop/outputs.rs)。用实际端点的 `Tuning` 对照开流返回的 `StreamFormat`。提示记录到期时间和是否随输出更改而失效，重试成功时无需匹配界面语言或提示文字。
+
 按 [D526](../decisions/501-600.md#d526)，[桌面小窗布局](../../apps/client/src/desktop/ui/player/compact.rs)先分配演示成绩、曲目信息和操作区域，只把中间的可用宽高交给盘面绘制。背景仍铺满预览区。两种玩法沿用同一组坐标，按钮的点击位置与键盘顺序仍由播放器页面登记。
 
 [`Player::for_difficulty`](../../apps/client/src/lib.rs) 共享不可变的 `Chart`，为新难度创建独立的选择、播放时钟与书签容器。桌面端 [`Song`](../../apps/client/src/desktop/song.rs) 先校验原生视图和新难度的资源，复用同包同路径的曲绘与同一份音乐的时长。安装新预览时移交已完成的波形或在途的分析任务。选择失败时保留原来的任务和播放状态。

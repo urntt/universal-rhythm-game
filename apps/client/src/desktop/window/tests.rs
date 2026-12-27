@@ -1560,11 +1560,6 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     app.model.apply(Action::ResetTuning, false, None)?;
     assert_eq!(app.model.profile.device_keys().count(), 0);
     assert!(app.model.apply(rate, true, None).is_err());
-    for (device, format) in [(true, true), (true, false), (false, true), (false, false)] {
-        app.model.notice = None;
-        app.model.report_fallback(device, format);
-        assert_eq!(app.model.notice.is_some(), device || format);
-    }
     Ok(())
 }
 
@@ -1585,12 +1580,13 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
     app.model.outputs.probe.simulate(key);
     let buffer = Action::Tune(Control::Buffer);
     for queue in [None, Some(1024)] {
+        let actual = StreamFormat {
+            sample_rate: 48000,
+            buffer_frames: Some(1024),
+        };
         app.model.outputs.recent = Some(RecentStream {
             key,
-            format: StreamFormat {
-                sample_rate: 48000,
-                buffer_frames: Some(1024),
-            },
+            format: actual,
             frames: Some(682),
             latency: Some(std::time::Duration::from_millis(15)),
             underruns: 1,
@@ -1599,8 +1595,13 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
         });
         for language in [Language::English, Language::Chinese] {
             app.model.settings.language = language;
-            for (device, format) in [(true, false), (false, true), (true, true)] {
-                app.model.report_fallback(device, format);
+            for (device, rate) in [(true, 48000), (false, 44100), (true, 44100)] {
+                let requested = crate::profile::devices::Tuning {
+                    buffer: Some(crate::profile::devices::Buffer::Fixed(1024)),
+                    sample_rate: Some(rate),
+                    ..Default::default()
+                };
+                app.model.report_fallback(device, actual, requested);
                 for size in [SMALL, [480.0, 360.0], [640.0, 540.0], [1180.0, 795.0]] {
                     for focus in [None, Some(buffer)] {
                         app.ui.focus = focus;
@@ -1625,5 +1626,95 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn fallback_notices_identify_the_accepted_rate_and_buffer_request() -> Result<()> {
+    use crate::Language;
+    use crate::profile::devices::{Buffer, Tuning};
+    use urg_client::audio::StreamFormat;
+
+    let mut app = settings()?;
+    let requested = Tuning {
+        sample_rate: Some(44100),
+        buffer: Some(Buffer::Fixed(256)),
+        ..Tuning::default()
+    };
+    for language in [Language::English, Language::Chinese] {
+        app.model.settings.language = language;
+        for device in [false, true] {
+            for (sample_rate, buffer_frames) in [(44100, None), (48000, Some(256)), (48000, None)] {
+                let actual = StreamFormat {
+                    sample_rate,
+                    buffer_frames,
+                };
+                app.model.report_fallback(device, actual, requested);
+                let message = &app.model.notice.as_ref().context("missing format fallback")?.0;
+                let period = if buffer_frames.is_some() {
+                    "256"
+                } else {
+                    app.model.t("自动", "Auto")
+                };
+                let label = app.model.t("缓冲请求", "Buffer request");
+                assert!(message.contains(&format!("{sample_rate} Hz")), "{message}");
+                assert!(message.contains(&format!("{label} {period}")), "{message}");
+                assert_eq!(message.contains(app.model.t("备用输出", "Fallback output")), device);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn successful_play_retires_output_warnings_but_keeps_unrelated_notices() -> Result<()> {
+    use crate::profile::devices::Tuning;
+    use urg_client::audio::StreamFormat;
+
+    let mut app = settings()?;
+    let format = StreamFormat {
+        sample_rate: 48000,
+        buffer_frames: None,
+    };
+    let selected = Tuning::default();
+    let rejected = Tuning {
+        sample_rate: Some(44100),
+        ..selected
+    };
+    app.model.report_fallback(true, format, selected);
+    assert!(app.model.notice.is_some());
+    app.model.report_fallback(false, format, selected);
+    assert!(app.model.notice.is_none());
+
+    app.model.report_fallback(true, format, rejected);
+    assert!(app.model.notice.is_some());
+    app.model.tell("Bookmark saved");
+    app.model.report_fallback(false, format, selected);
+    assert_eq!(
+        app.model.notice.as_ref().context("bookmark confirmation")?.0,
+        "Bookmark saved"
+    );
+    Ok(())
+}
+
+#[test]
+fn choosing_an_output_clears_old_sound_trial_failures_only() -> Result<()> {
+    let mut app = settings()?;
+    app.model.page = Page::Calibration;
+    app.model.settings.controls.music = 0.0;
+    // No real endpoint is opened. This failure goes through the same window path as a lost device.
+    app.dispatch(Action::Calibrate(Calibrate::Listen), false, None);
+    assert!(app.model.notice.is_some());
+    app.model.page = Page::Outputs;
+    app.dispatch(Action::SelectOutput(None), false, None);
+    assert_eq!(app.model.page, Page::Settings);
+    assert!(app.model.notice.is_none());
+    app.model.page = Page::Outputs;
+    app.model.tell("Bookmark saved");
+    app.dispatch(Action::SelectOutput(None), false, None);
+    assert_eq!(
+        app.model.notice.as_ref().context("bookmark confirmation")?.0,
+        "Bookmark saved"
+    );
     Ok(())
 }

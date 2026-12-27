@@ -102,6 +102,10 @@ fn play(model: &mut Model, key: OutputKey, tuning: Tuning) -> Result<()> {
     assert_eq!(model.live_output().and_then(|output| output.key), Some(key));
     if model.settings.preferred_output != Some(key) {
         assert_eq!(model.output_label(), "Fallback output");
+        let warning = &model.notice.as_ref().context("missing fallback warning")?.0;
+        assert!(warning.contains("Selected device offline"), "{warning}");
+    } else {
+        assert!(model.notice.is_none(), "stale warning: {:?}", model.notice);
     }
     let deadline = Instant::now() + TIMEOUT;
     while !model.sound_status().contains("frame") {

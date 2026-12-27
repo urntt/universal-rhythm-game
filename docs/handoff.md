@@ -83,6 +83,7 @@
 - [桌面输出延迟](development/m3-review.md#桌面输出延迟)按 [D495](decisions/401-500.md#d495) 单独显示回调的预计输出等待时间和欠载次数。最后一次播放的结果保留在对应设备页，累计时差仍用于播放同步。
 - [桌面窗口中的设备选择与校准](development/m3-review.md#桌面窗口中的设备选择与校准)实测两台虚拟输出，核对重启、离线回退、校准拒绝替代设备与采用建议。按 [D529](decisions/501-600.md#d529) 在从详情页用键盘返回时聚焦原设备，选中后可接着调整校正方案。
 - [桌面设备参数与实际回调](development/m3-review.md#桌面设备参数与实际回调)补上 Linux 隔离测试，覆盖设备探测、重开、离线回退和再次使用原偏好。按 [D608](decisions/601-700.md#d608) 让提示避开可见的采样率、缓冲请求、实际回调与欠载记录。
+- [桌面参数回退提示](development/m3-review.md#桌面参数回退提示)按 [D609](decisions/601-700.md#d609) 区分部分回退和全部自动。重选输出或重试成功后清除旧警告，保留其他操作的反馈。
 - [桌面播放和校准中断](development/m3-review.md#桌面播放和校准中断)已验证断开服务后暂停、保留位置、重新选择原输出及手动续播。指定耳机离线时不向其他设备播测试音，静音测试仍可用。
 - [桌面试听时设备离线](development/m3-review.md#桌面试听时设备离线)按 [D532](decisions/501-600.md#d532) 撤销旧声音测量及建议。已用虚拟输出核对接回后仅测声音、主动采用及重启读回。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。混音器已接入 `Plan::set_output_profile` 的打击音延迟与发声数，见[桌面音频](development/m3-review.md#桌面音频)。
@@ -272,7 +273,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `f16ad05` 的[离线备份重试和换谱时的曲库操作](https://github.com/urntt/universal-rhythm-game/actions/runs/52086080574)五项通过，macOS Arm64 因托管运行器容量不足未启动。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `8e08bbc` 的[网页快速换谱和桌面设备回调](https://github.com/urntt/universal-rhythm-game/actions/runs/52088037402)六项通过，含 macOS Arm64。
 
 ### 其他跟进事项
 

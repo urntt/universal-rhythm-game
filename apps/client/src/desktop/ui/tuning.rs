@@ -147,10 +147,6 @@ impl Ui {
         let readings = if let Some(recent) = recent
             && summary.bottom() <= area.bottom() + 0.1
         {
-            let period = recent
-                .format
-                .buffer_frames
-                .map_or_else(|| model.t("自动", "Auto").to_owned(), |n| n.to_string());
             let frames = recent.frames.map_or_else(|| "—".to_owned(), |n| n.to_string());
             let rate = recent.format.sample_rate;
             let line = model.t("上次播放", "Last playback");
@@ -159,7 +155,7 @@ impl Ui {
             } else {
                 ""
             };
-            let buffer = model.t("缓冲请求", "Buffer request");
+            let buffer = model.buffer_request(recent.format);
             let observed = model.t("最近回调", "Last callback");
             let top = Rect { h: LINE, ..summary };
             let middle = Rect { y: top.bottom(), ..top };
@@ -177,7 +173,7 @@ impl Ui {
             );
             self.scene.label(
                 middle,
-                format!("{buffer} {period}  ·  {observed} {frames}"),
+                format!("{buffer}  ·  {observed} {frames}"),
                 12.0,
                 c.muted,
                 500,

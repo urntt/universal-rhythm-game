@@ -486,7 +486,15 @@ impl App {
                 }
                 if let Err(error) = self.model.apply(action, reverse, fraction) {
                     let title = self.model.t("操作未完成", "Could not finish");
-                    self.model.tell(format!("{title} · {error}"));
+                    let message = format!("{title} · {error}");
+                    if matches!(
+                        action,
+                        Action::Calibrate(Calibrate::Listen | Calibrate::Current | Calibrate::Suggested)
+                    ) {
+                        self.model.tell_output(message);
+                    } else {
+                        self.model.tell(message);
+                    }
                 } else if action == Action::Difficulty && self.model.library.pending_difficulty().is_some() {
                     self.cancel_files();
                 } else if let Action::Convert(Command::Preview(kind)) = action {
@@ -1053,8 +1061,8 @@ impl ApplicationHandler for App {
         {
             before(now + WORKER_POLL);
         }
-        if let Some((_, until)) = self.model.notice {
-            before(self.model.origin + Duration::from_secs_f64(until));
+        if let Some((_, expiry)) = self.model.notice {
+            before(self.model.origin + Duration::from_secs_f64(expiry.at));
         }
         // Draw one final frame at a natural end before sleeping on input.
         if !self.hidden && self.screen.is_some() && (self.advancing || self.model.animating()) {

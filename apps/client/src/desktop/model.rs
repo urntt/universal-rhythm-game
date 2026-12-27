@@ -233,6 +233,13 @@ pub enum Update {
     OutputOpened,
 }
 
+/// Output warnings also expire when the user chooses or successfully retries an output.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoticeExpiry {
+    pub at: f64,
+    on_output_change: bool,
+}
+
 pub struct Model {
     pub profile: Profile,
     pub session: crate::startup::Session,
@@ -248,7 +255,7 @@ pub struct Model {
     pub studio: Studio,
     explanations: BTreeMap<&'static str, &'static str>,
     pub artwork: Artwork,
-    pub notice: Option<(String, f64)>,
+    pub notice: Option<(String, NoticeExpiry)>,
     pub monitor: Option<FrameReport>,
     frame_meter: FrameMeter,
     pub sample_draw: bool,
@@ -468,7 +475,25 @@ impl Model {
     }
 
     pub fn tell(&mut self, message: impl Into<String>) {
-        self.notice = Some((message.into(), self.clock() + 4.5));
+        self.show_notice(message.into(), false);
+    }
+
+    pub(super) fn tell_output(&mut self, message: impl Into<String>) {
+        self.show_notice(message.into(), true);
+    }
+
+    fn show_notice(&mut self, message: String, on_output_change: bool) {
+        let expiry = NoticeExpiry {
+            at: self.clock() + 4.5,
+            on_output_change,
+        };
+        self.notice = Some((message, expiry));
+    }
+
+    pub(super) fn clear_output_notice(&mut self) {
+        if self.notice.as_ref().is_some_and(|(_, expiry)| expiry.on_output_change) {
+            self.notice = None;
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -831,7 +856,11 @@ impl Model {
         }
         let update = self.poll_library();
         changed |= self.poll_layout();
-        if self.notice.as_ref().is_some_and(|(_, until)| self.clock() >= *until) {
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, expiry)| self.clock() >= expiry.at)
+        {
             self.notice = None;
             changed = true;
         }
@@ -862,7 +891,7 @@ impl Model {
             } else if playing && output.needs_default_buffer() {
                 let at = self.audible();
                 match self.retry_default_buffer(at) {
-                    Ok(()) => self.tell(self.t(
+                    Ok(()) => self.tell_output(self.t(
                         "低延迟播放多次欠载，暂用自动缓冲",
                         "Repeated underruns. Using Auto buffer for this playback.",
                     )),
@@ -894,7 +923,7 @@ impl Model {
             if let Some(song) = &mut self.song {
                 song.player.pause(audible);
             }
-            self.tell(self.t(
+            self.tell_output(self.t(
                 "音频输出中断，已暂停。检查设备后按播放继续",
                 "Audio interrupted. Check the output, then press Play to resume.",
             ));
@@ -905,7 +934,7 @@ impl Model {
             if let Some(song) = &mut self.song {
                 rebase(&mut song.player, audible, wall, None);
             }
-            self.tell(self.t(
+            self.tell_output(self.t(
                 "音频不可用，继续无声预览。检查音乐和设备，暂停后重试",
                 "Silent preview. Check the music and output, then pause and play to retry.",
             ));
@@ -977,8 +1006,8 @@ impl Model {
         }?;
         if start {
             let device_changed = preferred.is_some() && output.endpoint().key != preferred;
-            let format_changed = output.format().differs_from(actual.profile());
-            self.report_fallback(device_changed, format_changed);
+            let format = output.format();
+            self.report_fallback(device_changed, format, actual);
         }
         Ok(())
     }
