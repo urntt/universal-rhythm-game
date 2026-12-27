@@ -2,10 +2,12 @@ import { retainedPadding, verifiedMp3 } from "./mp3.mjs";
 
 // Some media elements reject a local stream that the independent Web Audio decoder
 // can read. Give the element a seekable PCM file with an explicit sample count.
-const RATE = 48000;
+export const RATE = 48000;
 const HEADER = 44;
 const LIMIT = 64 * 1024 * 1024;
 const CHUNK = 65536;
+// Bound both the source sent to the worker and its potentially longer, stretched result.
+const MAX_LOOP_FRAMES = 30 * RATE;
 
 function fits(channels, frames) {
     return (channels === 1 || channels === 2) && Number.isSafeInteger(frames)
@@ -14,6 +16,24 @@ function fits(channels, frames) {
 
 export function fitsPreview(channels, duration) {
     return fits(channels, Math.ceil(duration * RATE));
+}
+
+export function fitsLoop(frames, tempo) {
+    return Number.isSafeInteger(frames) && frames > 0 && frames <= MAX_LOOP_FRAMES &&
+        Number.isFinite(tempo) && tempo > 0 && Math.round(frames / tempo) <= MAX_LOOP_FRAMES;
+}
+
+// Find the first sample whose timestamp is at least the boundary. Multiplication
+// alone can round an exact sample up, or hide a time just after the sample.
+function atOrAfter(seconds) {
+    const near = Math.round(seconds * RATE);
+    return near / RATE < seconds ? near + 1 : near;
+}
+
+export function loopRange(start, stop, tempo) {
+    const first = atOrAfter(start);
+    const last = atOrAfter(stop);
+    if (start >= 0 && Number.isSafeInteger(last) && fitsLoop(last - first, tempo)) return [first, last];
 }
 
 function header(output, channels) {
@@ -34,14 +54,16 @@ function header(output, channels) {
     return view;
 }
 
-export async function temporaryPcm(bytes, analysis, current) {
+async function decodePreview(bytes, analysis, current) {
     // Check the existing low-rate analysis before requesting a second, full-rate
     // decode. A resampler can round the length, so check the real frame count too.
     const { decodedDuration = analysis.duration, channels, end: editEnd = Infinity } = analysis;
     if (!current() || !fitsPreview(channels, decodedDuration)) return;
     const context = new OfflineAudioContext(channels, 1, RATE);
     const input = analysis.framesOnly ? bytes.slice(...analysis.mp3.payload) : bytes.slice();
-    const decoded = await context.decodeAudioData(input.buffer);
+    const buffer = input.buffer ?? await input.arrayBuffer();
+    if (!current()) return;
+    const decoded = await context.decodeAudioData(buffer);
     if (!current() || decoded.sampleRate !== RATE || decoded.numberOfChannels !== channels
         || !fits(channels, decoded.length)) return;
     const trim = retainedPadding(analysis.mp3, decoded.duration, RATE);
@@ -50,6 +72,26 @@ export async function temporaryPcm(bytes, analysis, current) {
     const first = Math.round((trim?.start ?? 0) * RATE);
     const frames = Math.min(decoded.length - first, Math.round((trim?.duration ?? editEnd) * RATE));
     if (!fits(channels, frames)) return;
+    return { decoded, first, frames };
+}
+
+export async function loopSamples(blob, analysis, [start, end], current) {
+    if (blob.size > LIMIT || !fitsLoop(end - start, 1) || start < 0) return;
+    const preview = await decodePreview(blob, analysis, current);
+    if (!preview || !current() || end > preview.frames) return;
+    const { first, decoded } = preview;
+    if (analysis.mp3 && !verifiedMp3(analysis.mp3, decoded)) return;
+    // Only the selected samples can enter the time stretcher or the looping
+    // source. Release the full-rate decode even if the player stays paused.
+    return Array.from({ length: analysis.channels }, (_, channel) =>
+        decoded.getChannelData(channel).slice(first + start, first + end));
+}
+
+export async function temporaryPcm(bytes, analysis, current) {
+    const preview = await decodePreview(bytes, analysis, current);
+    if (!preview || !current()) return;
+    const { decoded, first, frames } = preview;
+    const { channels } = analysis;
     const tracks = Array.from({ length: channels }, (_, i) => decoded.getChannelData(i));
     const output = new Uint8Array(HEADER + frames * channels * 2);
     const view = header(output, channels);

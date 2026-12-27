@@ -89,6 +89,7 @@ wgpu = { workspace = true, optional = true, features = ["counters"] }
 winit = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+urg-audio.workspace = true
 wasm-bindgen.workspace = true
 
 [lints]

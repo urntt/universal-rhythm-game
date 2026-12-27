@@ -31,6 +31,43 @@ pub fn bookmark_tolerance() -> f64 {
     urg_playback::SAME_BOOKMARK
 }
 
+/// Render just one cropped loop at the requested tempo, preserving pitch.
+/// The worker sends one or two planar channels and gets the same layout back.
+///
+/// # Errors
+///
+/// Rejects mismatched channels, empty input, a zero sample rate or an invalid tempo.
+#[wasm_bindgen(js_name = stretchLoop)]
+pub fn stretch_loop(left: &[f32], right: &[f32], hz: u32, rate: f64) -> Result<Vec<f32>, JsError> {
+    use std::num::NonZeroU32;
+
+    use urg_audio::speed::{Pitch, Speed};
+    use urg_audio::stretch::Stretch;
+
+    let stereo = !right.is_empty();
+    if left.is_empty() || (stereo && right.len() != left.len()) {
+        return Err(JsError::new("invalid loop channels"));
+    }
+    let hz = NonZeroU32::new(hz).ok_or_else(|| JsError::new("invalid sample rate"))?;
+    let speed = Speed {
+        rate,
+        pitch: Pitch::Keep,
+    };
+    let mut stretch = Stretch::new(hz, hz, speed)?;
+    let right = if stereo { right } else { left };
+    let source: Vec<_> = left.iter().zip(right).map(|(&l, &r)| [l, r]).collect();
+    let length = ((source.len() as f64 / rate).round() as usize).max(1);
+    let mut output = vec![0.0; if stereo { length * 2 } else { length }];
+    for i in 0..length {
+        let [l, r] = stretch.frame(&source, i as f64 * rate / f64::from(hz.get()));
+        output[i] = l;
+        if stereo {
+            output[length + i] = r;
+        }
+    }
+    Ok(output)
+}
+
 /// Return the shared schedule and assessment without opening a chart or touching player settings.
 ///
 /// # Errors

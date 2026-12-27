@@ -1,7 +1,8 @@
 import init, {
-    WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions,
+    WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, stretchLoop,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
+import { fitsLoop, RATE } from "./pcm.mjs";
 
 const archives = new Archives();
 const downloads = new ArchiveDownloads();
@@ -69,6 +70,14 @@ function run(request, memory) {
             ))];
         case "backup":
             return archives.run(request);
+        case "stretchLoop": {
+            const { left, right = new Float32Array(), rate } = request;
+            if (!fitsLoop(left.length, rate) || (right.length && right.length !== left.length)) {
+                throw Error("Invalid loop length");
+            }
+            const result = stretchLoop(left, right, RATE, rate);
+            return [result, [result.buffer]];
+        }
         case "catalog": {
             if (!request.files) return [{ tolerance: bookmarkTolerance() }];
             const preview = read({ ...request, restore: false }, true).preview(id);

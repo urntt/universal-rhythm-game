@@ -46,6 +46,7 @@ async function exercise(offline = false) {
         }
         await diagnostics(call);
         await calibration(call);
+        await loopAudio(call);
         const { info, media } = await call("open", { files, id: "remaster" });
         assert.equal(info.sounds.length, 1111);
         const official = JSON.parse(await readFile(new URL("../official.json", import.meta.url)))[0];
@@ -150,6 +151,29 @@ async function exercise(offline = false) {
     } finally {
         await thread.terminate();
     }
+}
+
+async function loopAudio(call) {
+    const left = Float32Array.from({ length: 48000 }, (_, i) => Math.sin(2 * Math.PI * 450 * i / 48000));
+    const right = left.map((sample) => -sample);
+    for (const rate of [0.25, 0.75, 1.5, 2, 4]) {
+        const output = await call("stretchLoop", { left, right, rate });
+        const length = Math.round(left.length / rate);
+        assert.equal(output.length, 2 * length);
+        let cycles = 0;
+        for (let i = 1; i < length; ++i) {
+            assert.ok(output[i] === -output[i + length]);
+            if (output[i - 1] <= 0 && output[i] > 0) ++cycles;
+        }
+        assert.ok(Math.abs(cycles * rate - 450) < 12, `pitch at ${rate}×: ${cycles * rate} Hz`);
+    }
+    const mono = await call("stretchLoop", { left, rate: 1.5 });
+    assert.equal(mono.length, 32000);
+    assert.ok(mono.some((sample) => sample > 0.9));
+    for (const bad of [
+        { left, rate: 0 }, { left, rate: 5 }, { left, rate: NaN }, { left, right: right.slice(1), rate: 2 },
+        { left: new Float32Array(), rate: 1 }, { left: new Float32Array(48000 * 8), rate: 0.25 },
+    ]) await assert.rejects(call("stretchLoop", bad));
 }
 
 async function diagnostics(call) {
