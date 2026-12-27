@@ -86,6 +86,9 @@ async function show(page, keepLink = false, trigger) {
         const name = page === "convert" ? t("谱面转换", "Convert") : t("曲库", "Library");
         document.title = name + " · URG";
     }
+    // Restoring the old scroll offset after our card alignment can move a
+    // reordered library by a whole row. Keep native restoration on the other pages.
+    history.scrollRestoration = page === "library" ? "manual" : "auto";
     if (page === "library") library.render(open);
     if (page === "player") {
         player.details();

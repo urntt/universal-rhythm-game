@@ -3,6 +3,11 @@ const GROUP = 4;
 // Small results can use the native grid without observers.
 const WINDOW_FROM = GROUP * 8;
 
+function align(card, fraction) {
+    const bounds = card.getBoundingClientRect();
+    window.scrollBy(0, bounds.top - fraction * bounds.height);
+}
+
 export class SongGrid {
     #grid;
     #entries;
@@ -148,8 +153,10 @@ export class SongGrid {
         }
         // A shorter measured group can already have clamped the document scroll
         // position. Applying the difference again would move the last card away.
-        if (restore) this.#align(restore);
-        else if (atBottom) window.scrollTo(0, root.scrollHeight);
+        if (restore) {
+            const group = this.#live.get(Math.floor(restore.index / GROUP));
+            align(group.children[restore.index % GROUP], restore.fraction);
+        } else if (atBottom) window.scrollTo(0, root.scrollHeight);
         else if (adjustment) window.scrollTo(0, y + adjustment);
         this.#position = this.position();
     }
@@ -157,33 +164,26 @@ export class SongGrid {
     // Remember a card, not its absolute document offset. Reflow can move every
     // preceding row, especially when switching between one and two columns.
     position() {
-        if (!this.#observer || this.#grid.getBoundingClientRect().top >= 0) return;
-        for (const group of this.#grid.children) {
+        if (!this.#entries.length || this.#grid.getBoundingClientRect().top >= 0) return;
+        const groups = this.#observer ? this.#grid.children : [this.#grid];
+        for (const group of groups) {
             if (group.getBoundingClientRect().bottom <= 0) continue;
             for (const card of group.children) {
                 const bounds = card.getBoundingClientRect();
                 if (bounds.top >= window.innerHeight) return;
                 if (bounds.bottom > 0) {
                     const index = Number(card.getAttribute("aria-posinset")) - 1;
-                    return { index, fraction: bounds.top / bounds.height };
+                    return { index, key: this.#entries[index].key, fraction: bounds.top / bounds.height };
                 }
             }
         }
     }
 
-    #align({ index, fraction }) {
-        const group = this.#live.get(Math.floor(index / GROUP));
-        const bounds = group.children[index % GROUP].getBoundingClientRect();
-        window.scrollBy(0, bounds.top - fraction * bounds.height);
-    }
-
     restore(position, y) {
-        if (!position || !this.#observer || position.index >= this.#entries.length) {
-            window.scrollTo(0, y);
-        } else {
-            this.#update(Math.floor(position.index / GROUP));
-            this.#align(position);
-        }
+        // A visit can change the recent order. The old index is only valid during reflow.
+        const card = position && this.find(position.key);
+        if (card) align(card, position.fraction);
+        else window.scrollTo(0, y);
         if (this.#observer) this.#update();
     }
 

@@ -125,6 +125,33 @@ def composition(page: Page, chromium: bool):
     print("Verified composition, cancellation and a single refresh after committing search text.", flush=True)
 
 
+def touch_return(page: Page):
+    # The third package moves to the top on opening. Preserve its partially visible
+    # neighbor at the top of the viewport, even though it now occupies a different row.
+    anchor = page.locator('.song-card[data-key="synthetic-00001"]')
+    anchor.evaluate("node => scrollBy(0, node.getBoundingClientRect().top + 40)")
+    viewport(page)
+    before = anchor.bounding_box()["y"]
+    assert abs(before + 40) < 2, before
+    sample = page.locator(".song-banner").filter(has_text="Unary").filter(has_text="ADX")
+    expect(sample).to_be_in_viewport(ratio=1)
+    # Firefox can apply history's old scroll position after the grid has aligned the new row.
+    assert page.evaluate("history.scrollRestoration") == "manual"
+    sample.tap()
+    page.locator("#graphics canvas").wait_for()
+    page.locator("#loading").wait_for(state="hidden")
+    expect(page.locator("#player")).to_be_visible()
+    assert page.evaluate("history.scrollRestoration") == "auto"
+    page.go_back()
+    page.locator("#librarySearch").wait_for()
+    viewport(page)
+    expect(page.locator(".song-card").first).to_contain_text("Unary")
+    expect(sample).not_to_be_focused()
+    after = anchor.bounding_box()["y"]
+    assert abs(after - before) < 2, (before, after)
+    print("Verified touch return to the same visible song after recent visits changed order.", flush=True)
+
+
 def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     total = 10_000 if large else 512
     packages = total + 2
@@ -148,6 +175,8 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
                 j ? level : { ...level, name: "ExtraLongDifficulty".repeat(4) });
             return { ...fixture, card, last_opened: total - i, managed: false, selected: "master" };
         });
+        // At the same timestamp the built-in Unary sorts after Library track 00001.
+        entries.push({ ...fixture, last_opened: total - 1 });
         const prior = await db.snapshot();
         await db.restore(prior, entries);
     }""", total)
@@ -227,6 +256,7 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     expect(count).to_have_text("0 packages")
     expect(page.get_by_text("No matching charts.")).to_be_visible()
     search.fill("")
+    touch_return(page)
     assert packages in viewport(page, 1)
     sample = page.locator(".song-banner").filter(has_text="PEZ")
     sample.press("Enter")
@@ -258,7 +288,7 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     expect(count).to_have_text(f"{favorites + 1} packages")
     expect(sample).to_have_count(1)
     show.select_option("recent")
-    expect(count).to_have_text(f"{total + 1} packages")
+    expect(count).to_have_text(f"{packages} packages")
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_role("button", name="Clear recent").click()
     expect(count).to_have_text("0 packages")
