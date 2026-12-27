@@ -186,3 +186,42 @@ fn resizing_in_the_gap_preserves_the_next_visible_card() -> Result<()> {
     assert!((0.0..=GAP).contains(&offset), "first visible package moved by {offset}");
     Ok(())
 }
+
+#[test]
+fn editing_reuses_the_order_and_replacing_entries_discards_their_search_text() -> Result<()> {
+    use crate::editor::{Destination, Edit};
+
+    let mut model = library(40)?;
+    let library = &mut model.library;
+    library.entries[6].card.title = "ﾌﾞﾙｰ".into();
+    library.entries[6].card.favorite = true;
+    library.entries[14].card.title = "ブルー".into();
+    let browser = &mut library.browser;
+    let entries = &mut library.entries;
+    browser.refresh(entries);
+    let initial = Arc::clone(&browser.hits);
+    let cards = |browser: &crate::library::Browser| browser.hits.iter().map(|hit| hit.card).collect::<Vec<_>>();
+    browser.control(Command::Search, false, entries);
+    browser.edit(Edit::Insert("ぶるー"), entries);
+    assert_eq!(cards(browser), [6, 14]);
+    browser.edit(Edit::SelectAll, entries);
+    browser.edit(Edit::Delete(Destination::Previous), entries);
+    assert!(Arc::ptr_eq(&initial, &browser.hits));
+    browser.edit(Edit::Insert("ﾌﾞﾙｰ"), entries);
+    browser.control(Command::Filter, false, entries);
+    assert_eq!(cards(browser), [6]);
+    browser.control(Command::Order, false, entries);
+    assert_eq!(cards(browser), [6]);
+
+    // A restore can replace every field without changing the number or IDs of the entries.
+    entries[6].card.title = "New".into();
+    entries[14].card.favorite = true;
+    browser.refresh(entries);
+    assert_eq!(cards(browser), [14]);
+    browser.control(Command::Reset, false, entries);
+    assert_eq!(browser.hits.len(), entries.len());
+    browser.control(Command::Search, false, entries);
+    browser.edit(Edit::Insert("new"), entries);
+    assert_eq!(cards(browser), [6]);
+    Ok(())
+}

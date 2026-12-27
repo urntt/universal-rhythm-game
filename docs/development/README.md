@@ -394,6 +394,17 @@ cargo bench -p urg-tests --bench pipeline -- convert
 
 两种谱面长度相差十倍，耗时也应大致相差十倍。明显多于十倍时，说明某一步的耗时随谱面变长而成倍增加，应当找出原因。CI 不测量耗时，只在 Linux 上用 `cargo test -p urg-tests --bench pipeline` 把每项运行一次，确认生成的谱面仍能读写、转换和判定，并运行音频保调。
 
+### 桌面曲库检索
+
+按[桌面音频](#m3-桌面音频)准备编译依赖，在工作区根目录运行。不打开窗口或音频设备。
+
+```bash
+cargo test --locked -p urg-client --features desktop --bench library
+cargo bench --locked -p urg-client --features desktop --bench library
+```
+
+[基准](../../apps/client/benches/library.rs)用内置 ADX 的元数据生成 10,000 张卡片，混合一项与五项难度。单独计初次排序和搜索文本索引的构建时间。再比较每次完整检索与复用已有排序和文本索引的查询，分全部命中、命中一项、无结果三种情形。第一条命令只执行正确性检查，第二条命令使用 Criterion 计时。速度不作为 CI 的通过条件。测量范围见[记录](m3-review.md#桌面曲库检索)。
+
 ### 桌面混音
 
 按[桌面音频](#m3-桌面音频)准备编译依赖。在工作区根目录运行以下命令，无需打开音频设备。

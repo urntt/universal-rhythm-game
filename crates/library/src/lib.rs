@@ -340,6 +340,12 @@ pub struct Hit {
 /// least one of its levels passes the level filters; [`Hit::levels`] lists those levels. Ties sort by title and
 /// then keep library order.
 pub fn search(cards: &[Card], history: &History, query: &Query) -> Vec<Hit> {
+    search_iter(cards, history, query)
+}
+
+/// As [`search`], borrowing cards held in other records without copying their metadata.
+/// [`Hit::card`] is the zero-based position in the input iterator, before any filtering or sorting.
+pub fn search_iter<'a>(cards: impl IntoIterator<Item = &'a Card>, history: &History, query: &Query) -> Vec<Hit> {
     let mut runs: HashMap<&str, Vec<&Record>> = HashMap::new();
     for record in history.records() {
         runs.entry(record.chart.as_str()).or_default().push(record);
@@ -349,10 +355,14 @@ pub fn search(cards: &[Card], history: &History, query: &Query) -> Vec<Hit> {
         _ => None,
     };
     let system = query.system.unwrap_or(System::Achievement);
-    let words: Vec<String> = query.text.split_whitespace().map(fold).collect();
+    let terms = words(&query.text);
     let mut found: Vec<(Hit, Key)> = Vec::new();
-    for (index, card) in cards.iter().enumerate() {
-        if !card_passes(card, query) || !words.iter().all(|word| mentions(card, word)) {
+    for (index, card) in cards.into_iter().enumerate() {
+        if !card_passes(card, query)
+            || !terms
+                .iter()
+                .all(|word| fields(card).any(|field| fold(field).contains(word)))
+        {
             continue;
         }
         let progress: Vec<Progress> = card
@@ -436,13 +446,64 @@ fn level_passes(level: &Level, progress: &Progress, query: &Query) -> bool {
         && query.goal.is_none_or(|goal| progress.lacks(goal))
 }
 
-fn mentions(card: &Card, word: &str) -> bool {
-    let has = |text: &str| fold(text).contains(word);
-    has(&card.title)
-        || has(&card.artist)
-        || has(&card.source)
-        || card.tags.iter().any(|tag| has(tag))
-        || card.levels.iter().any(|level| has(&level.name) || has(&level.designer))
+fn fields(card: &Card) -> impl Iterator<Item = &str> {
+    [card.title.as_str(), &card.artist, &card.source]
+        .into_iter()
+        .chain(card.tags.iter().map(String::as_str))
+        .chain(
+            card.levels
+                .iter()
+                .flat_map(|level| [level.name.as_str(), level.designer.as_str()]),
+        )
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(fold).collect()
+}
+
+/// Folded text for repeated queries over one immutable snapshot of a song library.
+///
+/// Search once with an empty [`Query::text`] to apply the other filters and sort order, then
+/// [`filter`](Self::filter) that result on each keystroke. Rebuild this index whenever a searchable
+/// field or the order of the input cards changes. It holds only the folded search fields.
+#[derive(Debug)]
+pub struct TextIndex {
+    rows: Vec<String>,
+}
+
+impl TextIndex {
+    /// Index each card in the same order as the input to [`search`] or [`search_iter`].
+    pub fn new<'a>(cards: impl IntoIterator<Item = &'a Card>) -> Self {
+        // No search term can include a space. A separator prevents a term from
+        // matching across fields while still allowing different terms in each.
+        let mut buffer = String::new();
+        let rows = cards
+            .into_iter()
+            .map(|card| {
+                buffer.clear();
+                for field in fields(card) {
+                    buffer.push_str(field);
+                    buffer.push(' ');
+                }
+                fold(&buffer)
+            })
+            .collect();
+        Self { rows }
+    }
+
+    /// Keep matches in their current order with their original level selections.
+    /// Hits outside this snapshot are omitted.
+    pub fn filter(&self, hits: &[Hit], text: &str) -> Vec<Hit> {
+        let terms = words(text);
+        hits.iter()
+            .filter(|hit| {
+                self.rows
+                    .get(hit.card)
+                    .is_some_and(|row| terms.iter().all(|term| row.contains(term)))
+            })
+            .cloned()
+            .collect()
+    }
 }
 
 /// Lowercases `text`, turns full-width ASCII letters, digits and signs and the ideographic space into their ASCII

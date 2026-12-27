@@ -17,6 +17,11 @@ path = "src/desktop/main.rs"
 required-features = ["desktop"]
 
 [[bench]]
+name = "library"
+harness = false
+required-features = ["desktop"]
+
+[[bench]]
 name = "mixer"
 harness = false
 required-features = ["desktop"]

@@ -566,3 +566,63 @@ fn a_saved_batch_remembers_only_offered_choices() {
     assert_eq!(batch.remembered(Conflict::SameFile), None);
     assert_eq!(batch.remembered(Conflict::SameTitle), Some(Choice::KeepBoth));
 }
+
+#[test]
+fn narrowing_an_ordered_result_is_equivalent_to_a_fresh_query() {
+    let mut cards = library();
+    cards[0].artist = "は\u{309a}んだ".into();
+    cards[0].tags = vec!["ﾌﾞﾙｰ".into(), "Electro".into()];
+    cards[1].levels[0].designer = "ΛμΣ".into();
+    cards[1].levels[1].designer = "佐藤".into();
+    cards[1].source = "festival".into();
+    cards[2].levels[0].name = "🎶 Hard".into();
+    cards.push(card(
+        "other",
+        "Beta",
+        vec![level("d1", "Expert", None, Playfield::Lines)],
+    ));
+    let mut history = History::new();
+    history.add(run("a1", 2, 82.0));
+    history.add(run("b1", 1, 92.0));
+    let index = TextIndex::new(&cards);
+    for sort in [Sort::Title, Sort::Level, Sort::Best, Sort::Designer, Sort::LastPlayed] {
+        for playfields in [vec![], vec![Playfield::Ring], vec![Playfield::Lines]] {
+            let mut query = Query {
+                sort,
+                playfields,
+                descending: true,
+                ..Query::default()
+            };
+            let base = search_iter(cards.iter(), &history, &query);
+            for text in [
+                "",
+                "　\t",
+                "beta",
+                "β",
+                "が",
+                "ぶるー パンダ electro",
+                "gAMma 🎶",
+                "EASY",
+                "佐藤  festival expert",
+                "ΛμΣ",
+                "missing",
+                "betapa",
+                "ぶるーelectro",
+            ] {
+                query.text = text.into();
+                assert_eq!(index.filter(&base, text), search(&cards, &history, &query), "{query:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn indexed_terms_cannot_span_two_fields_or_two_cards() {
+    let cards = library();
+    let hits = search(&cards, &History::new(), &Query::default());
+    let index = TextIndex::new(&cards);
+    assert!(index.filter(&hits, "betaeasy").is_empty());
+    assert!(index.filter(&hits, "beta master").is_empty());
+    assert_eq!(index.filter(&hits, "alpha　master"), hits[..1]);
+    assert!(TextIndex::new(&[]).filter(&hits, "alpha").is_empty());
+}

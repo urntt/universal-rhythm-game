@@ -20,6 +20,7 @@
 - 按 [D628](decisions/601-700.md#d628) 增加[万条曲库测量](development/README.md#网页曲库测量)，复用键盘、移动布局、返回和记录更新检查。
 - 按 [D629](decisions/601-700.md#d629) 缓存[桌面曲库行高与位置](development/m3-review.md#桌面曲库长列表)，只处理当前视口附近的卡片。调整窗口时保留可见谱包，已核对连续按键与筛选后返回。
 - 按 [D630](decisions/601-700.md#d630) 分开测量网页循环音源的实际时长、音频上下文进度与已绘制的进度。两端 Re:Master 的[连续播放检查](development/m3-review.md#连续播放与独立定位)已各跑 61 分钟，保留高负载下的欠载和时钟差异。
+- 按 [D631](decisions/601-700.md#d631) 复用桌面端的候选顺序和[搜索文本](development/m3-review.md#桌面曲库检索)，在整库恢复或单条写入后更新。已核对筛选、排序、空查询和相同 ID 下的内容替换。
 - [网页安装与独立窗口](development/m3-review.md#网页安装与独立窗口)按 [D492](decisions/401-500.md#d492) 修复同一来源的安装标识冲突。Chromium 156 临时资料下通过双目录安装、关服断网启动与分别卸载。离线应用缓存按目录区分，浏览器同源数据仍可能共享。
 - [网页安装入口](development/m3-review.md#网页安装入口)按 [D499](decisions/401-500.md#d499) 只在用户操作时发起浏览器安装。三种引擎验证了模拟确认与取消。Chromium 两份独立安装核对了下载状态和离线图标。手机系统菜单和实际主屏幕启动待测。
 - [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
@@ -290,11 +291,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 减少桌面端每次编辑搜索词的重复工作。** 优先复用候选顺序与匹配文本，比较不同命中数的耗时，再核对网页的全半角、假名、标签和空白曲名。等编译结束后，单独复测[混音](development/m3-review.md#桌面混音基准)、[持续播放](development/m3-review.md#连续播放与独立定位)与[万条曲库滚动](development/m3-review.md#万条曲库连续滚动)。
+**继续在 `feat/player` 对齐网页曲库的搜索和名称排序。** 按桌面规则核对全半角、假名和空白名称，再减小首次建立搜索索引的开销、检查输入法组字与屏幕阅读器标签。另在低负载下复测[混音](development/m3-review.md#桌面混音基准)、[持续播放](development/m3-review.md#连续播放与独立定位)与[万条曲库滚动](development/m3-review.md#万条曲库连续滚动)。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `f148120` 的[网页曲库长列表和搜索索引](https://github.com/urntt/universal-rhythm-game/actions/runs/52111835811)六项通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `5d3292c` 的[桌面曲库布局和网页万条测量](https://github.com/urntt/universal-rhythm-game/actions/runs/52113445047)六项通过。
 
 ### 其他跟进事项
 

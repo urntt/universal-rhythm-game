@@ -70,6 +70,7 @@ jobs:
         # Criterion runs each benchmark once in test mode. Do not compare timings across shared runners.
         run: |
           cargo test -p urg-tests --bench pipeline --locked
+          cargo test --locked -p urg-client --features desktop --bench library
           cargo test --locked -p urg-client --features desktop --bench mixer
       - name: API docs
         if: matrix.os == 'ubuntu-latest'

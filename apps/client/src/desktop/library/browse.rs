@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use urg_gameplay::history::{History, Playfield};
 use urg_library::local::Entry;
-use urg_library::{Hit, Query, Sort, search};
+use urg_library::{Hit, Query, Sort, TextIndex, search_iter};
 
 use crate::editor::{Change, Edit, Editor};
 use crate::model::cycle;
@@ -64,6 +64,9 @@ const MAX_QUERY: usize = 128;
 pub struct Browser {
     // The UI shares this immutable result until the next search or library edit.
     pub hits: Arc<[Hit]>,
+    // Apply non-text filters and ordering once, then narrow this snapshot on each edit.
+    ordered: Arc<[Hit]>,
+    text_index: Option<TextIndex>,
     pub scroll: f32,
     pub filter: Filter,
     pub order: Order,
@@ -75,8 +78,12 @@ pub struct Browser {
 
 impl Browser {
     pub fn refresh(&mut self, entries: &[Entry]) {
+        self.text_index = None;
+        self.reorder(entries);
+    }
+
+    fn reorder(&mut self, entries: &[Entry]) {
         let query = Query {
-            text: self.text.clone(),
             favorites_only: self.filter == Filter::Favorites,
             playfields: match self.filter {
                 Filter::Ring => vec![Playfield::Ring],
@@ -92,8 +99,7 @@ impl Browser {
             },
             ..Query::default()
         };
-        let cards: Vec<_> = entries.iter().map(|entry| entry.card.clone()).collect();
-        let mut hits = search(&cards, &History::new(), &query);
+        let mut hits = search_iter(entries.iter().map(|entry| &entry.card), &History::new(), &query);
         hits.retain(|hit| match self.filter {
             Filter::Recent => entries[hit.card].last_opened.is_some(),
             Filter::Official => entries[hit.card].card.source == "official",
@@ -102,7 +108,19 @@ impl Browser {
         if self.order == Order::Latest {
             hits.sort_by_key(|hit| std::cmp::Reverse(entries[hit.card].last_opened));
         }
-        self.hits = hits.into();
+        self.ordered = hits.into();
+        self.narrow(entries);
+    }
+
+    fn narrow(&mut self, entries: &[Entry]) {
+        self.hits = if self.text.trim().is_empty() {
+            Arc::clone(&self.ordered)
+        } else {
+            let index = self
+                .text_index
+                .get_or_insert_with(|| TextIndex::new(entries.iter().map(|entry| &entry.card)));
+            index.filter(&self.ordered, &self.text).into()
+        };
     }
 
     pub fn blur(&mut self) {
@@ -120,7 +138,11 @@ impl Browser {
             Command::Order => {
                 self.order = ORDERS[cycle(self.order as usize, ORDERS.len(), reverse)];
             }
-            Command::Reset => *self = Self::default(),
+            Command::Reset => {
+                self.filter = Filter::default();
+                self.order = Order::default();
+                self.text.clear();
+            }
             Command::Search => {
                 self.editing = true;
                 self.editor = Editor::at_end(&self.text);
@@ -133,14 +155,14 @@ impl Browser {
             Command::Confirm | Command::Pick(..) => return,
         }
         self.scroll = 0.0;
-        self.refresh(entries);
+        self.reorder(entries);
     }
 
     pub fn edit(&mut self, edit: Edit<'_>, entries: &[Entry]) -> Change {
         let change = self.editor.edit(&mut self.text, edit, MAX_QUERY, false);
         if change == Change::Modified {
             self.scroll = 0.0;
-            self.refresh(entries);
+            self.narrow(entries);
         }
         change
     }
