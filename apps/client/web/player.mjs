@@ -15,6 +15,8 @@ const MIN_LOOP_INTERVAL_MS = 16;
 export class Player {
     #client = new Client();
     #revision = 0;
+    #confirmed = 0;
+    #motion;
     #intent;
     #busy = false;
     #dirty = false;
@@ -50,7 +52,7 @@ export class Player {
                 "Audio interrupted. Check the output, then press Play to resume."));
         });
         this.mixer.onReady = () => {
-            if (this.#playing) this.#readHead();
+            if (this.#playing && !this.#motion) this.#readHead();
         };
         this.createPainter();
         new ResizeObserver(() => this.invalidate()).observe($("graphics"));
@@ -118,6 +120,7 @@ export class Player {
             this.chartOffsetMs = undefined;
             this.#hasTruncated = false;
             this.#destination = undefined;
+            this.#motion = undefined;
             this.#marking = undefined;
             this.#loopChange = undefined;
             this.#loopNotice?.();
@@ -336,6 +339,7 @@ export class Player {
             }
             if (!wake) this.#cancelPendingSync();
             revision = ++this.#revision;
+            if (moving) this.#motion = { revision, fallback: this.#motion?.fallback };
             now = this.mixer.time;
             videoAt = this.mixer.videoTime;
             const reply = this.#client.call("control", { command, now, a, b, offset: this.#offset() });
@@ -344,28 +348,54 @@ export class Player {
         } finally {
             if (transport) intent.pending = undefined;
             if (this.#destination?.revision === revision) this.#destination = undefined;
+            if (this.#motion && this.#motion.revision === revision) {
+                const { fallback } = this.#motion;
+                this.#motion = undefined;
+                if (!state && generation === this.#song && intent === this.#intent) {
+                    // A failed final move leaves the worker at its last accepted position.
+                    if (fallback && fallback.intent === intent) this.#syncControl(fallback, revision);
+                    else this.invalidate();
+                }
+            }
         }
         if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
-        if (intent?.pending === false && state.playing) return;
+        if ((intent?.pending === false && state.playing) || revision < this.#confirmed) return;
+        this.#confirmed = revision;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
-        this.mixer.sync(state, moving, now, videoAt);
-        this.mixer.cues(this.state, this.info.sounds, this.mixer.elapsed);
         if (!this.#busy) {
-            // The next draw can arrive much later. Do not leave the slider at B
-            // after returning to A or overwrite a newer keyboard or pointer seek.
-            if (moving && revision === this.#revision && !this.timeline.dragging) {
-                this.timeline.render(this.state, false);
-            }
             if (command === "play" || command === "pause") logEvent(command);
             else if (command === "rate") logEvent("speed");
             else if (loop) logEvent("loop");
             else if (moving) logEvent("seek");
         }
+        // Keep the reply available to marks and later relative steps, but never seek the
+        // decoders, schedule hits or arm a loop timer for an already superseded position.
+        const sample = { state, moving, now, videoAt, intent };
+        if (this.#motion && this.#motion.revision > revision) {
+            sample.moving ||= Boolean(this.#motion.fallback?.moving);
+            this.#motion.fallback = sample;
+        } else {
+            // A later observation includes the move even if its own reply was delayed.
+            if (this.#motion) {
+                this.#motion = undefined;
+                sample.moving = true;
+            }
+            this.#syncControl(sample, revision);
+        }
+        return state;
+    }
+
+    #syncControl({ state, moving, now, videoAt }, revision) {
+        this.mixer.sync(state, moving, now, videoAt);
+        this.mixer.cues(this.state, this.info.sounds, this.mixer.elapsed);
+        // The next draw can arrive much later. Leave a newer pointer or keyboard seek alone.
+        if (!this.#busy && moving && revision === this.#revision && !this.timeline.dragging) {
+            this.timeline.render(this.state, false);
+        }
         this.controls();
         this.invalidate();
         this.#watchClock(state, now);
-        return state;
     }
 
     async bookmarkPosition() {
@@ -464,7 +494,7 @@ export class Player {
 
     async #update(time) {
         this.#tick = 0;
-        if (!this.info || this.#busy || $("player").hidden) return;
+        if (!this.info || this.#busy || this.#motion || $("player").hidden) return;
         if (!this.#dirty && !this.state.playing) return;
         const fps = Number(this.prefs.fps);
         if (!this.#dirty && fps && this.#lastTick !== undefined && time - this.#lastTick < 1000 / fps - 1) {

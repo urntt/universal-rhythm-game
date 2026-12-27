@@ -296,6 +296,116 @@ test("rapid loop presses can clear an unacknowledged loop without losing the nex
     assert.equal(calls.length, 2);
 });
 
+test("a burst of seeks and steps positions both decoders once and preserves individual replies", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    movie.src = "clip";
+    movie.duration = 9;
+    const sync = test.mock.method(player.mixer, "sync");
+    const paused = player.state = { ...frame, playing: false, position: 1, at: 1, visual: 1 };
+    const first = player.control("seek", 5);
+    const mark = player.bookmarkPosition();
+    const next = player.control("measures", -1);
+    const last = player.control("seek", 7);
+    assert.deepEqual(calls.map(({ command }) => command), ["seek", "measures", "seek"]);
+    for (const [index, position] of [5, 3, 7].entries()) {
+        calls[index].resolve({ ...paused, position, visual: position });
+    }
+    assert.deepEqual((await Promise.all([first, next, last])).map((state) => state.position), [5, 3, 7]);
+    assert.equal(await mark, 5);
+    assert.equal(sync.mock.callCount(), 1);
+    assert.equal(music.currentTime, 7);
+    assert.equal(movie.currentTime, 7);
+    assert.equal(player.state.at, 7);
+    assert.equal(player.timeline.render.mock.callCount(), 1);
+});
+
+test("overridden seeks cannot queue hits or start loop timers while the latest seek is pending", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    tones.length = 0;
+    player.info.sounds = [[2.03], [2.08], [6.02]];
+    const play = player.toggle();
+    const active = { ...frame, rate: 1, at: 1, position: 1 };
+    calls[0].resolve(active);
+    await play;
+    const jump = player.control("seek", 2);
+    const last = player.control("seek", 6);
+    calls[1].resolve({ ...active, at: 2, position: 2, loop: [2, 2.1] });
+    await jump;
+    tick(200);
+    assert.equal(tones.length, 0);
+    assert.equal(calls.length, 3);
+    calls[2].resolve({ ...active, at: 6, position: 6 });
+    await last;
+    assert.equal(player.state.at, 6);
+    assert.equal(music.currentTime, 6);
+});
+
+test("a rejected final seek restores the last successful move including intervening settings", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = player.state = { ...frame, playing: false, position: 1, at: 1, visual: 1 };
+    const sync = test.mock.method(player.mixer, "sync");
+    const first = player.control("beats", 1);
+    const effects = player.control("effects", 0);
+    const last = player.control("seek", 8);
+    const moved = { ...paused, position: 1.5, visual: 1.5 };
+    calls[0].resolve(moved);
+    calls[1].resolve({ ...moved, effects: false });
+    await Promise.all([first, effects]);
+    assert.equal(sync.mock.callCount(), 0);
+    calls[2].reject(Error("seek failed"));
+    await assert.rejects(last, /seek failed/);
+    assert.equal(sync.mock.callCount(), 1);
+    assert.equal(sync.mock.calls[0].arguments[1], true);
+    assert.equal(player.state.at, 1.5);
+    assert.equal(player.state.effects, false);
+    assert.equal(music.currentTime, 1.5);
+    assert.equal(player.timeline.render.mock.calls[0].arguments[0].at, 1.5);
+});
+
+test("a late reply cannot rewind a completed seek or rearm an obsolete loop", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const first = player.control("seek", 1);
+    const last = player.control("seek", 4);
+    calls[1].resolve({ ...frame, position: 4, visual: 4 });
+    await last;
+    calls[0].resolve({ ...frame, position: 1, visual: 1, loop: [1, 1.25] });
+    await first;
+    tick(180);
+    assert.equal(player.state.at, 4);
+    assert.equal(music.currentTime, 4);
+    assert.equal(calls.length, 2);
+});
+
+test("an old audio startup cannot request a clock sample in the middle of a seek", async (test) => {
+    const { player, calls } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    const next = player.control("seek", 3);
+    player.mixer.onReady();
+    assert.deepEqual(calls.map((call) => call.command), ["play", "seek"]);
+    calls[1].resolve({ ...frame, position: 3, visual: 3 });
+    await next;
+    assert.equal(music.currentTime, 3);
+});
+
+test("a later settings reply with a new position supersedes even an unacknowledged seek", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = player.state = { ...frame, playing: false, position: 1, at: 1 };
+    const first = player.control("seek", 2);
+    const next = player.control("seek", 3);
+    const settings = player.control("scroll", 1.2);
+    calls[0].resolve({ ...paused, position: 2 });
+    await first;
+    calls[2].resolve({ ...paused, position: 3, scroll: 1.2 });
+    await settings;
+    calls[1].reject(Error("late failure"));
+    await assert.rejects(next, /late failure/);
+    assert.equal(player.state.at, 3);
+    assert.equal(music.currentTime, 3);
+    assert.equal(player.timeline.render.mock.calls[0].arguments[0].at, 3);
+});
+
 test("the controller samples video before waiting for the matching worker reply", async (test) => {
     const { player, calls, tick } = timedPlayer(test);
     movie.src = "clip";

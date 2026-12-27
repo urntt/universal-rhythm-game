@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import wave
 from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
@@ -1687,6 +1688,65 @@ def video(page: Page, url: str):
     print(f"Verified {page.locator('#results li').count()} decoded video and synchronization checks.")
 
 
+def video_seeks(page: Page, url: str, clip: Path):
+    # Exercise the actual player and worker with the same numbered frames as the mixer test.
+    track = BytesIO()
+    with wave.open(track, "wb") as sound:
+        sound.setparams((1, 2, 8000, 32000, "NONE", "not compressed"))
+        sound.writeframes(bytes(64000))
+    page.goto(url + "/player/")
+    page.locator("#library").wait_for()
+    chart = SAMPLES / "simai" / "features" / "maidata.txt"
+    page.locator("#files").set_input_files([
+        {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
+        {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},
+        {"name": "pv.webm", "buffer": clip.read_bytes(), "mimeType": "video/webm"},
+    ])
+    expect(page.locator("#song")).to_have_text("URG Sample Features")
+    page.locator("#loading").wait_for(state="hidden")
+    seek = page.locator("#seek")
+    seek.evaluate("""node => {
+        node.valueAsNumber = 0.5;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    ready = """at => ["music", "movie"].every(id => {
+        const media = document.getElementById(id);
+        return media.paused && !media.seeking && media.readyState >= 2 && Math.abs(media.currentTime - at) < 0.01;
+    })"""
+    page.wait_for_function(ready, arg=0.5)
+    seek.evaluate("""node => {
+        const { get, set } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+        const targets = window.seekTargets = { music: [], movie: [] };
+        for (const id of Object.keys(targets)) {
+            Object.defineProperty(document.getElementById(id), "currentTime", {
+                configurable: true, get, set(value) {
+                    targets[id].push(value);
+                    set.call(this, value);
+                },
+            });
+        }
+        // No reply can arrive until the last input has been dispatched.
+        for (let i = 0; i < 32; ++i) {
+            node.valueAsNumber = ((i * 11) % 32 + 1) / 10;
+            node.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+    }""")
+    page.wait_for_function(ready, arg=2.2)
+    targets = page.evaluate("() => window.seekTargets")
+    for values in targets.values():
+        assert values and all(abs(value - 2.2) < 0.01 for value in values), targets
+    expect(seek).to_have_value("2.2")
+    expect(page.locator("#movie")).to_be_visible()
+    page.wait_for_function("""() => {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        context.drawImage(document.getElementById("movie"), 0, 0);
+        const [r, g, b] = context.getImageData(32, 18, 1, 1).data;
+        return Math.abs(r - 52) <= 1 && Math.abs(g - 198) <= 1 && Math.abs(b - 65) <= 1;
+    }""")
+    print("Verified a burst of 32 seeks sends only the final target to music and video and shows frame 52.")
+
+
 def offline_page(context, url: str, webkit: bool):
     # Playwright's WebKit offline switch also blocks service worker navigation.
     # The server is already stopped and no-store prevents ordinary HTTP cache hits.
@@ -1902,6 +1962,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             video_case(www / "player")
             with loopback(www, NoStore) as origin, launch() as context:
                 video(context.pages[0], origin)
+                video_seeks(context.pages[0], origin, www / "player" / "numbered.webm")
             assert not errors, errors
             return
 

@@ -129,6 +129,7 @@
 - [步进后的小节和拍位](development/m3-review.md#步进后的小节和拍位)按 [D583](decisions/501-600.md#d583) 修复到达小节线仍显示上一小节的问题。原生和网页双向检查《Unary》PEZ 的 70 条小节线。
 - [桌面回绕时的画面与计圈](development/m3-review.md#桌面回绕时的画面与计圈)按 [D584](decisions/501-600.md#d584) 统一设备混音、自动演示与视频目标的回绕时刻。复核歌曲中段的短循环、半速至四倍速、主动定位和暂停。
 - [网页步进后标记](development/m3-review.md#网页步进后标记)按 [D585](decisions/501-600.md#d585) 用步进返回的位置设置端点、添加或删除书签。已在三种浏览器核对同一轮事件内完成两次步进与标记。
+- [网页连续定位的音视频输出](development/m3-review.md#网页连续定位的音视频输出)按 [D587](decisions/501-600.md#d587) 保留各次步进和书签位置，跳过已过期的媒体跳转与提示音。三种浏览器已用 Simai 谱面、WAV 和编号 WebM 对照。
 - [桌面临时提示与焦点](development/m3-review.md#桌面临时提示与焦点)按 [D519](decisions/501-600.md#d519) 避开选中项并防止点按穿透。中英文小窗口已实测，触摸中途重绘有事件测试。 按 [D524](decisions/501-600.md#d524) 为键盘焦点加一圈对比色，已选难度和主按钮保留原点击区域。
 - [桌面小窗预览](development/m3-review.md#桌面小窗预览)按 [D526](decisions/501-600.md#d526) 将标题、成绩和按钮移到盘面外。320 × 280 仍可点按同包难度与两种视图，竖屏下 Combo 不再挡住下落音符。
 - [网页缩放与临时提示](development/m3-review.md#网页缩放与临时提示)按 [D520](decisions/501-600.md#d520) 保留时间轴和播放栏，点按可关闭。已实测 Chromium 100% 至 250% 缩放。
@@ -243,11 +244,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页的连续定位和音视频同步。** 暂停时同一轮输入 32 个位置，Chromium 依次把 32 个目标都交给了媒体同步。用应用实际采用的 Blob 地址和编号 WebM 对照最终帧，另检查播放中途的过期提示音、最后一次失败时的恢复和回环。
+**继续在 `feat/player` 核对 WebKit 首次定位时的空白画面。** 独立视频检查在 1.3 秒读到白色而非第 31 帧。先重放冷启动，核对浏览器提交的时间戳、实际像素和曲绘切换。再用 Simai 谱面、静音 WAV 和编号 WebM 实测播放中的回环、变速和暂停。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `cc096db` 的[时间轴精确步进检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52059231787)六项均通过，包含 macOS Arm64。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `2d73a29` 的[桌面采样回绕和计圈检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52060438332)六项均通过，包含 macOS Arm64。
 
 ### 其他跟进事项
 
