@@ -286,3 +286,31 @@ fn a_cached_tail_ends_at_the_last_sample_and_a_partial_hit_continues_at_the_gap(
     assert!(track.window(end, 0.0..f64::INFINITY)?.frames.is_empty());
     Ok(())
 }
+
+#[test]
+fn streaming_spreads_packet_work_without_losing_the_stretch_overlap() -> Result<()> {
+    let song = Arc::new(Recording::open(unary()?, Loading::default())?);
+    let mut track = song.track()?;
+    let rate = track.rate().get() as usize;
+    // This Ogg has packets of at most 1,024 frames. Leave headroom for a final
+    // packet, but never decode another tenth of a second for a single refill.
+    let overlap = (OVERLAP * rate as f64).ceil() as usize;
+    let mut peak = 0;
+    for at in (0..rate * 12).step_by(256) {
+        let before = work(&track);
+        let seconds = at as f64 / rate as f64;
+        let window = track.window(seconds, 0.0..f64::INFINITY)?;
+        let sample = (seconds * rate as f64) as usize;
+        assert!(window.first <= sample.saturating_sub(overlap));
+        assert!(window.first + window.frames.len() > sample + overlap);
+        let decoded = work(&track).frames - before.frames;
+        if at == 0 {
+            assert!(decoded <= overlap + rate / 10, "initially decoded {decoded} frames");
+        } else {
+            peak = peak.max(decoded);
+        }
+    }
+    assert_eq!(work(&track).seeks, 0);
+    assert!(peak > 0 && peak <= rate / 10, "decoded {peak} frames in one refill");
+    Ok(())
+}

@@ -28,7 +28,9 @@ use super::MAX_SAMPLE_RATE;
 
 // A grain at 4x can still read more than a tenth of a second behind the nominal sample position.
 const OVERLAP: f64 = 0.2;
-const AHEAD: f64 = 0.6;
+// Limit the extra decoding work in one pass. The mixer must finish the next
+// block before the device consumes the audio already in its queue.
+const REFILL: f64 = 0.050;
 const PREROLL: f64 = 0.25;
 const MAX_CHANNELS: usize = 32;
 const MAX_PACKET_SAMPLES: usize = 4 * 1024 * 1024;
@@ -441,7 +443,8 @@ impl Reader {
             self.pcm.drain(..keep - self.first);
             self.first = keep;
         }
-        let goal = at.saturating_add((rate * AHEAD).ceil() as usize).min(bounds.end);
+        let ahead = overlap + (rate * REFILL).ceil() as usize;
+        let goal = at.saturating_add(ahead).min(bounds.end);
         if let Some(cache) = &mut self.cache {
             cache.append(self.first + self.pcm.len()..goal, &mut self.pcm);
             let next = self.first + self.pcm.len();
