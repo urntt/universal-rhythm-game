@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { LoopCues } from "../web/loop-audio.mjs";
-import { fitsLoop, loopRange, loopSamples, RATE } from "../web/pcm.mjs";
+import { fitsLoop, loopRange, loopSamples, pcmSamples, RATE, temporaryPcm } from "../web/pcm.mjs";
 
 const always = () => true;
 const blob = new Blob([new Uint8Array([0, 1, 2, 3])]);
@@ -80,6 +80,52 @@ test("skip oversized, incomplete and superseded decodes before retaining any loo
     assert.equal(read.mock.callCount(), 0);
     assert.equal(await run({}), undefined);
     assert.equal(read.mock.callCount(), 1);
+});
+
+test("read only the selected frames of an existing seekable copy with no second decode", async (test) => {
+    const left = Float32Array.of(0, -1.5, 0.25, 1, 0, -0.5);
+    const right = Float32Array.of(0.75, -0.25, 0.00001, 0.5, -1, 1);
+    const { read, analysis } = decoder(test, [left, right]);
+    const copy = new Blob([await temporaryPcm(new Uint8Array(2), analysis, always)]);
+    const slices = test.mock.method(copy, "slice");
+    const tracks = await pcmSamples(copy, 2, [1, 4], always);
+    assert.deepEqual([...tracks[0]], [-1, 0.25, 32767 / 32768]);
+    assert.deepEqual([...tracks[1]], [-0.25, 0, 0.5]);
+    assert.equal(read.mock.callCount(), 1);
+    assert.deepEqual(slices.mock.calls.map((call) => call.arguments), [[48, 60]]);
+});
+
+test("a copy already has the MP3 edit applied, including the first playable sample", async (test) => {
+    const samples = Float32Array.from({ length: 32 }, (_, i) => i / 32);
+    const { analysis } = decoder(test, [samples]);
+    const mp3 = { rate: RATE, raw: analysis.duration, duration: 12 / RATE, start: 8 / RATE, payload: [1, 3] };
+    const copy = new Blob([await temporaryPcm(new Uint8Array(8), { ...analysis, mp3, framesOnly: true }, always)]);
+    const [track] = await pcmSamples(copy, 1, [0, 12], always);
+    assert.deepEqual(track, samples.slice(8, 20));
+    assert.equal(await pcmSamples(copy, 1, [0, 13], always), undefined);
+});
+
+test("cancel a read between chunks and reject invalid copies without returning partial PCM", async (test) => {
+    const copy = new Blob([new Uint8Array(44 + RATE * 4)]);
+    const slices = test.mock.method(copy, "slice");
+    for (const range of [[1, 0], [-1, 0], [0.5, 2.5], [0, 0], [0, 2 * RATE + 1]]) {
+        assert.equal(await pcmSamples(copy, 1, range, always), undefined);
+    }
+    assert.equal(await pcmSamples(copy, 3, [0, 1], always), undefined);
+    assert.equal(await pcmSamples(copy, 1, [0, 1], () => false), undefined);
+    assert.equal(await pcmSamples({ size: 65 * 1024 * 1024 }, 1, [0, 1], always), undefined);
+    assert.equal(await pcmSamples({ size: 47 }, 1, [0, 1], always), undefined);
+    assert.equal(slices.mock.callCount(), 0);
+    let live = true;
+    const read = pcmSamples(copy, 1, [0, 2 * RATE], () => live);
+    live = false;
+    assert.equal(await read, undefined);
+    assert.equal(slices.mock.callCount(), 1);
+    const [track] = await pcmSamples(copy, 1, [0, 2 * RATE], always);
+    assert.equal(track.length, 2 * RATE);
+    assert.ok(track.every((sample) => sample === 0));
+    const short = { size: copy.size, slice: () => new Blob([]) };
+    assert.equal(await pcmSamples(short, 1, [0, 2], always), undefined);
 });
 
 test("repeated scheduling includes each distinct hit once, even at exact refill boundaries", () => {

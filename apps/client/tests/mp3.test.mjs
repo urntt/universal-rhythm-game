@@ -365,10 +365,14 @@ test("a VBR seek copy waits for pause and restores song time without a recovery 
 });
 
 test("a VBR copy that fails to open warns about seeking and leaves the original playable", async (test) => {
-    const { mixer, original, finish, revoke } = await mp3Stream(test, framedMp3(), 4.032);
+    const { mixer, original, finish, revoke, reads } = await mp3Stream(test, framedMp3(), 4.032);
     await finish(4);
     const copy = music.src;
     assert.notEqual(copy, original);
+    const paused = { ...frame, position: 1.75, playing: false, loop: [1.75, 2.25], rate: 1 };
+    mixer.sync(paused, true);
+    await new Promise(setImmediate);
+    assert.equal(reads.length, 2);
     music.error = { code: 4 };
     music.onerror();
     assert.equal(music.src, original);
@@ -377,6 +381,8 @@ test("a VBR copy that fails to open warns about seeking and leaves the original 
     assert.doesNotMatch(elements.notice.textContent, /cut short|unavailable/i);
     delete music.error;
     music.onloadedmetadata();
+    await new Promise(setImmediate);
+    assert.deepEqual(reads, Array(3).fill(framedMp3().length));
     mixer.sync({ ...frame, position: 1.75 }, true);
     assert.equal(mixer.audible(), 1.75);
 });

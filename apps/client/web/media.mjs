@@ -626,7 +626,7 @@ export class Mixer extends EventTarget {
             if (element instanceof HTMLMediaElement) element.load();
             if (asset) URL.revokeObjectURL(asset.url);
             if (asset?.fallback) URL.revokeObjectURL(asset.fallback.url);
-            if (asset?.prepared) URL.revokeObjectURL(asset.prepared);
+            if (asset?.prepared) URL.revokeObjectURL(asset.prepared.url);
             this.#assets.delete(key);
         }
         this.#showMovie(false);
@@ -757,7 +757,7 @@ export class Mixer extends EventTarget {
                         return;
                     }
                     if (music.readyState !== 0 || music.networkState !== HTMLMediaElement.NETWORK_LOADING ||
-                        !music.paused || music.error || (!asset.bytes && !asset.confirmRecovery)) return;
+                        !music.paused || music.error || (!asset.bytes && !asset.pendingPcm)) return;
                     // WebKit can stop reading a local Blob before the first header
                     // without reporting an error. Retry each URL once, even across
                     // difficulty changes that share the same pending decoder.
@@ -778,12 +778,16 @@ export class Mixer extends EventTarget {
                 let reported;
                 music.onloadedmetadata = () => {
                     if (generation !== this.#generation) return;
-                    if (asset.confirmRecovery) {
+                    if (asset.pendingPcm) {
+                        // Only commit the crop source once the decoder accepts our
+                        // own PCM file. A rejected copy leaves the original intact.
+                        asset.blob = asset.pendingPcm;
+                        asset.pcm = true;
+                        asset.pendingPcm = undefined;
                         if (asset.fallback) URL.revokeObjectURL(asset.fallback.url);
                         asset.fallback = undefined;
                         if (asset.copyIssue === "seekMusic") logEvent("musicSeekCopy");
                         else this.#mediaNotice("recovered");
-                        asset.confirmRecovery = false;
                     }
                     this.#stopDuration?.();
                     this.#stopDuration = watchDuration((seconds) => {
@@ -801,6 +805,7 @@ export class Mixer extends EventTarget {
                                 this.#syncTrack(music, this.#state, true);
                             }
                         }
+                        this.#prepareLoop();
                     });
                     music.ondurationchange();
                     this.#analyze(asset, generation, peaks);
@@ -871,14 +876,14 @@ export class Mixer extends EventTarget {
             if (pcm) {
                 const blob = await mediaBlob("preview.wav", pcm);
                 if (!current()) return;
-                const url = URL.createObjectURL(blob);
+                const copy = { url: URL.createObjectURL(blob), blob };
                 if (optional) {
-                    asset.prepared = url;
+                    asset.prepared = copy;
                     asset.copyIssue = copyIssue;
                     this.#usePreparedMusic();
                 } else {
                     URL.revokeObjectURL(asset.url);
-                    this.#attachPcm(asset, url);
+                    this.#attachPcm(asset, copy);
                 }
                 return;
             }
@@ -896,14 +901,14 @@ export class Mixer extends EventTarget {
         else this.#failed(music);
     }
 
-    #attachPcm(asset, url) {
+    #attachPcm(asset, { url, blob }) {
         this.#stopDuration?.();
         this.#stopDuration = undefined;
         asset.url = url;
         asset.mp3 = undefined;
         asset.start = 0;
         asset.end = asset.limit;
-        asset.confirmRecovery = true;
+        asset.pendingPcm = blob;
         // With PCM the header alone gives the exact length, including the last second.
         music.preload = "metadata";
         music.src = url;
@@ -928,7 +933,7 @@ export class Mixer extends EventTarget {
         URL.revokeObjectURL(asset.url);
         Object.assign(asset, asset.fallback);
         asset.fallback = undefined;
-        asset.confirmRecovery = false;
+        asset.pendingPcm = undefined;
         music.preload = "auto";
         music.src = asset.url;
         this.#mediaNotice(asset.copyIssue);
@@ -1082,7 +1087,8 @@ export class Mixer extends EventTarget {
 
     #prepareLoop() {
         const asset = this.#assets.get("music");
-        if (!this.#hasMusic || !window.AudioContext || !this.#state?.loop || asset?.copying) return this.#loop.clear();
+        if (!this.#hasMusic || !window.AudioContext || !this.#state?.loop ||
+            asset?.copying || asset?.pendingPcm || asset?.reopening) return this.#loop.clear();
         return this.#loop.select(asset, this.#state, this.prefs.pitch);
     }
 

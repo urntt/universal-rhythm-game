@@ -37,7 +37,7 @@ function audioOutput(test) {
     return { audio, sources };
 }
 
-async function mixerTest(test, hold, settings = {}) {
+async function mixerTest(test, hold, settings = {}, recover = false) {
     const output = audioOutput(test);
     const options = { ...prefs, ...settings };
     test.mock.timers.enable({ apis: ["setTimeout"] });
@@ -68,10 +68,20 @@ async function mixerTest(test, hold, settings = {}) {
     test.after(() => {
         mixer.clear();
         delete music.muted;
+        delete music.error;
         delete globalThis.OfflineAudioContext;
     });
     tones.length = 0;
     await mixer.load({ media: { music: "loop.wav" } }, { music: new Uint8Array(8) }, () => {}, peaks.resolve);
+    if (recover) {
+        const original = music.src;
+        music.error = { code: 4 };
+        music.onerror();
+        await peaks.promise;
+        await setImmediate();
+        assert.notEqual(music.src, original);
+        music.error = null;
+    }
     music.duration = 0.5;
     music.onloadedmetadata();
     await peaks.promise;
@@ -83,6 +93,26 @@ async function prepare(mixer, state = section) {
     mixer.sync({ ...state, playing: false }, true);
     await setImmediate();
 }
+
+test("recovered music reads new cuts from the same PCM even after a difficulty change", async (test) => {
+    const { mixer, sources, events } = await mixerTest(test, undefined, {}, true);
+    const copy = music.src;
+    await prepare(mixer);
+    mixer.sync(section, true);
+    assert.equal(events.decodes, 1);
+    assert.ok(sources[0].buffer.samples[0].every((sample) => sample === 32767 / 32768));
+    const shorter = { ...section, position: 0.25, loop: [0.25, 0.375] };
+    await prepare(mixer, shorter);
+    mixer.sync(shorter, true);
+    assert.equal(sources[1].buffer.length, RATE / 8);
+    await mixer.load({ media: { music: "loop.wav" } }, {}, () => {}, () => {}, ["music"]);
+    assert.equal(music.src, copy);
+    const first = { ...section, position: 0, loop: [0, 0.125] };
+    await prepare(mixer, first);
+    mixer.sync(first, true);
+    assert.ok(sources[2].buffer.samples[0].every((sample) => sample === -1));
+    assert.equal(events.decodes, 1);
+});
 
 test("the same source spans a late lap reply and both clocks stay on the rendered samples", async (test) => {
     const { mixer, audio, sources, events, tick, options } = await mixerTest(test);

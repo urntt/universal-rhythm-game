@@ -6,6 +6,7 @@ export const RATE = 48000;
 const HEADER = 44;
 const LIMIT = 64 * 1024 * 1024;
 const CHUNK = 65536;
+const PCM_SCALE = 32768;
 // Bound both the source sent to the worker and its potentially longer, stretched result.
 const MAX_LOOP_FRAMES = 30 * RATE;
 
@@ -87,6 +88,33 @@ export async function loopSamples(blob, analysis, [start, end], current) {
         decoded.getChannelData(channel).slice(first + start, first + end));
 }
 
+// Only for a Blob made by temporaryPcm below. Its fixed-size header, channel
+// order and frame count are known, and all padding and edits are already applied.
+export async function pcmSamples(blob, channels, [start, end], current) {
+    const stride = channels * Int16Array.BYTES_PER_ELEMENT;
+    const frames = (blob.size - HEADER) / stride;
+    if (!current() || !fits(channels, frames) || !Number.isSafeInteger(start) || start < 0 ||
+        end > frames || !fitsLoop(end - start, 1)) return;
+    const tracks = Array.from({ length: channels }, () => new Float32Array(end - start));
+    // Read one chunk at a time. A new selection can discard the result without
+    // reading the rest of the song or allocating another full-rate buffer.
+    for (let first = start; first < end; first += CHUNK) {
+        const last = Math.min(end, first + CHUNK);
+        const bytes = await blob.slice(HEADER + first * stride, HEADER + last * stride).arrayBuffer();
+        if (!current() || bytes.byteLength !== (last - first) * stride) return;
+        const view = new DataView(bytes);
+        for (let channel = 0; channel < channels; ++channel) {
+            const track = tracks[channel];
+            let offset = channel * Int16Array.BYTES_PER_ELEMENT;
+            for (let i = first; i < last; ++i) {
+                track[i - start] = view.getInt16(offset, true) / PCM_SCALE;
+                offset += stride;
+            }
+        }
+    }
+    return tracks;
+}
+
 export async function temporaryPcm(bytes, analysis, current) {
     const preview = await decodePreview(bytes, analysis, current);
     if (!preview || !current()) return;
@@ -107,8 +135,8 @@ export async function temporaryPcm(bytes, analysis, current) {
             const track = tracks[channel];
             let offset = HEADER + (start * channels + channel) * 2;
             for (let i = start; i < end; ++i) {
-                const value = Math.round(track[first + i] * 32768);
-                view.setInt16(offset, value > 32767 ? 32767 : value < -32768 ? -32768 : value, true);
+                const value = Math.round(track[first + i] * PCM_SCALE);
+                view.setInt16(offset, Math.min(PCM_SCALE - 1, Math.max(-PCM_SCALE, value)), true);
                 offset += channels * 2;
             }
         }

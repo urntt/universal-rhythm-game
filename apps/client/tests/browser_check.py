@@ -693,12 +693,26 @@ def mark_during_steps(page: Page):
     unit = page.locator("#unit").input_value()
     page.locator("#unit").evaluate("node => node.value = 'seconds'")
     seek.evaluate("""node => {
+        // The preceding reopen recovered this track as 48 kHz stereo PCM.
+        // Only the one second selected by the two pending steps should be read.
+        const slice = Blob.prototype.slice;
+        node.ranges = [];
+        node.restore = () => { Blob.prototype.slice = slice; };
+        Blob.prototype.slice = function(...args) {
+            if (this.type.startsWith("audio/")) node.ranges.push([this.type, ...args]);
+            return slice.apply(this, args);
+        };
         node.valueAsNumber = 68.25;
         node.dispatchEvent(new Event("input", { bubbles: true }));
         for (const id of ["next", "loop", "next", "loop"]) document.getElementById(id).click();
     }""")
     expect(notice).to_have_text("Loop enabled")
     expect(seek).to_have_value("69.25")
+    page.wait_for_function("() => document.getElementById('seek').ranges.length > 0")
+    ranges = seek.evaluate("node => { node.restore(); return node.ranges; }")
+    bytes_per_second = 48000 * 2 * 2
+    first = 44 + int(69.25 * bytes_per_second)
+    assert ranges == [["audio/wav", first, first + bytes_per_second]], ranges
     page.locator("#loop").click()
     expect(notice).to_have_text("Loop cleared")
     for action, label, at in [

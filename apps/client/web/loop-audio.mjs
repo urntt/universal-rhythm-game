@@ -1,5 +1,5 @@
 import { Client } from "./client.mjs";
-import { loopRange, loopSamples, RATE } from "./pcm.mjs";
+import { loopRange, loopSamples, pcmSamples, RATE } from "./pcm.mjs";
 
 // Keep only the latest section. decodeAudioData cannot be cancelled, so wait
 // for any obsolete decode to release its full-song buffer before starting another.
@@ -20,7 +20,7 @@ export class LoopAudio {
         this.clear();
         const range = loopRange(start, stop, tempo);
         if (!range) return;
-        const raw = same ? previous.raw : { blob: asset.blob, analysis: asset.analysis, range };
+        const raw = same ? previous.raw : { blob: asset.blob, pcm: asset.pcm, analysis: asset.analysis, range };
         this.#clip = { asset, start, stop, raw, tempo, pending: true };
         this.#prepare();
         return this.#clip;
@@ -42,7 +42,9 @@ export class LoopAudio {
             // Only the latest request may send those samples to a worker.
             if (!raw.samples && !raw.buffer) {
                 const selected = () => this.#clip?.raw === raw;
-                raw.samples = await loopSamples(raw.blob, raw.analysis, raw.range, selected);
+                raw.samples = raw.pcm
+                    ? await pcmSamples(raw.blob, raw.analysis.channels, raw.range, selected)
+                    : await loopSamples(raw.blob, raw.analysis, raw.range, selected);
             }
             if (!current() || (!raw.samples && !raw.buffer)) return;
             if (tempo === 1) {
