@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use urg_client::Player;
 use urg_client::exchange::Request;
 use urg_client::stage::{Layers, NoteCounter, Stage};
-use urg_gameplay::demo::Value as Score;
+use urg_gameplay::demo::{State, Value as Score};
 use urg_urc::PlayfieldKind::{Lines, Ring};
 use urg_urc::ring::{RingNoteKind, SlideDuration};
 use urg_wasm::Chart;
@@ -153,6 +153,7 @@ fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
                 Score::Points(score) => f64::from(score),
                 Score::Achievement(score) => score,
             };
+            let loop_seconds = check_loop(player, &stage, state, size, at)?;
             let labels: Vec<_> = stage
                 .labels
                 .iter()
@@ -166,9 +167,66 @@ fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
                 "at":at, "size":size, "measure":location.measure, "beat":location.beat_in_measure,
                 "rate":rate, "scroll":scroll, "combo":state.combo, "score":score, "last":state.last.map(|hit| hit.at),
                 "labels":labels, "data":stage.batch.data(), "truncated":stage.batch.is_truncated(),
-                "visibleNotes":notes.count(),
+                "visibleNotes":notes.count(), "loopSeconds":loop_seconds,
             }));
         }
     }
     Ok(frames)
+}
+
+// Compare both hosts to a paused seek at the same speed. Flashes and contact trails
+// use real-time durations, so the two rates can legitimately produce different geometry.
+fn check_loop(player: &mut Player, direct: &Stage, state: State, size: [f64; 2], at: f64) -> Result<Option<f64>> {
+    const INTERVAL: f64 = 0.125;
+    let rate = player.transport().rate();
+    // Form B with the same arithmetic as playback, even for hits off the binary grid.
+    let end = at + INTERVAL * rate;
+    if end <= at || end > player.end() {
+        return Ok(None);
+    }
+    let middle = at.midpoint(end);
+    let layers = Layers::default();
+    let mut faster = Stage::default();
+    player.set_rate(0.0, 2.0 * rate)?;
+    if faster.draw(player, at, size, layers) != Some(state) {
+        return Err(format!("demo changed with speed at {at}").into());
+    }
+    player.set_rate(0.0, rate)?;
+    player.begin_loop(0.0, end, at)?;
+    player.play(0.0);
+    let mut live = Stage::default();
+    live.draw(player, player.sample(INTERVAL * 0.5, None, 0.0).visual, size, layers);
+    let stale = player.sample(INTERVAL, Some((0, middle)), 0.0);
+    if !stale.resync
+        || player.transport().position(INTERVAL).laps != 1
+        || (stale.at, stale.visual) != (at, at)
+        || live.draw(player, stale.visual, size, layers) != Some(state)
+        || &live != direct
+    {
+        return Err(format!("loop return differs from direct seek at {at}, rate {rate}").into());
+    }
+
+    // The same cursor on the new lap is usable after the lead-in, still within the drift window.
+    let current = player.sample(INTERVAL, Some((1, middle)), 0.0);
+    let expected = if at < 0.0 { at } else { middle };
+    if current.resync != (at < 0.0) || (current.at, current.visual) != (expected, expected) {
+        return Err(format!("unexpected audio position after wrapping at {at}, rate {rate}").into());
+    }
+    player.seek(INTERVAL, middle)?;
+    live.draw(player, player.sample(INTERVAL, None, 0.0).visual, size, layers);
+    player.seek(INTERVAL, at)?;
+    player.set_rate(INTERVAL, 2.0 * rate)?;
+    let next = INTERVAL + INTERVAL * 0.5;
+    let sample = player.sample(next, None, 0.0);
+    if player.transport().position(next).laps != 1
+        || (sample.at, sample.visual) != (at, at)
+        || live.draw(player, sample.visual, size, layers) != Some(state)
+        || live != faster
+    {
+        return Err(format!("loop return differs after rewind at {at}, rate {}", 2.0 * rate).into());
+    }
+    player.pause(next);
+    player.set_loop(next, None)?;
+    player.set_rate(next, rate)?;
+    Ok(Some(INTERVAL))
 }

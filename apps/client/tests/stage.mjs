@@ -50,6 +50,63 @@ function checkView(player, view, name) {
     view.sounds.forEach((cue, i) => assert.deepEqual(actual.sounds[i], cue, name + " sound " + i));
 }
 
+let looped = 0;
+function checkLoop(player, view, frame, direct, data, where) {
+    // Form B with the same operation used by the transport. The first return is exact
+    // even for a hit whose chart time cannot be expressed in binary fractions.
+    const { size, rate, at, loopSeconds: dt } = frame;
+    if (dt === null) return;
+    assert.ok(Number.isFinite(dt) && dt > 0, where);
+    const end = at + dt * rate;
+    assert.ok(at < end && end <= view.end, where);
+    const expected = [at, end];
+    const checkReturn = (when, speed, audible, reference, step) => {
+        const returned = player.draw(when, audible, ...size, 0, 0);
+        const result = JSON.parse(player.hud());
+        const atStep = where + " " + step;
+        assert.deepEqual(result.loop, expected, atStep);
+        assert.equal(result.laps, 1, atStep);
+        assert.equal(result.rate, speed, atStep);
+        assert.equal(result.playing, true, atStep);
+        assert.equal(result.ended, false, atStep);
+        assert.equal(result.resync, audible !== undefined, atStep);
+        const keys = ["at", "visual", "measure", "beat", "combo", "last", "score", "labels", "fixed", "truncated"];
+        for (const key of keys) {
+            assert.deepEqual(result[key], direct[key], atStep + " " + key);
+        }
+        assert.ok(isDeepStrictEqual(returned, reference), atStep + " geometry");
+    };
+
+    // Flashes and contact trails use real-time durations. Compare geometry only at matching speeds.
+    player.control("rate", 0, 2 * rate, 0);
+    const faster = player.draw(0, undefined, ...size);
+    player.control("rate", 0, rate, 0);
+    // Set B first. An output cursor from the preceding lap must not advance the demo.
+    player.control("beginLoop", 0, end, at);
+    player.control("play", 0, 0, 0);
+    player.draw(dt / 2, undefined, ...size);
+    const middle = (at + end) / 2;
+    checkReturn(dt, rate, middle, data, "after wrapping");
+    // The same cursor tagged with the current lap can drive playback once audio has started.
+    player.draw(dt, middle, ...size, 1, 0);
+    const current = JSON.parse(player.hud());
+    assert.equal(current.resync, at < 0, where);
+    assert.equal(current.at, at < 0 ? at : middle, where);
+    assert.equal(current.visual, current.at, where);
+    assert.equal(current.position, at, where);
+    // Seek forward, then back to the start. Double the rate and make another pass.
+    player.control("seek", dt, middle, 0);
+    player.draw(dt, undefined, ...size);
+    player.control("seek", dt, at, 0);
+    player.control("rate", dt, 2 * rate, 0);
+    const next = dt + dt / 2;
+    checkReturn(next, 2 * rate, undefined, faster, "after rewinding and changing rate");
+    player.control("pause", next, 0, 0);
+    player.control("clearLoop", next, 0, 0);
+    player.control("rate", next, rate, 0);
+    looped++;
+}
+
 let frames = 0;
 let moving = 0;
 let shapes = 0;
@@ -82,6 +139,7 @@ function checkFrame(player, view, frame, name) {
         frame.labels, where);
     shapes += data.length / 12;
     frames++;
+    checkLoop(player, view, frame, hud, data, where);
 
     // Advance in real time from an earlier position, switching away and back mid-playback.
     // Use an exactly representable interval so the two samples land on the same side of a hit.
@@ -124,6 +182,9 @@ try {
             key = source;
         } else player.select(id);
         checkView(player, { ...view, format }, variant);
+        const rates = new Set(view.frames.map((frame) => frame.rate));
+        const checked = view.frames.filter((frame) => frame.loopSeconds !== null);
+        assert.deepEqual(new Set(checked.map((frame) => frame.rate)), rates, variant + " missing loop coverage");
         for (const frame of view.frames) checkFrame(player, view, frame, variant);
         // A URC should retain the complete result, including negative time, paths and line events.
         const group = [file, id, field].join(" ");
@@ -153,5 +214,6 @@ for (const view of tempoCases) {
         }
     }
 }
-assert.ok(moving > frames / 2 && shapes > 0);
+assert.ok(moving > frames / 2 && looped > frames / 2 && shapes > 0);
+console.log(looped + " frames match after looping, seeking back and changing rate");
 console.log(`${frames} frames and ${shapes} shapes match across native and Wasm, ${moving} also after live switching`);
