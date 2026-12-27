@@ -1811,6 +1811,42 @@ def video_seeks(page: Page, url: str, clip: Path):
     print("Verified a burst of 32 seeks sends only the final target to music and video and shows frame 52.")
 
 
+def original_wave_loop(page: Page):
+    # Browser decoders do not all normalize positive 16-bit samples the same way.
+    # Compare a cropped file with the original decoded in this same engine.
+    track = BytesIO()
+    with wave.open(track, "wb") as sound:
+        sound.setparams((2, 2, 48000, 257, "NONE", "not compressed"))
+        values = [(i * 919) % 65536 - 32768 for i in range(514)]
+        values[1] = 32767
+        sound.writeframes(b"".join(value.to_bytes(2, "little", signed=True) for value in values))
+    result = page.evaluate("""async input => {
+        const { waveform } = await import("./media.mjs");
+        const { loopSamples, RATE } = await import("./pcm.mjs");
+        const bytes = Uint8Array.from(input);
+        const blob = new Blob([bytes], { type: "audio/wav" });
+        const analysis = await waveform(bytes);
+        const original = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(bytes.buffer);
+        const reads = [];
+        const slice = blob.slice;
+        blob.slice = function(...args) {
+            reads.push(args);
+            return slice.apply(this, args);
+        };
+        for (const [a, b] of [[0, 1], [103, 257]]) {
+            const tracks = await loopSamples(blob, analysis, [a, b], () => true);
+            if (tracks?.length !== 2) return false;
+            for (const [channel, samples] of tracks.entries()) {
+                const source = original.getChannelData(channel);
+                if (samples.length !== b - a || !samples.every((v, i) => v === source[a + i])) return false;
+            }
+        }
+        return reads;
+    }""", list(track.getvalue()))
+    assert result == [[44, 48], [456, 1072]], result
+    print("Verified original stereo WAV ranges and exact samples at both ends against full-rate decoding.")
+
+
 def video_loop(page: Page):
     # Continue with the same silent WAV, numbered frames and real chart worker.
     page.evaluate("""async () => {
@@ -2106,6 +2142,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             with virtual_output(root, engine) as env, loopback(www, NoStore) as origin, launch(env=env) as context:
                 video(context.pages[0], origin)
                 video_seeks(context.pages[0], origin, www / "player" / "numbered.webm")
+                original_wave_loop(context.pages[0])
                 video_loop(context.pages[0])
             assert not errors, errors
             return

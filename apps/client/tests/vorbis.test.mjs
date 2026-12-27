@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import "./media-fixture.mjs";
-import { loopSamples, previewPages, RATE } from "../web/pcm.mjs";
+import { loopSamples, previewLayout, RATE } from "../web/pcm.mjs";
 import { vorbisCut } from "../web/vorbis.mjs";
 
 const { waveform } = await import("../web/media.mjs");
 const always = () => true;
+const previewPages = (bytes, decoded) => previewLayout(bytes, decoded)?.vorbis;
 const total = 507;
 const decoded = { duration: total / RATE, numberOfChannels: 1, sampleRate: 12000 };
 const packet = (kind) => [kind, ...new TextEncoder().encode("vorbis")];
