@@ -37,7 +37,7 @@
 - **调整一台设备。** 点设备右侧的齿轮。声音延迟填设备仍未补偿的部分，正值让画面推后。打击音延迟只调自动打击音，正值让它提前，正解音仍在原时刻。两项各可调 ±500 毫秒，左右键每次调 1 毫秒。若调整会让打击音越过播放起点或循环终点，就保留原时刻。发声数可设为 1 到 256，默认 64。
 - **采样率和缓冲帧数。** 进入齿轮页后等设备查询结束。点击或用左右键切换，默认两项均为“自动”。可用帧数随采样率变化。小窗口向下滚动或按 `Tab`。设备未报告缓冲范围时只提供自动。星号表示保存的值不在当前选项中，点一次恢复自动。查询失败时返回列表刷新。**在 macOS 上，更改参数可能影响使用同一设备的其他应用。**
 - **低延迟。** 在“缓冲帧数”中从“自动”向右切换。设备有合适的小缓冲时，会显示“低延迟”和本次建议的帧数。比如 48 kHz 通常请求 128 帧，96 kHz 通常请求 256 帧。更换采样率后会重新选择。按固定帧数播放时请直接选数字。低延迟选项不会请求独占设备。听到爆音或断续时请改回自动或较大的帧数，再播放并复查声音校准。低延迟播放时若接连欠载，播放器会尝试在同一设备改用自动缓冲继续播放。重开失败时暂停，手动再播放会重试保存的偏好。
-- **核对播放参数。** 下次播放或声音测试时重新检查。参数不可用时，依次尝试保留采样率、保留缓冲帧数、全部自动，跳过不支持的组合。回退时会提示，保存的偏好不变。播放过后回到这台设备的齿轮页，查看上次采用的采样率、缓冲请求和最近一次回调的帧数。回调长度可能变化，无法用它推断耳机或扬声器的实际延迟。声音断续时可试较大的缓冲区或自动。 窗口较小时向下滚动，或按 `Tab` 移到“缓冲帧数”查看读数。若发生回退，请查看实际使用的设备。
+- **核对播放参数。** 下次播放或声音测试时重新检查。参数不可用时，依次尝试保留采样率、保留缓冲帧数、全部自动，跳过不支持的组合。回退时会提示，保存的偏好不变。播放过后回到这台设备的齿轮页，查看上次采用的采样率、缓冲请求和最近一次回调的帧数。回调长度可能变化，无法用它推断耳机或扬声器的实际延迟。声音断续时可试较大的缓冲区或自动。窗口较小时向下滚动，或按 `Tab` 移到“缓冲帧数”查看读数。若发生回退，请查看实际使用的设备。
 - **查看预计输出延迟。** 播放时按 `M`，宽窗口会在设置顶部显示当前读数。暂停后可到对应设备的齿轮页查看最近一次播放的读数和欠载次数。若设备报告过欠载且有可靠读数，另列最近一次报告时混音队列中整块等待发送的帧数。它不包括回调正在使用的块和设备内部的缓冲，不能据此推算断音时长。小窗口按 `End` 滚到底部。毫秒数估计从系统请求这批数据到开始播放的等待时间，缺少有效时间戳时显示“—”。它未包含从操作到听见声音的全部延迟，请勿照抄到“声音延迟”。
 - **切换和重置。** 下次播放自动使用实际出声设备的参数，含临时备用设备。设备设置保存在本机，不随备份迁移。最多保存 256 份，安全模式忽略已有值。离线设备按参数列出，只能重置。重置会删除这台设备的参数，保留首选设备和画面校正方案。
 - **为不同输出保存校正。** 在设置中用“校正方案”选择全局、扬声器、有线耳机、蓝牙耳机或外接声卡。每个方案沿用全局值，直到你单独调节“画面偏移”或采用校准建议。设为 0 毫秒会保留这个值，按对应滑块右侧的 × 才会重新沿用全局值。选择方案不改变系统的声音输出。
@@ -83,7 +83,7 @@
 
 1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
 2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
-3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时设备、采样率或采用的缓冲请求有变，或启动校准音失败，旧声音结果和建议会清除，画面结果保留。接回设备或选择可用的输出后，重新做“听节拍”。换线后请先试听再采用。
+3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时设备、采样率或采用的缓冲请求有变，播放器会清除旧声音结果和建议，保留画面结果。测试音无法启动、设备断开或发生欠载时也一样。指定设备离线时仍可做静音的“看过线”。接回设备或选择可用的输出后，重新做“听节拍”。换线后请先试听再采用。
 
 ### 桌面日志和诊断
 
@@ -967,7 +967,7 @@ In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pau
 
 1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
 2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
-3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. A change of device, rate or accepted buffer size during preview or a failure to start the tones clears the sound result and estimate. Your Watch result stays available. Reconnect the device or select a working output, then run Listen again. After switching devices, preview before applying.
+3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. The player clears the sound result and estimate if the device, rate or accepted buffer size changes during preview, or if the sound test fails to start or stops because the device disconnects or reports an underrun. It keeps the Watch result. You can still use Watch while the selected device is offline. Reconnect the device or select a working output, then run Listen again. After switching devices, preview before applying.
 
 ### Desktop logs and diagnostics
 

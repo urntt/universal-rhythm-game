@@ -78,6 +78,8 @@ pub fn isolated(name: &str, exercise: impl FnOnce(&Path) -> Result<()>) -> Resul
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     configure(root, true)?;
+    // Otherwise even private servers can compete for org.PulseAudio1 on the same X11 display.
+    let no_bus = format!("unix:path={}", root.join("no-bus").display());
     let child = Command::new(env::current_exe()?)
         .args(["--ignored", "--exact", name, "--nocapture"])
         .env(CHILD, name)
@@ -86,6 +88,8 @@ pub fn isolated(name: &str, exercise: impl FnOnce(&Path) -> Result<()>) -> Resul
         .env("XDG_RUNTIME_DIR", root)
         .env("ALSA_CONFIG_PATH", root.join("asound.conf"))
         .env("PULSE_SERVER", format!("unix:{}", root.join("native").display()))
+        .env("DBUS_SESSION_BUS_ADDRESS", &no_bus)
+        .env("DBUS_SYSTEM_BUS_ADDRESS", &no_bus)
         .env("PULSE_RUNTIME_PATH", root)
         .env("PULSE_STATE_PATH", root)
         .env("PULSE_COOKIE", root.join("cookie"))

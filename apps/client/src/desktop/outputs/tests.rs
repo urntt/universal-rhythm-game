@@ -13,6 +13,8 @@ use super::*;
 use crate::Options;
 use crate::model::Action;
 
+const TIMEOUT: Duration = Duration::from_secs(10);
+
 fn visit(model: &mut Model, page: Page) -> Result<()> {
     let action = if model.page == Page::Outputs && page == Page::Outputs {
         Action::RefreshOutputs
@@ -20,7 +22,7 @@ fn visit(model: &mut Model, page: Page) -> Result<()> {
         Action::Page(page)
     };
     model.apply(action, false, None)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + TIMEOUT;
     while model.outputs.busy() {
         model.poll();
         ensure!(Instant::now() < deadline, "output scan did not finish");
@@ -101,7 +103,7 @@ fn play(model: &mut Model, key: OutputKey, tuning: Tuning) -> Result<()> {
     if model.settings.preferred_output != Some(key) {
         assert_eq!(model.output_label(), "Fallback output");
     }
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + TIMEOUT;
     while !model.sound_status().contains("frame") {
         model.poll();
         ensure!(
@@ -168,5 +170,116 @@ fn device_settings_reach_playback_after_restart_and_reconnect() -> Result<()> {
     private::isolated(
         "outputs::tests::device_settings_reach_playback_after_restart_and_reconnect",
         exercise,
+    )
+}
+
+fn position(model: &Model) -> Result<f64> {
+    let song = model.song.as_ref().context("missing demo")?;
+    Ok(song.player.transport().position(model.audible()).position)
+}
+
+fn start(model: &mut Model, pin: OutputKey) -> Result<()> {
+    visit(model, Page::Player)?;
+    let before = position(model)?;
+    model.apply(Action::Toggle, false, None)?;
+    assert_eq!(model.live_output().and_then(|output| output.key), Some(pin));
+    let deadline = Instant::now() + TIMEOUT;
+    while position(model)? < before + 0.05 {
+        model.poll();
+        ensure!(model.is_playing() && Instant::now() < deadline, "no playback progress");
+        thread::sleep(private::POLL);
+    }
+    Ok(())
+}
+
+fn interrupt_trial(model: &mut Model, server: private::Server) -> Result<()> {
+    // Interrupt the open stream before the next poll. Waiting for a particular
+    // beat would also test that a busy runner never underruns during calibration.
+    assert!(model.calibration.active());
+    drop(server);
+    let deadline = Instant::now() + TIMEOUT;
+    while model.calibration.active() {
+        model.poll();
+        ensure!(Instant::now() < deadline, "lost calibration output still open");
+        thread::sleep(private::POLL);
+    }
+    let (message, _) = model.notice.as_ref().context("missing trial interruption notice")?;
+    assert!(message.contains("Audio interrupted. Repeat the trial."), "{message}");
+    assert!(!model.calibration.attempted[0]);
+    assert_eq!(model.calibration.result().suggested_ms, None);
+    Ok(())
+}
+
+fn interrupt(root: &Path) -> Result<()> {
+    use crate::calibrate::Command;
+
+    let server = private::Server::start()?;
+    let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    visit(&mut model, Page::Outputs)?;
+    let pin = model
+        .outputs
+        .devices
+        .iter()
+        .find(|output| !output.is_default)
+        .and_then(|output| output.key)
+        .context("missing private output")?;
+    model.apply(Action::SelectOutput(Some(pin)), false, None)?;
+    start(&mut model, pin)?;
+
+    let before = position(&model)?;
+    drop(server);
+    let deadline = Instant::now() + TIMEOUT;
+    while model.live_output().is_some() {
+        model.poll();
+        ensure!(Instant::now() < deadline, "lost output still open");
+        thread::sleep(private::POLL);
+    }
+    let stopped = position(&model)?;
+    assert!(stopped >= before);
+    assert!(!model.is_playing());
+    let (message, _) = model.notice.as_ref().context("missing interruption notice")?;
+    assert!(message.contains("Audio interrupted"), "{message}");
+    assert_eq!(model.outputs.recent.map(|stream| stream.key), Some(pin));
+
+    // The server returns with only a fallback endpoint. Neither playback nor
+    // a calibration trial may start on that endpoint without the user's choice.
+    private::configure(root, false)?;
+    let restored = private::Server::start()?;
+    model.poll();
+    assert!(!model.is_playing() && model.live_output().is_none());
+    assert_eq!(position(&model)?, stopped);
+    visit(&mut model, Page::Calibration)?;
+    let listen = Action::Calibrate(Command::Listen);
+    for action in [listen, Action::Calibrate(Command::Current)] {
+        let error = model.apply(action, false, None).expect_err("must reject the fallback");
+        assert!(error.to_string().contains("Selected device offline"));
+        assert!(!model.calibration.active());
+    }
+    model.apply(Action::Calibrate(Command::Watch), false, None)?;
+    assert!(model.calibration.active());
+    model.apply(Action::Calibrate(Command::Stop), false, None)?;
+
+    private::configure(root, true)?;
+    model.apply(listen, false, None)?;
+    interrupt_trial(&mut model, restored)?;
+    let _server = private::Server::start()?;
+    model.apply(listen, false, None)?;
+    assert!(model.calibration.active());
+    model.apply(Action::Calibrate(Command::Stop), false, None)?;
+    assert_eq!(position(&model)?, stopped);
+    assert_eq!(model.settings.preferred_output, Some(pin));
+    start(&mut model, pin)?;
+    model.pause();
+    assert!(position(&model)? > stopped);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pulseaudio and libasound2-plugins, restarts a private audio server"]
+fn output_loss_pauses_the_player_until_explicit_resume() -> Result<()> {
+    private::isolated(
+        "outputs::tests::output_loss_pauses_the_player_until_explicit_resume",
+        interrupt,
     )
 }
