@@ -1,7 +1,8 @@
 //! Seekable stereo preview using waveform similarity overlap-add (WSOLA).
 //!
-//! The caller owns the decoded samples and the clock. Pass song seconds relative to the first frame of the
-//! slice. Restrict the slice to the playable region to keep lookahead inside a loop. Playback does not allocate.
+//! The caller owns the decoded samples and the clock. Use seconds since the start of the clip for
+//! [`Stretch::frame`] or the original recording for [`Stretch::window`]. Restrict the slice to the
+//! playable region to keep lookahead inside a loop. Playback does not allocate.
 
 use std::num::NonZeroU32;
 
@@ -25,7 +26,6 @@ const ENERGY_FLOOR: f32 = 1e-8;
 #[derive(Clone, Debug)]
 pub struct Stretch {
     input: f64,
-    first: usize,
     step: f64,
     stride: f64,
     hop: usize,
@@ -48,7 +48,6 @@ impl Stretch {
         let output = f64::from(output.get());
         Ok(Self {
             input,
-            first: 0,
             step: input / output * conversion.tempo,
             stride: input / output * conversion.pitch_ratio,
             hop: (HOP_SECONDS * output).round().max(1.0) as usize,
@@ -75,17 +74,8 @@ impl Stretch {
     /// Supply overlap on either side so the previous grain and the search remain in the window.
     /// Clipping the window to the active loop prevents the grains from reading outside its bounds.
     pub fn window(&mut self, frames: &[Stereo], first: usize, seconds: f64) -> Stereo {
-        if first != self.first {
-            let shift = self.first as f64 - first as f64;
-            self.current += shift;
-            self.previous += shift;
-            self.expected = self.expected.map(|time| time + shift);
-            if self.current.min(self.previous) < 0.0 {
-                self.reset();
-            }
-            self.first = first;
-        }
-        let mut at = seconds * self.input - first as f64;
+        let origin = first as f64;
+        let mut at = seconds * self.input - origin;
         let len = frames.len() as f64;
         if !(1.0..len - 1.0).contains(&at) {
             // Near either edge, compare in the caller's units. Multiplication
@@ -105,21 +95,27 @@ impl Stretch {
         if !self.stretch {
             return interpolate(frames, at);
         }
-        if self.expected.is_none_or(|next| (next - at).abs() > self.step * 0.5) {
-            self.current = at;
-            self.previous = at;
+        // Keep the phase on the recording's absolute frame grid. Rebasing grains on
+        // each decoder window can round a fractional onset across an integer. That
+        // changes which frame supplies the next overlap, even with identical PCM.
+        let target = origin + at;
+        if self.expected.is_none_or(|next| (next - target).abs() > self.step * 0.5)
+            || self.current.min(self.previous) < origin
+        {
+            self.current = target;
+            self.previous = target;
             self.index = 0;
         } else if self.index == self.hop {
             self.previous = self.current + self.hop as f64 * self.stride;
-            self.current = self.align(frames, at);
+            self.current = self.align(frames, origin, at);
             self.index = 0;
         }
-        self.expected = Some(at + self.step);
+        self.expected = Some(target + self.step);
         let phase = self.index as f64 * self.stride;
         let blend = self.index as f32 / self.hop as f32;
         self.index += 1;
-        let previous = self.previous + phase;
-        let current = self.current + phase;
+        let previous = self.previous + phase - origin;
+        let current = self.current + phase - origin;
         if previous >= frames.len() as f64 {
             return interpolate(frames, if current < frames.len() as f64 { current } else { at });
         }
@@ -177,12 +173,12 @@ impl Stretch {
         }
     }
 
-    fn align(&self, frames: &[Stereo], target: f64) -> f64 {
-        let reference = self.previous.floor() as usize;
+    fn align(&self, frames: &[Stereo], origin: f64, target: f64) -> f64 {
+        let reference = (self.previous - origin) as usize;
         let width = self.stride * self.hop as f64;
         let radius = (self.input * SEARCH_SECONDS).round() as usize;
         if reference >= frames.len() || radius == 0 {
-            return target;
+            return origin + target;
         }
         let center = target.floor() as usize;
         let low = center.saturating_sub(radius);
@@ -216,7 +212,7 @@ impl Stretch {
         };
         let mut best = (cost(center, f32::INFINITY), center);
         if best.0 == 0.0 {
-            return center as f64 + self.previous.fract();
+            return origin + center as f64 + self.previous.fract();
         }
 
         // At slow tempos a candidate near the previous grain often matches closely. Probe a point
@@ -252,7 +248,7 @@ impl Stretch {
                 }
             }
         }
-        best.1 as f64 + self.previous.fract()
+        origin + best.1 as f64 + self.previous.fract()
     }
 }
 
@@ -361,11 +357,11 @@ mod tests {
             let clip = &samples[..late + tail];
             for (reference, matched) in [(early, late), (late, early)] {
                 sampler.previous = reference as f64 + 0.375;
-                assert_eq!(sampler.align(clip, matched as f64 + 2.25), matched as f64 + 0.375);
+                assert_eq!(sampler.align(clip, 0.0, matched as f64 + 2.25), matched as f64 + 0.375);
             }
         }
         sampler.previous = samples.len() as f64;
-        assert_eq!(sampler.align(&samples, 123.25), 123.25);
+        assert_eq!(sampler.align(&samples, 0.0, 123.25), 123.25);
     }
 
     #[test]
@@ -384,8 +380,8 @@ mod tests {
             .collect();
         // The earlier exact match at 597 beats the identical score at 603.
         sampler.previous = 603.375;
-        assert_eq!(sampler.align(&frames, 600.125), 597.375);
-        assert_eq!(sampler.align(&[SILENCE; 2000], 600.125), 600.375);
+        assert_eq!(sampler.align(&frames, 0.0, 600.125), 597.375);
+        assert_eq!(sampler.align(&[SILENCE; 2000], 0.0, 600.125), 600.375);
     }
 
     // Score every candidate in order with the full available stereo overlap.
@@ -459,7 +455,7 @@ mod tests {
                 ] {
                     sampler.previous = reference as f64 + 0.625;
                     assert_eq!(
-                        sampler.align(&frames, center as f64 + 0.75),
+                        sampler.align(&frames, 0.0, center as f64 + 0.75),
                         exhaustive(&sampler, &frames, center),
                         "{input} Hz, scale {scale}, target {center}, reference {reference}"
                     );
@@ -581,6 +577,58 @@ mod tests {
             assert_eq!(sampler.frame(&audio, time), SILENCE);
         }
         assert_eq!(sampler.frame(&[], 0.0), SILENCE);
+    }
+
+    #[test]
+    fn a_fractional_loop_restart_keeps_the_same_grains_when_the_window_moves() {
+        let speed = Speed {
+            rate: 1.5,
+            pitch: Pitch::Keep,
+        };
+        let mut fixed = Stretch::new(hz(8000), hz(8000), speed).expect("valid speed");
+        let mut moving = fixed.clone();
+        let signal: Vec<Stereo> = (0..34_000).map(|i| [(i % 8192) as f32 / 32768.0; 2]).collect();
+        // A 2.5-second loop wraps between output samples. The first point of this lap
+        // falls just below frame 14001, so adding a hop can round across a frame boundary.
+        let mut peak = 0.0_f32;
+        for i in 13_334..26_667 {
+            let raw = 1.75 + f64::from(i) / 8000.0 * speed.rate;
+            let at = 1.75 + (raw - 4.25);
+            let first = (((at * 8000.0) as usize / 4096) * 4096 - 1600).max(14_000);
+            let expected = fixed.window(&signal[14_000..], 14_000, at);
+            let actual = moving.window(&signal[first..], first, at);
+            peak = peak.max((actual[0] - expected[0]).abs());
+        }
+        assert_eq!(peak, 0.0);
+    }
+
+    #[test]
+    fn resampled_grains_use_the_same_source_frames_with_irregular_window_offsets() {
+        for (input, output, rate, pitch) in [
+            (44_100, 48_000, 1.5, Pitch::Keep),
+            (48_000, 44_100, 0.75, Pitch::Shift(-7.0)),
+            (11_025, 16_000, 1.25, Pitch::Shift(12.0)),
+        ] {
+            let mut fixed = Stretch::new(hz(input), hz(output), Speed { rate, pitch }).expect("valid speed");
+            let mut moving = fixed.clone();
+            let signal = wave(input);
+            let mut first = 0;
+            for frame in 0..output {
+                let time = 0.75013 + f64::from(frame) * rate / f64::from(output);
+                let sample = (time * f64::from(input)) as usize;
+                if frame % 271 == 0 {
+                    first = sample - input as usize / 5;
+                }
+                let end = sample + input as usize / 5;
+                let expected = fixed.frame(&signal, time);
+                let actual = moving.window(&signal[first..end], first, time);
+                assert_eq!(
+                    actual.map(f32::to_bits),
+                    expected.map(f32::to_bits),
+                    "{input} at {frame}"
+                );
+            }
+        }
     }
 
     #[test]
