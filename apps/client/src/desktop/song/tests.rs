@@ -89,11 +89,16 @@ fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result
     let scan = song.scan.as_ref().context("waveform")?.cancel.clone();
     song.pending_loop = Some(1.0);
     song.player.play(1.0);
-    assert!(song.for_difficulty("invalid", false, Loading::default()).is_err());
+    assert!(
+        song.difficulty("invalid")
+            .prepare(Loading::default(), || Ok(()))
+            .is_err()
+    );
     assert!(song.player.is_playing(1.125));
     assert!(!scan.load(Ordering::Relaxed));
 
     model.apply(Action::Difficulty, false, None)?;
+    model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("new difficulty")?;
     assert_eq!(song.player.id(), "basic");
     assert!(Arc::ptr_eq(&catalog, &song.catalog));
@@ -104,6 +109,28 @@ fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result
     assert!(!song.player.is_playing(2.0));
     assert!(song.pending_loop.is_none());
     assert_eq!(model.library.active().context("recent")?.selected, "basic");
+    Ok(())
+}
+
+#[test]
+fn completing_a_difficulty_uses_artwork_and_audio_prepared_since_the_request() -> Result<()> {
+    use crate::model::Setting;
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+    model.apply(Action::Difficulty, false, None)?;
+    let cover = Arc::new(RgbaImage::new(2, 2));
+    let song = model.song.as_mut().context("old song")?;
+    song.cover = Some(cover.clone());
+    song.pending_cover = None;
+    model.apply(Action::Adjust(Setting::MusicLoading), false, None)?;
+    let song = model.song.as_ref().context("live song")?;
+    let audio = song.audio.clone().context("new loading")?;
+    let scan = song.scan.as_ref().context("waveform")?.cancel.clone();
+    model.wait_for_difficulty()?;
+    let song = model.song.as_ref().context("result")?;
+    assert!(Arc::ptr_eq(&audio, song.audio.as_ref().context("shared music")?));
+    assert!(Arc::ptr_eq(&scan, &song.scan.as_ref().context("same scan")?.cancel));
+    assert!(Arc::ptr_eq(&cover, song.cover.as_ref().context("completed")?));
+    assert!(song.pending_cover.is_none());
     Ok(())
 }
 
@@ -136,11 +163,12 @@ fn selecting_different_media_in_the_same_package_does_not_inherit_a_decoded_trac
         chart.set_file(&format!("alternate/{path}"), b"bad media".to_vec())?;
     }
     let player = Player::open(chart, Some("remaster"))?;
-    let mut first = Song::prepare(input, player, false, None, Loading::default(), || Ok(()))?;
+    let mut first = Song::from_player(input, player, false, Loading::default(), || Ok(()))?;
     first.cover = Some(Arc::new(RgbaImage::new(2, 2)));
     first.pending_cover = None;
     first.waveform = Some(Waveform::new(&[0.5; 512], 2, 8192));
-    let mut other = first.for_difficulty("basic", false, Loading::default())?;
+    let mut other = first.difficulty("basic").prepare(Loading::default(), || Ok(()))?;
+    other.reuse_media(&first)?;
     other.start_scan(Some(&mut first));
     assert!(other.cover.is_none());
     assert_eq!(other.pending_cover.as_deref(), Some(b"bad media".as_slice()));
@@ -171,6 +199,7 @@ fn local_library_selection_reuses_only_the_active_package() -> Result<()> {
         .context("index")?;
     let audio = model.song.as_ref().context("song")?.audio.clone().context("music")?;
     model.apply(Action::Browse(Command::Pick(card, 1)), false, None)?;
+    model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("picked")?;
     assert_eq!(song.player.id(), "remaster");
     assert_eq!(song.player.transport().position(0.0).position, 0.0);
@@ -234,6 +263,7 @@ fn changing_loading_preserves_a_loop_and_only_replaces_incompatible_preloads() -
     assert_eq!(song.audio.as_ref().context("music")?.status(), LoadStatus::TooLarge);
     assert_eq!(song.player.transport().position(0.0).position, head.position);
     model.apply(Action::Difficulty, false, None)?;
+    model.wait_for_difficulty()?;
     let changed = model.song.as_ref().context("difficulty")?;
     assert_eq!(changed.audio.as_ref().context("music")?.status(), LoadStatus::TooLarge);
     assert!(changed.waveform.is_some() && changed.scan.is_none());
@@ -258,12 +288,14 @@ fn picking_another_level_from_the_library_preserves_ready_media() -> Result<()> 
         .context("ADX library card")?;
     let choose = |level| Action::Browse(Command::Pick(index, level));
     model.apply(choose(0), false, None)?;
+    model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("selected song")?;
     assert_eq!(song.player.id(), "basic");
     assert!(Arc::ptr_eq(&cover, song.cover.as_ref().context("decoded cover")?));
     assert!(song.pending_cover.is_none() && song.scan.is_none());
     assert_eq!(song.waveform.as_ref().context("prepared waveform")?.duration(), 0.03125);
     model.apply(choose(4), false, None)?;
+    model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("featured song")?;
     assert_eq!(song.player.id(), "remaster");
     assert_eq!(song.player.transport().position(0.0).position, 68.25);

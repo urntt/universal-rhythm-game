@@ -116,7 +116,7 @@ impl Ui {
             Align::Left,
         );
 
-        let level = song.level();
+        let level = Self::level_label(model, song);
         let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
         let badge = Rect::new(x, top + cover_size + 16.0, width, 34.0);
         self.level_badge(song, level, badge, false);
@@ -265,6 +265,17 @@ impl Ui {
         } else {
             self.scene.panel(art, 9.0, Paint::hex(INK));
             self.scene.icon(Icon::Pulse, art.cx(), art.cy(), art.w * 0.56, MUTED);
+        }
+    }
+
+    fn level_label(model: &Model, song: &Song) -> String {
+        match model
+            .library
+            .pending_difficulty()
+            .and_then(|i| song.player.source().document().charts.get(i))
+        {
+            Some(chart) => format!("… {}", Song::level_name(chart)),
+            None => song.level(),
         }
     }
 

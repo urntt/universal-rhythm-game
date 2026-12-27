@@ -469,6 +469,8 @@ impl App {
                 if let Err(error) = self.model.apply(action, reverse, fraction) {
                     let title = self.model.t("操作未完成", "Could not finish");
                     self.model.tell(format!("{title} · {error}"));
+                } else if action == Action::Difficulty && self.model.library.pending_difficulty().is_some() {
+                    self.cancel_files();
                 } else if let Action::Convert(Command::Preview(kind)) = action {
                     self.pending_preview_focus = (self.ui.focus == Some(action)).then_some(kind);
                 }
@@ -572,6 +574,10 @@ impl App {
             if update == Update::FileOpened {
                 self.ui.focus = None;
                 self.output_return = None;
+                self.cancel_input();
+            } else if update == Update::DifficultyOpened {
+                // A held pointer belongs to the previous timeline, but keyboard navigation
+                // and the route back to a converted output still belong to this package.
                 self.cancel_input();
             } else if update == Update::OutputOpened {
                 self.output_return = Some(

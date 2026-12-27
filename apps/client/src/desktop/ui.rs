@@ -176,7 +176,11 @@ impl Ui {
                 card.x = card.x.min(title.right() - width).max(12.0);
                 card.y = (title.cy() - height * 0.5).max(body.y);
             }
-            let pending = model.requested_layout().map(Action::Switch);
+            let pending = model
+                .library
+                .pending_difficulty()
+                .map(|_| Action::Difficulty)
+                .or_else(|| model.requested_layout().map(Action::Switch));
             let card = self.avoid_controls(card, body.y, size[1], pending);
             // Hit testing runs front to back. The temporary overlay absorbs a
             // tap without adding an extra stop to keyboard navigation.

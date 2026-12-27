@@ -14,10 +14,10 @@ use std::sync::{Arc, mpsc};
 use anyhow::{Context, Result, ensure};
 use image::{ImageReader, RgbaImage};
 use urg_audio::analysis::Waveform;
-use urg_client::Player;
 use urg_client::audio::{LoadStatus, Loading, Recording, Track};
 use urg_client::choices::CHOICES;
 use urg_client::exchange::PickedFiles;
+use urg_client::{DifficultyRequest, Player};
 use urg_library::local::EntryTemplate;
 use urg_urc::PlayfieldKind;
 use urg_urc::source::SourcePolicy;
@@ -270,6 +270,23 @@ pub struct Song {
     scan: Option<Scan>,
 }
 
+/// Capture only immutable inputs. Ready artwork and audio scans can still change before installation.
+pub struct DifficultySource {
+    input: Input,
+    request: DifficultyRequest,
+    catalog: Arc<EntryTemplate>,
+    audio: Option<Arc<Recording>>,
+}
+
+impl DifficultySource {
+    pub fn prepare(self, loading: Loading, mut check: impl FnMut() -> Result<()>) -> Result<Song> {
+        check()?;
+        let player = self.request.prepare()?;
+        check()?;
+        Song::prepare(self.input, player, false, self.catalog, self.audio, loading)
+    }
+}
+
 impl Song {
     pub fn open(input: Input, id: Option<&str>, sync: bool, loading: Loading) -> Result<Self> {
         Self::open_with(input, id, sync, loading, || Ok(()))
@@ -287,33 +304,44 @@ impl Song {
         let chart = input.read(false)?;
         check()?;
         let player = Player::open(chart, id)?;
-        Self::prepare(input, player, sync, None, loading, check)
+        Self::from_player(input, player, sync, loading, check)
     }
 
-    pub fn for_difficulty(&self, id: &str, sync: bool, loading: Loading) -> Result<Self> {
-        let player = self.player.for_difficulty(id)?;
-        Self::prepare(self.input.clone(), player, sync, Some(self), loading, || Ok(()))
+    pub fn difficulty(&self, id: &str) -> DifficultySource {
+        DifficultySource {
+            input: self.input.clone(),
+            request: self.player.begin_difficulty(id),
+            catalog: self.catalog.clone(),
+            audio: self.audio.clone(),
+        }
+    }
+
+    fn from_player(
+        input: Input,
+        player: Player,
+        sync: bool,
+        loading: Loading,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<Self> {
+        // Only immutable level summaries can be shared. Visit times, marks and favorite
+        // state are resolved when the window accepts this selection.
+        let catalog = Arc::new(EntryTemplate::try_new(
+            player.source().document(),
+            player.source().format().name(),
+            &mut check,
+        )?);
+        check()?;
+        Self::prepare(input, player, sync, catalog, None, loading)
     }
 
     fn prepare(
         input: Input,
         mut player: Player,
         sync: bool,
-        previous: Option<&Self>,
+        catalog: Arc<EntryTemplate>,
+        previous_audio: Option<Arc<Recording>>,
         loading: Loading,
-        mut check: impl FnMut() -> Result<()>,
     ) -> Result<Self> {
-        // Only immutable level summaries can be shared. Visit times, marks and favorite
-        // state are resolved when the window accepts this selection.
-        let catalog = match previous {
-            Some(song) => song.catalog.clone(),
-            None => Arc::new(EntryTemplate::try_new(
-                player.source().document(),
-                player.source().format().name(),
-                &mut check,
-            )?),
-        };
-        check()?;
         let paths = player.source().media_paths(Some(player.id()))?;
         let mut issues = MediaIssues::default();
         // Snapshots and the installation check need a complete picture before their only frame.
@@ -322,18 +350,6 @@ impl Song {
             issues.artwork = Some(anyhow::anyhow!("missing artwork"));
         }
         let mut cover = None;
-        // A previous song is supplied only for another selection in this immutable package.
-        // A matching path in a different package would not identify the same picture.
-        if let Some(previous) = previous
-            && let Some(image) = &previous.cover
-            && pending_cover.is_some()
-        {
-            let old = previous.player.source().media_paths(Some(previous.player.id()))?;
-            if old.illustration == paths.illustration {
-                cover = Some(image.clone());
-                pending_cover = None;
-            }
-        }
         if sync && let Some(data) = pending_cover.take() {
             match decode_cover(&data) {
                 Ok(image) => cover = Some(image),
@@ -350,11 +366,8 @@ impl Song {
         let mut audio = None;
         let mut waveform = None;
         if let Some(bytes) = paths.music.and_then(|p| player.source().shared_file(p)) {
-            let shared = previous
-                .and_then(|song| song.audio.as_ref())
-                .filter(|music| music.uses(&bytes));
-            let recording = match shared {
-                Some(music) => Ok(music.clone()),
+            let recording = match previous_audio.filter(|music| music.uses(&bytes)) {
+                Some(music) => Ok(music),
                 None => Recording::open(bytes, loading).map(Arc::new),
             };
             match recording {
@@ -390,6 +403,34 @@ impl Song {
             issues,
             scan: None,
         })
+    }
+
+    // Only the same immutable package can identify artwork by path. Check at installation so a
+    // decode or a change to music loading that finished during preparation is not discarded.
+    pub fn reuse_media(&mut self, previous: &Self) -> Result<()> {
+        if !std::ptr::eq(self.player.source(), previous.player.source()) {
+            return Ok(());
+        }
+        let paths = self.player.source().media_paths(Some(self.player.id()))?;
+        if let Some(image) = &previous.cover
+            && self.pending_cover.is_some()
+            && previous
+                .player
+                .source()
+                .media_paths(Some(previous.player.id()))?
+                .illustration
+                == paths.illustration
+        {
+            self.cover = Some(image.clone());
+            self.pending_cover = None;
+        }
+        if let Some(music) = &previous.audio
+            && let Some(bytes) = paths.music.and_then(|p| self.player.source().shared_file(p))
+            && music.uses(&bytes)
+        {
+            self.audio = Some(music.clone());
+        }
+        Ok(())
     }
 
     // Return whether the current playback instance owns an obsolete buffer.
@@ -500,9 +541,13 @@ impl Song {
         let Ok(chart) = self.player.source().chart(Some(id)) else {
             return id.to_owned();
         };
+        Self::level_name(chart)
+    }
+
+    pub fn level_name(chart: &urg_urc::Chart) -> String {
         let level = format!("{}  {}", chart.name, chart.level);
         if level.trim().is_empty() {
-            id.to_owned()
+            chart.id.clone()
         } else {
             level.trim().to_owned()
         }

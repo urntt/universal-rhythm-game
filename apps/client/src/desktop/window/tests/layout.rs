@@ -128,12 +128,14 @@ fn installing_another_difficulty_retires_the_old_result_and_accepts_a_fresh_requ
     let first = song(&app)?.player.id().to_owned();
     app.key(KeyCode::KeyV, false);
     app.key(KeyCode::KeyD, false);
+    drain(&mut app);
     assert_ne!(song(&app)?.player.id(), first);
     assert!(app.model.requested_layout().is_none());
     app.model.wait_for_layout();
     assert_eq!(song(&app)?.player.view().field(), PlayfieldKind::Ring);
     app.key(KeyCode::KeyV, false);
     app.key(KeyCode::KeyD, false);
+    drain(&mut app);
     assert_eq!(song(&app)?.player.id(), first);
     let count = song(&app)?.player.view().notes().spans().len();
     app.key(KeyCode::KeyV, false);

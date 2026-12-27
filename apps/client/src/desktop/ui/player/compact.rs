@@ -165,7 +165,7 @@ impl Ui {
             }
         }
 
-        self.level_badge(song, song.level(), difficulty, true);
+        self.level_badge(song, Self::level_label(model, song), difficulty, true);
         self.field_buttons(model, ring, fields);
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
         let wide = status.w >= FRAME_SUMMARY_WIDTH;

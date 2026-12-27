@@ -141,6 +141,32 @@ fn preparing_a_fresh_difficulty_shares_the_package_without_mutating_the_original
 }
 
 #[test]
+fn deferred_difficulty_owns_the_request_without_borrowing_the_live_clock() -> Result {
+    let mut player = Player::read(b"&inote_4=(120){4}1,E\n&inote_5=(120){4}2,3,E\n", None, Some("expert"))?;
+    player.set_rate(0.0, 1.5)?;
+    player.set_scroll_rate(2.0)?;
+    player.set_auto(false);
+    player.play(0.0);
+    let request = player.begin_difficulty("master");
+    player.set_rate(0.1, 0.75)?;
+    player.set_scroll_rate(1.0)?;
+    player.set_auto(true);
+    assert!(player.begin_difficulty("missing").prepare().is_err());
+    let next = std::thread::spawn(move || request.prepare())
+        .join()
+        .map_err(|_| "worker")??;
+    assert!(std::ptr::eq(next.source(), player.source()));
+    assert_eq!(next.id(), "master");
+    assert_eq!(next.transport().rate(), 1.5);
+    assert_eq!(next.scroll_rate(), 2.0);
+    assert!(!next.is_auto() && !next.is_playing(1.0));
+    assert_eq!(player.id(), "expert");
+    assert_eq!(player.transport().rate(), 0.75);
+    assert!(player.is_auto() && player.is_playing(0.25));
+    Ok(())
+}
+
+#[test]
 fn unary_adx_maps_only_the_selected_difficulty_and_keeps_its_source() -> Result {
     let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
     assert_eq!(player.source().format(), Format::Adx);

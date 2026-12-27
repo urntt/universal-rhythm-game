@@ -118,6 +118,7 @@ fn a_repeat_open_remembers_the_selected_difficulty() -> Result<()> {
     app.selected(std::slice::from_ref(&path));
     drain(&mut app);
     app.dispatch(Action::Difficulty, false, None);
+    drain(&mut app);
     let id = app.model.song.as_ref().context("song")?.player.id().to_owned();
     app.selected(&[chart(dir.path(), "Other")?]);
     drain(&mut app);

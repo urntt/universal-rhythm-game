@@ -228,6 +228,7 @@ pub enum Update {
     Idle,
     Changed,
     FileOpened,
+    DifficultyOpened,
     OutputOpened,
 }
 
@@ -576,6 +577,19 @@ impl Model {
         anyhow::bail!("preview was not installed: {:?}", self.notice);
     }
 
+    #[cfg(test)]
+    pub fn wait_for_difficulty(&mut self) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.library.busy() {
+            if self.poll_library() == Update::DifficultyOpened {
+                return Ok(());
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        anyhow::bail!("difficulty was not installed: {:?}", self.notice);
+    }
+
     fn open(&mut self, input: Input, id: Option<&str>, at: Option<f64>) -> Result<()> {
         let package = self.library.identify(&input)?;
         let id = id.or_else(|| self.library.preferred(&package));
@@ -590,11 +604,26 @@ impl Model {
             Some(entry) => entry.package.clone(),
             None => self.library.identify(&current.input)?,
         };
-        let song = current.for_difficulty(id, self.scan_sync, self.settings.music_loading.options())?;
-        self.install_song(song, package, None)
+        let index = current
+            .player
+            .source()
+            .document()
+            .charts
+            .iter()
+            .position(|chart| chart.id == id)
+            .context("unknown difficulty")?;
+        self.library.difficulty(
+            index,
+            current.difficulty(id),
+            package,
+            self.settings.music_loading.options(),
+        )
     }
 
     fn install_song(&mut self, mut song: Song, package: Package, at: Option<f64>) -> Result<()> {
+        if let Some(previous) = &self.song {
+            song.reuse_media(previous)?;
+        }
         let player = &mut song.player;
         player.set_rate(0.0, self.settings.rate)?;
         player.set_scroll_rate(self.settings.scroll)?;
@@ -695,6 +724,7 @@ impl Model {
                 }
                 self.install_song(*song, package, at).map(|()| match task {
                     LibraryTask::Files => Update::FileOpened,
+                    LibraryTask::Difficulty(_) => Update::DifficultyOpened,
                     LibraryTask::Output => Update::OutputOpened,
                     _ => Update::Changed,
                 })
@@ -733,6 +763,10 @@ impl Model {
             return;
         }
         self.tell(match task {
+            LibraryTask::Difficulty(_) => self.t(
+                "未能切换难度，可继续预览当前谱面或选择其他难度",
+                "Could not switch difficulty. Continue previewing this chart or choose another level.",
+            ),
             LibraryTask::Output => self.t(
                 "无法预览成品，请检查转换报告",
                 "Could not preview the output. Check the report.",
@@ -1147,7 +1181,12 @@ impl Model {
                         .position(|chart| chart.id == song.player.id())
                         .context("unknown chart")?;
                     if charts.len() > 1 {
-                        let next = cycle(index, charts.len(), reverse);
+                        let from = self.library.pending_difficulty().unwrap_or(index);
+                        let next = cycle(from, charts.len(), reverse);
+                        if next == index {
+                            self.library.cancel_open();
+                            return Ok(());
+                        }
                         let id = charts[next].id.clone();
                         self.change_difficulty(&id)?;
                     }

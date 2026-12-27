@@ -10,13 +10,15 @@ use urg_library::local::{Entry, Package};
 
 use super::{Library, Store};
 use crate::reading::ReadControl;
-use crate::song::{Input, PreviewSource, Song};
+use crate::song::{DifficultySource, Input, PreviewSource, Song};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Task {
     Save,
     Files,
     Output,
+    // Index in the current immutable document, never in the mutable library.
+    Difficulty(usize),
     Reselect,
     Reopen,
 }
@@ -42,6 +44,7 @@ pub(super) struct Job {
 pub(super) enum Request {
     Files(Vec<PathBuf>),
     Output(PreviewSource),
+    Difficulty(usize, Box<DifficultySource>, Package, Loading),
     Reselect(Vec<PathBuf>, Package, String),
     Reopen(Box<Entry>, String),
 }
@@ -51,6 +54,7 @@ impl Request {
         match self {
             Self::Files(_) => Task::Files,
             Self::Output(_) => Task::Output,
+            Self::Difficulty(index, ..) => Task::Difficulty(*index),
             Self::Reselect(..) => Task::Reselect,
             Self::Reopen(..) => Task::Reopen,
         }
@@ -67,6 +71,16 @@ impl Request {
             Self::Output(source) => {
                 let package = source.file.package_with(control)?;
                 (source, package)
+            }
+            Self::Difficulty(_, source, package, loading) => {
+                // This package and difficulty are already known. No need to reopen files or ask
+                // the window to resolve the preferred level again after a pending write.
+                return Ok(Event::Prepared {
+                    song: Box::new(source.prepare(loading, || control.check())?),
+                    package,
+                    loading,
+                    at: None,
+                });
             }
             Self::Reselect(paths, package, id) => {
                 let input = Input::selected_with(&paths, control)?;
@@ -109,6 +123,23 @@ impl Library {
 
     pub fn preview_output(&mut self, source: PreviewSource) -> Result<()> {
         self.request(Request::Output(source))
+    }
+
+    pub fn difficulty(
+        &mut self,
+        index: usize,
+        source: DifficultySource,
+        package: Package,
+        loading: Loading,
+    ) -> Result<()> {
+        self.request(Request::Difficulty(index, Box::new(source), package, loading))
+    }
+
+    pub fn pending_difficulty(&self) -> Option<usize> {
+        match self.opening_task()? {
+            Task::Difficulty(index) => Some(index),
+            _ => None,
+        }
     }
 
     pub fn reselect(&mut self, card: usize, level: usize, paths: &[PathBuf]) -> Result<()> {

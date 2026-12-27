@@ -607,6 +607,7 @@ fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame(
             .is_empty()
     );
     say(&mut model, Action::Difficulty)?;
+    model.wait_for_difficulty()?;
     let next = model.song.as_ref().context("new chart")?;
     assert_eq!(next.player.view().field(), PlayfieldKind::Ring);
     assert_ne!(next.player.id(), "remaster");

@@ -454,6 +454,7 @@ mod integration {
         assert_eq!(latest.library.chart_offset(), 100);
         latest.apply(Action::ResetChartOffset, false, None)?;
         latest.apply(Action::Difficulty, false, None)?;
+        latest.wait_for_difficulty()?;
         assert_eq!(latest.library.chart_offset(), 0);
         let mut next = load(root.path())?;
         let card = index(&next, "adx")?;

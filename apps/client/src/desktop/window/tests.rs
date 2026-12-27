@@ -1,6 +1,7 @@
 //! Exercise actual app routing without creating a window or opening an OS dialog.
 
 mod convert;
+mod difficulty;
 mod layout;
 mod opening;
 mod output;
@@ -398,6 +399,7 @@ fn returning_to_the_library_follows_the_keyboard_pick_across_reordering() -> Res
     assert_eq!(app.model.page, Page::Player);
     assert_eq!(app.ui.focus, None);
     app.key(KeyCode::KeyD, false);
+    drain(&mut app);
     let library = &mut app.model.library;
     assert_ne!(
         library.active().context("active")?.selected,
@@ -426,6 +428,7 @@ fn returning_to_the_library_follows_the_keyboard_pick_across_reordering() -> Res
     let point = [hit.area.cx(), hit.area.cy()];
     app.touch(1, Started, point);
     app.touch(1, Ended, point);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     app.key(KeyCode::Escape, false);
     assert_eq!(app.model.page, Page::Library);
@@ -478,6 +481,7 @@ fn a_background_keyboard_pick_returns_to_search_if_the_favorite_disappears() -> 
     assert_eq!(app.ui.focus, Some(picked));
     control(&app, picked)?;
     app.key(KeyCode::Enter, false);
+    drain(&mut app);
     app.modifiers = ModifiersState::CONTROL;
     app.key(KeyCode::KeyD, false);
     app.modifiers = ModifiersState::empty();

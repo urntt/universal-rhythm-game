@@ -75,6 +75,28 @@ pub struct Player {
     preview: urg_renderer::Preview,
 }
 
+/// A difficulty and its immutable package, ready to prepare independently of the live player.
+pub struct DifficultyRequest {
+    source: Arc<Chart>,
+    id: String,
+    rate: f64,
+    preview: urg_renderer::Preview,
+}
+
+impl DifficultyRequest {
+    /// Build a paused player using the rate and display options at the time of the request.
+    ///
+    /// # Errors
+    ///
+    /// Reports an unknown difficulty or an unusable playfield.
+    pub fn prepare(self) -> Result<Player, PlayerError> {
+        let mut next = Player::prepare(self.source, Some(&self.id))?;
+        next.transport.set_rate(0.0, self.rate)?;
+        next.preview = self.preview;
+        Ok(next)
+    }
+}
+
 /// Work for a host that wants to prepare a new layout while the current one keeps playing.
 pub struct ViewRequest {
     source: Arc<Chart>,
@@ -216,10 +238,19 @@ impl Player {
     ///
     /// Reports an unknown difficulty or an unusable playfield.
     pub fn for_difficulty(&self, id: &str) -> Result<Self, PlayerError> {
-        let mut next = Self::prepare(self.source.clone(), Some(id))?;
-        next.transport.set_rate(0.0, self.transport.rate())?;
-        next.preview = self.preview;
-        Ok(next)
+        self.begin_difficulty(id).prepare()
+    }
+
+    /// Capture the input for [`Self::for_difficulty`] without building the new view yet.
+    /// A host may send the request to a worker and discard a superseded result.
+    #[must_use]
+    pub fn begin_difficulty(&self, id: &str) -> DifficultyRequest {
+        DifficultyRequest {
+            source: self.source.clone(),
+            id: id.to_owned(),
+            rate: self.transport.rate(),
+            preview: self.preview,
+        }
     }
 
     /// Open another difficulty on its original layout, paused, with fresh bookmarks and time bounds.

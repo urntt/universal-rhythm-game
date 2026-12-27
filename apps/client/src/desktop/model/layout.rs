@@ -250,6 +250,7 @@ mod tests {
         model.request_layout(Field::Lines);
         model.wait_for_layout();
         model.apply(Action::Difficulty, false, None)?;
+        model.wait_for_difficulty()?;
         assert_ne!(model.song.as_ref().context("song")?.player.id(), id);
         for field in [Field::Lines, Field::Ring] {
             model.request_layout(field);
