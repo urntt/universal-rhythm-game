@@ -220,6 +220,18 @@ python -B apps/client/tests/browser_check.py dist/player --engine firefox --vide
 python -B apps/client/tests/browser_check.py dist/player --engine webkit --video-only
 ```
 
+### 网页曲库测量
+
+在上述网页构建和浏览器测试环境下运行。以下命令已在 Debian 13 x86_64 的干净副本中用 Chromium 验证。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player --library-only
+```
+
+脚本使用独立临时资料，写入 10,000 条由《Unary》ADX 五个难度派生的本地索引，另有两个内置谱包。合成条目没有原件。测试结束后释放临时资料。首次打开和造数据不计时。检查程序还会滚到远处、切换列数、试用键盘返回，核对收藏和清除最近记录。
+
+输出中的 `reloadMs` 从重新加载页面开始，直到结果数、首张卡片和字体就绪。`inputMs` 逐次记录分发输入或选择事件到读完文档高度的同步耗时。随后每次刷新滚动半个视口，持续 240 帧。`frameMs` 给出浏览器动画回调间隔的分位数和最大值，`maxMounted` 是这些回调中同时挂载的卡片数峰值。耗时单位均为毫秒。记录设备、浏览器、视口与并行负载后再对照[初测](m3-review.md#万条曲库连续滚动)。
+
 ### 持续播放与独立定位
 
 在 Debian 13 x86_64 干净副本中验证。两端使用同一份[播放条件](../../apps/client/tests/playback.json)和《Unary》ADX 样例。用 15 秒快速复查，也可以把秒数改为 3660 进行 61 分钟长测。每次在播放中间主动定位一次。时长不到 8 分钟时按四等分切换视图，长测每 120 秒切换。

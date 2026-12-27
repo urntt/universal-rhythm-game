@@ -1,5 +1,8 @@
 """Check large libraries in a fresh profile, separate from the offline restart and migration tests."""
 
+import json
+import time
+
 from playwright.sync_api import Page, expect
 
 
@@ -27,7 +30,58 @@ def viewport(page: Page, ratio=None):
     return state["visible"]
 
 
-def exercise(page: Page, url: str):
+def measure(page: Page, packages: int, reload_ms: float):
+    # Time the event handlers and synchronous layout on the page, without Playwright round trips.
+    timings = page.evaluate("""async () => {
+        const input = document.getElementById("librarySearch");
+        const [show, sort] = document.querySelectorAll(".library-options select");
+        const root = document.documentElement;
+        const frame = () => new Promise(requestAnimationFrame);
+        const edit = (control, value) => {
+            const start = performance.now();
+            control.value = value;
+            control.dispatchEvent(new Event(control === input ? "input" : "change", { bubbles: true }));
+            void root.scrollHeight;
+            return Math.round((performance.now() - start) * 10) / 10;
+        };
+        const inputMs = {
+            firstQuery: edit(input, "synthetic-00498"),
+            broad: edit(input, "track"),
+            repeat: edit(input, "synthetic-00498"),
+            clear: edit(input, ""),
+            favorites: edit(show, "favorite"),
+            all: edit(show, "all"),
+            title: edit(sort, "title"),
+            recent: edit(sort, "recent"),
+        };
+        scrollTo(0, 0);
+        for (let i = 0; i < 5; ++i) await frame();
+        const gaps = [];
+        let maxMounted = 0;
+        let previous = await frame();
+        // Use half a viewport per refresh. The regular interaction test also jumps to distant rows.
+        for (let i = 0; i < 240; ++i) {
+            scrollBy(0, innerHeight / 2);
+            const current = await frame();
+            gaps.push(current - previous);
+            previous = current;
+            maxMounted = Math.max(maxMounted, document.querySelectorAll(".song-card").length);
+        }
+        gaps.sort((a, b) => a - b);
+        const ms = p => Math.round(gaps[Math.ceil(p * gaps.length) - 1] * 10) / 10;
+        const frameMs = { p50: ms(.50), p95: ms(.95), p99: ms(.99), max: ms(1) };
+        return { inputMs, frameMs, frames: gaps.length, maxMounted, scrollY };
+    }""")
+    print(json.dumps({"packages": packages, "reloadMs": round(reload_ms), **timings}), flush=True)
+    assert timings["scrollY"] > 0 and 0 < timings["maxMounted"] < 80, timings
+    assert viewport(page)
+    viewport(page, 0)
+
+
+def exercise(page: Page, url: str, large: bool = False):
+    total = 10_000 if large else 512
+    packages = total + 2
+    favorites = (total - 1) // 41 + 1
     page.goto(url)
     search = page.locator("#librarySearch")
     search.wait_for()
@@ -45,20 +99,23 @@ def exercise(page: Page, url: str):
         });
         const prior = await db.snapshot();
         await db.restore(prior, entries);
-    }""", 512)
+    }""", total)
+    started = time.perf_counter()
     page.reload()
     count = page.locator("#library").get_by_role("status")
-    expect(count).to_have_text("514 packages")
+    expect(count).to_have_text(f"{packages} packages")
     cards = page.locator(".song-card")
-    expect(cards.first).to_have_attribute("aria-setsize", "514")
+    expect(cards.first).to_have_attribute("aria-setsize", str(packages))
     page.evaluate("document.fonts.ready.then(() => true)")
+    if large:
+        measure(page, packages, (time.perf_counter() - started) * 1000)
     anchor = None
     for width, height in [(320, 420), (1200, 720), (390, 844)]:
         page.set_viewport_size({"width": width, "height": height})
         current = viewport(page)
         if anchor:
             assert anchor in current, (anchor, current)
-        assert 514 in viewport(page, 1)
+        assert packages in viewport(page, 1)
         for ratio in (0.15, 0.8, 0.32):
             anchor = viewport(page, ratio)[0]
 
@@ -92,7 +149,7 @@ def exercise(page: Page, url: str):
     expect(count).to_have_text("0 packages")
     expect(page.get_by_text("No matching charts.")).to_be_visible()
     search.fill("")
-    assert 514 in viewport(page, 1)
+    assert packages in viewport(page, 1)
     sample = page.locator(".song-banner").filter(has_text="PEZ")
     sample.press("Enter")
     page.locator("#graphics canvas").wait_for()
@@ -108,7 +165,7 @@ def exercise(page: Page, url: str):
     # Reuse the index after every edit, then rebuild it after a bulk clear.
     show = page.get_by_role("combobox", name="Show")
     show.select_option("favorite")
-    expect(count).to_have_text("13 packages")
+    expect(count).to_have_text(f"{favorites} packages")
     expect(sample).to_have_count(0)
     show.select_option("sample")
     expect(count).to_have_text("2 packages")
@@ -120,15 +177,15 @@ def exercise(page: Page, url: str):
     page.go_back()
     expect(sample).to_be_focused()
     show.select_option("favorite")
-    expect(count).to_have_text("14 packages")
+    expect(count).to_have_text(f"{favorites + 1} packages")
     expect(sample).to_have_count(1)
     show.select_option("recent")
-    expect(count).to_have_text("513 packages")
+    expect(count).to_have_text(f"{total + 1} packages")
     page.once("dialog", lambda dialog: dialog.accept())
     page.get_by_role("button", name="Clear recent").click()
     expect(count).to_have_text("0 packages")
     show.select_option("all")
-    expect(count).to_have_text("15 packages")
+    expect(count).to_have_text(f"{favorites + 2} packages")
     search.fill("synthetic-00498")
     expect(count).to_have_text("0 packages")
     search.fill("synthetic-00492")

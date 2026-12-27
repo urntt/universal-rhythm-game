@@ -2757,7 +2757,7 @@ def virtual_output(root: Path, engine: str):
 
 
 def check(site: Path, engine: str, executable: str | None, video_only: bool = False,
-          backup_only: Path | None = None, playback_seconds: int | None = None):
+          backup_only: Path | None = None, playback_seconds: int | None = None, library_only: bool = False):
     chromium = engine == "chromium"
     errors = []
     expect.set_options(timeout=30000)
@@ -2810,7 +2810,10 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         import library_case
 
         with loopback(www, NoStore) as origin, launch("large") as context:
-            library_case.exercise(context.pages[0], origin + "/player/")
+            library_case.exercise(context.pages[0], origin + "/player/", library_only)
+        if library_only:
+            assert not errors, errors
+            return
 
         # The legacy database and synthetic damaged files must never reach the offline restart profile.
         storage_case(www / "player")
@@ -2872,6 +2875,7 @@ if __name__ == "__main__":
     case.add_argument("--backup-only", type=Path, help="Check only the native ZIP from backup_cases")
     case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
     case.add_argument("--playback-seconds", type=int, help="Compare live and direct offline draws for at least 15s")
+    case.add_argument("--library-only", action="store_true", help="Profile a private library of 10,000 local entries")
     args = parser.parse_args()
     if args.playback_seconds is not None and args.playback_seconds < 15:
         parser.error("Allow at least 15 seconds for looping and switching.")
@@ -2880,4 +2884,5 @@ if __name__ == "__main__":
         browser = shutil.which("chromium") or shutil.which("google-chrome")
         if not browser:
             parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
-    check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only, args.playback_seconds)
+    check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only, args.playback_seconds,
+          args.library_only)
