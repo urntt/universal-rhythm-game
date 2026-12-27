@@ -80,16 +80,26 @@ export class Library {
     #available = true;
 
     #replace({ entries, legacy }) {
-        this.#records = new Map(entries.map((entry) => [entry.card.id, entry]));
-        this.#legacy = new Map(legacy.map((entry) => [entry.key, entry]));
+        const records = new Map();
+        const prior = new Map();
+        for (const entry of entries) records.set(entry.card.id, entry);
+        for (const entry of legacy) prior.set(entry.key, entry);
+        this.#records = records;
+        this.#legacy = prior;
         this.#index = undefined;
     }
 
+    async #reload() {
+        this.#replace(await db.snapshot());
+        this.#available = true;
+        logEvent("libraryReady");
+    }
+
     async load() {
+        // Only startup can fall back to memory. A read failure in
+        // Backups must reach that dialog and leave subsequent writes alone.
         try {
-            this.#replace(await db.snapshot());
-            logEvent("libraryReady");
-            this.#available = true;
+            await this.#reload();
         } catch (error) {
             this.#available = false;
             logEvent("libraryUnavailable");
@@ -341,8 +351,7 @@ export class Library {
     async prepareBackup() {
         await this.#save;
         // Re-read v1 rows before migration. A second tab may have moved them or cleared recent visits.
-        await this.load();
-        if (!this.#available) throw Error(t("本地存储不可用", "Local storage unavailable"));
+        await this.#reload();
         if (!this.#legacy.size) return 0;
         const client = new Client();
         let failed = 0;
@@ -370,7 +379,7 @@ export class Library {
     }
 
     async refresh(player) {
-        await this.load();
+        await this.#reload();
         const current = this.#records.get(player.source?.key);
         if (current && player.info) this.#sync(player, current);
     }

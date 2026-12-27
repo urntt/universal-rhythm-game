@@ -514,6 +514,30 @@ async function diagnosticChecks() {
     check((await journal.read()).crashCount === 1, "The demo library has a synthetic report for preview");
 }
 
+async function failedRefresh(library, player) {
+    const flow = new Transfer();
+    const original = IDBObjectStore.prototype.getAll;
+    try {
+        IDBObjectStore.prototype.getAll = function() {
+            if (this.name === "records") throw new DOMException("Synthetic read failure", "UnknownError");
+            return original.apply(this, arguments);
+        };
+        await rejects(() => flow.load(library), "A failed backup read is reported", "UnknownError");
+        check(!library.temporary, "A failed backup read does not switch future writes to memory");
+        await rejects(() => library.refresh(player), "Post-restore read errors reach the dialog", "UnknownError");
+        check(!library.temporary, "Refresh failure keeps the previous library available");
+    } finally {
+        IDBObjectStore.prototype.getAll = original;
+        flow.close();
+    }
+    const at = 1.75;
+    await library.mark(player, at);
+    const row = (await db.snapshot()).entries.find(e => e.card.id === player.source.key);
+    check(row.marks[player.info.id].some(mark => mark.position === at) && player.timeline.marks.includes(at),
+        "The next bookmark reaches both the screen and the database");
+    await library.mark(player, at, { remove: true });
+}
+
 async function rapidChanges(library, player) {
     const { id, bookmarkTolerance: tolerance } = player.info;
     const lookup = async () => (await db.snapshot()).entries.find((row) => row.card.id === player.source.key);
@@ -640,6 +664,7 @@ async function run() {
     await library.opened(player);
     await library.favorite(player);
     await rapidChanges(library, player);
+    await failedRefresh(library, player);
     await library.mark(player, 0.25);
     await db.update(saved, (entry) => {
         entry.marks[id].push({ position: 2, label: "Outro" });
