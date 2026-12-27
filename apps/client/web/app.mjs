@@ -167,7 +167,12 @@ document.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
     if (modifier && key === "f" && active === "library") {
         event.preventDefault();
-        $("librarySearch").select();
+        const search = $("librarySearch");
+        search.select();
+        // Selecting text may leave the input offscreen. Leave room for the header
+        // to change height when the keyboard reduces the viewport.
+        const box = search.getBoundingClientRect();
+        if (box.top < 0 || box.bottom > innerHeight) search.scrollIntoView({ block: "center" });
     } else if (modifier && key === "d" && active === "player") {
         event.preventDefault();
         if (!event.repeat) library.favorite(player).catch(report);
