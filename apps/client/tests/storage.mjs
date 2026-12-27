@@ -47,6 +47,39 @@ function seed(records) {
     });
 }
 
+async function retrySettings(prefs, library) {
+    const put = IDBObjectStore.prototype.put;
+    let attempts = 0;
+    const flow = new Transfer();
+    try {
+        IDBObjectStore.prototype.put = function(value, key) {
+            if (this.name === "meta" && key === "settings" && ++attempts <= 2) {
+                throw new DOMException("Synthetic full disk", "QuotaExceededError");
+            }
+            return put.apply(this, arguments);
+        };
+        for (const n of [24, 53, 42]) {
+            prefs.hits = n;
+            save(prefs);
+        }
+        await rejects(flushSettings, "A failed settings write stays pending", "QuotaExceededError");
+        const load = () => flow.load(library);
+        await rejects(load, "Backup waits for preferences while storage is full", "QuotaExceededError");
+        check(attempts === 2, "Opening backups retries unsaved preferences once");
+        // This write belongs to a different tab. Retrying only the failed keys must preserve it.
+        await db.saveSettings({}, { music: 37 });
+        await load();
+        const saved = (await db.settings()).data;
+        check(saved.hits === 42 && saved.music === 37, "Retry preserves the latest edit and other tabs' values");
+        check($("notice").hidden, "Successful retry dismisses the failed settings warning");
+        await load();
+        check(attempts === 4, "Reading again without edits does not rewrite settings");
+    } finally {
+        IDBObjectStore.prototype.put = put;
+        flow.close();
+    }
+}
+
 async function backupChecks(library, saved, id) {
     const flow = new Transfer();
     const all = { library: true, settings: true, originals: true };
@@ -437,6 +470,7 @@ async function run() {
     const library = new Library();
     await library.load();
     await library.prepareBackup();
+    await retrySettings(prefs, library);
     const data = await db.snapshot();
     check(data.entries.length === 2 && data.legacy.length === 1, "Unrecoverable temporary record preserved");
     const saved = data.entries.find((entry) => entry.card.id === record.card.id);

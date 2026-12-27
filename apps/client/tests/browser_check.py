@@ -1329,6 +1329,68 @@ def bookmark_panel(page: Page):
 
 def reopen_dialogs(page: Page):
     dialog = page.locator("#panel")
+    # Close in the same turn, before even a paused player can finish suspending.
+    result = page.evaluate("""async () => {
+        const $ = id => document.getElementById(id);
+        $("settings").click();
+        const pending = [...$("panelContent").querySelectorAll("button")]
+            .find(button => button.textContent === "Offline backups").onclick();
+        const title = $("panelTitle").textContent;
+        $("close").click();
+        $("audio").click();
+        await pending;
+        return [title, $("panelTitle").textContent, $("panel").open];
+    }""")
+    assert result == ["Offline backups", "Mixer & sync", True], result
+    # Keep the failed change queued until storage works again. No extra slider input should be needed.
+    result = page.evaluate("""async () => {
+        const $ = id => document.getElementById(id);
+        const { flushSettings } = await import("./settings.mjs");
+        const put = IDBObjectStore.prototype.put;
+        let attempts = 0;
+        IDBObjectStore.prototype.put = function(value, key) {
+            if (this.name === "meta" && key === "settings") {
+                ++attempts;
+                throw new DOMException("Test quota", "QuotaExceededError");
+            }
+            return put.apply(this, arguments);
+        };
+        try {
+            const music = $("panelContent").querySelector("input[type=range]");
+            const before = music.valueAsNumber;
+            music.valueAsNumber = before === 42 ? 43 : 42;
+            music.oninput();
+            const error = await flushSettings().catch(e => e.name);
+            $("close").click();
+            $("settings").click();
+            await [...$("panelContent").querySelectorAll("button")]
+                .find(button => button.textContent === "Offline backups").onclick();
+            return [before, music.valueAsNumber, attempts, error];
+        } finally {
+            IDBObjectStore.prototype.put = put;
+        }
+    }""")
+    before, value, attempts, error = result
+    assert attempts == 2 and error == "QuotaExceededError", result
+    expect(button(page, "Retry")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(dialog.locator("#backup-settings")).to_be_focused()
+    expect(page.locator("#notice")).to_be_hidden()
+    assert page.evaluate("""async () => {
+        const db = await import("./database.mjs");
+        return (await db.settings()).data.music;
+    }""") == value
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.locator("#audio").press("Enter")
+    page.locator("#panelContent input[type=range]").first.evaluate("""async (input, before) => {
+        const { flushSettings } = await import("./settings.mjs");
+        input.valueAsNumber = before;
+        input.oninput();
+        await flushSettings();
+    }""", before)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
     page.locator("#settings").press("Enter")
     # Close and navigate in the same turn so the old native close event has
     # not arrived yet. The next dialog must still finish reading its data.

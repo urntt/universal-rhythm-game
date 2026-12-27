@@ -55,6 +55,7 @@ let baseline;
 let writes = Promise.resolve();
 let writing = false;
 let pending = {};
+let dismissFailure;
 
 // Read the v1 profile only if this origin has no IndexedDB settings. A racing tab may migrate first.
 export async function loadPreferences() {
@@ -73,7 +74,11 @@ export function save(prefs) {
     const changed = Object.fromEntries(Object.entries(prefs).filter(([k, v]) => baseline?.[k] !== v));
     baseline = { ...prefs };
     Object.assign(pending, changed);
-    if (writing) return;
+    writePending();
+}
+
+function writePending() {
+    if (writing || !Object.keys(pending).length) return;
     writing = true;
     // Coalesce slider movement while the previous transaction commits. On failure keep the unsaved
     // keys for the next attempt. Do not reapply untouched settings that another tab may have edited.
@@ -89,17 +94,21 @@ export function save(prefs) {
                     throw error;
                 }
             }
+            dismissFailure?.();
+            dismissFailure = undefined;
         } finally {
             writing = false;
         }
     });
     writes.catch(() => {
         logEvent("settingsFailed");
-        notice(t("无法保存设置，请检查存储空间和权限", "Cannot save settings. Check browser storage."));
+        dismissFailure = notice(t("无法保存设置，请检查存储空间和权限", "Cannot save settings. Check browser storage."));
     });
 }
 
 export function flushSettings() {
+    // A new backup attempt can retry a failed write even when no slider has moved since.
+    writePending();
     return writes;
 }
 

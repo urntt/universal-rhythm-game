@@ -28,7 +28,6 @@ function text(message, warning = false) {
 }
 
 export async function backups(player, library, refresh) {
-    await player.suspend();
     const dialog = $("panel");
     const content = $("panelContent");
     const flow = new Transfer();
@@ -253,7 +252,9 @@ export async function backups(player, library, refresh) {
 
     function render() {
         if (!info) {
-            panel(title(), [status]);
+            const retry = button(t("重试", "Retry"), () => read("backup-settings"), "", "primary");
+            panel(title(), [status, retry]);
+            retry.focus();
             return;
         }
         const rows = [...details(), ...categories()];
@@ -324,7 +325,14 @@ export async function backups(player, library, refresh) {
     });
     content.scrollTop = 0;
     $("close").focus();
-    await run(t("正在读取本机曲库…", "Reading local library…"), async () => {
-        info = await flow.load(library);
-    }, t("无法读取本机数据，请检查站点权限", "Cannot read local data. Check site permissions."));
+    await read();
+
+    function read(refocus) {
+        const failure = t("无法读取本机数据，请检查站点权限", "Cannot read local data. Check site permissions.");
+        return run(t("正在读取本机曲库…", "Reading local library…"), async () => {
+            // The dialog already owns this request. Closing it during pause must not reopen it.
+            await player.suspend();
+            if (!closed()) info = await flow.load(library);
+        }, failure, refocus);
+    }
 }
