@@ -162,8 +162,8 @@ test("switching sorts keeps input order on ties and visits replace stale fields"
     const index = new SongIndex(new Map([a, b, c].map(item => [item.key, item])));
     const keys = order => index.select("", "all", order).map(item => item.key);
     assert.deepEqual(keys("title"), ["b", "c", "a"]);
-    assert.deepEqual(keys("artist"), ["a", "b", "c"]);
-    assert.deepEqual(keys("recent"), ["c", "a", "b"]);
+    assert.deepEqual(keys("artist"), ["b", "a", "c"]);
+    assert.deepEqual(keys("recent"), ["c", "b", "a"]);
     assert.deepEqual(keys("title"), ["b", "c", "a"]);
     assert.deepEqual(index.select("west", "all", "recent"), [a]);
     const next = { ...a, last: 10, title: "South", favorite: true };
@@ -173,4 +173,57 @@ test("switching sorts keeps input order on ties and visits replace stale fields"
     assert.deepEqual(keys("recent"), ["a", "c", "b"]);
     index.put({ ...a, key: "d" });
     assert.deepEqual(keys("recent"), ["a", "c", "b", "d"]);
+});
+
+test("search shares the desktop width, voicing and kana rules across fields, including tags", () => {
+    const row = record();
+    row.card = {
+        ...row.card, title: "Ａ＋１ ブルーアーカイヴ", artist: "は\u309aんだ", tags: ["つづき", "ＭＩＸ"],
+        levels: [{ name: "ｶﾞｰﾄﾞ", designer: "ピアノ" }, { name: "②" }], source: "Festival",
+    };
+    const item = recordView(row, false);
+    const index = new SongIndex(new Map([[item.key, item]]));
+    const has = text => index.select(text, "all", "title").length === 1;
+    for (const word of ["a+1", "ぶるー", "ﾌﾞﾙｰ", "ｶｲｳﾞ", "パンダ", "ﾊﾟﾝﾀﾞ", "ﾂﾂﾞｷ", "がーど", "ぴあの",
+        "ﾋﾟｱﾉ　Ｍix ｳﾞ", "Festival", "local", "②"]) {
+        assert.ok(has(word), word);
+    }
+    for (const word of ["はんだ", "ｯﾂﾞ", "ｶｰﾄﾞ", "2", "ぶるー missing"]) assert.ok(!has(word), word);
+    assert.equal(item.title, row.card.title);
+});
+
+test("title and artist ordering fold width and kana, break ties by title and keep empty fields last", () => {
+    const data = [
+        { title: "Ｂ", artist: "ガ" }, { title: "A", artist: "ｶﾞ" }, { title: "　", artist: "" },
+        { title: " あ ", artist: " か\u3099 " }, { title: "ア", artist: "が" }, { title: "C", artist: "  " },
+    ];
+    const index = new SongIndex(new Map(data.map((item, key) => [key, { ...item, key, last: 1 }])));
+    const order = name => index.select("", "all", name).map(item => item.key);
+    assert.deepEqual(order("title"), [1, 0, 5, 3, 4, 2]);
+    assert.deepEqual(order("artist"), [1, 0, 3, 4, 5, 2]);
+    assert.deepEqual(order("recent"), [1, 0, 5, 3, 4, 2]);
+});
+
+test("the index retains source order on full ties and compares supplementary characters as scalar values", () => {
+    const entries = [
+        { key: "astral", title: "𠀀", artist: "B", last: 2 },
+        { key: "bmp", title: "鮮", artist: "C", last: 1 },
+        { key: "first", title: "ΣΟΣ Ⅱ", artist: "Z", last: 3 },
+        { key: "second", title: "σοσ Ⅱ", artist: "A", last: 3 },
+        { key: "wide", title: "Ａ", artist: "D", last: 2 },
+        { key: "high", title: "\uE000", artist: "A", last: 1 },
+    ];
+    const index = new SongIndex(new Map(entries.map(item => [item.key, { ...item, levels: [] }])));
+    const keys = (name, query = "") => index.select(query, "all", name).map(item => item.key);
+    assert.deepEqual(keys("artist", "σοσ"), ["second", "first"]);
+    assert.deepEqual(keys("title"), ["wide", "first", "second", "bmp", "high", "astral"]);
+    assert.deepEqual(keys("recent", "ΣΟΣ"), ["first", "second"]);
+    assert.deepEqual(keys("title", "ii"), []);
+});
+
+test("name sorting trims the same Unicode whitespace as library search", () => {
+    const titles = ["\u0085Z\u0085", "A", "\uFEFFA", "\u0085"];
+    const index = new SongIndex(new Map(titles.map((title, key) => [key, { key, title, levels: [] }])));
+    assert.deepEqual(index.select("", "all", "title").map(item => item.key), [1, 0, 2, 3]);
+    assert.deepEqual(index.select("\uFEFFA", "all", "title").map(item => item.key), [2]);
 });

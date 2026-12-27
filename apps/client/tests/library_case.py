@@ -93,6 +93,10 @@ def exercise(page: Page, url: str, large: bool = False):
             const id = "synthetic-" + String(i).padStart(5, "0");
             const title = i % 50 ? "Library track " + id : ("多言語曲名 " + "Tiny melody ".repeat(5) + id);
             const card = { ...fixture.card, id, title, source: "local", favorite: i % 41 === 0 };
+            if (i === 498) {
+                card.artist = "ブルー Ａ＋１";
+                card.tags = ["ﾊﾟﾝﾀﾞ"];
+            }
             if (i % 97 === 0) card.levels = fixture.card.levels.map((level, j) =>
                 j ? level : { ...level, name: "ExtraLongDifficulty".repeat(4) });
             return { ...fixture, card, last_opened: total - i, managed: false, selected: "master" };
@@ -145,6 +149,10 @@ def exercise(page: Page, url: str, large: bool = False):
     expect(count).to_have_text("1 package")
     expect(cards).to_have_count(1)
     expect(cards).to_contain_text("synthetic-00498")
+    search.fill("ﾌﾞﾙｰ　a+1 は\u309aんだ")
+    expect(count).to_have_text("1 package")
+    expect(cards).to_contain_text("synthetic-00498")
+    expect(cards).to_contain_text("ブルー Ａ＋１")
     search.fill("nonsense no matches")
     expect(count).to_have_text("0 packages")
     expect(page.get_by_text("No matching charts.")).to_be_visible()

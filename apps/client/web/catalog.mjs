@@ -8,9 +8,49 @@ export function recordView(entry, sample) {
         key: card.id, sample, managed, name: source.files[0].name, format: card.format,
         id: selected, title: card.title, artist: card.artist, favorite: card.favorite,
         last: last_opened ?? 0, source: sample ? "official" : "local",
+        origin: card.source, tags: card.tags,
         designers: [...new Set(card.levels.map((item) => item.designer).filter(Boolean))],
         levels: card.levels.map((level, i) => [ids[i], [level.name, level.level].filter(Boolean).join(" ") || ids[i]]),
     };
+}
+
+// Match urg_library's width and kana rules. Limit compatibility normalization
+// to full-width ASCII, half-width kana and their punctuation. Preserve symbols
+// such as Roman numerals and circled digits in distinct titles.
+function fold(text) {
+    if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase();
+    return text.replace(/[\u3000\uff01-\uff5e\uff61-\uff9d]+/gu, part => part.normalize("NFKC"))
+        .replace(/[\u30a1-\u30f6]/gu, kana => String.fromCodePoint(kana.codePointAt(0) - 0x60))
+        .replace(/[\u3041-\u3096][\uff9e\uff9f\u3099\u309a]/gu, pair => {
+            // Join a voicing mark only where a single voiced hiragana exists.
+            const voiced = pair.normalize("NFKC");
+            return voiced.length === 1 ? voiced : pair;
+        })
+        .replaceAll("\uff9e", "\u309b").replaceAll("\uff9f", "\u309c")
+        // Rust lowercases individual characters, including word-final capital sigma.
+        .replaceAll("\u03a3", "\u03c3").toLowerCase();
+}
+
+// Rust trims Unicode White_Space. JavaScript trim() misses NEL and also drops U+FEFF.
+function sortName(text) {
+    const space = /\p{White_Space}/u;
+    let start = 0;
+    let end = text.length;
+    while (start < end && space.test(text[start])) ++start;
+    while (end > start && space.test(text[end - 1])) --end;
+    return fold(text.slice(start, end));
+}
+
+// Sort names by Unicode scalar value, with missing names last. UTF-16 code
+// units have a different order for supplementary characters and high BMP text.
+function compareName(a, b) {
+    if (a === b) return 0;
+    if (!a || !b) return a ? -1 : 1;
+    for (let i = 0; i < a.length && i < b.length; ++i) {
+        const diff = a.codePointAt(i) - b.codePointAt(i);
+        if (diff) return diff;
+    }
+    return a.length - b.length;
 }
 
 // Keep the source order independent of the last sort so ties stay stable.
@@ -19,7 +59,7 @@ export class SongIndex {
     #items;
     #order;
     #ordered;
-    #text = new WeakMap();
+    #cache = new WeakMap();
 
     constructor(items) {
         this.#items = items;
@@ -30,24 +70,43 @@ export class SongIndex {
         this.#ordered = undefined;
     }
 
-    #mentions(item, words) {
-        let text = this.#text.get(item);
-        if (text === undefined) {
-            const fields = [item.title, item.artist, item.source, ...item.designers ?? [], item.format];
-            for (const [id, label] of item.levels) fields.push(id, label);
-            text = fields.join(" ").toLowerCase();
-            this.#text.set(item, text);
+    #fields(item) {
+        let fields = this.#cache.get(item);
+        if (!fields) {
+            fields = {};
+            this.#cache.set(item, fields);
         }
-        return words.every(word => text.includes(word));
+        return fields;
+    }
+
+    #name(item, field) {
+        return this.#fields(item)[field] ??= sortName(item[field] ?? "");
+    }
+
+    #mentions(item, words) {
+        const fields = this.#fields(item);
+        if (fields.text === undefined) {
+            const parts = [item.title, item.artist, item.source, item.origin, ...item.tags ?? [],
+                ...item.designers ?? [], item.format];
+            for (const [id, label] of item.levels) parts.push(id, label);
+            fields.text = fold(parts.join(" "));
+        }
+        return words.every(word => fields.text.includes(word));
     }
 
     select(query, filter, order) {
         if (!this.#ordered || this.#order !== order) {
-            this.#ordered = [...this.#items.values()].sort((a, b) => order === "recent" ? b.last - a.last :
-                a[order].localeCompare(b[order]));
+            this.#ordered = [...this.#items.values()].sort((a, b) => {
+                if (order === "recent" && a.last !== b.last) return b.last - a.last;
+                if (order === "artist") {
+                    const diff = compareName(this.#name(a, "artist"), this.#name(b, "artist"));
+                    if (diff) return diff;
+                }
+                return compareName(this.#name(a, "title"), this.#name(b, "title"));
+            });
             this.#order = order;
         }
-        const words = query.toLowerCase().match(/\S+/g);
+        const words = query.match(/\P{White_Space}+/gu)?.map(fold);
         return this.#ordered.filter(item => {
             if (filter === "recent" ? !item.last : filter !== "all" && !item[filter]) return false;
             return !words || this.#mentions(item, words);
