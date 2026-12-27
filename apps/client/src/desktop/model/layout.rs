@@ -1,17 +1,15 @@
 //! Prepare uncached layouts off the window thread. The live player owns the only transport.
 
-use std::thread::{Builder, JoinHandle};
-
-use anyhow::{Result, anyhow};
 use urg_client::PreparedView;
 use urg_client::audio::Plan;
 use urg_client::diagnostics::Event;
 
 use super::Model;
 use crate::Field;
+use crate::worker::{Wake, Worker};
 
 struct Job {
-    handle: JoinHandle<Result<(PreparedView, Vec<u32>)>>,
+    handle: Worker<(PreparedView, Vec<u32>)>,
     retired: bool,
 }
 
@@ -24,6 +22,7 @@ struct Cached {
 
 #[derive(Default)]
 pub(super) struct Layout {
+    pub(super) wake: Wake,
     job: Option<Job>,
     requested: Option<Field>,
     other: Option<Cached>,
@@ -75,7 +74,7 @@ impl Model {
             return;
         }
         let bucket = song.bucket;
-        let result = Builder::new().name("urg-layout".into()).spawn(move || {
+        let result = self.layout.wake.spawn("urg-layout", move || {
             let ready = request.prepare()?;
             let density = ready.view().notes().density(bucket);
             Ok((ready, density))
@@ -87,16 +86,12 @@ impl Model {
     }
 
     pub(super) fn poll_layout(&mut self) -> bool {
-        if !self.layout.job.as_ref().is_some_and(|job| job.handle.is_finished()) {
+        let Some(result) = self.layout.job.as_ref().and_then(|job| job.handle.poll()) else {
             return false;
-        }
+        };
         let Some(job) = self.layout.job.take() else {
             return false;
         };
-        let result = job
-            .handle
-            .join()
-            .unwrap_or_else(|_| Err(anyhow!("layout worker failed")));
         let Some(field) = self.layout.requested.take() else {
             return false;
         };
@@ -166,6 +161,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::{Result, anyhow};
     use clap::Parser;
     use urg_urc::PlayfieldKind;
 
@@ -283,13 +279,13 @@ mod tests {
             model.notice = None;
             model.layout.requested = Some(Field::Lines);
             model.layout.job = Some(Job {
-                handle: std::thread::spawn(move || {
+                handle: model.layout.wake.spawn("layout-error", move || {
                     if interrupted {
                         Err(anyhow!("worker interrupted"))
                     } else {
                         Err(urg_client::PlayerError::NoPlayfield("private title".into()).into())
                     }
-                }),
+                })?,
                 retired: false,
             });
             if expected.is_none() {

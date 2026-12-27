@@ -148,3 +148,22 @@ fn installing_another_difficulty_retires_the_old_result_and_accepts_a_fresh_requ
     assert_eq!(song.density, song.player.view().notes().density(song.bucket));
     Ok(())
 }
+
+#[test]
+fn a_paused_layout_can_finish_on_its_first_notification_without_another_tick() -> Result<()> {
+    let mut app = preview()?;
+    let (send, wakeups) = std::sync::mpsc::channel();
+    app.model.wake_on_completion(crate::worker::Wake::Test(send));
+    app.key(KeyCode::KeyV, false);
+    wakeups.recv_timeout(Duration::from_secs(10))?;
+    assert!(app.model.layout_busy());
+    assert_eq!(song(&app)?.player.view().field(), PlayfieldKind::Ring);
+    app.poll_model();
+    assert!(!app.model.layout_busy());
+    assert_eq!(song(&app)?.player.view().field(), PlayfieldKind::Lines);
+    app.key(KeyCode::KeyV, false);
+    assert_eq!(song(&app)?.player.view().field(), PlayfieldKind::Ring);
+    assert!(!app.model.layout_busy());
+    assert!(wakeups.try_recv().is_err());
+    Ok(())
+}

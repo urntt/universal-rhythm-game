@@ -18,6 +18,7 @@ pub(crate) use store::Store;
 use crate::Sample;
 use crate::profile::Profile;
 use crate::song::{Input, Song};
+use crate::worker::Wake;
 
 pub struct Library {
     pub entries: Vec<Entry>,
@@ -26,6 +27,7 @@ pub struct Library {
     active: Option<Entry>,
     store: Option<Store>,
     official: Vec<(Sample, Entry)>,
+    pub wake: Wake,
     job: Option<Job>,
     next_open: Option<Request>,
 }
@@ -58,6 +60,7 @@ impl Library {
             active: None,
             store: store.filter(|_| !issue && !profile.read_only()),
             official,
+            wake: Wake::default(),
             job: None,
             next_open: None,
         };

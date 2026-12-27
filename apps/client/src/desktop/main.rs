@@ -24,6 +24,7 @@ mod startup;
 mod tests;
 mod ui;
 mod window;
+mod worker;
 
 use std::path::PathBuf;
 

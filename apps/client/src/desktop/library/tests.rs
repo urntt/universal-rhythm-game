@@ -782,3 +782,35 @@ fn a_late_collection_result_keeps_newer_bookmarks_and_history() -> Result<()> {
     assert_eq!(store.load()?, [later]);
     Ok(())
 }
+
+#[test]
+fn both_phases_signal_before_the_window_accepts_the_selection() -> Result<()> {
+    use super::{Event, Library, Task};
+    use crate::profile::Profile;
+    use crate::worker::Wake;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let mut library = Library::load(&Profile::temporary())?;
+    let (sender, receiver) = mpsc::channel();
+    library.wake = Wake::Test(sender);
+    let root = tempdir()?;
+    let path = root.path().join("chart.txt");
+    std::fs::write(&path, b"&inote_5=(120){4}1,E\n")?;
+    let timeout = Duration::from_secs(10);
+    library.preview(&[path])?;
+    receiver.recv_timeout(timeout)?;
+    let (task, result) = library.poll().context("reading must be complete")?;
+    assert!(task == Task::Files);
+    let Event::Identified(source, package) = result? else {
+        anyhow::bail!("expected a package");
+    };
+    library.prepare(task, *source, package, Default::default())?;
+    receiver.recv_timeout(timeout)?;
+    // The wake-up carries no authority to install a chart. Cancellation wins even after publication.
+    library.cancel_open();
+    let (_, result) = library.poll().context("preparation must be complete")?;
+    assert!(matches!(result?, Event::Cancelled));
+    assert!(!library.busy() && library.active().is_none());
+    Ok(())
+}

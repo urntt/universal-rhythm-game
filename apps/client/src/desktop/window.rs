@@ -28,6 +28,7 @@ use crate::library::{Command as Browse, Task as LibraryTask};
 use crate::model::{Action, Model, Page, Setting, Update};
 use crate::startup::Stage;
 use crate::ui::{Hit, Ui};
+use crate::worker::Wake;
 
 const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
@@ -45,6 +46,7 @@ fn thread_time() -> Option<Duration> {
 pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
     model.session.reach(Stage::Window);
     let event_loop = EventLoop::new().inspect_err(|_| fault::record(model.profile.root(), Cause::Window, vec![]))?;
+    model.wake_on_completion(Wake::Window(event_loop.create_proxy()));
     let mut app = App::new(model, size);
     let result = event_loop.run_app(&mut app);
     if result.is_err() || app.error.is_some() {
@@ -893,6 +895,11 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    fn user_event(&mut self, _events: &ActiveEventLoop, (): ()) {
+        // Use the regular selection and focus rules even when a result arrived before the first redraw.
+        self.poll_model();
+    }
+
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.screen.is_none()
             && let Err(error) = self.open_window(events)

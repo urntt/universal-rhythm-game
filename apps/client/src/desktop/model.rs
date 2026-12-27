@@ -815,6 +815,11 @@ impl Model {
         true
     }
 
+    pub fn wake_on_completion(&mut self, wake: crate::worker::Wake) {
+        self.library.wake = wake.clone();
+        self.layout.wake = wake;
+    }
+
     pub fn poll(&mut self) -> Update {
         let mut changed = self.poll_studio();
         changed |= self.outputs.poll();

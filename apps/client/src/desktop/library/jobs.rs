@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::{Builder, JoinHandle};
 
 use anyhow::{Context, Result, ensure};
 use urg_client::audio::Loading;
@@ -13,6 +12,7 @@ use super::{Library, Store};
 use crate::Sample;
 use crate::reading::ReadControl;
 use crate::song::{DifficultySource, Input, PreviewSource, Song};
+use crate::worker::Worker;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Task {
@@ -52,7 +52,7 @@ impl Event {
 }
 
 pub(super) struct Job {
-    handle: JoinHandle<Result<Event>>,
+    handle: Worker<Event>,
     task: Task,
     control: Arc<ReadControl>,
 }
@@ -211,7 +211,7 @@ impl Library {
         ensure!(!self.busy(), "library busy");
         let control = Arc::new(ReadControl::default());
         let worker = control.clone();
-        let handle = Builder::new().name("urg-library".into()).spawn(move || work(&worker))?;
+        let handle = self.wake.spawn("urg-library", move || work(&worker))?;
         self.job = Some(Job { handle, task, control });
         Ok(())
     }
@@ -235,15 +235,8 @@ impl Library {
                 return Some((task, Err(error)));
             }
         }
-        if !self.job.as_ref()?.handle.is_finished() {
-            return None;
-        }
+        let result = self.job.as_ref()?.handle.poll()?;
         let job = self.job.take()?;
-        let result = job
-            .handle
-            .join()
-            .map_err(|_| anyhow::anyhow!("library worker failed"))
-            .and_then(|r| r);
         Some((
             job.task,
             if job.control.cancelled() {
