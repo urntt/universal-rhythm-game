@@ -42,6 +42,43 @@ fn previews_and_the_converter_reuse_selected_media_without_copying_their_bytes()
 }
 
 #[test]
+fn superseded_previews_stop_between_parsing_indexing_media_and_mapping() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("short.txt");
+    std::fs::write(&path, b"&title=Quick\n&inote_5=(120){4}1,2,3,E\n")?;
+    let input = Input::selected(&[path])?;
+    let requested = || PreviewSource {
+        file: input.clone(),
+        id: None,
+        field: Some(PlayfieldKind::Lines),
+        at: Some(0.5),
+    };
+    for stop in 1..=4 {
+        let mut source = requested();
+        // These would fail if cancellation let the next phase run.
+        if stop == 1 {
+            source.file.bytes = Arc::from(b"broken".as_slice());
+        } else if stop == 2 {
+            source.id = Some("unknown".to_owned());
+        }
+        let mut calls = 0;
+        let result = source.prepare(Loading::default(), || {
+            calls += 1;
+            ensure!(calls < stop, "selection replaced");
+            Ok(())
+        });
+        let error = result.err().context("a cancelled request published a song")?;
+        assert_eq!(error.to_string(), "selection replaced");
+        assert_eq!(calls, stop);
+    }
+    let ready = requested().prepare(Loading::default(), || Ok(()))?;
+    assert_eq!(ready.title(), "Quick");
+    assert_eq!(ready.player.view().field(), PlayfieldKind::Lines);
+    assert!(ready.player.view().report().is_some());
+    Ok(())
+}
+
+#[test]
 fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result<()> {
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     let song = model.song.as_mut().context("demo")?;

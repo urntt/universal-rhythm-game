@@ -142,9 +142,8 @@ impl Library {
             source.id = self.preferred(&package).map(str::to_owned);
         }
         self.spawn(task, move |control| {
-            control.check()?;
             let at = source.at;
-            let song = Box::new(source.prepare(loading)?);
+            let song = Box::new(source.prepare(loading, || control.check())?);
             Ok(Event::Prepared {
                 song,
                 package,

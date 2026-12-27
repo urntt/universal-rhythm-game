@@ -62,9 +62,10 @@ impl PreviewSource {
         }
     }
 
-    pub fn prepare(self, loading: Loading) -> Result<Song> {
-        let mut song = Song::open(self.file, self.id.as_deref(), false, loading)?;
+    pub fn prepare(self, loading: Loading, mut check: impl FnMut() -> Result<()>) -> Result<Song> {
+        let mut song = Song::open_with(self.file, self.id.as_deref(), false, loading, &mut check)?;
         if let Some(field) = self.field {
+            check()?;
             song.switch(match field {
                 PlayfieldKind::Ring => Field::Ring,
                 PlayfieldKind::Lines => Field::Lines,
@@ -272,8 +273,22 @@ pub struct Song {
 
 impl Song {
     pub fn open(input: Input, id: Option<&str>, sync: bool, loading: Loading) -> Result<Self> {
+        Self::open_with(input, id, sync, loading, || Ok(()))
+    }
+
+    fn open_with(
+        input: Input,
+        id: Option<&str>,
+        sync: bool,
+        loading: Loading,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<Self> {
+        // Never start another expensive phase for a selection that was replaced during the last one.
+        check()?;
         let chart = input.read(false)?;
+        check()?;
         let player = Player::open(chart, id)?;
+        check()?;
         Self::prepare(input, player, sync, None, loading)
     }
 
