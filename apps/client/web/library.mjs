@@ -495,7 +495,9 @@ function card(entry, launch) {
     box.dataset.key = entry.key;
     const image = el("img");
     image.alt = "";
-    image.src = entry.sample ? "./samples/cover.png" : "./icon.svg";
+    // Reuse a decoded app icon. Repainting the same SVG in many cards can
+    // cost several refresh intervals during a fast scroll.
+    image.src = entry.sample ? "./samples/cover.png" : "./icon-512.png";
     const banner = el("button", undefined, "song-banner");
     banner.append(image);
     const caption = el("div");

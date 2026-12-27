@@ -143,6 +143,9 @@ def touch_return(page: Page):
     assert abs(before + 40) < 2, before
     sample = page.locator(".song-banner").filter(has_text="Unary").filter(has_text="ADX")
     expect(sample).to_be_in_viewport(ratio=1)
+    # Local cards share the raster fallback. Built-in songs keep their own artwork.
+    expect(anchor.locator(".song-banner img")).to_have_attribute("src", "./icon-512.png")
+    expect(sample.locator("img")).to_have_attribute("src", "./samples/cover.png")
     # Firefox can apply history's old scroll position after the grid has aligned the new row.
     assert page.evaluate("history.scrollRestoration") == "manual"
     sample.tap()
