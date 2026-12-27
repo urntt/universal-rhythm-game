@@ -59,6 +59,33 @@ fn holds_crossing_zero_last_until_the_exact_release() -> Result {
 }
 
 #[test]
+fn unary_steps_report_the_target_bar_and_beat_in_both_directions() -> Result {
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let bars = player.timeline().measure_lines(player.start(), player.end());
+    assert_eq!(bars.len(), 70);
+    for direction in [1, -1] {
+        for i in 0..bars.len() {
+            let bar = if direction == 1 { i } else { bars.len() - 1 - i };
+            if i == 0 {
+                player.seek(0.0, bars[bar])?;
+            } else {
+                player.step(0.0, Unit::Measures, direction)?;
+            }
+            for (step, beat) in [(0, 0.0), (1, 1.0), (-1, 0.0)] {
+                player.step(0.0, Unit::Beats, step)?;
+                let at = player.sample(0.0, None, 0.0).at;
+                let place = player.timeline().locate(at);
+                assert_eq!((place.measure, place.beat_in_measure), (bar as i64, beat));
+                if beat == 0.0 {
+                    assert_eq!(at, bars[bar]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn unary_pez_recovers_the_original_lines_and_media() -> Result {
     let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
     assert_eq!(player.source().format(), Format::Pez);

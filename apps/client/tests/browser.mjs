@@ -194,6 +194,22 @@ try {
     const meta = JSON.parse(pez.describe());
     assert.equal(meta.field, "lines");
     assert.equal(meta.sounds.length, 1024);
+    assert.equal(meta.bars.length, 70);
+    for (const direction of [1, -1]) {
+        for (let i = 0; i < meta.bars.length; i++) {
+            const bar = direction === 1 ? i : meta.bars.length - 1 - i;
+            if (!i) pez.control("seek", 0, meta.bars[bar], 0);
+            else pez.control("measures", 0, direction, 0);
+            pez.draw(0, undefined, 960, 640);
+            const { at, measure, beat } = JSON.parse(pez.hud());
+            assert.deepEqual([at, measure, beat], [meta.bars[bar], bar, 0], "stepping to bar " + bar);
+            pez.control("beats", 0, 1, 0);
+            pez.draw(0, undefined, 960, 640);
+            const next = JSON.parse(pez.hud());
+            assert.deepEqual([next.measure, next.beat], [bar, 1]);
+            pez.control("beats", 0, -1, 0);
+        }
+    }
     pez.control("seek", 0, meta.end, 0);
     pez.draw(0, undefined, 390, 740);
     assert.equal(JSON.parse(pez.hud()).score, 1_000_000);

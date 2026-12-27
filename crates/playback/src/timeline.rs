@@ -307,8 +307,9 @@ impl Timeline {
         self.tempo.changes()[index].bpm
     }
 
-    /// Where a song time falls in beats and measures.
-    pub fn locate(&self, seconds: f64) -> Location {
+    // Only an estimate for grid searches. The inverse tempo conversion can land on the
+    // previous side of a line, even when seconds came directly from measure_seconds.
+    fn estimate(&self, seconds: f64) -> Location {
         let beat = self.beat_at(seconds);
         let run = self.run_at(beat);
         let measures = ((beat - run.start_f64) / run.length_f64).floor();
@@ -320,17 +321,90 @@ impl Timeline {
         }
     }
 
-    /// The song time of measure line `index`.
-    pub fn measure_seconds(&self, index: i64) -> f64 {
+    /// Where a song time falls in beats and measures. An exact line belongs to the
+    /// new measure or beat, even when the inverse tempo conversion rounds down.
+    pub fn locate(&self, seconds: f64) -> Location {
+        let mut place = self.estimate(seconds);
+        if !seconds.is_finite() || !place.beat.is_finite() {
+            return place;
+        }
+        // Most frames are far from a boundary. A meter change can cut the bar short
+        // and a fractional start can put chart beats between the bar's own beats.
+        let nearby = |beat| (self.seconds_at_f64(beat) - seconds).abs() <= SAME_LINE;
+        let whole = place.beat.round();
+        let following = place.measure.saturating_add(1);
+        let estimate = if nearby(self.measure_beat_f64(following)) {
+            following
+        } else if nearby(place.beat - place.beat_in_measure + place.beat_in_measure.round()) || nearby(whole) {
+            place.measure
+        } else {
+            return place;
+        };
+
+        // Classify against the same lines as stepping without snapping to them:
+        // even one representable instant earlier is still before the line.
+        let next = grid_boundary(estimate, |i| self.measure_seconds(i) <= seconds);
+        let Ok(measure) = i64::try_from(next - 1) else {
+            return place;
+        };
+        let Some(start) = self.measure_beat(measure) else {
+            return place;
+        };
+        place.measure = measure;
+        place.beat_in_measure = place.beat - start.to_f64();
+        let nearest = Rational::from_integer(float_to_index(place.beat_in_measure.round()));
+        let lines = [
+            start.checked_add(nearest).ok(),
+            i64::try_from(next).ok().and_then(|index| self.measure_beat(index)),
+            Some(Rational::from_integer(float_to_index(whole))),
+        ];
+        for line in lines.into_iter().flatten() {
+            if !nearby(line.to_f64()) {
+                continue;
+            }
+            let Ok(relative) = line.checked_sub(start) else {
+                continue;
+            };
+            let at = self.seconds_at(line);
+            let align = |value: f64, edge: f64| {
+                if seconds < at {
+                    value.min(edge.next_down())
+                } else if seconds > at {
+                    value.max(edge)
+                } else {
+                    edge
+                }
+            };
+            place.beat = align(place.beat, line.to_f64());
+            place.beat_in_measure = align(place.beat_in_measure, relative.to_f64());
+            if seconds == at {
+                break;
+            }
+        }
+        place
+    }
+
+    fn measure_beat(&self, index: i64) -> Option<Rational> {
         let run = self.run_of(index);
         let since = i128::from(index) - i128::from(run.first);
         Rational::new(since, 1)
             .and_then(|since| since.checked_mul(run.length))
             .and_then(|beats| run.start.checked_add(beats))
-            .map_or_else(
-                |_| self.seconds_at_f64(run.start_f64 + since as f64 * run.length_f64),
-                |beat| self.seconds_at(beat),
-            )
+            .ok()
+    }
+
+    fn measure_beat_f64(&self, index: i64) -> f64 {
+        let run = self.run_of(index);
+        let since = i128::from(index) - i128::from(run.first);
+        run.start_f64 + since as f64 * run.length_f64
+    }
+
+    /// The song time of measure line `index`.
+    pub fn measure_seconds(&self, index: i64) -> f64 {
+        self.measure_beat(index).map_or_else(
+            || self.seconds_at_f64(self.measure_beat_f64(index)),
+            |beat| self.seconds_at(beat),
+        )
     }
 
     /// The measure lines around a stretch from `from` to `to`, in song seconds, with `before` more measures in front
@@ -343,10 +417,10 @@ impl Timeline {
             return (from, to);
         }
         let (from, to) = if from <= to { (from, to) } else { (to, from) };
-        let first = grid_boundary(self.locate(from).measure, |i| {
+        let first = grid_boundary(self.estimate(from).measure, |i| {
             self.measure_seconds(i) <= from + SAME_LINE
         }) - 1;
-        let last = grid_boundary(self.locate(to).measure, |i| self.measure_seconds(i) < to - SAME_LINE);
+        let last = grid_boundary(self.estimate(to).measure, |i| self.measure_seconds(i) < to - SAME_LINE);
         // A stretch on a single line still gets the measure after it.
         let start = i64::try_from(first - i128::from(before));
         let end = i64::try_from(last.max(first + 1) + i128::from(after));
@@ -418,7 +492,7 @@ impl Timeline {
             return Vec::new();
         }
         let start = from - SAME_LINE;
-        let indices = grid_indices(self.locate(start).measure, |i| self.measure_seconds(i) < start);
+        let indices = grid_indices(self.estimate(start).measure, |i| self.measure_seconds(i) < start);
         let mut lines = Vec::new();
         for index in indices {
             let at = self.measure_seconds(index);
@@ -446,7 +520,7 @@ impl Timeline {
                 self.seconds_at(Rational::from_integer(index))
             }),
             Unit::Measures => {
-                let estimate = self.locate(position).measure as f64;
+                let estimate = self.estimate(position).measure as f64;
                 step_grid(position, count, estimate, |index| self.measure_seconds(index))
             }
             Unit::Frames { per_second } if per_second > 0 => {
@@ -628,6 +702,82 @@ mod tests {
         assert_eq!((location.measure, location.beat_in_measure), (2, 3.0));
         assert_eq!(timeline.locate(0.5).measure, -1);
         assert_eq!(timeline.measure_seconds(3), timeline.seconds_at(r(12)));
+    }
+
+    #[test]
+    fn stepping_to_a_beat_reports_the_new_bar_and_beat_in_both_directions() {
+        let timeline = Timeline::new(TempoMap::constant(r(102)).unwrap(), Rational::new(1, 125).unwrap());
+        for beat in -32i64..280 {
+            let at = timeline.seconds_at(r(beat));
+            for count in [-1, 1] {
+                let before = timeline.seconds_at(r(beat - i64::from(count)));
+                let step = timeline.step(before, Unit::Beats, count);
+                assert_eq!(step, at);
+                let location = timeline.locate(step);
+                assert_eq!(location.measure, beat.div_euclid(4), "beat {beat}");
+                assert_eq!(location.beat_in_measure, beat.rem_euclid(4) as f64, "beat {beat}");
+                assert_eq!(location.beat, beat as f64);
+            }
+            for (time, expected) in [(at.next_down(), beat - 1), (at.next_up(), beat)] {
+                let place = timeline.locate(time);
+                assert_eq!(place.measure, expected.div_euclid(4), "at {time}");
+                assert_eq!(
+                    place.beat_in_measure.floor(),
+                    expected.rem_euclid(4) as f64,
+                    "at {time}"
+                );
+                assert_eq!(place.beat.floor(), expected as f64, "at {time}");
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_meter_changes_cut_the_previous_bar_at_the_exact_time() {
+        let change = Rational::new(7, 3).unwrap();
+        let timing = Timing {
+            offset: Rational::new(-7, 10).unwrap(),
+            tempo: TempoMap::new(vec![
+                TempoChange {
+                    beat: r(0),
+                    bpm: r(137),
+                },
+                TempoChange {
+                    beat: change,
+                    bpm: r(113),
+                },
+            ])
+            .unwrap(),
+            meters: vec![Meter {
+                beat: change,
+                numerator: 5,
+                denominator: 8,
+            }],
+        };
+        let timeline = Timeline::from_timing(&timing);
+        for bar in 1..30 {
+            let at = timeline.measure_seconds(bar);
+            for count in [-1, 1] {
+                let before = timeline.measure_seconds(bar - i64::from(count));
+                assert_eq!(timeline.step(before, Unit::Measures, count), at);
+            }
+            let before = timeline.locate(at.next_down());
+            assert_eq!(before.measure, bar - 1);
+            assert!(before.beat_in_measure < if bar == 1 { change.to_f64() } else { 2.5 });
+            let place = timeline.locate(at);
+            assert_eq!((place.measure, place.beat_in_measure), (bar, 0.0));
+            assert_eq!(timeline.locate(at.next_up()).measure, bar);
+            for offset in 1..=2 {
+                let beat = meter::beat_at(&timing.meters, bar, r(offset)).unwrap();
+                let seconds = timeline.seconds_at(beat);
+                let location = timeline.locate(seconds);
+                assert_eq!((location.measure, location.beat_in_measure), (bar, offset as f64));
+                assert!(timeline.locate(seconds.next_down()).beat_in_measure < offset as f64);
+            }
+            let step = timeline.step(at, Unit::Beats, 1);
+            let beat = timeline.locate(step).beat;
+            assert_eq!(beat, place.beat.ceil());
+            assert!(timeline.locate(step.next_down()).beat < beat);
+        }
     }
 
     #[test]
@@ -871,6 +1021,29 @@ mod tests {
             prop_assert_eq!(place.measure, exact.bar);
             prop_assert!((place.beat_in_measure - exact.beat.to_f64()).abs() < 1e-9);
             prop_assert_eq!(timeline.measure_seconds(exact.bar), timeline.seconds_at(beat) - exact.beat.to_f64() / 2.0);
+        }
+
+        /// Check the instant on either side of the line independently of the tolerance used by stepping.
+        #[test]
+        fn fractional_measure_boundaries_do_not_move_between_tempos(
+            bpm in 20i64..500,
+            next in 20i64..500,
+            offset_ms in -30_000i128..30_000,
+            count in 1i128..32,
+            divisor in 1i128..16,
+            bar in -100i64..500,
+        ) {
+            let tempo = TempoMap::new(vec![
+                TempoChange { beat: r(0), bpm: r(bpm) },
+                TempoChange { beat: Rational::new(7, 3).unwrap(), bpm: r(next) },
+            ]).unwrap();
+            let timeline = Timeline::new(tempo, Rational::new(offset_ms, 1000).unwrap())
+                .with_beats_per_measure(Rational::new(count, divisor).unwrap());
+            let at = timeline.measure_seconds(bar);
+            let place = timeline.locate(at);
+            prop_assert_eq!((place.measure, place.beat_in_measure), (bar, 0.0));
+            prop_assert_eq!(timeline.locate(at.next_down()).measure, bar - 1);
+            prop_assert_eq!(timeline.locate(at.next_up()).measure, bar);
         }
 
         /// Clicks are in order, inside the span, and as many as the beat lines in it.
