@@ -287,7 +287,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `6b8b30f` 的[桌面播放同步自检](https://github.com/urntt/universal-rhythm-game/actions/runs/52102487226)六项通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `627d45c` 的[网页同步自检与短循环起播](https://github.com/urntt/universal-rhythm-game/actions/runs/52104197442)首次复查时五项通过，网页检查仍在运行。
 
 ### 其他跟进事项
 

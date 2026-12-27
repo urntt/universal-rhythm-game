@@ -97,6 +97,8 @@ jobs:
   wasm:
     name: WebAssembly library
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -181,12 +183,20 @@ jobs:
         run: |
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/pwa_check.py dist/player \
             --browser "$(command -v google-chrome)"
-      - name: Check offline media and conversion in Firefox and WebKit
+      - name: Install Firefox, WebKit and the isolated audio backend
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -m playwright install --with-deps firefox webkit
           sudo apt-get install -y --no-install-recommends pulseaudio
+      - name: Check offline media and conversion in Firefox
+        timeout-minutes: 20
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -B apps/client/tests/browser_check.py dist/player --engine firefox
+      - name: Check offline media and conversion in WebKit
+        timeout-minutes: 20
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -B apps/client/tests/browser_check.py dist/player --engine webkit
       - name: Restore native backups offline and download increments in each browser
         run: |
