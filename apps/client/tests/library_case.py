@@ -78,7 +78,54 @@ def measure(page: Page, packages: int, reload_ms: float):
     viewport(page, 0)
 
 
-def exercise(page: Page, url: str, large: bool = False):
+def composition(page: Page, chromium: bool):
+    search = page.locator("#librarySearch")
+    first = page.locator(".song-card").first
+    original = first.element_handle()
+    if chromium:
+        # Exercise Chromium's actual editing path, including cancellation and a
+        # final input event which still has isComposing set before compositionend.
+        session = page.context.new_cdp_session(page)
+        try:
+            for text in ("xing", "星光", "", "xingguang", "星光"):
+                session.send("Input.imeSetComposition", {
+                    "text": text, "selectionStart": len(text), "selectionEnd": len(text),
+                })
+                expect(search).to_have_value(text)
+                assert original.evaluate("card => card.isConnected"), text
+            session.send("Input.insertText", {"text": "星光"})
+        finally:
+            session.detach()
+    else:
+        # Replay event sequences on engines without the Chromium input API.
+        search.evaluate("""input => {
+            const compose = (type, data) => input.dispatchEvent(new CompositionEvent(type, { data }));
+            const edit = (value, isComposing) => {
+                input.value = value;
+                input.dispatchEvent(new InputEvent("input", { data: value, isComposing }));
+            };
+            compose("compositionstart", "");
+            edit("xing", true);
+            edit("", true);
+            compose("compositionend", "");
+            compose("compositionstart", "");
+            edit("xingguang", true);
+            edit("星光", false);
+        }""")
+        assert original.evaluate("card => card.isConnected")
+        search.evaluate("""input => input.dispatchEvent(new CompositionEvent("compositionend", { data: "星光" }))""")
+    expect(search).to_be_focused()
+    expect(page.locator("#library").get_by_role("status")).to_have_text("1 package")
+    expect(first).to_contain_text("synthetic-00498")
+    # Some keyboards send another input for the same committed value.
+    selected = first.element_handle()
+    search.dispatch_event("input")
+    assert selected.evaluate("card => card.isConnected")
+    search.fill("")
+    print("Verified composition, cancellation and a single refresh after committing search text.", flush=True)
+
+
+def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     total = 10_000 if large else 512
     packages = total + 2
     favorites = (total - 1) // 41 + 1
@@ -95,7 +142,7 @@ def exercise(page: Page, url: str, large: bool = False):
             const card = { ...fixture.card, id, title, source: "local", favorite: i % 41 === 0 };
             if (i === 498) {
                 card.artist = "ブルー Ａ＋１";
-                card.tags = ["ﾊﾟﾝﾀﾞ"];
+                card.tags = ["ﾊﾟﾝﾀﾞ", "星光"];
             }
             if (i % 97 === 0) card.levels = fixture.card.levels.map((level, j) =>
                 j ? level : { ...level, name: "ExtraLongDifficulty".repeat(4) });
@@ -145,6 +192,7 @@ def exercise(page: Page, url: str, large: bool = False):
 
     page.keyboard.press("Control+f")
     expect(search).to_be_focused()
+    composition(page, chromium)
     search.fill("synthetic-00498")
     expect(count).to_have_text("1 package")
     expect(cards).to_have_count(1)

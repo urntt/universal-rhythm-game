@@ -416,9 +416,21 @@ export class Library {
         search.placeholder = t("搜索曲名、艺术家或谱师", "Search title, artist or charter");
         search.setAttribute("aria-label", search.placeholder);
         search.value = this.#query;
-        search.oninput = () => {
+        let composing = false;
+        const commit = () => {
+            if (this.#query === search.value || !search.isConnected || page.hidden) return;
             this.#query = search.value;
             list();
+        };
+        // Some keyboards deliver the final input before compositionend, others
+        // after it. Read the committed value once and keep the grid on cancel.
+        search.addEventListener("compositionstart", () => { composing = true; });
+        search.addEventListener("compositionend", () => {
+            composing = false;
+            commit();
+        });
+        search.oninput = event => {
+            if (!composing && !event.isComposing) commit();
         };
         const filter = choice(t("显示", "Show"), [
             ["all", t("全部", "All")], ["favorite", t("收藏", "Favorites")], ["recent", t("最近", "Recent")],

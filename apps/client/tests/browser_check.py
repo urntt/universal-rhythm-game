@@ -2810,7 +2810,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         import library_case
 
         with loopback(www, NoStore) as origin, launch("large") as context:
-            library_case.exercise(context.pages[0], origin + "/player/", library_only)
+            library_case.exercise(context.pages[0], origin + "/player/", library_only, chromium)
         if library_only:
             assert not errors, errors
             return
