@@ -797,6 +797,7 @@ export class Mixer extends EventTarget {
                 movie.onloadeddata = movie.onseeked = movie.oncanplay = (event) => {
                     if (generation !== this.#generation) return;
                     if (event?.type === "seeked") this.#video.settled(this.time);
+                    this.#video.acceptEarlyFrame();
                     if (this.#movieState) this.#presentMovie(this.#movieState);
                 };
                 continue;

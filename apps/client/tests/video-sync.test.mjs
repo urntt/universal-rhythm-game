@@ -270,6 +270,55 @@ test("a paused seek waits for the new picture even if the media position is read
     assert.equal(movie.paused, true);
 });
 
+test("an exact video frame arriving before seeked is usable as soon as the seek finishes", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    seek(1.3);
+    movie.seeking = true;
+    next()(1.3);
+    assert.equal(movie.hidden, true);
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+    test.mock.timers.tick(300);
+    assert.equal(movie.currentTime, 1.3);
+});
+
+test("an early frame still needs data and cannot release a seek to another target", async (test) => {
+    const { seek, next, requests } = await presented(test);
+    test.after(() => { movie.readyState = 3; });
+    seek(1.3);
+    movie.readyState = 1;
+    next()(1.3);
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, true);
+    seek(3.65);
+    movie.readyState = 3;
+    movie.oncanplay({ type: "canplay" });
+    assert.equal(movie.hidden, true);
+    movie.readyState = 1;
+    next()(3.65);
+    assert.equal(movie.hidden, true);
+    movie.readyState = 3;
+    movie.oncanplay({ type: "canplay" });
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+});
+
+test("an early video frame cannot replace the cover while the media clock disagrees", async (test) => {
+    const { seek, next } = await presented(test);
+    seek(1.3);
+    movie.seeking = true;
+    next()(1.3);
+    movie.currentTime = 1.5;
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, true);
+    movie.currentTime = 1.3;
+    movie.oncanplay({ type: "canplay" });
+    assert.equal(movie.hidden, false);
+});
+
 test("a future frame after seeking is retried once and old callbacks cannot replace a new seek", async (test) => {
     const { seek, next, requests } = await presented(test);
     seek(1.3);

@@ -53,6 +53,10 @@ async function followVideo() {
 
 async function read(seconds, expected) {
     await waitFor(() => movie.readyState >= 2 && !movie.hidden && !movie.seeking, "No frame after seek");
+    // WebKit can leave drawImage untouched until the first paint after removing hidden.
+    // Cross that paint before taking a single pixel sample, regardless of its value.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    context.clearRect(0, 0, 64, 36);
     context.drawImage(movie, 0, 0);
     const [red, green, blue] = context.getImageData(32, 18, 1, 1).data;
     // A browser can convert through YUV on presentation. Allow one 8-bit step per component.
@@ -60,7 +64,8 @@ async function read(seconds, expected) {
     if (!close(red, expected) || !close(green, 250 - expected) || !close(blue, 65)) {
         throw Error(`At ${seconds}s expected frame ${expected}, decoded RGB (${red}, ${green}, ${blue})`);
     }
-    check(movie.paused && still.hidden, `At ${seconds}s the video holds frame ${expected} above the cover`);
+    check(movie.paused && !movie.seeking && !movie.hidden && still.hidden,
+        `At ${seconds}s the video holds frame ${expected} above the cover`);
 }
 
 async function videoBoundaries() {

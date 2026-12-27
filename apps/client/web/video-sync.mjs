@@ -11,6 +11,7 @@ const SEEK_THRESHOLD = 0.25;
 const MAX_SONG_DRIFT = 0.5;
 export const LAST_FRAME_INSET = 0.001;
 const PRESENT_TIMEOUT_MS = 250;
+const MEDIA_TICK = 0.000001; // HTML media times can round to microseconds.
 
 // Keep the browser's autonomous video clock inside Rust's sampled interval.
 // Seek slightly inside an exclusive end because media clocks round to whole
@@ -47,12 +48,23 @@ export class VideoSync {
         clearTimeout(timer);
     }
 
+    // A paused decoder may submit the target before seeked or canplay and never
+    // submit it again. Require the clock and the submitted frame to agree.
+    acceptEarlyFrame() {
+        const frame = this.#pending;
+        if (!frame?.matched) return;
+        const { video, target } = frame;
+        if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) <= MEDIA_TICK) {
+            this.cancelFrame();
+        }
+    }
+
     // seeked describes the media clock. The browser may still present an
     // earlier picture, a blank surface, or even a later keyframe on first load.
     watchFrame(video, target, present, failed) {
         this.cancelFrame();
         if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) return;
-        const frame = this.#pending = { video };
+        const frame = this.#pending = { video, target };
         const done = () => {
             if (this.#pending !== frame) return;
             this.cancelFrame();
@@ -60,6 +72,7 @@ export class VideoSync {
         };
         const check = (_, { mediaTime }) => {
             if (this.#pending !== frame) return;
+            frame.matched = Math.abs(mediaTime - target) <= MEDIA_TICK;
             if (!video.seeking && video.readyState >= 2) {
                 if (mediaTime <= target + SEEK_THRESHOLD || frame.retried || !video.paused) return done();
                 frame.retried = true;
