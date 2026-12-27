@@ -487,6 +487,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D529](../decisions/501-600.md#d529)，[窗口键盘事件](../../apps/client/src/desktop/window.rs)在完成页面切换后，将设备详情、输出列表和设置工具页映射回各自的入口动作。设备设置按当前的端点和本机参数核对是否仍可打开，离线记录被删除时回到设置入口。后续布局负责把该动作滚动到可见区域。
 
+按 [D610](../decisions/601-700.md#d610)，[设备列表](../../apps/client/src/desktop/ui/outputs.rs)在扫描时只保留已选中的刷新按钮的键盘位置。它仍有焦点框，参与提示避让，不加入鼠标与触摸的命中列表。每次重新布局都按当前选择判断，不在异步扫描完成时强行设置焦点。
+
 按 [D608](../decisions/601-700.md#d608)，[设备详情](../../apps/client/src/desktop/ui/tuning.rs)把已显示的上次播放读数区域交给窗口布局。[提示定位](../../apps/client/src/desktop/ui.rs)沿用焦点与换谱提示的避让顺序。读数来自暂停前的实际输出，以设备标识匹配。不会把缓冲请求当作实际回调长度。
 
 按 [D609](../decisions/601-700.md#d609)，[播放](../../apps/client/src/desktop/model.rs)和[校准](../../apps/client/src/desktop/calibrate.rs)共用[回退提示](../../apps/client/src/desktop/outputs.rs)。用实际端点的 `Tuning` 对照开流返回的 `StreamFormat`。提示记录到期时间和是否随输出更改而失效，重试成功时无需匹配界面语言或提示文字。

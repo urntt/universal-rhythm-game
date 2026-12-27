@@ -37,8 +37,13 @@ impl Ui {
             650,
             Align::Center,
         );
+        let action = Action::RefreshOutputs;
         if !busy {
-            self.bind(refresh, Action::RefreshOutputs);
+            self.bind(refresh, action);
+        } else if self.focus == Some(action) {
+            // Tab can move on during the scan. Once the user leaves, do not take focus back.
+            self.tab_stop(action, 0.0);
+            self.disabled_focus = Some(Hit { area: refresh, action });
         }
 
         let preferred = model.settings.preferred_output;

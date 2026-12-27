@@ -84,6 +84,8 @@ pub struct Ui {
     pub mouse: Option<[f32; 2]>,
     pub focus: Option<Action>,
     pub hits: Vec<Hit>,
+    // Keep a briefly disabled keyboard selection visible without making it a pointer target.
+    disabled_focus: Option<Hit>,
     pub scroll_limit: f32,
     pub chart_drag: Option<f64>,
     // Action and the vertical movement needed to reveal it. Only visible targets belong in hits.
@@ -98,6 +100,7 @@ impl Default for Ui {
             mouse: None,
             focus: None,
             hits: Vec::new(),
+            disabled_focus: None,
             scroll_limit: 0.0,
             chart_drag: None,
             stops: Vec::new(),
@@ -111,7 +114,7 @@ impl Ui {
         let size = [size[0].max(320.0), size[1].max(280.0)];
         self.layout(model, size)?;
         if let Some(focus) = self.focus
-            && !self.hits.iter().any(|hit| hit.action == focus)
+            && self.action_area(focus).is_none()
         {
             // The converter temporarily disables its entire form. Retain the
             // selection until the worker returns, unless the user moves on.
@@ -125,7 +128,7 @@ impl Ui {
                 self.layout(model, size)?;
             }
             // A conversion may finish between key presses and replace the controls.
-            if !self.hits.iter().any(|hit| hit.action == focus) {
+            if self.action_area(focus).is_none() {
                 self.focus = None;
             }
         }
@@ -135,6 +138,7 @@ impl Ui {
     fn layout(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
         self.colors = if model.settings.light { LIGHT } else { DARK };
         self.hits.clear();
+        self.disabled_focus = None;
         self.stops.clear();
         self.scroll_limit = 0.0;
         self.scene.begin(size, self.colors.bg);
@@ -208,7 +212,11 @@ impl Ui {
     }
 
     fn action_area(&self, action: Action) -> Option<Rect> {
-        self.hits.iter().find(|hit| hit.action == action).map(|hit| hit.area)
+        self.hits
+            .iter()
+            .chain(&self.disabled_focus)
+            .find(|hit| hit.action == action)
+            .map(|hit| hit.area)
     }
 
     fn avoid_controls(&self, mut card: Rect, top: f32, height: f32, reserved: Option<Rect>) -> Rect {

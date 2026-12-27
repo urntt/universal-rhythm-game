@@ -258,3 +258,65 @@ impl Model {
         Ok(())
     }
 }
+
+#[test]
+fn refreshing_preserves_keyboard_focus_without_enabling_another_scan() -> Result<()> {
+    use anyhow::Context;
+    use clap::Parser;
+
+    use crate::Options;
+    use crate::model::Action;
+    use crate::ui::Ui;
+
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    let mut ui = Ui::default();
+    let refresh = Action::RefreshOutputs;
+    let follow = Action::SelectOutput(None);
+    model.page = Page::Outputs;
+    for size in [[320.0, 280.0], [1180.0, 795.0]] {
+        for movement in [None, Some(false), Some(true)] {
+            ui.focus = Some(refresh);
+            ui.render(&mut model, size)?;
+            let button = ui
+                .hits
+                .iter()
+                .find(|hit| hit.action == refresh)
+                .context("refresh")?
+                .area;
+            ui.tab(true);
+            let previous = ui.focus;
+            ui.focus = Some(refresh);
+            // The worker can finish at any time. Only polling consumes the result.
+            model.outputs.task = Some(Builder::new().spawn(|| Ok(Vec::new()))?);
+            ui.render(&mut model, size)?;
+            assert_eq!(ui.focus, Some(refresh));
+            assert!(ui.hit([button.cx(), button.cy()]).is_none());
+            let expected = match movement {
+                None => Some(refresh),
+                Some(true) => previous,
+                Some(false) => Some(follow),
+            };
+            let original = model.outputs.task.as_ref().map(|task| task.thread().id());
+            model.apply(refresh, false, None)?;
+            assert_eq!(model.outputs.task.as_ref().map(|task| task.thread().id()), original);
+            if let Some(reverse) = movement {
+                ui.tab(reverse);
+                ui.render(&mut model, size)?;
+                assert_eq!(ui.focus, expected);
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !model.outputs.poll() {
+                ensure!(Instant::now() < deadline, "scan did not complete");
+                std::thread::yield_now();
+            }
+            ui.render(&mut model, size)?;
+            assert_eq!(ui.focus, expected);
+            assert_eq!(ui.hit([button.cx(), button.cy()]).map(|hit| hit.action), Some(refresh));
+            if movement.is_none() {
+                ui.tab(false);
+                assert_eq!(ui.focus, Some(follow));
+            }
+        }
+    }
+    Ok(())
+}
