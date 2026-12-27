@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::io::Cursor;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -60,6 +61,24 @@ impl PickedFiles {
     ///
     /// Rejects duplicate or ambiguous selections, unsafe paths and files unrelated to the document.
     pub fn attach(&mut self, chart: &mut Chart, name: &str, bytes: Vec<u8>) -> Result<(), Error> {
+        self.attach_with(chart, name, |chart, path| chart.set_file(path, bytes))
+    }
+
+    /// Attach a sidecar already held by the file picker without copying the media.
+    ///
+    /// # Errors
+    ///
+    /// Uses the same path matching, validation and duplicate checks as [`Self::attach`].
+    pub fn attach_shared(&mut self, chart: &mut Chart, name: &str, bytes: Arc<[u8]>) -> Result<(), Error> {
+        self.attach_with(chart, name, |chart, path| chart.set_shared_file(path, bytes))
+    }
+
+    fn attach_with(
+        &mut self,
+        chart: &mut Chart,
+        name: &str,
+        assign: impl FnOnce(&mut Chart, &str) -> Result<(), ApiError>,
+    ) -> Result<(), Error> {
         let path = if name.contains('/') {
             name.to_owned()
         } else {
@@ -75,7 +94,7 @@ impl PickedFiles {
         if self.used.contains(&path) {
             return Err(Error::Duplicate(path));
         }
-        chart.set_file(&path, bytes)?;
+        assign(chart, &path)?;
         self.used.insert(path);
         Ok(())
     }

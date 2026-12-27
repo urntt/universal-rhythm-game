@@ -494,6 +494,37 @@ fn loose_media_use_the_simai_folder_case_rules_without_claiming_other_paths() {
 }
 
 #[test]
+fn shared_media_obey_path_checks_and_preserve_outstanding_handles() -> Result<(), ApiError> {
+    use std::sync::Arc;
+
+    let mut chart = Chart::read(SIMAI, None)?;
+    let music: Arc<[u8]> = Arc::from(b"immutable".as_slice());
+    assert!(matches!(
+        chart.set_shared_file("../track.ogg", music.clone()),
+        Err(ApiError::UnsafePath(_))
+    ));
+    assert!(matches!(
+        chart.set_shared_file("other.ogg", music.clone()),
+        Err(ApiError::UnusedFile(_))
+    ));
+    assert_eq!(Arc::strong_count(&music), 1);
+    chart.set_shared_file("track.ogg", music.clone())?;
+    let handle = chart.shared_file("track.ogg").expect("selected track");
+    assert!(Arc::ptr_eq(&music, &handle));
+    let replacement: Arc<[u8]> = Arc::from(b"replacement".as_slice());
+    chart.set_shared_file("track.ogg", replacement.clone())?;
+    assert!(Arc::ptr_eq(
+        &chart.shared_file("track.ogg").expect("current track"),
+        &replacement
+    ));
+    chart.set_file("track.ogg", vec![3, 4])?;
+    assert_eq!(chart.file_bytes("track.ogg"), Some([3, 4].as_slice()));
+    assert_eq!(&*handle, b"immutable");
+    assert_eq!(&*replacement, b"replacement");
+    Ok(())
+}
+
+#[test]
 fn decoder_handles_share_selected_bytes_and_survive_resource_replacement() -> Result<(), ApiError> {
     let mut chart = Chart::read(SIMAI, None)?;
     chart.set_file("pv.mp4", vec![1, 2, 3])?;

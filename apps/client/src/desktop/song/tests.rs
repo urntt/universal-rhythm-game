@@ -6,6 +6,42 @@ use clap::Parser;
 use urg_urc::{Resource, ResourceKind};
 
 #[test]
+fn previews_and_the_converter_reuse_selected_media_without_copying_their_bytes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut paths = Vec::new();
+    for (name, bytes) in [
+        ("bg.png", b"illustration".as_slice()),
+        ("maidata.txt", b"&title=Sharing\n&inote_5=(120){4}1,2,E\n"),
+        ("track.ogg", b"music"),
+        ("pv.mp4", b"movie"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes)?;
+        paths.push(path);
+    }
+    let input = Input::selected(&paths)?;
+    let mut preview = input.read(false)?;
+    let converter = input.read(true)?;
+    assert_eq!(input.attachments.len(), 3);
+    for (name, original) in &input.attachments {
+        assert!(Arc::ptr_eq(
+            original,
+            &preview.shared_file(name).context("preview media")?
+        ));
+        assert!(Arc::ptr_eq(
+            original,
+            &converter.shared_file(name).context("converter media")?
+        ));
+    }
+    preview.set_file("track.ogg", b"new music".to_vec())?;
+    assert_eq!(converter.file_bytes("track.ogg"), Some(b"music".as_slice()));
+    assert_eq!(preview.file_bytes("track.ogg"), Some(b"new music".as_slice()));
+    drop(input);
+    assert_eq!(converter.file_bytes("pv.mp4"), Some(b"movie".as_slice()));
+    Ok(())
+}
+
+#[test]
 fn changing_difficulty_keeps_the_pending_audio_scan_and_illustration() -> Result<()> {
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     let song = model.song.as_mut().context("demo")?;

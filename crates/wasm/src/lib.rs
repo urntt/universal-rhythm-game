@@ -2455,6 +2455,20 @@ impl Chart {
     /// Returns [`ApiError::UnsafePath`] for a path that is absolute or leaves its folder, and
     /// [`ApiError::UnusedFile`] when no resource uses the path and it is not such a file.
     pub fn set_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), ApiError> {
+        self.assign_file(path, bytes)
+    }
+
+    /// Like [`Self::set_file`], but share an immutable allocation already owned by a host or another chart.
+    /// Replacing this resource leaves other handles to its previous contents unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unsafe or unused paths under the same rules as [`Self::set_file`].
+    pub fn set_shared_file(&mut self, path: &str, bytes: Arc<[u8]>) -> Result<(), ApiError> {
+        self.assign_file(path, bytes)
+    }
+
+    fn assign_file(&mut self, path: &str, bytes: impl Into<Arc<[u8]>>) -> Result<(), ApiError> {
         if check_relative_path(path).is_err() {
             return Err(ApiError::UnsafePath(path.to_owned()));
         }

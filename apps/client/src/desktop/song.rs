@@ -149,7 +149,7 @@ impl Input {
         let mut sidecars: Vec<_> = self.attachments.iter().collect();
         sidecars.sort_by(|a, b| a.0.cmp(&b.0));
         for (name, bytes) in sidecars {
-            picked.attach(&mut chart, name, bytes.to_vec())?;
+            picked.attach_shared(&mut chart, name, bytes.clone())?;
         }
         Ok(chart)
     }

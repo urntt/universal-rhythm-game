@@ -250,6 +250,44 @@ fn pez_with_media(info: &str, existing: &[&str]) -> std::result::Result<Chart, B
 }
 
 #[test]
+fn shared_sidecars_resolve_missing_files_and_obey_the_same_duplicate_set_as_owned_bytes() -> Result {
+    use std::sync::Arc;
+
+    let mut chart = pez_with_media(
+        "music: music/clip.bin\nillustration: cover/clip.bin",
+        &["cover/clip.bin"],
+    )?;
+    let bytes: Arc<[u8]> = Arc::from(b"selected".as_slice());
+    let mut picker = PickedFiles::default();
+    assert!(matches!(
+        picker.attach_shared(&mut chart, "clip.bin", bytes.clone()),
+        Err(Error::Ambiguous(_))
+    ));
+    assert!(picker.attach_shared(&mut chart, "../clip.bin", bytes.clone()).is_err());
+    picker.attach_shared(&mut chart, "music/clip.bin", bytes.clone())?;
+    assert!(chart.missing_resources().is_empty());
+    assert!(matches!(
+        picker.attach(&mut chart, "music/clip.bin", vec![]),
+        Err(Error::Duplicate(_))
+    ));
+    picker.attach(&mut chart, "cover/clip.bin", b"new cover".to_vec())?;
+    assert!(matches!(
+        picker.attach_shared(&mut chart, "cover/clip.bin", bytes.clone()),
+        Err(Error::Duplicate(_))
+    ));
+    assert!(Arc::ptr_eq(
+        &bytes,
+        &chart.shared_file("music/clip.bin").expect("linked music")
+    ));
+    assert_eq!(chart.file_bytes("cover/clip.bin"), Some(b"new cover".as_slice()));
+    let output: Request = from_value(json!({"to": "urc-archive"}))?;
+    let mut packed = archive(output.write(&chart)?.bytes)?;
+    assert_eq!(packed.read("music/clip.bin")?, b"selected");
+    assert_eq!(packed.read("cover/clip.bin")?, b"new cover");
+    Ok(())
+}
+
+#[test]
 fn one_attachment_restores_shared_pez_paths_in_one_edit() -> Result {
     let mut source = pez_with_media("music: media/shared.bin\nillustration: media/shared.bin", &[])?;
     PickedFiles::default().attach(&mut source, "shared.bin", vec![1, 2, 3])?;

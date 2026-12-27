@@ -488,6 +488,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D569](../decisions/501-600.md#d569)，`Studio::preview` 给出 `PreviewSource`，包含写出的文件、难度、视图和可选时间。曲库处理 `Task::Output` 时在后台完成视图准备。`Model` 只在成功安装后报告 `Update::OutputOpened`，窗口由此启用返回目标。保存或解包先于预览完成时，保留写入结果并丢弃未完成的预览。
 
+按 [D570](../decisions/501-600.md#d570)，`Input::read` 传给 `PickedFiles::attach_shared` 的是同一份 `Arc<[u8]>`。与 `attach` 共用路径匹配和重复检查。`Chart::set_shared_file` 和 `set_file` 都先检查资源路径、补充声明和更新缺失诊断，最后只替换当前谱面所持的引用。旧引用继续读取原字节。JavaScript 入口仍传入独立的字节数组。
+
 两端复用 `exchange::Inspection`、`Destination`、`Request::write` 和 `html_report`。诊断说明来自同一份[中文文案](../../apps/client/diagnostics.zh-CN.json)，网页构建时放入按需下载的转换模块。说明按稳定代码匹配，原始诊断仍保留在报告中。
 
 音频以听到的时刻定位。切换视图或改混音只替换未混音部分的提示音和音量。重定位、改倍率或改变循环区间时从当前听到的位置计算目标，设备改用新的队列版本。时间轴和 HUD 通过 `Timeline::bpm_at` 二分查找当前速度，变速当刻显示新 BPM。
