@@ -125,6 +125,14 @@ def composition(page: Page, chromium: bool):
     print("Verified composition, cancellation and a single refresh after committing search text.", flush=True)
 
 
+def ready_to_scroll(page: Page, packages: int):
+    expect(page.locator("#library").get_by_role("status")).to_have_text(f"{packages} packages")
+    # Firefox can scroll a just-edited caret into view even after keyup. Start
+    # the next gesture on a new frame without blurring or retrying the scroll.
+    page.evaluate("() => new Promise(requestAnimationFrame)")
+    expect(page.locator("#librarySearch")).to_be_focused()
+
+
 def touch_return(page: Page):
     # The third package moves to the top on opening. Preserve its partially visible
     # neighbor at the top of the viewport, even though it now occupies a different row.
@@ -227,7 +235,7 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     expect(search).to_be_in_viewport(ratio=1)
     page.keyboard.type("synthetic")
     expect(search).to_have_value("synthetic")
-    expect(count).to_have_text(f"{total} packages")
+    ready_to_scroll(page, total)
     assert total in viewport(page, 1)
     expect(search).to_be_focused()
     page.keyboard.press("Control+f")
@@ -256,6 +264,7 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     expect(count).to_have_text("0 packages")
     expect(page.get_by_text("No matching charts.")).to_be_visible()
     search.fill("")
+    ready_to_scroll(page, packages)
     touch_return(page)
     assert packages in viewport(page, 1)
     sample = page.locator(".song-banner").filter(has_text="PEZ")
