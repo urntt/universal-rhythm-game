@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit,
+    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit,
 } from "../web/catalog.mjs";
 import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
@@ -131,4 +131,46 @@ test("a toggle between two bookmarks removes the nearer one, preferring the earl
     changeMark(row, "hard", 1 + 4 * step, true, tolerance);
     changeMark(row, "hard", 1 + 2 * step, false, tolerance);
     assert.equal(bookmarks(row, "hard")[0].position, 1 + 4 * step);
+});
+
+test("the library combines words across fields and filters before searching each package", () => {
+    const row = record();
+    row.card = { ...row.card, title: "Orbit ++", artist: "Mika", format: "adx" };
+    row.card.levels[0].designer = "Zed";
+    const sample = recordView(row, true);
+    const old = {
+        key: "__proto__", title: "Local tune", artist: "Mika", favorite: true, last: 0, levels: [["k", "Easy"]],
+        source: "local", format: "pez",
+    };
+    const index = new SongIndex(new Map([[sample.key, sample], [old.key, old]]));
+    const find = (query, filter = "all") => index.select(query, filter, "recent").map(item => item.key);
+    assert.deepEqual(find("  \t "), ["key", "__proto__"]);
+    assert.deepEqual(find(" ORBIT   ++　MIka oFFicial  zed ADx  9 HARD __proto__ "), ["key"]);
+    assert.deepEqual(find("orbit k LOCAL"), []);
+    assert.deepEqual(find("EASY  pEz", "favorite"), ["__proto__"]);
+    assert.deepEqual(find("mika", "recent"), ["key"]);
+    assert.deepEqual(find("mika", "sample"), ["key"]);
+    assert.deepEqual(find("official", "favorite"), []);
+    assert.deepEqual(find("Zed", "sample"), ["key"]);
+    assert.deepEqual(find("Local tune"), ["__proto__"]);
+});
+
+test("switching sorts keeps input order on ties and visits replace stale fields", () => {
+    const a = { key: "a", title: "West", artist: "North", last: 4, levels: [] };
+    const b = { key: "b", title: "East", artist: "North", last: 4, levels: [] };
+    const c = { key: "c", title: "East", artist: "South", last: 6, levels: [] };
+    const index = new SongIndex(new Map([a, b, c].map(item => [item.key, item])));
+    const keys = order => index.select("", "all", order).map(item => item.key);
+    assert.deepEqual(keys("title"), ["b", "c", "a"]);
+    assert.deepEqual(keys("artist"), ["a", "b", "c"]);
+    assert.deepEqual(keys("recent"), ["c", "a", "b"]);
+    assert.deepEqual(keys("title"), ["b", "c", "a"]);
+    assert.deepEqual(index.select("west", "all", "recent"), [a]);
+    const next = { ...a, last: 10, title: "South", favorite: true };
+    index.put(next);
+    assert.deepEqual(index.select("west", "all", "recent"), []);
+    assert.deepEqual(index.select("south", "favorite", "recent"), [next]);
+    assert.deepEqual(keys("recent"), ["a", "c", "b"]);
+    index.put({ ...a, key: "d" });
+    assert.deepEqual(keys("recent"), ["a", "c", "b", "d"]);
 });

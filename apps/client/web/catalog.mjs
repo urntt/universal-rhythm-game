@@ -13,6 +13,48 @@ export function recordView(entry, sample) {
     };
 }
 
+// Keep the source order independent of the last sort so ties stay stable.
+// Views are snapshots. Replacing a card discards only its own searchable text.
+export class SongIndex {
+    #items;
+    #order;
+    #ordered;
+    #text = new WeakMap();
+
+    constructor(items) {
+        this.#items = items;
+    }
+
+    put(item) {
+        this.#items.set(item.key, item);
+        this.#ordered = undefined;
+    }
+
+    #mentions(item, words) {
+        let text = this.#text.get(item);
+        if (text === undefined) {
+            const fields = [item.title, item.artist, item.source, ...item.designers ?? [], item.format];
+            for (const [id, label] of item.levels) fields.push(id, label);
+            text = fields.join(" ").toLowerCase();
+            this.#text.set(item, text);
+        }
+        return words.every(word => text.includes(word));
+    }
+
+    select(query, filter, order) {
+        if (!this.#ordered || this.#order !== order) {
+            this.#ordered = [...this.#items.values()].sort((a, b) => order === "recent" ? b.last - a.last :
+                a[order].localeCompare(b[order]));
+            this.#order = order;
+        }
+        const words = query.toLowerCase().match(/\S+/g);
+        return this.#ordered.filter(item => {
+            if (filter === "recent" ? !item.last : filter !== "all" && !item[filter]) return false;
+            return !words || this.#mentions(item, words);
+        });
+    }
+}
+
 export function bookmarks(entry, id) {
     const marks = entry?.marks;
     return marks && Object.hasOwn(marks, id) && Array.isArray(marks[id]) ? marks[id] : [];

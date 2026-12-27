@@ -1,11 +1,11 @@
 // Keep original bytes after explicit collection. Temporary previews retain only the verified inventory.
 import { logEvent } from "./journal.mjs";
-import { $, act, button, choice, el, keyboardTrigger, notice, report, t } from "./ui.mjs";
+import { $, act, button, choice, el, keyboardTrigger, notice, report, t, updateText } from "./ui.mjs";
 import { official } from "./official.mjs";
 import { SongGrid } from "./song-grid.mjs";
 import { Client, localChart, trackPicker } from "./client.mjs";
 import {
-    bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, nearestMark, recordView, visit,
+    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, nearestMark, recordView, visit,
 } from "./catalog.mjs";
 import { digest, reopen, retainFiles, verify } from "./originals.mjs";
 import * as db from "./database.mjs";
@@ -52,6 +52,11 @@ async function checkLegacy(item, files) {
     if (await digest(new TextEncoder().encode(JSON.stringify(pairs))) !== item.key) throw mismatch();
 }
 
+function listItem(entry) {
+    const sample = samples.has(entry.card.id);
+    if (entry.last_opened || sample || db.keepEntry(entry)) return recordView(entry, sample);
+}
+
 function activeMarks(entry, id) {
     return bookmarks(entry, id).map((mark) => mark.position);
 }
@@ -60,6 +65,7 @@ export class Library {
     #records = new Map();
     #legacy = new Map();
     #active;
+    #index;
     #query = "";
     #filter = "all";
     #order = "recent";
@@ -76,6 +82,7 @@ export class Library {
             const data = await db.snapshot();
             this.#records = new Map(data.entries.map((entry) => [entry.card.id, entry]));
             this.#legacy = new Map(data.legacy.map((entry) => [entry.key, entry]));
+            this.#index = undefined;
             logEvent("libraryReady");
             this.#available = true;
         } catch (error) {
@@ -144,8 +151,11 @@ export class Library {
         };
         const entry = this.#available ? await db.update(seed, apply, legacy?.key) :
             apply(this.#records.get(seed.card.id) ?? seed);
-        if (legacy) this.#legacy.delete(legacy.key);
-        this.#records.set(entry.card.id, entry);
+        if (legacy) {
+            this.#legacy.delete(legacy.key);
+            this.#index = undefined;
+        }
+        this.#remember(entry);
         logEvent("libraryUpdated");
         return entry;
     }
@@ -185,7 +195,7 @@ export class Library {
             for (const { view } of this.#pendingEdits.values()) {
                 if (view.card.id === entry.card.id) update(view);
             }
-            this.#records.set(result.card.id, result);
+            this.#remember(result);
             this.#sync(player, result);
             return enabled;
         });
@@ -247,7 +257,7 @@ export class Library {
         await this.#queue(async () => {
             const update = (current) => changeOffset(current, info.id, value);
             const result = this.#available ? await db.update(entry, update) : update(entry);
-            this.#records.set(result.card.id, result);
+            this.#remember(result);
             this.#sync(player, result);
         });
     }
@@ -262,6 +272,7 @@ export class Library {
                 await db.clearRecent();
                 await this.load();
             } else {
+                this.#index = undefined;
                 for (const [id, entry] of this.#records) {
                     entry.last_opened = null;
                     if (!db.keepEntry(entry)) {
@@ -359,6 +370,15 @@ export class Library {
         if (current && player.info) this.#sync(player, current);
     }
 
+    #remember(entry) {
+        this.#records.set(entry.card.id, entry);
+        if (!this.#index) return;
+        const item = listItem(entry);
+        if (item) this.#index.put(item);
+        // A record hidden by a concurrent clear can reveal a matching legacy row.
+        else this.#index = undefined;
+    }
+
     #items() {
         const all = new Map(examples.map((e) => [e.key, e]));
         for (const old of this.#legacy.values()) {
@@ -366,13 +386,10 @@ export class Library {
             all.set(sample?.key ?? old.key, { ...old, managed: old.favorite, sample: Boolean(sample) });
         }
         for (const entry of this.#records.values()) {
-            const key = entry.card.id;
-            const item = recordView(entry, samples.has(key));
-            if (item.last || item.sample || db.keepEntry(entry)) {
-                all.set(key, item);
-            }
+            const item = listItem(entry);
+            if (item) all.set(item.key, item);
         }
-        return [...all.values()];
+        return new SongIndex(all);
     }
 
     rememberPosition(trigger) {
@@ -422,17 +439,10 @@ export class Library {
         const list = () => {
             if (!grid.isConnected || page.hidden) return;
             this.#grid?.close();
-            const query = this.#query.toLowerCase().trim().split(/\s+/);
-            const visible = this.#items().filter((e) => {
-                const fields = [e.title, e.artist, e.source, ...(e.designers ?? []), e.format, ...e.levels.flat()];
-                const text = fields.join(" ").toLowerCase();
-                const filter = this.#filter === "recent" ? e.last : this.#filter === "all" || e[this.#filter];
-                return filter && query.every((word) => text.includes(word));
-            });
-            visible.sort((a, b) => this.#order === "recent" ? b.last - a.last :
-                a[this.#order].localeCompare(b[this.#order]));
+            this.#index ??= this.#items();
+            const visible = this.#index.select(this.#query, this.#filter, this.#order);
             const n = visible.length;
-            count.textContent = t(n + " 个谱包", n === 1 ? "1 package" : n + " packages");
+            updateText(count, t(n + " 个谱包", n === 1 ? "1 package" : n + " packages"));
             this.#grid = new SongGrid(grid, visible, (entry) => {
                 const launch = (id, trigger) => this.#files(entry, (source) =>
                     open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined, { trigger }));
