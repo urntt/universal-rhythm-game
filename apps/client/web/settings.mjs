@@ -510,7 +510,13 @@ export function playbackControls(player, library) {
         if ($("panel").open || $("player").hidden || !player.info) return;
         player.reveal();
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.target.closest("input, select, textarea, [contenteditable]")) return;
+        // Clicking the waveform focuses its native range. Keep the range's own
+        // navigation keys, but allow immediate playback and marking after a seek.
+        if (event.target === $("seek")) {
+            if (timeline.dragging || ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        } else if (event.target.closest("input, select, textarea, [contenteditable]")) {
+            return;
+        }
         const actions = {
             ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: fromStart,
             End: () => player.control("seek", player.state.end),

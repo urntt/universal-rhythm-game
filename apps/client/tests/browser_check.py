@@ -407,6 +407,8 @@ def touch(page: Page, chromium: bool):
     limits = seek.evaluate("node => [node.min, node.max]")
     page.mouse.move(x(0.8), y)
     page.mouse.down()
+    page.keyboard.press("l")
+    expect(page.locator("#loop")).to_have_attribute("aria-pressed", "false")
     page.mouse.move(x(1.05), y)
     page.mouse.up()
     position(1)
@@ -415,7 +417,55 @@ def touch(page: Page, chromium: bool):
     page.keyboard.press("End")
     position(1)
     assert seek.evaluate("node => [node.min, node.max]") == limits
+    point = round(x(0.375))
+    page.mouse.click(point, y)
+    position((point - box["x"]) / box["width"])
+    timeline_shortcuts(page)
     print("Verified touch, switching views, rotation, zoom, pointer capture and keyboard seeking.")
+
+
+def timeline_shortcuts(page: Page):
+    seek = page.locator("#seek")
+    notice = page.locator("#notice")
+    loop = page.locator("#loop")
+    play = page.locator("#play")
+    expect(seek).to_be_focused()
+    # The native control still owns navigation. Other form fields, composition
+    # and modified keystrokes must not activate playback shortcuts.
+    assert seek.evaluate("""node => {
+        const allowed = (target, key, extra = {}) => target.dispatchEvent(new KeyboardEvent("keydown", {
+            key, bubbles: true, cancelable: true, ...extra,
+        }));
+        return ["Home", "End", "ArrowLeft", "ArrowRight"].every(key => allowed(node, key))
+            && allowed(node, "l", { isComposing: true }) && allowed(node, "l", { ctrlKey: true })
+            && allowed(document.getElementById("chart"), "l");
+    }""")
+    expect(loop).to_have_attribute("aria-pressed", "false")
+    at = seek.evaluate("node => node.valueAsNumber")
+    elapsed = page.locator("#elapsed").inner_text()
+    # Mark and clear without changing focus after a real pointer seek.
+    page.keyboard.press("b")
+    expect(notice).to_have_text("Bookmark saved " + elapsed)
+    page.keyboard.press("b")
+    expect(notice).to_have_text("Bookmark removed " + elapsed)
+    page.keyboard.down("l")
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    expect(loop).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("l")
+    expect(loop).to_have_attribute("aria-pressed", "false")
+    page.keyboard.press(".")
+    page.wait_for_function("""at => {
+        const range = document.getElementById("seek");
+        const next = (Math.floor((at + 1e-9) * 60) + 1) / 60;
+        return Math.abs(range.valueAsNumber - next) < 0.00001;
+    }""", arg=at)
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Pause Space")
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Play Space")
+    expect(seek).to_be_focused()
+    print("Verified shortcuts on the focused waveform after a pointer seek.")
 
 
 def seek_music(page: Page, at: float):

@@ -606,7 +606,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [网页清单](../../apps/client/web/manifest.webmanifest)按 [D492](../decisions/401-500.md#d492) 采用当前目录作为启动地址和作用范围，省略显式安装标识。Service Worker 按作用范围命名缓存。浏览器的 IndexedDB、OPFS 和本地偏好仍以来源为界。
 
-[播放器操作](../../apps/client/web/settings.mjs)与[网页导航](../../apps/client/web/app.mjs)分别处理预览与页面快捷键。按 [D489](../decisions/401-500.md#d489) 区分被覆盖的导航、预览焦点和对话框内的操作。按 [D490](../decisions/401-500.md#d490) 由[时间轴](../../apps/client/web/timeline.mjs)维护可见区间，按钮、键盘和预览选项共用缩放倍率。
+[播放器操作](../../apps/client/web/settings.mjs)与[网页导航](../../apps/client/web/app.mjs)分别处理预览与页面快捷键。按 [D489](../decisions/401-500.md#d489) 区分被覆盖的导航、预览焦点和对话框内的操作。按 [D490](../decisions/401-500.md#d490) 由[时间轴](../../apps/client/web/timeline.mjs)维护可见区间，按钮、键盘和预览选项共用缩放倍率。 按 [D623](../decisions/601-700.md#d623)，焦点在波形滑块上时，根据 `Timeline.dragging` 和键名决定是否交给预览快捷键。方向键和可见区间的首尾定位仍经滑块的 `input` 事件处理。
 
 网页端按 [D493](../decisions/401-500.md#d493) 将[时间轴](../../apps/client/web/timeline.mjs)的读数和原生滑块更新与画布绘制分开。换谱后立即使用新范围，隐藏时跳过绘制。播放时让浏览器选择是否单独合成背景。判定线文字用同一批可见节点，每帧按次序设置文本和样式，移除多余节点。
 
