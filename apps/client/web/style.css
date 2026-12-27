@@ -759,7 +759,8 @@ dialog #notice {
     min-height: 32px;
     background: var(--raised);
 }
-.song-card .row button:hover, .song-card .row button.active { background: #ff609c18; color: var(--accent); }
+.song-card .row button:hover,
+.song-card .row button[aria-current="true"] { background: #ff609c18; color: var(--accent); }
 #library .hint { margin: 26px 2px 32px; font-size: 14px; }
 @media (max-width: 560px) {
     .library-options { gap: 9px; }

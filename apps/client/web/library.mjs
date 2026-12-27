@@ -507,10 +507,14 @@ function card(entry, launch) {
     banner.append(caption);
     banner.onclick = act((event) => launch(entry.id, keyboardTrigger(event)));
     const levels = el("div", undefined, "row");
+    levels.setAttribute("role", "group");
+    levels.setAttribute("aria-label", t("难度", "Difficulty"));
+    const song = [entry.title, entry.artist, type].filter(Boolean).join(" · ");
     for (const [id, label] of entry.levels) {
         const level = button(label, (event) => launch(id, keyboardTrigger(event)));
         level.dataset.level = id;
-        level.classList.toggle("active", id === entry.id);
+        level.setAttribute("aria-label", label + " · " + song);
+        if (id === entry.id) level.setAttribute("aria-current", "true");
         levels.append(level);
     }
     box.append(banner, levels);

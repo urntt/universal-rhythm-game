@@ -201,6 +201,13 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     expect(count).to_have_text("1 package")
     expect(cards).to_contain_text("synthetic-00498")
     expect(cards).to_contain_text("ブルー Ａ＋１")
+    # The button name must stand on its own in a screen reader's list of controls.
+    current = cards.locator('button[data-level="master"]')
+    expect(current).to_have_accessible_name("Master 13 · Library track synthetic-00498 · ブルー Ａ＋１ · ADX")
+    group = cards.get_by_role("group", name="Difficulty")
+    expect(group.locator('[aria-current="true"]')).to_have_count(1)
+    expect(current).to_have_attribute("aria-current", "true")
+    expect(group.locator('[data-level="basic"]')).to_have_text("Basic 3")
     search.fill("nonsense no matches")
     expect(count).to_have_text("0 packages")
     expect(page.get_by_text("No matching charts.")).to_be_visible()

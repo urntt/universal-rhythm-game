@@ -614,6 +614,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D634](../decisions/601-700.md#d634)，网页曲库在当前搜索框内跟踪组字。用 `compositionstart`、`compositionend` 和 `InputEvent.isComposing` 共同区分候选与提交。已经离开曲库、搜索框已替换或文字未变时跳过更新。
 
+按 [D635](../decisions/601-700.md#d635)，曲库卡片使用 `role="group"` 组织难度。每个按钮独立给出歌曲信息。匹配当前难度 ID 的按钮有 `aria-current="true"`，样式也取自这个属性。导航和焦点恢复继续匹配谱包与难度 ID。
+
 按 [D522](../decisions/501-600.md#d522)，[按钮事件](../../apps/client/web/ui.mjs)在异步读取前传递无指针点击次数的触发控件。成功打开后再检查焦点。网页[转换页](../../apps/client/web/convert.mjs)还核对输出文件对象，只在同一次回读中用行序号和起终点匹配[时间偏移按钮](../../apps/client/web/results.mjs)。重新渲染结果时保留按钮原有的 Tab 顺序。
 
 [网页临时提示](../../apps/client/web/ui.mjs)按 [D520](../decisions/501-600.md#d520) 读取预览区按钮的位置，在上下或左右两排控件之间排版。只观察提供布局尺寸的元素，避免因提示本身换行而反复触发尺寸通知。曲库和转换页根据焦点与可见高度定位。

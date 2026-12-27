@@ -1389,7 +1389,8 @@ def library_keyboard(page: Page):
     tab = page.locator('nav a[href="#library"]')
     search = page.locator("#librarySearch")
     banner = page.locator("#library .song-banner").filter(has_text="ADX")
-    level = page.locator("#library .song-card").filter(has_text="ADX").locator(".row button").first
+    adx = page.locator("#library .song-card").filter(has_text="ADX").first
+    level = adx.locator(".row button").first
     tab.press("Enter")
     expect(search).to_be_visible()
     page.keyboard.press("Control+f")
@@ -1413,7 +1414,9 @@ def library_keyboard(page: Page):
     page.go_back()
     expect(search).to_have_value("ADX")
     expect(level).to_be_focused()
-    expect(level).to_have_class("active")
+    expect(level).to_have_accessible_name("Basic 3 · Unary · urntt · ADX")
+    expect(level).to_have_attribute("aria-current", "true")
+    expect(adx.locator('[aria-current="true"]')).to_have_count(1)
     expect(level).to_be_in_viewport(ratio=1)
     assert message.evaluate("""async node => {
         await new Promise(requestAnimationFrame);
