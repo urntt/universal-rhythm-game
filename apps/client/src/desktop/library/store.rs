@@ -33,6 +33,22 @@ pub(crate) struct Store {
     root: PathBuf,
 }
 
+/// Complete, verified files. Commit the index in order with this window's other edits.
+pub(crate) struct StoredOriginals {
+    store: Store,
+    entry: Entry,
+}
+
+impl StoredOriginals {
+    pub fn collect(self) -> Result<Entry> {
+        self.store.edit(&self.entry, |saved| {
+            saved.managed = true;
+            saved.card.favorite = true;
+            Ok(())
+        })
+    }
+}
+
 pub(crate) struct Staged {
     original: File,
     path: TempPath,
@@ -133,10 +149,15 @@ impl Store {
         Ok(dir)
     }
 
-    /// Only called on explicit collection. Stage complete files before changing the index. A crash may leave
-    /// an unreferenced immutable file, but never a partial favorite or an overwrite of an earlier original.
+    #[cfg(test)]
     pub fn collect(&self, entry: &Entry, input: &Input) -> Result<Entry> {
-        encode_entry(entry)?;
+        self.clone().store_originals(entry.clone(), input)?.collect()
+    }
+
+    /// Stage complete files before changing the index. A crash may leave an unreferenced immutable
+    /// file, but never a partial favorite or an overwrite of an earlier original.
+    pub fn store_originals(self, entry: Entry, input: &Input) -> Result<StoredOriginals> {
+        encode_entry(&entry)?;
         let files: BTreeMap<_, _> = input.files().collect();
         ensure!(files.len() == entry.package.files.len(), "file selection changed");
         let mut staged = Vec::new();
@@ -148,11 +169,7 @@ impl Store {
             }
         }
         self.publish(staged)?;
-        self.edit(entry, |saved| {
-            saved.managed = true;
-            saved.card.favorite = true;
-            Ok(())
-        })
+        Ok(StoredOriginals { store: self, entry })
     }
 
     fn stage(&self, file: &File, bytes: &[u8], damaged: Option<Original>) -> Result<Option<Staged>> {

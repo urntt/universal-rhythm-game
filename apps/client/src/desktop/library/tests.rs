@@ -527,6 +527,64 @@ mod integration {
     }
 
     #[test]
+    fn difficulty_requests_queued_behind_collect_retain_the_originals_and_latest_personal_data() -> Result<()> {
+        let root = tempdir()?;
+        let path = root.path().join("levels.txt");
+        std::fs::write(
+            &path,
+            b"&inote_3=(120){4}1,E\n&inote_4=(120){4}2,E\n&inote_5=(120){4}3,E\n",
+        )?;
+        let mut model = load(root.path())?;
+        model.open_and_wait(std::slice::from_ref(&path))?;
+        model.apply(Action::Favorite, false, None)?;
+        assert!(model.library.writing());
+        for _ in 0..2 {
+            model.apply(Action::Difficulty, false, None)?;
+        }
+        assert!(model.library.writing());
+        assert_eq!(model.library.pending_difficulty(), Some(2));
+        assert_eq!(selected(&model)?.selected, "advanced");
+        model.apply(Action::Mark, false, None)?;
+        model.wait_for_difficulty()?;
+        let active = selected(&model)?;
+        assert_eq!(active.selected, "master");
+        assert!(active.managed && active.card.favorite);
+        assert_eq!(active.marks["advanced"].len(), 1);
+        assert!(active.bookmarks()?.list().is_empty());
+        let store = Store::new(root.path());
+        assert_eq!(store.load()?, std::slice::from_ref(active));
+        assert_eq!(&*store.reopen(active)?.bytes, std::fs::read(&path)?);
+        Ok(())
+    }
+
+    #[test]
+    fn an_external_index_writer_prevents_a_false_favorite_and_the_stored_files_can_be_retried() -> Result<()> {
+        let root = tempdir()?;
+        let path = source(root.path())?;
+        let mut model = load(root.path())?;
+        model.open_and_wait(std::slice::from_ref(&path))?;
+        let before = selected(&model)?.clone();
+        let mut db = rusqlite::Connection::open(root.path().join("library.sqlite3"))?;
+        let writer = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        model.apply(Action::Favorite, false, None)?;
+        drain(&mut model);
+        let notice = &model.notice.as_ref().context("collection error")?.0;
+        assert!(notice.contains("Could not save"));
+        assert_eq!(selected(&model)?, &before);
+        writer.rollback()?;
+        let store = Store::new(root.path());
+        assert_eq!(store.load()?, std::slice::from_ref(&before));
+        let original = root.path().join("originals").join(&before.package.files[0].hash);
+        assert_eq!(std::fs::read(&original)?, std::fs::read(&path)?);
+        model.apply(Action::Favorite, false, None)?;
+        drain(&mut model);
+        assert!(model.library.favorite());
+        assert_eq!(store.load()?, std::slice::from_ref(selected(&model)?));
+        assert_eq!(store.reopen(selected(&model)?)?.package()?, before.package);
+        Ok(())
+    }
+
+    #[test]
     fn index_failure_does_not_destroy_the_existing_file_or_disable_preview() -> Result<()> {
         let root = tempdir()?;
         let db = root.path().join("library.sqlite3");
@@ -663,9 +721,10 @@ fn a_late_collection_result_keeps_newer_bookmarks_and_history() -> Result<()> {
     let store = Store::new(root.path());
     let input = loose();
     let seed = describe(&input)?;
-    let early = store.collect(&seed, &input)?;
-    // Reproduce a local edit that sees the committed collection before the completion notification.
-    let later = store.edit(&seed, |entry| {
+    let early = store.clone().store_originals(seed.clone(), &input)?;
+    assert!(store.load()?.is_empty());
+    // A bookmark update can finish between publishing the original files and accepting the result.
+    let mut later = store.edit(&seed, |entry| {
         entry.last_opened = Some(50);
         let mut marks = Bookmarks::new();
         marks.add(0.25, "intro")?;
@@ -673,11 +732,14 @@ fn a_late_collection_result_keeps_newer_bookmarks_and_history() -> Result<()> {
         entry.set_visual_offset_ms(-13)?;
         Ok(())
     })?;
-    assert!(later.managed && later.card.favorite);
+    assert!(!later.managed && !later.card.favorite);
     library.active = Some(later.clone());
     library.insert(later.clone());
-    library.saved(early);
+    library.collected(early)?;
+    later.managed = true;
+    later.card.favorite = true;
     assert_eq!(library.active(), Some(&later));
     assert!(library.entries.contains(&later));
+    assert_eq!(store.load()?, [later]);
     Ok(())
 }

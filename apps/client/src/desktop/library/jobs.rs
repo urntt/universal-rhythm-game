@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use urg_client::audio::Loading;
 use urg_library::local::{Entry, Package};
 
+use super::store::StoredOriginals;
 use super::{Library, Store};
 use crate::reading::ReadControl;
 use crate::song::{DifficultySource, Input, PreviewSource, Song};
@@ -24,7 +25,7 @@ pub enum Task {
 }
 
 pub enum Event {
-    Saved(Box<Entry>),
+    Originals(Box<StoredOriginals>),
     Identified(Box<PreviewSource>, Package),
     Prepared {
         song: Box<Song>,

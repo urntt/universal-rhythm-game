@@ -691,9 +691,12 @@ impl Model {
         };
         let result = match result {
             Ok(LibraryEvent::Cancelled) => return Update::Changed,
-            Ok(LibraryEvent::Saved(entry)) => {
+            Ok(LibraryEvent::Originals(originals)) => {
+                if let Err(error) = self.library.collected(*originals) {
+                    self.library_problem(task, &error);
+                    return Update::Changed;
+                }
                 self.logs.record(Event::LibraryUpdated);
-                self.library.saved(*entry);
                 if self.refresh_bookmarks().is_ok() {
                     self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
                 } else {

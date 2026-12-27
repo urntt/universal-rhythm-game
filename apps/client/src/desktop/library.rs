@@ -271,7 +271,7 @@ impl Library {
             let input = input.clone();
             let entry = seed.clone();
             self.spawn(Task::Save, move |_| {
-                Ok(Event::Saved(Box::new(store.collect(&entry, &input)?)))
+                Ok(Event::Originals(Box::new(store.store_originals(entry, &input)?)))
             })?;
         } else {
             let saved = self.edit(seed, |entry| {
@@ -292,18 +292,11 @@ impl Library {
         self.insert(entry);
     }
 
-    pub fn saved(&mut self, mut entry: Entry) {
-        // Collection starts only on unmanaged previews. An intervening local edit that saw the managed
-        // flag already read a transaction at least as recent as the collection. Preserve its newer fields.
-        if let Some(current) = self.entries.iter().find(|e| e.card.id == entry.card.id)
-            && current.managed
-        {
-            entry.selected.clone_from(&current.selected);
-            entry.last_opened = current.last_opened;
-            entry.marks.clone_from(&current.marks);
-            entry.visual_offsets_ms.clone_from(&current.visual_offsets_ms);
-        }
-        self.accept(entry);
+    pub fn collected(&mut self, originals: store::StoredOriginals) -> Result<()> {
+        // A bookmark or offset may have changed while the worker was publishing the files.
+        // Commit against the latest row without competing for the same window's SQLite write lock.
+        self.accept(originals.collect()?);
+        Ok(())
     }
 
     pub fn clear_recent(&mut self) -> Result<()> {
