@@ -85,6 +85,8 @@ def run(page: Page, seconds: int, webkit: bool, output=None):
             expect(page.locator("#" + field)).to_have_attribute("aria-pressed", "true")
             page.wait_for_function("field => playback.read().view === field", arg=field)
             switch += 1
+    expect(page.locator("#frameBaseLabel")).to_have_text("Loop processing")
+    expect(page.locator("#frameOutputLabel")).to_have_text("Loop output")
     page.locator("#play").tap()
     page.wait_for_function("() => playback.read().starts === playback.read().stops")
     final = report(True)
@@ -158,6 +160,8 @@ def music_review(page: Page):
     page.wait_for_function("""() => !document.getElementById("music").paused &&
         !document.getElementById("frameAudio").hidden &&
         document.getElementById("frameLead").textContent.endsWith(" ms")""")
+    expect(page.locator("#frameBaseLabel")).to_have_text("Cue processing")
+    expect(page.locator("#frameOutputLabel")).to_have_text("Cue output")
     page.locator("#play").tap()
     review()
     expect(panel.locator(".sync-stats")).to_contain_text("1×")

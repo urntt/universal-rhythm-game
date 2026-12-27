@@ -114,6 +114,36 @@ test("recovered music reads new cuts from the same PCM even after a difficulty c
     assert.equal(events.decodes, 1);
 });
 
+test("loop latency remains visible with cues off and belongs only to the running output", async (test) => {
+    const { mixer, audio, sources, options } = await mixerTest(test, undefined, { hits: 0, guide: 0 });
+    audio.baseLatency = 0.01;
+    audio.outputLatency = 0.032;
+    await prepare(mixer);
+    mixer.sync(section, true);
+    assert.equal(sources.length, 1);
+    const sample = mixer.sampleFrame();
+    const read = () => mixer.frameAudio(section, sample);
+    assert.equal(read().baseMs, 10);
+    assert.equal(read().outputMs, 32);
+    assert.equal(read().loopAudio, true);
+    assert.equal(read().leadMs, 0);
+    assert.equal(mixer.frameAudio({ ...section, resync: true }, sample).leadMs, undefined);
+    assert.equal(mixer.frameAudio({ ...section, laps: 1 }, sample).leadMs, undefined);
+    assert.equal(mixer.frameAudio(section, { ...sample, now: 1 }).leadMs, undefined);
+    audio.state = "suspended";
+    assert.equal(read().leadMs, undefined);
+    assert.equal(read().baseMs, undefined);
+    audio.state = "running";
+    audio.outputLatency = 0;
+    assert.equal(read().baseMs, 10);
+    assert.equal(read().outputMs, undefined);
+    options.music = 0;
+    mixer.volume();
+    assert.ok(sources[0].stopped);
+    assert.equal(read().loopAudio, undefined);
+    assert.equal(read().baseMs, undefined);
+});
+
 test("the same source spans a late lap reply and both clocks stay on the rendered samples", async (test) => {
     const { mixer, audio, sources, events, tick, options } = await mixerTest(test);
     await prepare(mixer);

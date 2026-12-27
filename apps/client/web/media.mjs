@@ -1021,12 +1021,15 @@ export class Mixer extends EventTarget {
     // Sample after submission, before syncFrame can move either cursor. Reading the
     // HTML media buffer or the Web Audio render clock cannot measure hardware latency.
     frameAudio(state, sample) {
+        const running = this.#audio?.state === "running";
         if (this.#loop.active) {
             const elapsed = this.#loop.time - sample.now;
             const end = loopEnd(state);
-            const same = this.#laps === state.laps && state.position + elapsed * state.rate < end;
+            const same = running && !state.resync && elapsed >= 0 && this.#laps === state.laps &&
+                state.position + elapsed * state.rate < end;
             const leadMs = same ? ((state.visual - state.position) / state.rate - elapsed) * 1000 : undefined;
-            return { buffered: end - state.loop[0], leadMs, ...this.#cueLatency(state) };
+            // Loop music itself uses Web Audio, even with both kinds of cue turned off.
+            return { buffered: end - state.loop[0], leadMs, loopAudio: true, ...this.#latency(running) };
         }
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
         const cursor = present ? music.currentTime : undefined;
@@ -1038,15 +1041,14 @@ export class Mixer extends EventTarget {
         const valid = sameLap && !state.resync && this.#hasMusic && !this.starting && !music.paused &&
             music.readyState >= 2 && !music.ended && Number.isFinite(sample.audible) && at >= sample.audible;
         const leadMs = valid ? (state.visual - at) * 1000 / state.rate : undefined;
-        return { buffered, leadMs, ...this.#cueLatency(state) };
+        const cues = !this.#toneFailure && ((state.auto && this.prefs.hits) || this.prefs.guide);
+        return { buffered, leadMs, ...this.#latency(running && cues) };
     }
 
-    #cueLatency(state) {
-        const cues = !this.#toneFailure && this.#audio?.state === "running" &&
-            ((state.auto && this.prefs.hits) || this.prefs.guide);
+    #latency(active) {
         const ms = (seconds) => Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
-        const baseMs = cues ? ms(this.#audio.baseLatency) : undefined;
-        const outputMs = cues ? ms(this.#audio.outputLatency) : undefined;
+        const baseMs = active ? ms(this.#audio.baseLatency) : undefined;
+        const outputMs = active ? ms(this.#audio.outputLatency) : undefined;
         return { baseMs, outputMs };
     }
 

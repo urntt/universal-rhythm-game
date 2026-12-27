@@ -27,7 +27,9 @@ function details(stats) {
     updateText($("frameGraphics"), storage(stats.drawing?.graphicsBytes));
     updateText($("frameWorker"), duration(stats.workerMs));
     updateText($("frameGpu"), duration(stats.drawing?.gpuMs));
-    const { buffered, baseMs, outputMs, leadMs } = stats.audio ?? {};
+    const { buffered, baseMs, outputMs, leadMs, loopAudio } = stats.audio ?? {};
+    updateText($("frameBaseLabel"), loopAudio ? t("循环处理", "Loop processing") : t("提示音处理", "Cue processing"));
+    updateText($("frameOutputLabel"), loopAudio ? t("循环输出", "Loop output") : t("提示音输出", "Cue output"));
     const estimate = (ms) => Number.isFinite(ms) ? "≈" + decimal(ms) + " ms" : "—";
     updateText($("frameBuffer"), Number.isFinite(buffered) ? decimal(buffered) + " s" : "—");
     updateText($("frameBase"), estimate(baseMs));

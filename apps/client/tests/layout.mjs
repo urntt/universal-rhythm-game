@@ -127,6 +127,8 @@ async function sample(kind) {
         doc.getElementById("frameBackend").textContent = "Canvas 2D";
         doc.getElementById("frameRate").textContent = "120.0 FPS";
         const english = doc.documentElement.lang === "en";
+        doc.getElementById("frameBaseLabel").textContent = english ? "Loop processing" : "提示音处理";
+        doc.getElementById("frameOutputLabel").textContent = english ? "Loop output" : "提示音输出";
         doc.getElementById("frameCopy").textContent = english ? "Blits 1" : "复制 1";
         doc.getElementById("frameGeometry").textContent = english ?
             "Notes 65536   Draws 2   Vertices 262144" : "音符 65536   绘制 2   顶点 262144";

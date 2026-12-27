@@ -19,7 +19,7 @@ function meter(test) {
     };
     for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork",
         "frameCopy", "frameGeometry", "frameAudio", "frameBase", "frameOutput", "frameLead", "frameBuffer",
-        "frameMemory", "frameGraphics", "frameWorker", "frameGpu"]) {
+        "frameBaseLabel", "frameOutputLabel", "frameMemory", "frameGraphics", "frameWorker", "frameGpu"]) {
         elements[id] = {
             firstChild: { data: "" },
             get textContent() { return this.firstChild.data; },
@@ -93,6 +93,20 @@ test("audio is sampled only on refresh and cannot leak into the next session", (
         assert.equal(elements.frameAudio.hidden, true);
         assert.equal(reads, 1);
     }
+});
+
+test("label Web Audio estimates for the active loop and restore the cue labels on native playback", (test) => {
+    const { monitor } = meter(test);
+    monitor.configure(true, true, "Canvas 2D");
+    const current = monitor.begin({});
+    monitor.submitted(current, report, undefined, 0, () => ({ loopAudio: true, baseMs: 10, outputMs: 32 }));
+    assert.equal(elements.frameBaseLabel.textContent, "Loop processing");
+    assert.equal(elements.frameOutputLabel.textContent, "Loop output");
+    assert.equal(elements.frameOutput.textContent, "≈32.0 ms");
+    monitor.submitted(current, report, undefined, 0, () => ({ buffered: 1 }));
+    assert.equal(elements.frameBaseLabel.textContent, "Cue processing");
+    assert.equal(elements.frameOutputLabel.textContent, "Cue output");
+    assert.equal(elements.frameOutput.textContent, "—");
 });
 
 test("display the Wasm capacity separately from WebGL storage and clear it on fallback", (test) => {
