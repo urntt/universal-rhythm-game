@@ -1,5 +1,7 @@
 import { logEvent } from "./journal.mjs";
-import { $, act, button, choice, el, format, notice, panel, report, row, slider, t, toggle, translate } from "./ui.mjs";
+import {
+    $, act, button, choice, el, format, notice, onPanelClose, panel, report, row, slider, t, toggle, translate,
+} from "./ui.mjs";
 import options from "./options.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
@@ -352,6 +354,72 @@ export function panels(player, library, refresh, offline, backups) {
     };
 }
 
+function bookmarkControls(player, library) {
+    const dialog = $("panel");
+    let refresh;
+    const change = async (at) => {
+        const info = player.info;
+        const remove = at != null;
+        at ??= await player.bookmarkPosition();
+        if (at == null || info !== player.info) return;
+        const added = await library.mark(player, at, { remove });
+        if (info !== player.info) return;
+        player.invalidate();
+        // A save belongs to the chart. Only refresh the list visible when it finishes.
+        if (dialog.open && !refresh?.()) return;
+        const label = added ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ");
+        notice(label + format(at, true));
+    };
+
+    $("marks").onclick = () => {
+        const add = button(t("标记当前位置", "Bookmark this position"), () => change(), "plus", "primary");
+        panel(t("书签", "Bookmarks"), [add]);
+        const entries = new Map();
+        const create = (at) => {
+            const item = el("div", undefined, "row bookmark");
+            const go = button("", async () => {
+                await player.control("seek", at);
+                // A different panel, even another opening of Bookmarks, owns its own close action.
+                if (dialog.open && add.isConnected) dialog.close();
+            });
+            const remove = button("", () => change(at), "trash", "square");
+            remove.setAttribute("aria-label", t("移除书签 ", "Remove bookmark ") + format(at, true));
+            item.append(go, remove);
+            entries.set(at, item);
+            return item;
+        };
+        refresh = () => {
+            if (!add.isConnected) return false;
+            // The timeline stays sorted. Preserve unchanged controls and their keyboard focus.
+            const times = new Set(player.timeline.marks);
+            let lost;
+            for (const [at, item] of entries) {
+                if (times.has(at)) continue;
+                if (item.contains(document.activeElement)) lost = at;
+                item.remove();
+                entries.delete(at);
+            }
+            let previous = add;
+            for (const at of times) {
+                const item = entries.get(at) ?? create(at);
+                const label = library.label(player.info.id, at);
+                item.firstChild.textContent = [format(at, true), label].filter(Boolean).join(" · ");
+                if (item !== previous.nextElementSibling) previous.after(item);
+                previous = item;
+            }
+            if (lost != null) {
+                const marks = player.timeline.marks;
+                const next = marks.find(at => at > lost) ?? marks.at(-1);
+                (entries.get(next)?.lastChild ?? add).focus();
+            }
+            return true;
+        };
+        onPanelClose(() => { refresh = undefined; });
+        refresh();
+    };
+    return () => change();
+}
+
 export function playbackControls(player, library) {
     const prefs = player.prefs;
     const timeline = player.timeline;
@@ -370,44 +438,12 @@ export function playbackControls(player, library) {
     const step = (direction, which = unit.value) => player.control(which, direction, 60);
     const fromStart = () => player.control("seek", player.info.start);
     const loop = () => player.toggleLoop();
-    const bookmark = async (at) => {
-        const info = player.info;
-        const remove = at != null;
-        at ??= await player.bookmarkPosition();
-        if (at == null || info !== player.info) return;
-        const added = await library.mark(player, at, { remove });
-        if (info !== player.info) return;
-        player.invalidate();
-        const label = added ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ");
-        notice(label + format(at, true));
-    };
-    const marks = () => panel(t("书签", "Bookmarks"), [
-        button(t("标记当前位置", "Bookmark this position"), async () => {
-            await bookmark();
-            marks();
-        }, "plus", "primary"),
-        ...timeline.marks.map((at) => {
-            const item = el("div", undefined, "row");
-            const label = library.label(player.info.id, at);
-            const go = button([format(at, true), label].filter(Boolean).join(" · "), async () => {
-                await player.control("seek", at);
-                $("panel").close();
-            });
-            const remove = button("", async () => {
-                await bookmark(at);
-                marks();
-            }, "trash", "square");
-            remove.setAttribute("aria-label", t("移除书签 ", "Remove bookmark ") + format(at, true));
-            item.append(go, remove);
-            return item;
-        }),
-    ]);
+    const bookmark = bookmarkControls(player, library);
     $("play").onclick = act(() => player.toggle());
     $("start").onclick = act(fromStart);
     $("back").onclick = act(() => step(-1));
     $("next").onclick = act(() => step(1));
     $("loop").onclick = act(loop);
-    $("marks").onclick = marks;
     $("zoom").onclick = () => {
         notice(t("时间轴 ", "Timeline ") + timeline.zoom(player.state.at) + "×");
         player.invalidate();

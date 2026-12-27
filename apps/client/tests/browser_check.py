@@ -1230,6 +1230,103 @@ def library_keyboard(page: Page):
     print("Verified keyboard search, difficulty and package focus after Back and Library navigation.")
 
 
+def bookmark_panel(page: Page):
+    # Finish actual storage and seek requests after closing or switching the native dialog.
+    result = page.evaluate("""async () => {
+        const $ = id => document.getElementById(id);
+        const dialog = $("panel");
+        const items = $("panelContent");
+        const open = id => {
+            if (dialog.open) $("close").click();
+            $(id).click();
+        };
+        const snapshot = () => [dialog.open, $("panelTitle").textContent,
+            items.querySelectorAll(".row button.square").length];
+        const edit = () => items.querySelector("button").onclick();
+        const remove = () => items.querySelector("button.square").onclick();
+        const jump = () => items.querySelector(".row button").onclick();
+        const results = {};
+        open("marks");
+        const add = edit();
+        $("close").click();
+        await add;
+        results.closed = !dialog.open;
+        open("marks");
+        results.saved = snapshot();
+        const seek = jump();
+        open("audio");
+        await seek;
+        results.mixer = snapshot();
+        open("marks");
+        const pending = remove();
+        open("audio");
+        await pending;
+        results.afterRemoval = snapshot();
+        open("marks");
+        results.removed = snapshot();
+        const late = edit();
+        open("marks");
+        const current = items.querySelector("button");
+        current.focus();
+        await late;
+        results.reopened = snapshot();
+        results.focus = document.activeElement === current;
+        await remove();
+        const button = items.querySelector("button");
+        button.focus();
+        await Promise.all([edit(), edit(), edit()]);
+        results.burst = snapshot();
+        results.burstFocus = document.activeElement === button;
+        const last = items.querySelector("button.square");
+        last.focus();
+        await remove();
+        results.afterDelete = document.activeElement === button;
+        results.finished = snapshot();
+        $("close").click();
+        return results;
+    }""")
+    assert result["closed"], result
+    assert result["mixer"] == [True, "Mixer & sync", 0] == result["afterRemoval"], result
+    assert result["saved"] == [True, "Bookmarks", 1] == result["reopened"] == result["burst"], result
+    assert result["focus"] and result["burstFocus"] and result["afterDelete"], result
+    assert result["removed"] == [True, "Bookmarks", 0] == result["finished"], result
+    # A long label imported by another tab must leave both actions within the dialog.
+    size = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 280})
+    try:
+        page.evaluate("""async () => {
+            const db = await import("./database.mjs");
+            const entry = (await db.snapshot()).entries.find(e => e.card.format === "adx");
+            await db.update(entry, row => {
+                const marks = [{ position: 25, label: "Unary字".repeat(19) }, { position: 27, label: "Next" }];
+                row.marks = { ...row.marks, [row.selected]: marks };
+                return row;
+            });
+        }""")
+        page.locator("#marks").press("Enter")
+        add = page.locator("#panelContent button").first
+        remove = page.locator("#panelContent [aria-label^='Remove bookmark']")
+        add.press("Enter")
+        expect(remove).to_have_count(3)
+        expect(add).to_be_focused()
+        assert page.locator("#panelContent").evaluate("node => node.scrollWidth <= node.clientWidth")
+        following = remove.last.get_attribute("aria-label")
+        remove.nth(1).press("Enter")
+        expect(remove).to_have_count(2)
+        expect(remove.last).to_be_focused()
+        expect(remove.last).to_have_attribute("aria-label", following)
+        expect(remove.last).to_be_in_viewport(ratio=0.95)
+        for count in [1, 0]:
+            page.keyboard.press("Enter")
+            expect(remove).to_have_count(count)
+            expect(remove.last if count else add).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(page.locator("#marks")).to_be_focused()
+    finally:
+        page.set_viewport_size(size)
+    print("Verified bookmark saves, jumps, removals and focus across closed and reopened dialogs.")
+
+
 def reopen_dialogs(page: Page):
     dialog = page.locator("#panel")
     page.locator("#settings").press("Enter")
@@ -2302,6 +2399,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             try:
                 reopen(page, site / "samples" / "Unary.adx")
                 mark_during_steps(page)
+                bookmark_panel(page)
                 loop_without_frames(page)
                 playback_notices(page)
                 compact_keyboard(page)

@@ -461,6 +461,13 @@ dialog h2 { font-size: 18px; }
 #panelContent .row + .row,
 #panelContent .output-offset,
 #panelContent .output-offset + .row { border-top: 1px solid var(--line); padding-top: 8px; }
+#panelContent .bookmark { flex-wrap: nowrap; align-items: flex-start; }
+#panelContent .bookmark button:first-child {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
 #panelContent .row input[type=range] { flex: 1; min-width: 72px; }
 #panelContent .row output { min-width: 44px; text-align: end; }
 #panelContent .row:has(input[type=checkbox]) { flex-wrap: nowrap; min-height: 44px; }
