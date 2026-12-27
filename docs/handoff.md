@@ -260,7 +260,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `542ef64` 的[立体声保调与网页工作线程复用检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52071810551)六项均通过，包含 macOS Arm64。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `fb21630` 的[网页 Vorbis 选段检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52073056161)五项通过，WebKit 成功恢复为 WAV 后原件解码次数的断言失败。已分开检查恢复音源与原件，待新一轮验证。
 
 ### 其他跟进事项
 

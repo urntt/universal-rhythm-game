@@ -609,6 +609,16 @@ def links(page: Page, url: str):
     progress = []
     page.expose_function("previewCheckpoint", lambda values: progress.append(values))
     page.add_init_script("""
+        // The media element can refuse Ogg on this reload even when Web Audio
+        // decodes it. Keep the original Blob for the independent range check.
+        const create = URL.createObjectURL;
+        URL.createObjectURL = function(blob) {
+            if (blob.type === "audio/ogg") {
+                window.sampleOgg = blob;
+                URL.createObjectURL = create;
+            }
+            return create.call(URL, blob);
+        };
         document.addEventListener("DOMContentLoaded", () => {
             const node = id => document.getElementById(id);
             const track = node("music");
@@ -655,7 +665,8 @@ def seek_tail(page: Page):
 
 
 def vorbis_loop(page: Page):
-    # Select a short section of the original, before testing the PCM recovery path.
+    # Check the active source first. After recovery the player must use the
+    # existing PCM, so exercise the original separately with its real analysis.
     page.evaluate("""async () => {
         const { LoopAudio } = await import("./loop-audio.mjs");
         const { RATE } = await import("./pcm.mjs");
@@ -684,16 +695,36 @@ def vorbis_loop(page: Page):
     }""")
     expect(page.locator("#notice")).to_have_text("Loop enabled")
     page.wait_for_function("() => window.vorbisLoop.clip?.pending === false")
-    sizes, frames = page.evaluate("""() => {
+    result = page.evaluate("""async () => {
         const { sizes, clip, restore } = window.vorbisLoop;
-        restore();
-        delete window.vorbisLoop;
-        return [sizes, clip.raw.samples?.[0].length ?? clip.raw.buffer?.length];
+        const { raw } = clip;
+        try {
+            const active = raw.samples?.map(t => t.length) ??
+                Array.from({ length: raw.buffer?.numberOfChannels }, () => raw.buffer.length);
+            const recovered = !!raw.pcm;
+            const count = sizes.length;
+            let original = active;
+            if (recovered) {
+                const { loopSamples } = await import("./pcm.mjs");
+                const tracks = await loopSamples(window.sampleOgg, raw.analysis, raw.range, () => true);
+                original = tracks?.map(t => t.length);
+            }
+            return { active, original, recovered, count, sizes, type: raw.blob.type };
+        } finally {
+            restore();
+            delete window.vorbisLoop;
+            delete window.sampleOgg;
+        }
     }""")
-    assert frames == 72000 and len(sizes) == 1 and 0 < sizes[0] < 200000, (sizes, frames)
+    assert result["active"] == result["original"] == [72000, 72000], result
+    if result["recovered"]:
+        assert result["type"] == "audio/wav" and result["count"] == 0, result
+    else:
+        assert result["type"] == "audio/ogg" and result["count"] == 1, result
+    assert len(result["sizes"]) == 1 and 0 < result["sizes"][0] < 200000, result
     page.locator("#loop").click()
     expect(page.locator("#notice")).to_have_text("Loop cleared")
-    print("Verified the 1.5 second stereo loop decodes only nearby pages of the original Vorbis music.")
+    print("Verified 1.5 seconds on", result["type"], "and one short decode of the original Vorbis music.")
 
 
 def reopen(page: Page, local: Path):
@@ -712,6 +743,7 @@ def reopen(page: Page, local: Path):
         URL.createObjectURL = (blob) => {
             if (blob.type !== "audio/ogg") return create.call(URL, blob);
             URL.createObjectURL = create;
+            window.sampleOgg = blob;
             window.rejectedStream = create.call(URL, new Blob(["invalid"], { type: blob.type }));
             return window.rejectedStream;
         };
@@ -726,6 +758,7 @@ def reopen(page: Page, local: Path):
     assert music.evaluate("""node => Boolean(window.rejectedStream) && node.src !== window.rejectedStream
         && node.preload === "metadata" && Math.abs(node.duration - 163.3674375) < 0.01""")
     seek_tail(page)
+    vorbis_loop(page)
     print("Verified restored difficulty, local PCM recovery and seeking into the last second of the music.")
 
 
