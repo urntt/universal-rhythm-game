@@ -39,7 +39,7 @@ function connect() {
     return opening;
 }
 
-async function atomic(names, mode, read, finish) {
+async function transaction(names, mode, start) {
     const db = await connect();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(names, mode);
@@ -52,19 +52,28 @@ async function atomic(names, mode, read, finish) {
             failure = error;
             tx.abort();
         };
-        try {
-            const requests = read(stores);
-            // Requests in a transaction complete in the order in which they were issued.
+        // Requests in a transaction complete in order. Issue each batch from
+        // the final callback of the preceding batch to keep the transaction alive.
+        const after = (requests, next) => {
             requests.at(-1).onsuccess = () => {
                 try {
-                    result = finish(stores, ...requests.map((r) => r.result));
+                    next(...requests.map((r) => r.result));
                 } catch (error) {
                     abort(error);
                 }
             };
+        };
+        try {
+            start(stores, after, value => { result = value; });
         } catch (error) {
             abort(error);
         }
+    });
+}
+
+function atomic(names, mode, read, finish) {
+    return transaction(names, mode, (stores, after, done) => {
+        after(read(stores), (...values) => done(finish(stores, ...values)));
     });
 }
 
@@ -113,9 +122,7 @@ export function saveSettings(defaults, changed) {
 }
 
 export function snapshot() {
-    return atomic(catalog, "readonly", (s) => [
-        s.records.getAll(), s.entries.getAll(), s.meta.get("revision"), s.meta.get("settings"),
-    ], (_, entries, legacy, revision = 0, prefs) => ({ entries, legacy, revision, prefs }));
+    return readCatalog(false);
 }
 
 // A preview with no user data can be removed by another tab. Never reconstruct it from cached visits,
@@ -152,24 +159,70 @@ export function keepEntry(entry) {
         Object.keys(entry.visual_offsets_ms ?? {}).length > 0;
 }
 
-export function clearRecent() {
-    return atomic(catalog, "readwrite", (s) => [
-        s.records.getAll(), s.entries.getAll(), s.meta.get("revision"),
-    ], (s, records, legacy, revision = 0) => {
-        for (const entry of records) {
-            const id = entry.card.id;
-            if (keepEntry(entry)) {
-                s.records.put({ ...entry, last_opened: null }, id);
-            } else {
-                s.records.delete(id);
-            }
+// Bound structured cloning per task, even for a catalog of entirely saved packages.
+const BATCH = 128;
+const currentVisit = {
+    key: row => row?.card?.id, keep: keepEntry, field: "last_opened", empty: null,
+};
+const oldVisit = {
+    key: row => row?.key, keep: row => row.favorite || Object.keys(row.marks ?? {}).length > 0,
+    field: "last", empty: 0,
+};
+
+function readEntries(store, after, clear, done) {
+    const entries = [];
+    let first, last;
+    // Only adjacent disposable records can share a delete. A run may cross
+    // batch boundaries. Both reads see the same keys in primary key order.
+    function removeRun() {
+        if (first === undefined) return;
+        store.delete(IDBKeyRange.bound(first, last));
+        first = undefined;
+    }
+    function visit(key, row) {
+        if (typeof key !== "string" || key !== clear.key(row)) {
+            throw Error(t("曲库记录与索引不符，已保留最近记录。",
+                "A library record does not match its key. Visits were kept."));
         }
-        for (const old of legacy) {
-            if (old.favorite || Object.keys(old.marks ?? {}).length) s.entries.put({ ...old, last: 0 }, old.key);
-            else s.entries.delete(old.key);
+        if (!clear.keep(row)) {
+            first ??= key;
+            last = key;
+            return;
         }
-        s.meta.put(revision + 1, "revision");
+        removeRun();
+        if (row[clear.field] !== clear.empty) {
+            row[clear.field] = clear.empty;
+            store.put(row, key);
+        }
+        entries.push(row);
+    }
+    function read(range) {
+        after([store.getAllKeys(range, BATCH), store.getAll(range, BATCH)], (keys, rows) => {
+            if (clear) rows.forEach((row, i) => visit(keys[i], row));
+            else entries.push(...rows);
+            if (keys.length === BATCH) return read(IDBKeyRange.lowerBound(keys.at(-1), true));
+            removeRun();
+            done(entries);
+        });
+    }
+    read();
+}
+
+function readCatalog(clear) {
+    return transaction(catalog, clear ? "readwrite" : "readonly", (s, after, done) => {
+        readEntries(s.records, after, clear && currentVisit, entries => {
+            readEntries(s.entries, after, clear && oldVisit, legacy => {
+                after([s.meta.get("revision"), s.meta.get("settings")], (revision = 0, prefs) => {
+                    if (clear) s.meta.put(++revision, "revision");
+                    done({ entries, legacy, revision, prefs });
+                });
+            });
+        });
     });
+}
+
+export function clearRecent() {
+    return readCatalog(true);
 }
 
 export class Conflict extends Error {
@@ -179,19 +232,30 @@ export class Conflict extends Error {
 }
 
 export function restore(expected, entries, preferences) {
-    return atomic(["records", "meta"], "readwrite", (s) => [
-        s.meta.get("revision"), s.meta.get("settings"),
-    ], (s, revision = 0, settings) => {
-        if ((entries && revision !== expected.revision) ||
-            (preferences && settings?.revision !== expected.prefs?.revision)) {
-            throw new Conflict();
-        }
-        if (entries) {
-            for (const entry of entries) s.records.put(entry, entry.card.id);
-            s.meta.put(revision + 1, "revision");
-        }
-        if (preferences) {
-            s.meta.put({ data: preferences, revision: (settings?.revision ?? 0) + 1 }, "settings");
-        }
+    return transaction(["records", "meta"], "readwrite", (s, after) => {
+        after([s.meta.get("revision"), s.meta.get("settings")], (revision = 0, settings) => {
+            if ((entries && revision !== expected.revision) ||
+                (preferences && settings?.revision !== expected.prefs?.revision)) {
+                throw new Conflict();
+            }
+            if (preferences) {
+                s.meta.put({ data: preferences, revision: (settings?.revision ?? 0) + 1 }, "settings");
+            }
+            if (!entries) return;
+            const rows = entries[Symbol.iterator]();
+            function write() {
+                let request;
+                for (let i = 0; i < BATCH; ++i) {
+                    const { value: entry, done } = rows.next();
+                    if (done) {
+                        s.meta.put(revision + 1, "revision");
+                        return;
+                    }
+                    request = s.records.put(entry, entry.card.id);
+                }
+                after([request], write);
+            }
+            write();
+        });
     });
 }

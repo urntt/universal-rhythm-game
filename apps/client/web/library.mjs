@@ -77,12 +77,15 @@ export class Library {
     #pendingEdits = new Map();
     #available = true;
 
+    #replace({ entries, legacy }) {
+        this.#records = new Map(entries.map((entry) => [entry.card.id, entry]));
+        this.#legacy = new Map(legacy.map((entry) => [entry.key, entry]));
+        this.#index = undefined;
+    }
+
     async load() {
         try {
-            const data = await db.snapshot();
-            this.#records = new Map(data.entries.map((entry) => [entry.card.id, entry]));
-            this.#legacy = new Map(data.legacy.map((entry) => [entry.key, entry]));
-            this.#index = undefined;
+            this.#replace(await db.snapshot());
             logEvent("libraryReady");
             this.#available = true;
         } catch (error) {
@@ -269,8 +272,8 @@ export class Library {
     async #clear() {
         await this.#queue(async () => {
             if (this.#available) {
-                await db.clearRecent();
-                await this.load();
+                this.#replace(await db.clearRecent());
+                logEvent("libraryUpdated");
             } else {
                 this.#index = undefined;
                 for (const [id, entry] of this.#records) {

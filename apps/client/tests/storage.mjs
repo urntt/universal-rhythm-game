@@ -233,6 +233,89 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
 }
 
+async function historyChecks() {
+    // Interleave throwaway visits with different reasons to retain a row in each schema.
+    const base = db.freshEntry(official[0]);
+    const id = base.selected;
+    const key = i => "visit-" + String(i).padStart(4, "0");
+    const last = 512;
+    await new Promise((resolve, reject) => {
+        const request = indexedDB.open("urg-local-player");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+            const tx = request.result.transaction(["records", "entries", "files"], "readwrite");
+            tx.oncomplete = resolve;
+            tx.onabort = () => reject(tx.error);
+            for (let i = 0; i <= last; ++i) {
+                const card = { ...base.card, id: key(i), favorite: i === 0 };
+                const row = { ...base, card, managed: i === 256, last_opened: i + 1 };
+                if (i === 255) row.marks = { [id]: [{ position: 1 }] };
+                if (i === last) row.visual_offsets_ms = { [id]: -23 };
+                tx.objectStore("records").add(row, card.id);
+                const old = { key: key(i), last: i + 1, favorite: i === 256 };
+                if (i === 1) old.marks = { [id]: [0.5] };
+                tx.objectStore("entries").add(old, old.key);
+            }
+            tx.objectStore("files").add(["original"], key(256));
+            request.result.close();
+        };
+    });
+    const before = await db.snapshot();
+    const restore = before.entries.map(row => ({ ...row, last_opened: 77 }));
+    restore.push({ ...base, bad: () => {} });
+    await rejects(() => db.restore(before, restore, { theme: "dark" }),
+        "An invalid final batch rejects the whole import", "DataCloneError");
+    check(JSON.stringify(await db.snapshot()) === JSON.stringify(before),
+        "A late import failure rolls back earlier batches and settings");
+    const put = IDBObjectStore.prototype.put;
+    const remove = IDBObjectStore.prototype.delete;
+    let edits = 0;
+    let fail = true;
+    try {
+        IDBObjectStore.prototype.put = function(value, name) {
+            if (name === "revision" && fail) throw new DOMException("Synthetic full disk", "QuotaExceededError");
+            if (this.name === "records" && name === key(last + 1)) return put.call(this, value, key(last + 2));
+            if (this.name !== "meta") ++edits;
+            return put.apply(this, arguments);
+        };
+        IDBObjectStore.prototype.delete = function() {
+            ++edits;
+            return remove.apply(this, arguments);
+        };
+        await rejects(db.clearRecent, "Failed revision write cancels the clear", "QuotaExceededError");
+        check(JSON.stringify(await db.snapshot()) === JSON.stringify(before), "Both visit stores rolled back");
+        fail = false;
+        edits = 0;
+        const committed = await db.clearRecent();
+        const cleared = await db.snapshot();
+        check(JSON.stringify(committed) === JSON.stringify(cleared), "The clear returns the committed snapshot");
+        const rows = cleared.entries.filter(e => e.card.id.startsWith("visit-"));
+        const old = cleared.legacy.filter(e => e.key.startsWith("visit-"));
+        check(rows.length === 4 && rows.every(e => e.last_opened === null) && rows[0].card.favorite &&
+            rows[1].marks[id][0].position === 1 && rows[2].managed && rows[3].visual_offsets_ms[id] === -23,
+            "Clearing runs of visits preserves favorites, bookmarks, saved packages and chart offsets");
+        check(old.length === 2 && old.every(e => e.last === 0) && old[0].marks[id][0] === 0.5 && old[1].favorite &&
+            (await db.legacyFiles(key(256)))[0] === "original", "Old bookmarks, favorites and files survive");
+        check(cleared.revision === before.revision + 1, "A bulk clear commits a single revision");
+        // Each retained row splits a run and can require one update, plus one trailing run per store.
+        const retained = cleared.entries.length + cleared.legacy.length;
+        check(edits <= 2 * retained + 2, "Consecutive temporary records share deletion requests");
+        edits = 0;
+        await db.clearRecent();
+        check(edits === 0, "Repeating the clear does not rewrite retained entries");
+
+        // The put hook models a record stored under the wrong primary key.
+        const invalid = { ...base, card: { ...base.card, id: key(last + 1) }, last_opened: 1 };
+        await db.restore(await db.snapshot(), [invalid]);
+        const damaged = await db.snapshot();
+        await rejects(db.clearRecent, "A key mismatch prevents deleting unrecognized data");
+        check(JSON.stringify(await db.snapshot()) === JSON.stringify(damaged), "An invalid key preserves visits");
+    } finally {
+        IDBObjectStore.prototype.put = put;
+        IDBObjectStore.prototype.delete = remove;
+    }
+}
+
 async function blobChecks() {
     const data = new Uint8Array([0, 8, 1, 7, 0]).subarray(1, 4);
     const file = { bytes: data.length, hash: await digest(data) };
@@ -535,6 +618,7 @@ async function run() {
     await blobChecks();
     await damagedChecks();
     await diagnosticChecks();
+    await historyChecks();
 }
 
 $("run").onclick = async () => {
