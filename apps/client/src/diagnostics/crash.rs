@@ -29,6 +29,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "faults.mjs",
     "journal.mjs",
     "library.mjs",
+    "loop-audio.mjs",
     "media-clock.mjs",
     "media.mjs",
     "mp3.mjs",
@@ -42,6 +43,8 @@ pub const WEB_SOURCES: &[&str] = &[
     "timeline.mjs",
     "transfer.mjs",
     "ui.mjs",
+    "video-sync.mjs",
+    "vorbis.mjs",
     "worker.mjs",
 ];
 

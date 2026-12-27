@@ -654,6 +654,48 @@ def seek_tail(page: Page):
     }""")
 
 
+def vorbis_loop(page: Page):
+    # Select a short section of the original, before testing the PCM recovery path.
+    page.evaluate("""async () => {
+        const { LoopAudio } = await import("./loop-audio.mjs");
+        const { RATE } = await import("./pcm.mjs");
+        const probe = window.vorbisLoop = { sizes: [] };
+        const decode = OfflineAudioContext.prototype.decodeAudioData;
+        OfflineAudioContext.prototype.decodeAudioData = function(buffer, ...args) {
+            if (this.sampleRate === RATE) probe.sizes.push(buffer.byteLength);
+            return decode.call(this, buffer, ...args);
+        };
+        const select = LoopAudio.prototype.select;
+        LoopAudio.prototype.select = function(...args) {
+            const clip = select.apply(this, args);
+            if (clip) probe.clip = clip;
+            return clip;
+        };
+        probe.restore = () => {
+            OfflineAudioContext.prototype.decodeAudioData = decode;
+            LoopAudio.prototype.select = select;
+        };
+        const slider = document.getElementById("seek");
+        for (const at of [68.25, 69.75]) {
+            slider.valueAsNumber = at;
+            slider.dispatchEvent(new Event("input", { bubbles: true }));
+            document.getElementById("loop").click();
+        }
+    }""")
+    expect(page.locator("#notice")).to_have_text("Loop enabled")
+    page.wait_for_function("() => window.vorbisLoop.clip?.pending === false")
+    sizes, frames = page.evaluate("""() => {
+        const { sizes, clip, restore } = window.vorbisLoop;
+        restore();
+        delete window.vorbisLoop;
+        return [sizes, clip.raw.samples?.[0].length ?? clip.raw.buffer?.length];
+    }""")
+    assert frames == 72000 and len(sizes) == 1 and 0 < sizes[0] < 200000, (sizes, frames)
+    page.locator("#loop").click()
+    expect(page.locator("#notice")).to_have_text("Loop cleared")
+    print("Verified the 1.5 second stereo loop decodes only nearby pages of the original Vorbis music.")
+
+
 def reopen(page: Page, local: Path):
     # Reopening the same named files must restore the user's difficulty from the
     # library, but attach the new worker's resources instead of reusing old URLs.
@@ -661,6 +703,7 @@ def reopen(page: Page, local: Path):
     preview(page, "ring")
     music = page.locator("#music")
     seek_tail(page)
+    vorbis_loop(page)
     original = music.get_attribute("src")
     # Simulate a failed first media load without corrupting the file used by the independent
     # Web Audio decoder. The replacement must be a real, seekable file in the browser.

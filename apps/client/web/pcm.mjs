@@ -1,4 +1,5 @@
 import { retainedPadding, verifiedMp3 } from "./mp3.mjs";
+import { vorbisCut, vorbisPages } from "./vorbis.mjs";
 
 // Some media elements reject a local stream that the independent Web Audio decoder
 // can read. Give the element a seekable PCM file with an explicit sample count.
@@ -17,6 +18,12 @@ function fits(channels, frames) {
 
 export function fitsPreview(channels, duration) {
     return fits(channels, Math.ceil(duration * RATE));
+}
+
+export function previewPages(bytes, decoded) {
+    if (bytes.length <= LIMIT && fitsPreview(decoded.numberOfChannels, decoded.duration)) {
+        return vorbisPages(bytes, decoded, RATE);
+    }
 }
 
 export function fitsLoop(frames, tempo) {
@@ -76,16 +83,41 @@ async function decodePreview(bytes, analysis, current) {
     return { decoded, first, frames };
 }
 
-export async function loopSamples(blob, analysis, [start, end], current) {
-    if (blob.size > LIMIT || !fitsLoop(end - start, 1) || start < 0) return;
+// Keep only the selected samples after either decode. The stretcher must
+// never see material before A or at and after B, even when playback is paused.
+function crop(decoded, start, end) {
+    return Array.from({ length: decoded.numberOfChannels }, (_, channel) =>
+        decoded.getChannelData(channel).slice(start, end));
+}
+
+async function vorbisSamples(blob, { channels, vorbis }, [start, end], current) {
+    const cut = await vorbisCut(blob, vorbis, [start, end], current);
+    if (!cut || !current() || !fits(channels, cut.frames)) return;
+    const context = new OfflineAudioContext(channels, 1, RATE);
+    const decoded = await context.decodeAudioData(cut.buffer);
+    // Some decoders round the final page differently. Never infer which
+    // end to trim if even one sample is unaccounted for.
+    if (!current() || decoded.sampleRate !== RATE || decoded.numberOfChannels !== channels ||
+        decoded.length !== cut.frames) return;
+    return crop(decoded, start - cut.base, end - cut.base);
+}
+
+export async function loopSamples(blob, analysis, range, current) {
+    const [start, end] = range;
+    if (blob.size > LIMIT || !fitsLoop(end - start, 1) || !Number.isSafeInteger(start) || start < 0) return;
+    if (analysis.vorbis && fitsPreview(analysis.channels, analysis.decodedDuration)) {
+        try {
+            const tracks = await vorbisSamples(blob, analysis, range, current);
+            if (tracks && current()) return tracks;
+        } catch (error) {
+            if (current()) console.warn("Retrying the original music after a Vorbis section failed", error?.name);
+        }
+    }
     const preview = await decodePreview(blob, analysis, current);
     if (!preview || !current() || end > preview.frames) return;
     const { first, decoded } = preview;
     if (analysis.mp3 && !verifiedMp3(analysis.mp3, decoded)) return;
-    // Only the selected samples can enter the time stretcher or the looping
-    // source. Release the full-rate decode even if the player stays paused.
-    return Array.from({ length: analysis.channels }, (_, channel) =>
-        decoded.getChannelData(channel).slice(first + start, first + end));
+    return crop(decoded, first + start, first + end);
 }
 
 // Only for a Blob made by temporaryPcm below. Its fixed-size header, channel
