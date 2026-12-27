@@ -82,6 +82,7 @@ struct Shared {
     delivered_frames: AtomicU64,
     unstable_revision: AtomicU64,
     mixer_underruns: AtomicU64,
+    mixer_padding_frames: AtomicU64,
     backend_underruns: AtomicU64,
 }
 
@@ -113,6 +114,7 @@ impl Shared {
             delivered_frames: AtomicU64::new(0),
             unstable_revision: AtomicU64::new(0),
             mixer_underruns: AtomicU64::new(0),
+            mixer_padding_frames: AtomicU64::new(0),
             backend_underruns: AtomicU64::new(0),
         }
     }
@@ -301,6 +303,11 @@ impl Reader {
                 if self.shared.ended.load(Ordering::Acquire) != current
                     && (delivered.is_some_and(|span| span.revision == current) || self.shared.delay().is_some())
                 {
+                    // Data is already filled with equilibrium. Only the unfilled tail
+                    // represents mixer starvation, independent of the channel count.
+                    self.shared
+                        .mixer_padding_frames
+                        .fetch_add((total - written) as u64, Ordering::Relaxed);
                     self.shared.mixer_underruns.fetch_add(1, Ordering::Relaxed);
                 }
                 break;
@@ -629,6 +636,14 @@ impl Output {
         self.shared.underruns()
     }
 
+    /// Output frames padded with silence when the mixer fell behind during this stream.
+    ///
+    /// Counts the unwritten part of each mixer underrun, once per frame regardless of channel count.
+    /// Excludes startup, seek and end padding. A backend underrun alone cannot tell us how many frames were lost.
+    pub fn mixer_padding_frames(&self) -> u64 {
+        self.shared.mixer_padding_frames.load(Ordering::Relaxed)
+    }
+
     /// Whether the audio thread was denied real-time scheduling but can still play.
     pub fn priority_limited(&self) -> bool {
         self.shared.priority_limited.load(Ordering::Relaxed)
@@ -868,6 +883,38 @@ mod tests {
         assert!(shared.unstable());
         assert_eq!(shared.underruns(), UnderrunCounts { mixer: 1, backend: 3 });
         assert_eq!(shared.underruns().total(), 4);
+    }
+
+    #[test]
+    fn mixer_padding_counts_only_missing_frames_after_each_start() {
+        let mut output = reader(6);
+        let shared = output.shared.clone();
+        let missing = || shared.mixer_padding_frames.load(Ordering::Relaxed);
+        let mut data = [0.0f32; 6 * FRAMES];
+        output.fill(&mut data, 1.0);
+        shared.event(ErrorKind::Xrun, 1.1);
+        assert_eq!(missing(), 0);
+
+        push(&shared, 1, 1.0, [0.5; 2]);
+        output.fill(&mut data[..6 * 3], 1.2);
+        output.fill(&mut data, 1.3);
+        assert_eq!(missing(), 3);
+        assert_eq!(data[data.len() - 18..], [0.0; 18]);
+        output.fill(&mut data, 1.4);
+        let absent = 3 + FRAMES as u64;
+        assert_eq!(missing(), absent);
+
+        shared.revision.store(2, Ordering::Release);
+        output.fill(&mut data, 1.5);
+        push(&shared, 2, 1.5, [0.0; 2]);
+        output.fill(&mut data, 1.6);
+        assert_eq!(missing(), absent);
+        output.fill(&mut data[..6], 1.7);
+        assert_eq!(missing(), absent + 1);
+        shared.ended.store(2, Ordering::Release);
+        output.fill(&mut data, 1.8);
+        assert_eq!(missing(), absent + 1);
+        assert_eq!(shared.underruns(), UnderrunCounts { mixer: 3, backend: 1 });
     }
 
     #[test]

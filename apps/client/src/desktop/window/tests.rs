@@ -1487,6 +1487,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         frames: Some(240),
         latency: Some(std::time::Duration::from_micros(15_625)),
         underruns: 18,
+        mixer_padding_frames: 682,
         last_underrun_queue: Some(2560),
         recovered: true,
     });
@@ -1521,8 +1522,17 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .find(|item| item.value == "Last device underrun  ·  2560 queued frames")
         .context("device underrun snapshot below latency")?;
     assert!(queue.area.y >= latency.area.bottom() && queue.area.bottom() <= SMALL[1]);
+    let padding = app
+        .ui
+        .scene
+        .words
+        .iter()
+        .find(|item| item.value == "Mix shortfall  ·  682 frames  ·  14.2 ms")
+        .context("mixer shortfall uses the stream rate and fits below the queue")?;
+    assert!(padding.area.y >= queue.area.bottom() && padding.area.bottom() <= SMALL[1]);
     let recent = app.model.outputs.recent.as_mut().context("last stream")?;
     recent.underruns = 1;
+    recent.mixer_padding_frames = 0;
     recent.last_underrun_queue = Some(0);
     app.ui.render(&mut app.model, SMALL)?;
     assert!(
@@ -1539,6 +1549,14 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .iter()
             .any(|item| item.value.ends_with("  ·  1 underrun"))
     );
+    assert!(
+        !app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.starts_with("Mix shortfall"))
+    );
+    let rect = control(&app, buffer)?.area;
     assert_eq!(control(&app, buffer)?.fraction(rect.cx()), None);
     app.touch(3, Started, [rect.cx(), rect.cy()]);
     assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);
@@ -1681,7 +1699,7 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
     });
     app.model.outputs.probe.simulate(key);
     let buffer = Action::Tune(Control::Buffer);
-    for queue in [None, Some(1024)] {
+    for (queue, padding) in [(None, 0), (None, 1), (Some(1024), 0), (Some(1024), 480_001)] {
         let actual = StreamFormat {
             sample_rate: 48000,
             buffer_frames: Some(1024),
@@ -1691,7 +1709,8 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
             format: actual,
             frames: Some(682),
             latency: Some(std::time::Duration::from_millis(15)),
-            underruns: 1,
+            underruns: 1 + u64::from(queue.is_some() && padding > 0),
+            mixer_padding_frames: padding,
             last_underrun_queue: queue,
             recovered: false,
         });
@@ -1718,6 +1737,14 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
                         for text in ["48000 Hz", "682", "15.0 ms"] {
                             let words = &app.ui.scene.words;
                             assert!(words.iter().any(|word| word.value.contains(text)), "{text} at {size:?}");
+                        }
+                        let label = app.model.t("混音缺口", "Mix shortfall");
+                        let text = app.ui.scene.words.iter().find(|word| word.value.starts_with(label));
+                        assert_eq!(text.is_some(), padding > 0);
+                        if let Some(text) = text {
+                            let duration = if padding == 1 { "<0.1 ms" } else { "10000.0 ms" };
+                            assert!(text.value.ends_with(duration));
+                            assert!(crate::font::bundled_width(text) <= text.bounds.w, "{}", text.value);
                         }
                         if queue.is_some() {
                             let label = app.model.t("上次设备欠载", "Last device underrun");

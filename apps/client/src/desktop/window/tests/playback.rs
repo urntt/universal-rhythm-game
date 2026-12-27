@@ -132,6 +132,10 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         "Last queue at backend underrun in frames: {:?}",
         recent.last_underrun_queue
     );
+    println!(
+        "Frames padded because of mixer underruns: {}",
+        recent.mixer_padding_frames
+    );
     ensure!(
         !app.model.is_playing() && app.model.audio_reading.is_none(),
         "pause failed"

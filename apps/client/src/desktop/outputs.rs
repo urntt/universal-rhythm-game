@@ -80,6 +80,7 @@ pub struct RecentStream {
     pub frames: Option<usize>,
     pub latency: Option<Duration>,
     pub underruns: u64,
+    pub mixer_padding_frames: u64,
     pub last_underrun_queue: Option<usize>,
     pub recovered: bool,
 }
@@ -115,6 +116,7 @@ impl Outputs {
             frames: output.callback_frames(),
             latency: output.callback_latency(),
             underruns: output.underruns(),
+            mixer_padding_frames: output.mixer_padding_frames(),
             last_underrun_queue: output.last_underrun_queue(),
             recovered: output.recovered_startup(),
         });

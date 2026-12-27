@@ -70,8 +70,8 @@ impl Ui {
         let available = area.bottom() - start;
         const LINE: f32 = 19.0;
         let footer = recent.map_or(0.0, |stream| {
-            let lines = if stream.last_underrun_queue.is_some() { 4.0 } else { 3.0 };
-            lines * LINE + 7.0
+            let lines = 3 + u8::from(stream.last_underrun_queue.is_some()) + u8::from(stream.mixer_padding_frames > 0);
+            f32::from(lines) * LINE + 7.0
         });
         let row = ((available - footer) / controls.len() as f32).clamp(48.0, 88.0);
         let height = row * controls.len() as f32 + footer;
@@ -190,15 +190,30 @@ impl Ui {
                 500,
                 Align::Left,
             );
+            let mut extra = Rect {
+                y: bottom.bottom(),
+                ..bottom
+            };
             if let Some(queued) = recent.last_underrun_queue {
                 let label = model.t("上次设备欠载", "Last device underrun");
                 let waiting = model.count(queued, "帧排队", "queued frame", "queued frames");
+                self.scene
+                    .label(extra, format!("{label}  ·  {waiting}"), 12.0, c.muted, 500, Align::Left);
+                extra.y += LINE;
+            }
+            let missing = recent.mixer_padding_frames;
+            if missing > 0 {
+                let label = model.t("混音缺口", "Mix shortfall");
+                let frames = model.count(missing, "帧", "frame", "frames");
+                let ms = missing as f64 * 1000.0 / f64::from(rate);
+                let duration = if ms < 0.1 {
+                    "<0.1 ms".to_owned()
+                } else {
+                    format!("{ms:.1} ms")
+                };
                 self.scene.label(
-                    Rect {
-                        y: bottom.bottom(),
-                        ..bottom
-                    },
-                    format!("{label}  ·  {waiting}"),
+                    extra,
+                    format!("{label}  ·  {frames}  ·  {duration}"),
                     12.0,
                     c.muted,
                     500,
