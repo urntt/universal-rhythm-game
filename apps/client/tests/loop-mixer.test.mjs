@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { Audio, music, prefs, tones } from "./media-fixture.mjs";
+import { Audio, elements, music, prefs, tones } from "./media-fixture.mjs";
 
 const { Client } = await import("../web/client.mjs");
 const { Mixer } = await import("../web/media.mjs");
@@ -43,8 +43,8 @@ async function mixerTest(test, hold, settings = {}, recover = false) {
     test.mock.timers.enable({ apis: ["setTimeout"] });
     let wall = 0;
     test.mock.method(performance, "now", () => wall);
-    const tick = (ms) => {
-        wall += ms;
+    const tick = (ms, elapsed = ms) => {
+        wall += elapsed;
         test.mock.timers.tick(ms);
     };
     const events = { ready: 0, interrupted: 0, decodes: 0 };
@@ -353,6 +353,75 @@ test("a small pitch worker survives original speed and expires after the last re
     assert.equal(disposed.mock.calls[1].this, workers[2]);
     tick(6000);
     assert.equal(disposed.mock.callCount(), 2);
+});
+
+test("a throttled idle timer cannot extend a pitch worker's lifetime", async (test) => {
+    const { mixer, events, tick } = await mixerTest(test);
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    const jobs = test.mock.method(Client.prototype, "call", async (_, { left }) =>
+        ({ samples: left, wasmBytes: 1024 }));
+    await prepare(mixer, { ...section, rate: 2 });
+    tick(0, 5000);
+    await prepare(mixer, { ...section, rate: 0.5 });
+    assert.equal(disposed.mock.callCount(), 1);
+    assert.equal(disposed.mock.calls[0].this, jobs.mock.calls[0].this);
+    assert.notEqual(jobs.mock.calls[0].this, jobs.mock.calls[1].this);
+    assert.equal(events.decodes, 1);
+    tick(4999);
+    assert.equal(disposed.mock.callCount(), 1);
+    tick(1);
+    assert.equal(disposed.mock.calls[1].this, jobs.mock.calls[1].this);
+});
+
+test("suspension releases a busy pitch worker after saving its result", async (test) => {
+    const { mixer, events, sources, tick } = await mixerTest(test);
+    const gate = Promise.withResolvers();
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    const jobs = test.mock.method(Client.prototype, "call", async (_, { left, rate }) => {
+        await gate.promise;
+        return { samples: new Float32Array(left.length / rate), wasmBytes: 1024 };
+    });
+    const fast = { ...section, rate: 2 };
+    await prepare(mixer, fast);
+    assert.equal(jobs.mock.callCount(), 1);
+    mixer.releasePitchWorker();
+    assert.equal(disposed.mock.callCount(), 0);
+    gate.resolve();
+    await setImmediate();
+    assert.equal(disposed.mock.calls[0].this, jobs.mock.calls[0].this);
+    mixer.sync(fast, true);
+    assert.equal(sources[0].buffer.length, RATE / 8);
+    assert.equal(jobs.mock.callCount(), 1);
+    await prepare(mixer, { ...section, rate: 0.5 });
+    assert.notEqual(jobs.mock.calls[0].this, jobs.mock.calls[1].this);
+    assert.equal(disposed.mock.callCount(), 1);
+    mixer.releasePitchWorker();
+    mixer.releasePitchWorker();
+    tick(6000);
+    assert.equal(disposed.mock.callCount(), 2);
+    assert.equal(disposed.mock.calls[1].this, jobs.mock.calls[1].this);
+    assert.equal(events.decodes, 1);
+});
+
+test("late rate changes cannot leave a pitch worker idle off screen", async (test) => {
+    const { mixer, events } = await mixerTest(test);
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    test.mock.method(Client.prototype, "call", async (_, { left }) => ({ samples: left, wasmBytes: 1024 }));
+    test.after(() => {
+        delete document.hidden;
+        delete elements.player.hidden;
+    });
+    document.hidden = true;
+    await prepare(mixer, { ...section, rate: 2 });
+    assert.equal(disposed.mock.callCount(), 1);
+    document.hidden = false;
+    elements.player.hidden = true;
+    await prepare(mixer, { ...section, rate: 0.5 });
+    assert.equal(disposed.mock.callCount(), 2);
+    elements.player.hidden = false;
+    await prepare(mixer, { ...section, rate: 2 });
+    assert.equal(disposed.mock.callCount(), 2);
+    assert.equal(events.decodes, 1);
 });
 
 test("an idle timeout cannot terminate a second job, but changing tempo can", async (test) => {

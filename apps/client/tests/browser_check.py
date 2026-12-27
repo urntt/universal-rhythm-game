@@ -1972,6 +1972,11 @@ def video_loop(page: Page):
         const { RATE } = await import("./pcm.mjs");
         const probe = window.loopAudio = { voices: [], laps: 0, native: 0, stopped: 0, frames: 0, decodes: 0 };
         let lastWorker;
+        const terminate = Worker.prototype.terminate;
+        Worker.prototype.terminate = function() {
+            if (this === lastWorker) probe.retired = true;
+            return terminate.call(this);
+        };
         const send = Worker.prototype.postMessage;
         Worker.prototype.postMessage = function(message, ...args) {
             const sent = send.call(this, message, ...args);
@@ -2041,7 +2046,14 @@ def video_loop(page: Page):
     result = page.evaluate("() => loopAudio")
     assert result["reused"], result
     assert result["decodes"] == 1 and len(result["voices"]) == 1 and not result["native"], result
-    print("Verified two returns, pitch worker reuse while paused and a single full-rate decode of the music.")
+    page.evaluate("() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))")
+    assert page.evaluate("() => loopAudio.retired"), "The idle pitch worker survived pagehide"
+    page.evaluate("() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))")
+    page.locator("#rate").select_option(value="1.5")
+    page.wait_for_function("() => loopAudio.frames === 48000")
+    result = page.evaluate("() => loopAudio")
+    assert not result["reused"] and result["decodes"] == 1, result
+    print("Verified two returns, pitch worker reuse, suspension and a single full-rate decode of the music.")
 
 
 def offline_page(context, url: str, webkit: bool):

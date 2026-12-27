@@ -1091,14 +1091,13 @@ for (const inFlight of [false, true]) {
             getContext() { return { canvas: this, resetTransform() {}, clearRect: painted }; },
         });
         elements.graphics = { clientWidth: 320, clientHeight: 240, replaceChildren() {} };
-        elements.player = {};
         elements.frameAudio = {};
         elements.performance = {};
         test.after(() => {
             delete globalThis.requestAnimationFrame;
             delete globalThis.devicePixelRatio;
             delete document.createElement;
-            for (const id of ["graphics", "player", "frameAudio", "performance"]) delete elements[id];
+            for (const id of ["graphics", "frameAudio", "performance"]) delete elements[id];
         });
         player.prefs = { ...prefs, compatibility: true };
         createPainter.call(player);
@@ -1274,6 +1273,23 @@ test("an unavailable worker at B leaves both the preview and audio paused", asyn
     assert.equal(music.paused, true);
     assert.match(elements.notice.textContent, /Worker failure/);
     assert.equal(calls.length, 2);
+});
+
+test("suspending releases pitch resources even before a pause is confirmed", async (test) => {
+    const { player, calls } = pendingPlayer(test);
+    const release = test.mock.method(player.mixer, "releasePitchWorker");
+    await player.suspend();
+    assert.equal(release.mock.callCount(), 1);
+    assert.equal(calls.length, 0);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    const hidden = player.suspend();
+    assert.equal(release.mock.callCount(), 2);
+    assert.equal(calls[1].command, "pause");
+    calls[1].resolve({ ...frame, playing: false });
+    await hidden;
+    assert.equal(music.paused, true);
 });
 
 test("a pause supersedes even an in-flight play, and no late reply restarts music", async (test) => {

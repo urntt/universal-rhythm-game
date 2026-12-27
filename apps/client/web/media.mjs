@@ -1100,11 +1100,18 @@ export class Mixer extends EventTarget {
         this.#syncMovie(jumped, videoAt);
     }
 
+    releasePitchWorker() {
+        this.#loop.releaseWorker();
+    }
+
     #prepareLoop() {
         const asset = this.#assets.get("music");
         if (!this.#hasMusic || !window.AudioContext || !this.#state?.loop ||
             asset?.copying || asset?.pendingPcm || asset?.reopening) return this.#loop.clear();
-        return this.#loop.select(asset, this.#state, this.prefs.pitch);
+        const clip = this.#loop.select(asset, this.#state, this.prefs.pitch);
+        // A late pause reply or waveform can trigger preparation after the player was hidden.
+        if (clip?.pending && (document.hidden || $("player").hidden)) this.releasePitchWorker();
+        return clip;
     }
 
     #stopLoop() {

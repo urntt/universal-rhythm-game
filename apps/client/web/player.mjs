@@ -235,6 +235,7 @@ export class Player {
     }
 
     async suspend() {
+        this.mixer.releasePitchWorker();
         if (this.#playing) await this.control("pause");
         this.#painter?.release();
     }

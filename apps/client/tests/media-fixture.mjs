@@ -35,7 +35,7 @@ class Audio {
 
 const music = new Track();
 const movie = new Track();
-const elements = { music, movie, illustration: new Track(), cover: new Track(), notice: {} };
+const elements = { music, movie, illustration: new Track(), cover: new Track(), notice: {}, player: {} };
 globalThis.HTMLMediaElement = Track;
 globalThis.document = { documentElement: { lang: "en" }, getElementById: (id) => elements[id] };
 globalThis.window = globalThis;

@@ -45,7 +45,13 @@ export class LoopAudio {
     clear() {
         this.#clip?.worker?.dispose();
         this.#clip = undefined;
-        this.#takeIdle()?.dispose();
+        this.releaseWorker();
+    }
+
+    releaseWorker() {
+        // Preserve the selected audio. A job in progress may still finish for the next Play.
+        if (this.#clip?.pending) this.#clip.retireWorker = true;
+        this.#takeIdle()?.worker.dispose();
     }
 
     #takeIdle() {
@@ -53,15 +59,23 @@ export class LoopAudio {
         if (!idle) return;
         clearTimeout(idle.timer);
         this.#idle = undefined;
-        return idle.worker;
+        return idle;
+    }
+
+    #worker() {
+        const idle = this.#takeIdle();
+        // Background throttling can delay a queued timeout past the next tempo change.
+        if (idle && performance.now() < idle.expires) return idle.worker;
+        idle?.worker.dispose();
+        return new Client();
     }
 
     // Keep one small, successfully initialized instance for consecutive
     // changes to this cut. In-flight, failed and large jobs never enter here.
     #keepIdle(worker) {
-        const idle = { worker };
+        const idle = { worker, expires: performance.now() + WORKER_IDLE_MS };
         idle.timer = setTimeout(() => {
-            if (this.#idle === idle) this.#takeIdle().dispose();
+            if (this.#idle === idle) this.#takeIdle().worker.dispose();
         }, WORKER_IDLE_MS);
         this.#idle = idle;
     }
@@ -105,14 +119,14 @@ export class LoopAudio {
                 raw.buffer.copyFromChannel(track, channel);
                 return track;
             });
-            const worker = clip.worker = this.#takeIdle() ?? new Client();
+            const worker = clip.worker = this.#worker();
             const [left, right] = samples;
             const input = { left, right, rate: tempo };
             const result = await worker.call("stretchLoop", input, samples.map((s) => s.buffer));
             if (!current()) return;
             const length = result.samples.length / samples.length;
             clip.samples = samples.map((_, i) => result.samples.subarray(i * length, (i + 1) * length));
-            if (result.wasmBytes > 0 && result.wasmBytes <= MAX_IDLE_WASM_BYTES) {
+            if (!clip.retireWorker && result.wasmBytes > 0 && result.wasmBytes <= MAX_IDLE_WASM_BYTES) {
                 this.#keepIdle(worker);
                 clip.worker = undefined;
             }
