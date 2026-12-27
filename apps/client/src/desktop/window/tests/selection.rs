@@ -28,7 +28,7 @@ fn the_first_player_tab_opens_a_preview_without_replacing_conversion_input() -> 
     let dir = tempfile::tempdir()?;
     app.dispatch(Action::Page(Page::Convert), false, None);
     app.selected(&[chart(dir.path(), "Source")?]);
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     for size in [SMALL, [1280.0, 800.0]] {
         app.ui.render(&mut app.model, size)?;
         let tab = control(&app, Action::OpenPreview)?;

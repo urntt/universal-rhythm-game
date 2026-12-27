@@ -59,6 +59,7 @@ pub enum Section {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Task {
+    Opening,
     Reading,
     Converting,
     Saving,
@@ -111,6 +112,7 @@ impl Source {
 }
 
 enum Response {
+    Files(Input),
     Loaded(Loaded),
     Product(Arc<Product>),
     Finished(Done),
@@ -155,39 +157,51 @@ impl Studio {
 
     fn spawn(&mut self, task: Task, work: impl FnOnce() -> Result<Response> + Send + 'static) -> Result<()> {
         self.idle()?;
-        self.error = None;
-        self.done = None;
         let handle = thread::Builder::new().name("urg-conversion".to_owned()).spawn(work)?;
+        // Until all selected files are available the previous workspace is still authoritative.
+        if task != Task::Opening {
+            self.error = None;
+            self.done = None;
+        }
         self.pending = Some(Pending { task, handle });
         Ok(())
     }
 
-    pub fn poll(&mut self) -> bool {
-        if self.pending.as_ref().is_some_and(|p| p.handle.is_finished()) {
-            self.finish();
-            return true;
+    pub fn poll(&mut self) -> Option<Result<Task>> {
+        if !self.pending.as_ref()?.handle.is_finished() {
+            return None;
         }
-        false
+        let pending = self.pending.take()?;
+        Some(self.accept(pending))
     }
 
-    pub fn finish(&mut self) {
-        let Some(pending) = self.pending.take() else { return };
+    pub fn finish(&mut self) -> Result<()> {
+        while let Some(pending) = self.pending.take() {
+            self.accept(pending)?;
+        }
+        Ok(())
+    }
+
+    fn accept(&mut self, pending: Pending) -> Result<Task> {
         match pending
             .handle
             .join()
             .unwrap_or_else(|_| Err(anyhow!("conversion worker stopped")))
         {
+            Ok(Response::Files(input)) => self.select(input, None)?,
             Ok(Response::Loaded(loaded)) => self.loaded = Some(loaded),
             Ok(Response::Product(product)) => {
                 self.product = Some(product);
                 self.reveal_output = true;
             }
             Ok(Response::Finished(done)) => self.done = Some(done),
+            Err(error) if pending.task == Task::Opening => return Err(error),
             Err(error) => {
                 self.error = Some(error);
                 self.reveal_output = true;
             }
         }
+        Ok(pending.task)
     }
 
     fn invalidate(&mut self) {
@@ -200,20 +214,19 @@ impl Studio {
         self.reveal_output = false;
     }
 
-    pub fn select(&mut self, input: Input, id: Option<String>) -> Result<()> {
-        self.idle()?;
-        self.input = Some(input);
-        self.restore = false;
-        self.scroll = 0.0;
-        self.inspect(id)
+    pub fn select_files(&mut self, paths: &[PathBuf]) -> Result<()> {
+        let paths = paths.to_vec();
+        self.spawn(Task::Opening, move || Ok(Response::Files(Input::selected(&paths)?)))
     }
 
-    fn inspect(&mut self, id: Option<String>) -> Result<()> {
-        self.invalidate();
-        self.loaded = None;
-        self.input_index = 0;
-        let input = self.input.clone().context("choose an input")?;
-        let restore = self.restore;
+    pub fn select(&mut self, input: Input, id: Option<String>) -> Result<()> {
+        self.inspect(input, false, id)?;
+        self.scroll = 0.0;
+        Ok(())
+    }
+
+    fn inspect(&mut self, input: Input, restore: bool, id: Option<String>) -> Result<()> {
+        let selected = input.clone();
         self.spawn(Task::Reading, move || {
             let chart = input.read(restore)?;
             let inspection = Inspection::new(&chart);
@@ -226,23 +239,27 @@ impl Studio {
             let form = Form::new(&inspection, id.as_deref());
             let source = Arc::new(Source { chart, inspection });
             Ok(Response::Loaded(Loaded { source, form }))
-        })
+        })?;
+        // A reader can fail on valid file bytes. Keep those bytes available for a different reader.
+        self.invalidate();
+        self.loaded = None;
+        self.input_index = 0;
+        self.input = Some(selected);
+        self.restore = restore;
+        Ok(())
     }
 
     pub fn change(&mut self, key: Choice, reverse: bool) -> Result<()> {
         self.idle()?;
-        let input = self.input.as_mut().context("choose an input")?;
+        let input = self.input.as_ref().context("choose an input")?;
         match key {
             Choice::Reader => {
+                let mut input = input.clone();
                 input.format = next(form::READERS, input.format, reverse);
                 input.level = None;
-                self.restore = false;
-                return self.inspect(None);
+                return self.inspect(input, false, None);
             }
-            Choice::Restore => {
-                self.restore = !self.restore;
-                return self.inspect(None);
-            }
+            Choice::Restore => return self.inspect(input.clone(), !self.restore, None),
             Choice::Level => {
                 let loaded = self.loaded.as_ref().context("choose a chart")?;
                 let info = &loaded.source.inspection.info;
@@ -253,8 +270,9 @@ impl Studio {
                         .position(|v| Some(v) == info.package_level.as_ref())
                         .unwrap_or(0);
                     let level = &levels[cycle(current, levels.len(), reverse)];
+                    let mut input = input.clone();
                     input.level = Some(if level == "." { String::new() } else { level.clone() });
-                    return self.inspect(None);
+                    return self.inspect(input, self.restore, None);
                 }
             }
             _ => {

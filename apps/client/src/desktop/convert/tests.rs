@@ -10,7 +10,7 @@ use urg_client::exchange::Restoration;
 use urg_converter::Strategy;
 
 fn wait(studio: &mut Studio) -> Result<()> {
-    studio.finish();
+    studio.finish()?;
     if let Some(error) = &studio.error {
         bail!("{error}");
     }

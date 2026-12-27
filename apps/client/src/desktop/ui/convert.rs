@@ -270,7 +270,7 @@ impl Ui {
         );
         let task = model.studio.task();
         let status = match task {
-            Some(Task::Reading) => model.t("读取中…", "Reading…"),
+            Some(Task::Opening | Task::Reading) => model.t("读取中…", "Reading…"),
             Some(Task::Converting) => model.t("转换中…", "Converting…"),
             Some(Task::Saving) => model.t("保存中…", "Saving…"),
             Some(Task::Unpacking) => model.t("解包中…", "Unpacking…"),

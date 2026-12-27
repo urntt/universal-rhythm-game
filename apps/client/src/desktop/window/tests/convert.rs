@@ -6,7 +6,7 @@ use crate::convert::{Choice, FileKind, Side, Task};
 fn conversion() -> Result<App> {
     let options = Options::try_parse_from(["urg-player", "--convert", "--demo", "adx", "--language", "en"])?;
     let mut model = Model::new(&options)?;
-    model.studio.finish();
+    model.studio.finish()?;
     let mut app = App::new(model, [320, 280]);
     app.ui.focus = Some(Action::Convert(Command::Run));
     app.ui.render(&mut app.model, SMALL)?;
@@ -23,7 +23,7 @@ fn keyboard_conversion_reaches_preview_save_and_reports_after_background_work() 
     assert!(!app.ui.hits.iter().any(|hit| matches!(hit.action, Action::Convert(_))));
     app.key(KeyCode::Enter, false);
     assert!(app.model.notice.is_none());
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     app.ui.render(&mut app.model, SMALL)?;
     let preview = Action::Convert(Command::Preview(Preview::File));
     assert_eq!(app.ui.focus, Some(preview));
@@ -40,7 +40,7 @@ fn keyboard_conversion_reaches_preview_save_and_reports_after_background_work() 
         let path = dir.path().join(kind.name(product));
         app.model.studio.save(kind, path.clone())?;
         app.ui.render(&mut app.model, SMALL)?;
-        app.model.studio.finish();
+        app.model.studio.finish()?;
         app.ui.render(&mut app.model, SMALL)?;
         assert!(path.is_file());
         assert_eq!(app.ui.focus, Some(save));
@@ -58,7 +58,7 @@ fn keyboard_conversion_reaches_preview_save_and_reports_after_background_work() 
 fn leaving_an_output_preview_returns_to_the_same_conversion_control() -> Result<()> {
     let mut app = conversion()?;
     app.key(KeyCode::Enter, false);
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     app.ui.render(&mut app.model, SMALL)?;
     let product = app.model.studio.product.clone().context("output")?;
     for (kind, back) in [
@@ -96,7 +96,7 @@ fn leaving_an_output_preview_returns_to_the_same_conversion_control() -> Result<
 fn pointer_preview_returns_without_focus_and_opening_another_file_forgets_it() -> Result<()> {
     let mut app = conversion()?;
     app.key(KeyCode::Enter, false);
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     let preview = Action::Convert(Command::Preview(Preview::File));
     app.ui.render(&mut app.model, SMALL)?;
     app.pointer_action(preview, false, None);
@@ -123,7 +123,7 @@ fn a_failed_reread_shows_the_error_instead_of_scrolling_back_to_the_reader() -> 
     app.ui.render(&mut app.model, SMALL)?;
     app.key(KeyCode::ArrowLeft, false);
     app.ui.render(&mut app.model, SMALL)?;
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     app.ui.render(&mut app.model, SMALL)?;
     assert!(app.model.studio.error.is_some());
     assert_eq!(app.ui.focus, None);
@@ -140,7 +140,7 @@ fn finishing_before_redraw_only_selects_preview_for_keyboard_conversion() -> Res
         } else {
             app.pointer_action(Action::Convert(Command::Run), false, None);
         }
-        app.model.studio.finish();
+        app.model.studio.finish()?;
         app.ui.render(&mut app.model, [1180.0, 795.0])?;
         let preview = Action::Convert(Command::Preview(Preview::File));
         assert_eq!(app.ui.focus, keyboard.then_some(preview));
@@ -157,7 +157,7 @@ fn completed_conversion_respects_keyboard_navigation_during_the_job() -> Result<
     app.key(KeyCode::Tab, false);
     let header = app.ui.focus.context("navigation")?;
     assert_eq!(header, Action::OpenPreview);
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     app.ui.render(&mut app.model, SMALL)?;
     assert_eq!(app.ui.focus, Some(header));
     control(&app, header)?;
@@ -173,7 +173,7 @@ fn rereading_a_package_keeps_the_restore_choice_in_reach() -> Result<()> {
     control(&app, restore)?;
     app.key(KeyCode::Enter, false);
     app.ui.render(&mut app.model, SMALL)?;
-    app.model.studio.finish();
+    app.model.studio.finish()?;
     app.ui.render(&mut app.model, SMALL)?;
     assert!(app.model.studio.restore);
     assert_eq!(app.ui.focus, Some(restore));

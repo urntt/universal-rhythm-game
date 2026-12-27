@@ -342,10 +342,10 @@ impl Model {
                 let featured = (input.sample == Some(Sample::Adx)).then(|| "remaster".to_owned());
                 model.studio.select(input, options.chart.clone().or(featured))?;
                 if options.snapshot.is_some() {
-                    model.studio.finish();
+                    model.studio.finish()?;
                     if model.studio.loaded.is_some() {
                         model.studio.run()?;
-                        model.studio.finish();
+                        model.studio.finish()?;
                     }
                 }
             }
@@ -546,7 +546,7 @@ impl Model {
         if self.page == Page::Convert {
             self.check_selection()?;
             self.library.cancel_open();
-            self.studio.select(Input::selected(paths)?, None)
+            self.studio.select_files(paths)
         } else {
             self.preview_paths(paths)
         }
@@ -556,7 +556,7 @@ impl Model {
     pub fn open_and_wait(&mut self, paths: &[PathBuf]) -> Result<()> {
         self.open_paths(paths)?;
         if self.page == Page::Convert {
-            return Ok(());
+            return self.studio.finish();
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.library.busy() {
@@ -734,19 +734,29 @@ impl Model {
         });
     }
 
-    pub fn poll(&mut self) -> Update {
-        let task = self.studio.task();
-        let mut changed = self.studio.poll();
-        if changed {
-            if self.studio.error.is_some() {
+    fn poll_studio(&mut self) -> bool {
+        let Some(result) = self.studio.poll() else {
+            return false;
+        };
+        match result {
+            Err(error) if self.studio.queued_input.is_none() => self.library_problem(LibraryTask::Files, &error),
+            Err(_) => self.logs.record(Event::LoadFailed),
+            Ok(_) if self.studio.error.is_some() => {
                 self.logs.record(Event::ConversionFailed);
-            } else if task == Some(Conversion::Converting) {
+            }
+            Ok(Conversion::Converting) => {
                 self.logs.record(Event::Converted);
                 if self.studio.product.as_ref().is_some_and(|p| p.readback.is_ok()) {
                     self.logs.record(Event::Readback);
                 }
             }
+            Ok(_) => {}
         }
+        true
+    }
+
+    pub fn poll(&mut self) -> Update {
+        let mut changed = self.poll_studio();
         changed |= self.outputs.poll();
         changed |= self.poll_logs();
         changed |= self.poll_backup();

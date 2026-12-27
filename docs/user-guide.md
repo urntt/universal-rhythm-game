@@ -107,6 +107,8 @@
 1. 在播放器按 `C` 或选择顶部的“转换”，也可以用 `--convert` 直接启动。第一次进入时会读取当前谱面，之后可以点击“使用播放器当前谱面”更新输入。也可选择内置样例，或拖入本地文件。读取、校验和转换都在本地进行。 还没有预览时，点“播放器”可以另选一份谱面预览。取消选择会留在转换页。预览后按 `C` 可回到原来的转换输入。
 
    任务进行时，可以再选文件或拖入新谱。程序会在当前任务完成后读取最后选择的一组文件，等待期间请保留原文件。换页会取消等待。若保存或解包失败，程序会留下原输入、成品和错误提示，方便重试。
+
+   读取谱面和附件时可以切到其他页面。已开始的读取会继续。若有文件打不开，可以继续使用上一份输入和成品。若文件已读入但解析失败，可以更改“读取格式”再试。
 2. 核对曲目、资源、诊断和缺失文件。必要时手动指定读取格式或选择 ADX 的曲目目录。默认读取实际成品，选择“恢复原谱”才会尝试读取 PEZ 或 ADX 内嵌的转换前原谱。请看开关下方的结果。原谱缺失、无效或与成品不符时，仍使用成品。若 `urg-source.json` 读取或校验失败，会提示原谱无效。需要原谱时请重新取得完整谱包。更改读取格式会关闭恢复，重新校验会保留选择。缺少文件时仍可导出。引用的媒体读取或校验失败时仍可看谱或单独导出谱面。打包前请重新选择完整谱包，或将谱包和同名替换文件一起拖入。文件名需要能唯一匹配包内路径。
 
    PEZ 会列出缺少的音乐、曲绘和解锁视频。把需要补充的文件和原包一起拖入，核对剩余缺件再导出。不同目录存在同名文件时，请在解包目录中按相对路径补齐，将目录内容重新压缩为 ZIP，改用 `.pez` 扩展名后打开。解锁视频不会用作播放背景。
@@ -983,6 +985,8 @@ If the main thread panics or a window or rendering failure stops the player, the
 1. Press `C`, select Convert in the header or launch the app with `--convert`. Your first visit loads the chart in the player. Choose “Use chart from player” to update it later. You can also select a built-in example or drop local files. Reading, validation and conversion all run locally. If no preview is open, select Player to choose a separate chart for preview. Cancel to stay on Convert. Press `C` after previewing to return to the original conversion input.
 
    While a job runs, you can choose files or drop another chart. Keep the files in place until the current job finishes and the app reads your last selection. Leaving Convert cancels the pending selection. If saving or extraction fails, the app keeps the original input, output and error so you can retry.
+
+   You can switch pages while the app reads the chart and media. A read already in progress will finish. If a file cannot be opened, you can still use the previous input and output. If reading succeeds but parsing fails, change **Read as** to try another format.
 2. Check the song, assets, diagnostics and missing files. You can override the detected format or choose a level folder in an ADX. The default is to read the file as written. Choose “Restore source” to try reading a pre-conversion original embedded in a PEZ or ADX. Check the result below the switch. The converter uses the exported chart if the original is missing, invalid or no longer matches. If `urg-source.json` fails to read or verify, the original is marked invalid. Get an intact copy of the package if you need the original. Changing the reader turns restoration off. Revalidating keeps your choice. You can still export with missing files. If a referenced entry fails to read or verify, you can still preview the chart or export the chart alone. Before packaging, choose an intact package or drop the package and a replacement file together. Its name must match a single resource path.
 
    For PEZ, check the missing music, cover art and unlock video paths. Drop the package and any replacements together, then check the remaining paths before exporting. If different folders use the same filename, place each file at its relative path in an unpacked copy. Zip the contents and open the new archive with a `.pez` extension. An unlock video is never used as the chart background.
