@@ -29,6 +29,7 @@
 - 按 [D637](decisions/601-700.md#d637) 修复[触摸返回后的曲库位置](development/m3-review.md#触摸返回后的曲库位置)，按原可见谱包定位。键盘返回仍优先让焦点可见。
 - 按 [D638](decisions/601-700.md#d638) 在最近播放的设备读数中列出[混音缺口](development/m3-review.md#桌面混音缺口)，只累计回调没拿到混音数据时实际补静音的帧数。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
+- 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。
 - [网页安装与独立窗口](development/m3-review.md#网页安装与独立窗口)按 [D492](decisions/401-500.md#d492) 修复同一来源的安装标识冲突。Chromium 156 临时资料下通过双目录安装、关服断网启动与分别卸载。离线应用缓存按目录区分，浏览器同源数据仍可能共享。
 - [网页安装入口](development/m3-review.md#网页安装入口)按 [D499](decisions/401-500.md#d499) 只在用户操作时发起浏览器安装。三种引擎验证了模拟确认与取消。Chromium 两份独立安装核对了下载状态和离线图标。手机系统菜单和实际主屏幕启动待测。
 - [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
@@ -299,11 +300,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 分开复测[网页连续播放](development/m3-review.md#连续播放与独立定位)和[万条曲库滚动](development/m3-review.md#万条曲库连续滚动)。** 核对音频时钟、实际用时、最后一帧对应的时间，区分测试负载。再在相同数据和浏览器下查找滚动长帧与返回位置偏差。
+**继续在 `feat/player` 单独复测[网页连续播放](development/m3-review.md#连续播放与独立定位)并复查 [Firefox 曲库跳转](development/m3-review.md#分支检查记录)。** 区分清空搜索后的输入焦点、滚动和列表布局，跟进分支 CI。再单独测量万条曲库的滚动长帧和批量清除历史时的响应。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `39f754c` 的[两端曲库检索与播放时钟测量](https://github.com/urntt/universal-rhythm-game/actions/runs/52115625812)六项通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `0284bd4` 的[首次查询、输入法与难度按钮](https://github.com/urntt/universal-rhythm-game/actions/runs/52117350348)五项通过，网页任务在 Firefox 清空搜索后立即跳到末尾时失败，保留了现场和复测条件。
 
 ### 其他跟进事项
 
