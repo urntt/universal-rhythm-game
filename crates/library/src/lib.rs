@@ -511,9 +511,18 @@ impl TextIndex {
 /// count as full-width ones, and a kana followed by a separate voicing mark (half-width, or combining as in file names
 /// that macOS decomposes) counts as the one voiced kana (D370).
 fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     let mut folded = String::with_capacity(text.len());
     let mut last = None;
     for c in text.chars() {
+        if c.is_ascii() {
+            // A voicing mark after an ASCII character cannot belong to an earlier kana.
+            last = None;
+            folded.push(c.to_ascii_lowercase());
+            continue;
+        }
         let mark = match c {
             '\u{ff9e}' | '\u{3099}' => Some(Voicing::Voiced),
             '\u{ff9f}' | '\u{309a}' => Some(Voicing::SemiVoiced),

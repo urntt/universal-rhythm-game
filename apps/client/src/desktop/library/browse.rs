@@ -113,7 +113,7 @@ impl Browser {
     }
 
     fn narrow(&mut self, entries: &[Entry]) {
-        self.hits = if self.text.trim().is_empty() {
+        self.hits = if self.ordered.is_empty() || self.text.trim().is_empty() {
             Arc::clone(&self.ordered)
         } else {
             let index = self

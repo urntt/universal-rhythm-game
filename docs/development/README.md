@@ -403,7 +403,7 @@ cargo test --locked -p urg-client --features desktop --bench library
 cargo bench --locked -p urg-client --features desktop --bench library
 ```
 
-[基准](../../apps/client/benches/library.rs)用内置 ADX 的元数据生成 10,000 张卡片，混合一项与五项难度。单独计初次排序和搜索文本索引的构建时间。再比较每次完整检索与复用已有排序和文本索引的查询，分全部命中、命中一项、无结果三种情形。第一条命令只执行正确性检查，第二条命令使用 Criterion 计时。速度不作为 CI 的通过条件。测量范围见[记录](m3-review.md#桌面曲库检索)。
+[基准](../../apps/client/benches/library.rs)用内置 ADX 的元数据生成 10,000 张卡片，混合一项与五项难度。单独计初次排序和搜索文本索引的构建时间。`text-index` 使用英文标题，`text-index-mixed` 在同一批曲名后追加中文和半角片假名，并先用平假名检索核对命中。再比较每次完整检索与复用已有排序和文本索引的查询，分全部命中、命中一项、无结果三种情形。第一条命令只执行正确性检查，第二条命令使用 Criterion 计时。速度不作为 CI 的通过条件。测量范围见[记录](m3-review.md#桌面曲库检索)。
 
 ### 桌面混音
 

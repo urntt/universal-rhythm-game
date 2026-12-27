@@ -31,7 +31,7 @@ fn cards() -> Vec<Card> {
 }
 
 fn library(c: &mut Criterion) {
-    let cards = cards();
+    let mut cards = cards();
     let history = History::new();
     let base = Query::default();
     let ordered = search(&cards, &history, &base);
@@ -62,6 +62,14 @@ fn library(c: &mut Criterion) {
             b.iter(|| index.filter(black_box(&ordered), text));
         });
     }
+    // A mixed title also tests the ASCII runs in the remaining fields.
+    for card in &mut cards {
+        card.title.push_str(" 音游 ﾌﾞﾙｰ");
+    }
+    let mixed = TextIndex::new(&cards);
+    let hits = search(&cards, &history, &base);
+    assert_eq!(mixed.filter(&hits, "ぶるー"), hits);
+    group.bench_function("text-index-mixed", |b| b.iter(|| TextIndex::new(black_box(&cards))));
     group.finish();
 }
 

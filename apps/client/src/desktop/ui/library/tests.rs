@@ -225,3 +225,21 @@ fn editing_reuses_the_order_and_replacing_entries_discards_their_search_text() -
     assert_eq!(cards(browser), [6]);
     Ok(())
 }
+
+#[test]
+fn typing_into_an_empty_filter_keeps_the_same_empty_result() -> Result<()> {
+    use crate::editor::Edit;
+
+    let mut model = library(5)?;
+    let library = &mut model.library;
+    let browser = &mut library.browser;
+    browser.control(Command::Filter, false, &library.entries);
+    assert!(browser.hits.is_empty());
+    let initial = Arc::clone(&browser.hits);
+    browser.control(Command::Search, false, &library.entries);
+    browser.edit(Edit::Insert("Track"), &library.entries);
+    assert!(Arc::ptr_eq(&initial, &browser.hits));
+    browser.control(Command::Filter, true, &library.entries);
+    assert_eq!(browser.hits.len(), library.entries.len());
+    Ok(())
+}

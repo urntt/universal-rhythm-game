@@ -626,3 +626,14 @@ fn indexed_terms_cannot_span_two_fields_or_two_cards() {
     assert_eq!(index.filter(&hits, "alpha　master"), hits[..1]);
     assert!(TextIndex::new(&[]).filter(&hits, "alpha").is_empty());
 }
+
+#[test]
+fn ascii_in_mixed_names_breaks_voicing_pairs_and_keeps_punctuation() {
+    let ascii = (0_u8..=127).map(char::from).collect::<String>();
+    assert_eq!(fold(&ascii), ascii.to_ascii_lowercase());
+    assert_eq!(fold("カA\u{3099} ｶﾞB ﾊZﾟ İΣ"), "かa\u{3099} がb はz゜ i\u{307}σ");
+    assert_eq!(
+        fold(&format!("ｶﾞ{ascii}ﾊﾟ")),
+        format!("が{}ぱ", ascii.to_ascii_lowercase())
+    );
+}
