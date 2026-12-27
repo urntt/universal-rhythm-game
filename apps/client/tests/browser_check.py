@@ -2807,6 +2807,11 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             assert not errors, errors
             return
 
+        import library_case
+
+        with loopback(www, NoStore) as origin, launch("large") as context:
+            library_case.exercise(context.pages[0], origin + "/player/")
+
         # The legacy database and synthetic damaged files must never reach the offline restart profile.
         storage_case(www / "player")
         with loopback(www, NoStore) as origin, launch("storage") as context:

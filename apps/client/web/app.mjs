@@ -71,10 +71,10 @@ async function show(page, keepLink = false, trigger) {
     const from = location.hash;
     if (!pages.includes(page)) page = "library";
     if (page === "player" && !player.info) page = "library";
-    if (active === "library" && page !== "library") library.rememberPosition(trigger);
     if (page !== "player") await player.suspend();
     if (page !== "player" && $("player").classList.contains("expanded")) await fullscreen();
     if (location.hash !== from) return;
+    if (active === "library" && page !== "library") library.rememberPosition(trigger);
     active = page;
     for (const name of pages) {
         $(name).hidden = name !== page;

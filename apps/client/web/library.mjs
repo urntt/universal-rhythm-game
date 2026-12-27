@@ -2,6 +2,7 @@
 import { logEvent } from "./journal.mjs";
 import { $, act, button, choice, el, keyboardTrigger, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
+import { SongGrid } from "./song-grid.mjs";
 import { Client, localChart, trackPicker } from "./client.mjs";
 import {
     bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, nearestMark, recordView, visit,
@@ -63,6 +64,8 @@ export class Library {
     #filter = "all";
     #order = "recent";
     #scroll = 0;
+    #position;
+    #grid;
     #returnFocus;
     #save = Promise.resolve();
     #pendingEdits = new Map();
@@ -374,14 +377,21 @@ export class Library {
 
     rememberPosition(trigger) {
         this.#scroll = window.scrollY;
+        this.#position = this.#grid?.position();
+        this.#grid?.close();
+        this.#grid = undefined;
         const card = trigger?.closest("#library .song-card");
         this.#returnFocus = card && trigger === document.activeElement
             ? { key: card.dataset.key, level: trigger.dataset.level } : undefined;
     }
 
     render(open) {
+        if (this.#grid) this.rememberPosition();
         const page = $("library");
-        const title = el("h1", t("我的曲库", "Library"));
+        const title = el("div", undefined, "library-title");
+        const count = el("span");
+        count.setAttribute("role", "status");
+        title.append(el("h1", t("我的曲库", "Library")), count);
         const filters = el("div", undefined, "row library-options");
         const search = el("input");
         search.type = "search";
@@ -410,6 +420,8 @@ export class Library {
         filters.append(search, filter, sort, clear);
         const grid = el("div", undefined, "songs");
         const list = () => {
+            if (!grid.isConnected || page.hidden) return;
+            this.#grid?.close();
             const query = this.#query.toLowerCase().trim().split(/\s+/);
             const visible = this.#items().filter((e) => {
                 const fields = [e.title, e.artist, e.source, ...(e.designers ?? []), e.format, ...e.levels.flat()];
@@ -419,15 +431,18 @@ export class Library {
             });
             visible.sort((a, b) => this.#order === "recent" ? b.last - a.last :
                 a[this.#order].localeCompare(b[this.#order]));
-            grid.replaceChildren();
-            for (const entry of visible) {
+            const n = visible.length;
+            count.textContent = t(n + " 个谱包", n === 1 ? "1 package" : n + " packages");
+            this.#grid = new SongGrid(grid, visible, (entry) => {
                 const launch = (id, trigger) => this.#files(entry, (source) =>
                     open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined, { trigger }));
-                grid.append(card(entry, launch));
+                return card(entry, launch);
+            });
+            if (!visible.length) {
+                grid.removeAttribute("role");
+                grid.append(el("p", t("没有符合条件的谱面", "No matching charts.")));
             }
-            if (!visible.length) grid.append(el("p", t("没有符合条件的谱面", "No matching charts.")));
         };
-        list();
         const hint = el("p", t(
             "官方样例按需加载。收藏后在本机保留副本，取消收藏仍可打开。",
             "Samples load on demand. Favorites keep local copies even after you remove the star.",
@@ -437,13 +452,14 @@ export class Library {
         credits.target = "_blank";
         hint.append(" ", credits);
         page.replaceChildren(title, filters, grid, hint);
-        window.scrollTo(0, this.#scroll);
+        list();
+        this.#grid.restore(this.#position, this.#scroll);
         if (this.#returnFocus) {
             // A visit can reorder the list. Match by package and level, not by
             // index, display text or a selector constructed from a chart ID.
             const { key, level } = this.#returnFocus;
             this.#returnFocus = undefined;
-            const song = [...grid.children].find(node => node.dataset.key === key);
+            const song = this.#grid.find(key);
             const controls = song ? [...song.querySelectorAll("button")] : [];
             const target = controls.find(node => node.dataset.level === level) ?? controls[0] ?? search;
             target.focus({ preventScroll: true, focusVisible: true });
@@ -453,7 +469,7 @@ export class Library {
 }
 
 function card(entry, launch) {
-    const box = el("article", undefined, "song-card surface");
+    const box = el("div", undefined, "song-card surface");
     box.dataset.key = entry.key;
     const image = el("img");
     image.alt = "";
