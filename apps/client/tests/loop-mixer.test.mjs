@@ -17,6 +17,7 @@ function audioOutput(test) {
     const audio = new Audio();
     audio.createBuffer = (channels, length, rate) => ({
         channels, length, duration: length / rate, samples: [],
+        copyFromChannel(data, channel) { data.set(this.samples[channel]); },
         copyToChannel(data, channel) { this.samples[channel] = data; },
     });
     const createGain = audio.createGain;
@@ -241,6 +242,77 @@ test("discard intermediate ranges without a second concurrent full-song decode",
     mixer.sync(last, true);
     assert.equal(sources.length, 1);
     assert.equal(sources[0].buffer.duration, 0.0625);
+});
+
+test("changing speed during a pending decode stretches only the last request from that decode", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, events, sources } = await mixerTest(test, gate.promise);
+    const stretch = test.mock.method(Client.prototype, "call", async (_, { left, rate }) => {
+        assert.equal(rate, 1.5);
+        return left.slice(0, left.length / rate);
+    });
+    await prepare(mixer);
+    await prepare(mixer, { ...section, rate: 2 });
+    const last = { ...section, rate: 1.5 };
+    await prepare(mixer, last);
+    assert.equal(stretch.mock.callCount(), 0);
+    gate.resolve();
+    await setImmediate();
+    mixer.sync(last, true);
+    assert.equal(events.decodes, 1);
+    assert.equal(stretch.mock.callCount(), 1);
+    assert.equal(sources[0].buffer.length, RATE / 6);
+});
+
+test("a pitch worker can own its input without losing or changing the original section", async (test) => {
+    const { mixer, events, sources, options } = await mixerTest(test);
+    const rates = [];
+    test.mock.method(Client.prototype, "call", async (type, args, transfer) => {
+        assert.equal(type, "stretchLoop");
+        const { left, rate } = structuredClone(args, { transfer });
+        assert.equal(args.left.byteLength, 0);
+        assert.equal(left.length, RATE / 4);
+        assert.ok(left.every((sample) => sample === 1));
+        rates.push(rate);
+        left.fill(0);
+        return new Float32Array(left.length / rate).fill(rate);
+    });
+    const play = async (rate) => {
+        const state = { ...section, rate };
+        await prepare(mixer, state);
+        mixer.sync(state, true);
+        return sources.at(-1).buffer;
+    };
+    assert.equal((await play(2)).length, RATE / 8);
+    const original = await play(1);
+    assert.equal((await play(0.5)).length, RATE / 2);
+    options.pitch = false;
+    assert.equal(await play(0.5), original);
+    assert.ok(original.samples[0].every((sample) => sample === 1));
+    assert.equal(events.decodes, 1);
+    assert.deepEqual(rates, [2, 0.5]);
+    await prepare(mixer, { ...section, loop: null });
+    assert.notEqual(await play(1), original);
+    assert.equal(events.decodes, 2);
+});
+
+test("switching songs during a decode never reuses an identically timed crop", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, events, sources } = await mixerTest(test, gate.promise);
+    await prepare(mixer);
+    const peaks = Promise.withResolvers();
+    await mixer.load({ media: { music: "another.wav" } }, { music: new Uint8Array(16) }, () => {}, peaks.resolve);
+    music.duration = 0.5;
+    music.onloadedmetadata();
+    await peaks.promise;
+    await prepare(mixer);
+    assert.equal(events.decodes, 1);
+    gate.resolve();
+    await setImmediate();
+    mixer.sync(section, true);
+    assert.equal(events.decodes, 2);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].buffer.length, RATE / 4);
 });
 
 test("a stale pitch worker is terminated and cannot override the user's latest tempo", async (test) => {

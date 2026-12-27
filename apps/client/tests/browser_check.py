@@ -1758,7 +1758,13 @@ def video_loop(page: Page):
     # Continue with the same silent WAV, numbered frames and real chart worker.
     page.evaluate("""async () => {
         const { Client } = await import("./client.mjs");
-        const probe = window.loopAudio = { voices: [], laps: 0, native: 0, stopped: 0, frames: 0 };
+        const { RATE } = await import("./pcm.mjs");
+        const probe = window.loopAudio = { voices: [], laps: 0, native: 0, stopped: 0, frames: 0, decodes: 0 };
+        const decode = OfflineAudioContext.prototype.decodeAudioData;
+        OfflineAudioContext.prototype.decodeAudioData = function(...args) {
+            if (this.sampleRate === RATE) ++probe.decodes;
+            return decode.apply(this, args);
+        };
         document.getElementById("music").addEventListener("play", () => ++probe.native);
         const start = AudioBufferSourceNode.prototype.start;
         AudioBufferSourceNode.prototype.start = function(...args) {
@@ -1807,7 +1813,11 @@ def video_loop(page: Page):
             return !el.seeking && el.paused && Math.abs(el.currentTime - at) < 0.01;
         });
     }""")
-    print("Verified one pitch-preserving source across two returns, then paused music and video together.")
+    page.locator("#rate").select_option(value="0.75")
+    page.wait_for_function("() => loopAudio.frames === 96000")
+    result = page.evaluate("() => loopAudio")
+    assert result["decodes"] == 1 and len(result["voices"]) == 1 and not result["native"], result
+    print("Verified two returns, a paused tempo change and a single full-rate decode of the music.")
 
 
 def offline_page(context, url: str, webkit: bool):

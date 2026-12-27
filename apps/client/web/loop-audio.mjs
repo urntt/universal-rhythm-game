@@ -14,12 +14,14 @@ export class LoopAudio {
         const tempo = pitch ? state?.rate : 1;
         const previous = this.#clip;
         if (!asset?.analysis || !asset.blob || !(stop <= asset.duration)) return this.clear();
-        if (previous && previous.asset === asset && previous.start === start && previous.stop === stop &&
-            previous.tempo === tempo) return previous;
+        const same = previous && previous.asset === asset && previous.raw.blob === asset.blob &&
+            previous.raw.analysis === asset.analysis && previous.start === start && previous.stop === stop;
+        if (same && previous.tempo === tempo) return previous;
         this.clear();
         const range = loopRange(start, stop, tempo);
         if (!range) return;
-        this.#clip = { asset, start, stop, range, tempo, pending: true };
+        const raw = same ? previous.raw : { blob: asset.blob, analysis: asset.analysis, range };
+        this.#clip = { asset, start, stop, raw, tempo, pending: true };
         this.#prepare();
         return this.#clip;
     }
@@ -34,15 +36,28 @@ export class LoopAudio {
         if (!clip || this.#preparing) return;
         this.#preparing = true;
         const current = () => this.#clip === clip;
-        const { asset, range, tempo } = clip;
+        const { raw, tempo } = clip;
         try {
-            const samples = await loopSamples(asset.blob, asset.analysis, range, current);
-            if (!samples || !current()) return;
+            // Tempo changes can share an in-flight decode of the same cut.
+            // Only the latest request may send those samples to a worker.
+            if (!raw.samples && !raw.buffer) {
+                const selected = () => this.#clip?.raw === raw;
+                raw.samples = await loopSamples(raw.blob, raw.analysis, raw.range, selected);
+            }
+            if (!current() || (!raw.samples && !raw.buffer)) return;
             if (tempo === 1) {
-                clip.samples = samples;
+                clip.samples = raw.samples;
+                clip.buffer = raw.buffer;
                 return;
             }
-            // Do not block chart controls or grow the main player's Wasm memory.
+            // The worker takes ownership of its input. Keep the original crop for
+            // further tempo changes, using its audio buffer once it has played.
+            const samples = Array.from({ length: raw.analysis.channels }, (_, channel) => {
+                if (raw.samples) return raw.samples[channel].slice();
+                const track = new Float32Array(raw.buffer.length);
+                raw.buffer.copyFromChannel(track, channel);
+                return track;
+            });
             const worker = clip.worker = new Client();
             const [left, right] = samples;
             const result = await worker.call("stretchLoop", { left, right, rate: tempo }, samples.map((s) => s.buffer));
@@ -91,6 +106,10 @@ export class LoopAudio {
                 clip.samples.forEach((track, i) => buffer.copyToChannel(track, i));
                 clip.buffer = buffer;
                 clip.samples = undefined;
+                if (clip.tempo === 1) {
+                    clip.raw.buffer = buffer;
+                    clip.raw.samples = undefined;
+                }
             }
             gain = audio.createGain();
             gain.gain.value = level;
