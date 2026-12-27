@@ -76,7 +76,9 @@ function run(request, memory) {
                 throw Error("Invalid loop length");
             }
             const result = stretchLoop(left, right, RATE, rate);
-            return [result, [result.buffer]];
+            // A worker's linear memory can grow but not shrink. Let the owner
+            // decide whether to keep this instance for the next tempo change.
+            return [{ samples: result, wasmBytes: memory.buffer.byteLength }, [result.buffer]];
         }
         case "catalog": {
             if (!request.files) return [{ tolerance: bookmarkTolerance() }];

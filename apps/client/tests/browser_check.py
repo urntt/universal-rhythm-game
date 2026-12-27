@@ -1774,6 +1774,16 @@ def video_loop(page: Page):
         const { Client } = await import("./client.mjs");
         const { RATE } = await import("./pcm.mjs");
         const probe = window.loopAudio = { voices: [], laps: 0, native: 0, stopped: 0, frames: 0, decodes: 0 };
+        let lastWorker;
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message, ...args) {
+            const sent = send.call(this, message, ...args);
+            if (message.type === "stretchLoop") {
+                probe.reused = lastWorker === this && !message.compiled;
+                lastWorker = this;
+            }
+            return sent;
+        };
         const decode = OfflineAudioContext.prototype.decodeAudioData;
         OfflineAudioContext.prototype.decodeAudioData = function(...args) {
             if (this.sampleRate === RATE) ++probe.decodes;
@@ -1796,7 +1806,7 @@ def video_loop(page: Page):
         const call = Client.prototype.call;
         Client.prototype.call = async function(type, data, transfer) {
             const value = await call.call(this, type, data, transfer);
-            if (type === "stretchLoop") probe.frames = value.length;
+            if (type === "stretchLoop") probe.frames = value.samples.length;
             if (type === "control" && value.playing) probe.laps = value.laps;
             return value;
         };
@@ -1829,9 +1839,12 @@ def video_loop(page: Page):
     }""")
     page.locator("#rate").select_option(value="0.75")
     page.wait_for_function("() => loopAudio.frames === 96000")
+    page.locator("#rate").select_option(value="2")
+    page.wait_for_function("() => loopAudio.frames === 36000")
     result = page.evaluate("() => loopAudio")
+    assert result["reused"], result
     assert result["decodes"] == 1 and len(result["voices"]) == 1 and not result["native"], result
-    print("Verified two returns, a paused tempo change and a single full-rate decode of the music.")
+    print("Verified two returns, pitch worker reuse while paused and a single full-rate decode of the music.")
 
 
 def offline_page(context, url: str, webkit: bool):

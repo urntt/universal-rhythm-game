@@ -1,11 +1,15 @@
 import { Client } from "./client.mjs";
 import { loopRange, loopSamples, pcmSamples, RATE } from "./pcm.mjs";
 
+const WORKER_IDLE_MS = 5000;
+const MAX_IDLE_WASM_BYTES = 8 * 1024 * 1024;
+
 // Keep only the latest section. decodeAudioData cannot be cancelled, so wait
 // for any obsolete decode to release its full-song buffer before starting another.
 export class LoopAudio {
     #clip;
     #preparing = false;
+    #idle;
     #voice;
 
     select(asset, state, pitch) {
@@ -17,9 +21,10 @@ export class LoopAudio {
         const same = previous && previous.asset === asset && previous.raw.blob === asset.blob &&
             previous.raw.analysis === asset.analysis && previous.start === start && previous.stop === stop;
         if (same && previous.tempo === tempo) return previous;
-        this.clear();
         const range = loopRange(start, stop, tempo);
-        if (!range) return;
+        if (!range) return this.clear();
+        if (same) previous.worker?.dispose();
+        else this.clear();
         const raw = same ? previous.raw : { blob: asset.blob, pcm: asset.pcm, analysis: asset.analysis, range };
         this.#clip = { asset, start, stop, raw, tempo, pending: true };
         this.#prepare();
@@ -29,6 +34,25 @@ export class LoopAudio {
     clear() {
         this.#clip?.worker?.dispose();
         this.#clip = undefined;
+        this.#takeIdle()?.dispose();
+    }
+
+    #takeIdle() {
+        const idle = this.#idle;
+        if (!idle) return;
+        clearTimeout(idle.timer);
+        this.#idle = undefined;
+        return idle.worker;
+    }
+
+    // Keep one small, successfully initialized instance for consecutive
+    // changes to this cut. In-flight, failed and large jobs never enter here.
+    #keepIdle(worker) {
+        const idle = { worker };
+        idle.timer = setTimeout(() => {
+            if (this.#idle === idle) this.#takeIdle().dispose();
+        }, WORKER_IDLE_MS);
+        this.#idle = idle;
     }
 
     async #prepare() {
@@ -60,16 +84,22 @@ export class LoopAudio {
                 raw.buffer.copyFromChannel(track, channel);
                 return track;
             });
-            const worker = clip.worker = new Client();
+            const worker = clip.worker = this.#takeIdle() ?? new Client();
             const [left, right] = samples;
-            const result = await worker.call("stretchLoop", { left, right, rate: tempo }, samples.map((s) => s.buffer));
+            const input = { left, right, rate: tempo };
+            const result = await worker.call("stretchLoop", input, samples.map((s) => s.buffer));
             if (!current()) return;
-            const length = result.length / samples.length;
-            clip.samples = samples.map((_, i) => result.subarray(i * length, (i + 1) * length));
+            const length = result.samples.length / samples.length;
+            clip.samples = samples.map((_, i) => result.samples.subarray(i * length, (i + 1) * length));
+            if (result.wasmBytes > 0 && result.wasmBytes <= MAX_IDLE_WASM_BYTES) {
+                this.#keepIdle(worker);
+                clip.worker = undefined;
+            }
         } catch (error) {
             if (current()) console.warn("Using native music for this loop", error?.name);
         } finally {
-            clip.worker?.dispose();
+            // Superseded work was already terminated by select() or clear().
+            if (current()) clip.worker?.dispose();
             clip.worker = undefined;
             clip.pending = false;
             this.#preparing = false;

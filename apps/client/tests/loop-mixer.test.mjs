@@ -279,7 +279,7 @@ test("changing speed during a pending decode stretches only the last request fro
     const { mixer, events, sources } = await mixerTest(test, gate.promise);
     const stretch = test.mock.method(Client.prototype, "call", async (_, { left, rate }) => {
         assert.equal(rate, 1.5);
-        return left.slice(0, left.length / rate);
+        return { samples: left.slice(0, left.length / rate) };
     });
     await prepare(mixer);
     await prepare(mixer, { ...section, rate: 2 });
@@ -305,7 +305,7 @@ test("a pitch worker can own its input without losing or changing the original s
         assert.ok(left.every((sample) => sample === 1));
         rates.push(rate);
         left.fill(0);
-        return new Float32Array(left.length / rate).fill(rate);
+        return { samples: new Float32Array(left.length / rate).fill(rate) };
     });
     const play = async (rate) => {
         const state = { ...section, rate };
@@ -324,6 +324,85 @@ test("a pitch worker can own its input without losing or changing the original s
     await prepare(mixer, { ...section, loop: null });
     assert.notEqual(await play(1), original);
     assert.equal(events.decodes, 2);
+});
+
+test("a small pitch worker survives original speed and expires after the last request", async (test) => {
+    const { mixer, tick } = await mixerTest(test);
+    const workers = [];
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    test.mock.method(Client.prototype, "call", async function(_, { left, rate }) {
+        workers.push(this);
+        return { samples: new Float32Array(left.length / rate), wasmBytes: 8 * 1024 * 1024 };
+    });
+    const set = (rate) => prepare(mixer, { ...section, rate });
+    await set(2);
+    await set(1);
+    tick(4000);
+    assert.equal(disposed.mock.callCount(), 0);
+    await set(0.5);
+    assert.equal(workers.length, 2);
+    assert.equal(workers[0], workers[1]);
+    tick(1500);
+    assert.equal(disposed.mock.callCount(), 0);
+    tick(3500);
+    assert.equal(disposed.mock.callCount(), 1);
+    assert.equal(disposed.mock.calls[0].this, workers[0]);
+    await set(2);
+    assert.notEqual(workers[2], workers[0]);
+    await prepare(mixer, { ...section, loop: null });
+    assert.equal(disposed.mock.calls[1].this, workers[2]);
+    tick(6000);
+    assert.equal(disposed.mock.callCount(), 2);
+});
+
+test("an idle timeout cannot terminate a second job, but changing tempo can", async (test) => {
+    const { mixer, tick, sources } = await mixerTest(test);
+    const gate = Promise.withResolvers();
+    const workers = [];
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    test.mock.method(Client.prototype, "call", async function(_, { left, rate }) {
+        workers.push(this);
+        if (workers.length === 2) await gate.promise;
+        return { samples: new Float32Array(left.length / rate), wasmBytes: 1024 };
+    });
+    await prepare(mixer, { ...section, rate: 2 });
+    tick(4500);
+    await prepare(mixer, { ...section, rate: 0.5 });
+    assert.equal(workers[1], workers[0]);
+    tick(1000);
+    assert.equal(disposed.mock.callCount(), 0);
+    const latest = { ...section, rate: 1.5 };
+    await prepare(mixer, latest);
+    assert.equal(disposed.mock.calls[0].this, workers[0]);
+    gate.resolve();
+    await setImmediate();
+    assert.equal(disposed.mock.callCount(), 1);
+    assert.notEqual(workers[2], workers[0]);
+    mixer.sync(latest, true);
+    assert.equal(sources[0].buffer.length, RATE / 6);
+});
+
+test("large and failed pitch jobs release their worker and a new selection forgets idle workers", async (test) => {
+    const { mixer, tick } = await mixerTest(test);
+    const workers = [];
+    const disposed = test.mock.method(Client.prototype, "dispose");
+    test.mock.method(console, "warn", () => {});
+    test.mock.method(Client.prototype, "call", async function(_, { left, rate }) {
+        workers.push(this);
+        if (workers.length === 2) throw Error("failed");
+        const wasmBytes = workers.length === 1 ? 8 * 1024 * 1024 + 1 : 1024;
+        return { samples: new Float32Array(left.length / rate), wasmBytes };
+    });
+    for (const rate of [2, 0.5, 1.5]) await prepare(mixer, { ...section, rate });
+    assert.equal(disposed.mock.callCount(), 2);
+    assert.equal(new Set(workers).size, 3);
+    await prepare(mixer, { ...section, loop: [0, 0.125], rate: 2 });
+    assert.equal(disposed.mock.calls[2].this, workers[2]);
+    assert.notEqual(workers[2], workers[3]);
+    mixer.clear();
+    tick(5000);
+    assert.equal(disposed.mock.calls[3].this, workers[3]);
+    assert.equal(disposed.mock.callCount(), 4);
 });
 
 test("switching songs during a decode never reuses an identically timed crop", async (test) => {
@@ -361,10 +440,11 @@ test("a stale pitch worker is terminated and cannot override the user's latest t
     const next = { ...section, rate: 0.5 };
     await prepare(mixer, next);
     assert.equal(disposed.mock.calls[0].this, old.worker);
-    old.resolve(new Float32Array(RATE / 8));
+    old.resolve({ samples: new Float32Array(RATE / 8) });
     await setImmediate();
     assert.equal(jobs.length, 2);
-    jobs[1].resolve(new Float32Array(RATE / 2).fill(0.5));
+    assert.equal(disposed.mock.callCount(), 1);
+    jobs[1].resolve({ samples: new Float32Array(RATE / 2).fill(0.5) });
     await setImmediate();
     mixer.sync(next, true);
     assert.equal(sources.length, 1);

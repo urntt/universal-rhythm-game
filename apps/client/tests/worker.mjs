@@ -46,8 +46,9 @@ async function exercise(offline = false, compiled) {
     try {
         if (compiled) {
             const left = new Float32Array([0.5, 0.25, 0, 0]);
-            const result = await call("stretchLoop", { compiled, left, rate: 2 });
-            assert.deepEqual([...result], [0.5, 0.25]);
+            const { samples, wasmBytes } = await call("stretchLoop", { compiled, left, rate: 2 });
+            assert.deepEqual([...samples], [0.5, 0.25]);
+            assert.ok(wasmBytes > 0 && wasmBytes % 65536 === 0);
             return;
         }
         if (offline) {
@@ -169,7 +170,8 @@ async function loopAudio(call) {
     const left = Float32Array.from({ length: 48000 }, (_, i) => Math.sin(2 * Math.PI * 450 * i / 48000));
     const right = left.map((sample) => -sample);
     for (const rate of [0.25, 0.75, 1.5, 2, 4]) {
-        const output = await call("stretchLoop", { left, right, rate });
+        const { samples: output, wasmBytes } = await call("stretchLoop", { left, right, rate });
+        assert.ok(wasmBytes >= output.byteLength);
         const length = Math.round(left.length / rate);
         assert.equal(output.length, 2 * length);
         let cycles = 0;
@@ -179,7 +181,7 @@ async function loopAudio(call) {
         }
         assert.ok(Math.abs(cycles * rate - 450) < 12, `pitch at ${rate}×: ${cycles * rate} Hz`);
     }
-    const mono = await call("stretchLoop", { left, rate: 1.5 });
+    const { samples: mono } = await call("stretchLoop", { left, rate: 1.5 });
     assert.equal(mono.length, 32000);
     assert.ok(mono.some((sample) => sample > 0.9));
     for (const bad of [
