@@ -102,6 +102,7 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
     let controls = Controls::default();
     let now = || origin.elapsed().as_secs_f64();
     let mut predicted = 0;
+    let mut paired = 0;
     for (speed, seek, field) in [(1.5, 0.5625, PlayfieldKind::Lines), (0.75, 0.5, PlayfieldKind::Ring)] {
         let start = now();
         player.seek(start, seek)?;
@@ -116,7 +117,12 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
         loop {
             output.check()?;
             let wall = now();
+            let delivered = output.delivered_time(wall);
             let heard = output.audible_time(wall);
+            if let Some(at) = delivered {
+                assert_eq!(at, heard);
+                paired += 1;
+            }
             assert!((previous..=wall).contains(&heard));
             previous = heard;
             if let Some(latency) = output.callback_latency() {
@@ -158,7 +164,8 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
             thread::sleep(POLL);
         }
     }
-    println!("Loop playback sampled {predicted} positive callback predictions.");
+    ensure!(paired > 0, "no delivered period observed");
+    println!("Loop playback sampled {predicted} positive callback predictions and {paired} delivered positions.");
     Ok(())
 }
 
@@ -218,6 +225,7 @@ fn exercise() -> Result<()> {
     };
     assert!(error.is::<OutputInterrupted>());
     let frozen = output.audible_time(origin.elapsed().as_secs_f64());
+    assert_eq!(output.delivered_time(origin.elapsed().as_secs_f64()), None);
     assert_eq!(frozen, output.audible_time(origin.elapsed().as_secs_f64() + 60.0));
     let error = output
         .retry_default_buffer(None)

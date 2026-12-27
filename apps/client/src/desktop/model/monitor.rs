@@ -64,7 +64,7 @@ impl Model {
             if queued.is_none() || self.settings.controls.music == 0.0 {
                 return None;
             }
-            let audible = output.audible_time((submitted - self.origin).as_secs_f64());
+            let audible = output.delivered_time((submitted - self.origin).as_secs_f64())?;
             let transport = song.player.transport();
             let head = transport.position(audible);
             if !song.has_music_at(head.position) {

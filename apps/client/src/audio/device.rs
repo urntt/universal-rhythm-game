@@ -595,6 +595,14 @@ impl Output {
         self.clock.at(&self.shared, now)
     }
 
+    /// Estimated transport time when the device is delivering a submitted period.
+    ///
+    /// Unlike [Self::audible_time], this excludes startup, underrun gaps and the frozen cursor
+    /// after interruption. The submitted period can itself contain silent music or only cues.
+    pub fn delivered_time(&self, now: f64) -> Option<f64> {
+        self.clock.delivered_at(&self.shared, now)
+    }
+
     /// Offset in seconds from the active transport timeline to estimated delivery.
     /// Includes startup, clock drift and gaps since the last restart. Use
     /// [`Self::callback_latency`] for the backend's current output estimate.
@@ -788,6 +796,24 @@ mod tests {
         assert_eq!(samples, [0.75; 32]);
         push(shared, 2, 1.03125, [0.75; 2]);
         assert_eq!(shared.queued_frames(), Some(FRAMES));
+    }
+
+    #[test]
+    fn a_prefetched_mix_does_not_fill_a_gap_between_actual_callback_periods() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let clock = Clock::new(Some(0.0));
+        let mut samples = [0.0_f32; 32];
+        for i in 0..3 {
+            push(&shared, 1, f64::from(i) / 32.0, [-0.5; 2]);
+        }
+        reader.fill(&mut samples, 0.125);
+        reader.fill(&mut samples, 0.25);
+        assert_eq!(shared.queued_frames(), Some(2 * FRAMES));
+        assert_eq!(clock.delivered_at(&shared, 0.125), Some(0.0));
+        assert_eq!(clock.delivered_at(&shared, 0.1875), None);
+        assert_eq!(clock.at(&shared, 0.1875), 32.0 / reader.rate);
+        assert_eq!(clock.delivered_at(&shared, 0.25), Some(32.0 / reader.rate));
     }
 
     #[test]

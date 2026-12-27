@@ -49,13 +49,29 @@ impl Clock {
         }
     }
 
+    pub fn delivered_at(&self, shared: &Shared, now: f64) -> Option<f64> {
+        if !now.is_finite() {
+            return None;
+        }
+        let (at, live) = self.read(shared, now);
+        live.then_some(at)
+    }
+
     pub fn at(&self, shared: &Shared, now: f64) -> f64 {
+        self.read(shared, now).0
+    }
+
+    // Report whether a timestamp comes from a delivered frame. The queue can be empty
+    // while the device is playing, or full during a gap between two delivered periods.
+    fn read(&self, shared: &Shared, now: f64) -> (f64, bool) {
         if self.start.is_none() {
-            return now;
+            return (now, false);
         }
         let revision = shared.current();
-        let wall = now.min(shared.interrupted_at());
+        let interrupted = shared.interrupted_at();
+        let wall = now.min(interrupted);
         let mut heard = self.heard.get();
+        let mut live = false;
         // A later callback's delay must never move a previously submitted period. During gaps
         // hold its end, ignoring any silence inserted by the backend. Bound work even if the
         // callback keeps publishing while the host catches up.
@@ -71,12 +87,15 @@ impl Clock {
                 heard = heard.max(cursor.min(period.through));
             }
             if cursor < period.through {
+                // A late observation can precede the monotonic cursor. Holding that
+                // cursor is right for playback but cannot provide a paired sample.
+                live = now < interrupted && cursor >= period.first && cursor >= heard;
                 self.pending.set(Some(period));
                 break;
             }
         }
         self.heard.set(heard);
-        heard
+        (heard, live)
     }
 }
 
@@ -102,6 +121,44 @@ mod tests {
     }
 
     #[test]
+    fn sync_samples_are_only_valid_inside_a_delivered_period() {
+        let shared = output();
+        let clock = Clock::new(Some(0.0));
+        assert_eq!(clock.delivered_at(&shared, 0.0), None);
+        shared.history.record(delivery(0.0, 0.25));
+        shared.history.record(delivery(0.125, 0.5));
+        shared.observed.store(1, Ordering::Release);
+
+        // The queue has already drained into the device. Its predicted first period is still audible.
+        assert_eq!(shared.queued_frames(), Some(0));
+        assert_eq!(clock.delivered_at(&shared, 0.125), None);
+        assert_eq!(clock.delivered_at(&shared, f64::NAN), None);
+        assert_eq!(clock.delivered_at(&shared, 0.25), Some(0.0));
+        assert_eq!(clock.delivered_at(&shared, 0.3125), Some(0.0625));
+        assert_eq!(clock.delivered_at(&shared, 0.3), None);
+        assert_eq!(clock.delivered_at(&shared, 0.375), None);
+        assert_eq!(clock.at(&shared, 0.5), 0.125);
+        assert_eq!(clock.delivered_at(&shared, 0.5), None);
+        assert_eq!(clock.delivered_at(&shared, 0.625), Some(0.125));
+        assert_eq!(clock.delivered_at(&shared, 0.6875), Some(0.1875));
+        assert_eq!(clock.delivered_at(&shared, 0.75), None);
+        assert_eq!(clock.delivered_at(&shared, 1.0), None);
+        assert_eq!(clock.at(&shared, 1.0), 0.25);
+    }
+
+    #[test]
+    fn a_held_clock_cannot_masquerade_as_a_live_observation_after_output_loss() {
+        let shared = output();
+        let clock = Clock::new(Some(0.0));
+        shared.history.record(delivery(0.0, 0.25));
+        shared.observed.store(1, Ordering::Release);
+        assert_eq!(clock.delivered_at(&shared, 0.3125), Some(0.0625));
+        shared.event(cpal::ErrorKind::DeviceNotAvailable, 0.34375);
+        assert_eq!(clock.at(&shared, 0.35), 0.09375);
+        assert_eq!(clock.delivered_at(&shared, 0.35), None);
+    }
+
+    #[test]
     fn time_holds_in_a_gap_even_when_the_host_did_not_draw_the_preceding_frames() {
         let shared = output();
         let clock = Clock::new(Some(0.0));
@@ -119,6 +176,7 @@ mod tests {
         shared.history.record(delivery(0.0, 0.125));
         assert_eq!(clock.at(&shared, 0.1875), 0.0625);
         shared.revision.store(2, Ordering::Release);
+        assert_eq!(clock.delivered_at(&shared, 0.2), None);
         clock = Clock::new(Some(1.0));
         shared.history.record(delivery(1.0, 0.0));
         assert_eq!(clock.at(&shared, 1.25), 1.0);
@@ -126,7 +184,7 @@ mod tests {
             revision: 2,
             ..delivery(1.0, 0.375)
         });
-        assert_eq!(clock.at(&shared, 1.4375), 1.0625);
+        assert_eq!(clock.delivered_at(&shared, 1.4375), Some(1.0625));
         assert_eq!(clock.at(&shared, 1.425), 1.0625);
         assert_eq!(clock.at(&shared, 2.0), 1.125);
     }

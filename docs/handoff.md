@@ -9,6 +9,7 @@
 - [桌面播放同步自检](development/m3-review.md#桌面播放同步自检)按 [D617](decisions/601-700.md#d617) 在音画校准中查看最近一段的画面提前量和每分钟变化，可清除、复制或另存本地 JSON 摘要。关闭监视器会清除读数。
 - [网页播放同步自检](development/m3-review.md#网页播放同步自检)按 [D618](decisions/601-700.md#d618) 从媒体元素和短循环音源取样，在校准 Worker 中调用同一份 Rust 统计。浏览器拒绝剪贴板写入时可手动复制。
 - 按 [D619](decisions/601-700.md#d619) 修复了网页短循环首次起播时跳过开头的问题。[离线复现](development/m3-review.md#网页短循环首次起播)在 Firefox 观察到等待期间的时间被计入进度。
+- 按 [D620](decisions/601-700.md#d620) 在桌面同步监视和摘要中排除[音频回调空档](development/m3-review.md#桌面音频回调空档)。保留时间轴等待时的位置。用合成时钟和独立 PulseAudio 空输出核对预混队列、回调交付和中断。
 - [网页安装与独立窗口](development/m3-review.md#网页安装与独立窗口)按 [D492](decisions/401-500.md#d492) 修复同一来源的安装标识冲突。Chromium 156 临时资料下通过双目录安装、关服断网启动与分别卸载。离线应用缓存按目录区分，浏览器同源数据仍可能共享。
 - [网页安装入口](development/m3-review.md#网页安装入口)按 [D499](decisions/401-500.md#d499) 只在用户操作时发起浏览器安装。三种引擎验证了模拟确认与取消。Chromium 两份独立安装核对了下载状态和离线图标。手机系统菜单和实际主屏幕启动待测。
 - [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
@@ -279,11 +280,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对桌面同步读数遇到音频回调空档时的行为。** 先区分已送达的音乐和时间轴等待下一段声音时保留的旧位置。用合成时钟复现，再在虚拟输出下复测 [持续播放](development/m3-review.md#连续播放与独立定位) 的长时间统计、混音和设备欠载。
+**继续在 `feat/player` 量化桌面预混和实际回调开销。** 先用[共用播放条件](../apps/client/tests/playback.json)分别测量保调、音乐、提示音与全部开启时的混音吞吐量。逐采样核对优化前后的输出，结合[长时间播放](development/m3-review.md#连续播放与独立定位)和[设备报告时的队列](development/m3-review.md#设备报告欠载时的队列)判断瓶颈，分开记录混音与后端欠载。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `a5459b9` 的[两端持续播放与独立定位](https://github.com/urntt/universal-rhythm-game/actions/runs/52100767055)六项通过，含 Linux 实时播放和离线 Chrome 独立定位检查。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `6b8b30f` 的[桌面播放同步自检](https://github.com/urntt/universal-rhythm-game/actions/runs/52102487226)六项通过。
 
 ### 其他跟进事项
 
