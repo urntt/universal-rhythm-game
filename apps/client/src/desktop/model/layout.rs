@@ -4,6 +4,7 @@ use std::thread::{Builder, JoinHandle};
 
 use anyhow::{Result, anyhow};
 use urg_client::PreparedView;
+use urg_client::audio::Plan;
 use urg_client::diagnostics::Event;
 
 use super::Model;
@@ -14,14 +15,23 @@ struct Job {
     retired: bool,
 }
 
+// Paired with the player's single alternate view. Model::sync refreshes the clock,
+// mix controls and output profile before a cached plan can reach the audio worker.
+struct Cached {
+    density: Vec<u32>,
+    plan: Option<Plan>,
+}
+
 #[derive(Default)]
 pub(super) struct Layout {
     job: Option<Job>,
     requested: Option<Field>,
+    other: Option<Cached>,
 }
 
 impl Layout {
     pub(super) fn retire(&mut self) {
+        self.other = None;
         self.requested = None;
         if let Some(job) = &mut self.job {
             job.retired = true;
@@ -50,8 +60,12 @@ impl Model {
         }
         let Some(request) = song.player.begin_switch(field.kind()) else {
             self.layout.requested = None;
-            song.density = song.player.view().notes().density(song.bucket);
-            self.switched();
+            // A view selected at startup may be cached in the player before its first interactive switch.
+            let next = self.layout.other.take().unwrap_or_else(|| Cached {
+                density: song.player.view().notes().density(song.bucket),
+                plan: None,
+            });
+            self.switched(next);
             return;
         };
         self.layout.requested = Some(field);
@@ -96,8 +110,7 @@ impl Model {
                 if let Some(song) = &mut self.song
                     && song.player.finish_switch(ready)
                 {
-                    song.density = density;
-                    self.switched();
+                    self.switched(Cached { density, plan: None });
                 }
             }
             Err(error) => self.layout_failed(error),
@@ -122,13 +135,17 @@ impl Model {
         self.tell(message);
     }
 
-    fn switched(&mut self) {
+    fn switched(&mut self, next: Cached) {
+        let Some(song) = &mut self.song else { return };
+        self.layout.other = Some(Cached {
+            density: std::mem::replace(&mut song.density, next.density),
+            plan: std::mem::replace(&mut self.plan, next.plan),
+        });
         self.logs.record(Event::Layout);
-        if self.song.as_ref().is_some_and(|s| s.player.view().report().is_some()) {
+        if song.player.view().report().is_some() {
             self.logs.record(Event::Approximation);
         }
-        // Rebuild the cues but never restart music or replace a newer seek, loop or mixer change.
-        self.plan = None;
+        // Never restart music or replace a newer seek, loop or mixer change.
         let at = self.audible();
         if let Err(error) = self.sync(at, false, true) {
             self.output_failure(at, error);
@@ -153,6 +170,96 @@ mod tests {
     use urg_urc::PlayfieldKind;
 
     use crate::{Language, Options};
+
+    #[test]
+    fn returning_to_a_layout_reuses_only_its_own_density_and_notes() -> Result<()> {
+        use anyhow::Context;
+        use urg_client::audio::{Controls, Mixer, Plan};
+        use urg_wasm::{Chart, Format};
+
+        // Give the two native views different cue lists, independent of mapping heuristics.
+        let source = Chart::read(b"&title=Dual\n&inote_5=(120){4},1,,E\n", None)?;
+        let (converted, _) = source.convert(PlayfieldKind::Lines, &urg_converter::Options::default())?;
+        let mut document = converted.document().clone();
+        for line in &mut document.charts[0].lines.as_mut().context("native lines")?.lines {
+            line.notes.clear();
+        }
+        let bytes = Chart::from_document(document).export(Format::Urc, None)?.0;
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("dual.urc");
+        std::fs::write(&file, bytes)?;
+
+        for start in ["ring", "lines"] {
+            let options = Options::try_parse_from([
+                "urg-player",
+                "--temporary",
+                "--view",
+                start,
+                file.to_str().context("file")?,
+            ])?;
+            let mut model = Model::new(&options)?;
+            let first = if start == "ring" { Field::Ring } else { Field::Lines };
+            let other = if first == Field::Ring {
+                Field::Lines
+            } else {
+                Field::Ring
+            };
+            let mut original = None;
+            for (index, field) in [first, other, first, other, first].into_iter().enumerate() {
+                model.request_layout(field);
+                model.wait_for_layout();
+                let song = model.song.as_mut().context("song")?;
+                assert_eq!(song.player.view().field(), field.kind());
+                assert_eq!(song.density, song.player.view().notes().density(song.bucket));
+                if field == first {
+                    let storage = song.density.as_ptr();
+                    assert_eq!(storage, *original.get_or_insert(storage));
+                }
+                if index < 2 {
+                    assert!(model.plan.is_none());
+                    model.plan = Some(Plan::new(&song.player, Controls::default()));
+                }
+                // The device path always refreshes the current clock and gains before sending.
+                let plan = model.plan.as_mut().context("missing cached audio plan")?;
+                song.player.seek(0.0, 0.5)?;
+                song.player.set_loop(0.0, Some((0.5, 0.5625)))?;
+                song.player.play(0.0);
+                plan.update(&song.player, Controls::default());
+                let mut mixer = Mixer::new(None, 8000)?;
+                mixer.apply(plan.clone(), 0.0)?;
+                let mut frames = [[0.0; 2]; 1000];
+                mixer.render(&mut frames)?;
+                assert_eq!(frames[..500], frames[500..]);
+                assert_eq!(frames.iter().any(|frame| frame[0] != 0.0), field == Field::Ring);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn switching_difficulties_never_reuses_another_charts_layout_plan() -> Result<()> {
+        use crate::model::Action;
+        use anyhow::Context;
+        use urg_client::audio::{Controls, Plan};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let song = model.song.as_ref().context("song")?;
+        let id = song.player.id().to_owned();
+        model.plan = Some(Plan::new(&song.player, Controls::default()));
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        model.apply(Action::Difficulty, false, None)?;
+        assert_ne!(model.song.as_ref().context("song")?.player.id(), id);
+        for field in [Field::Lines, Field::Ring] {
+            model.request_layout(field);
+            model.wait_for_layout();
+            let song = model.song.as_ref().context("new song")?;
+            assert!(model.plan.is_none());
+            assert_eq!(song.density, song.player.view().notes().density(song.bucket));
+        }
+        Ok(())
+    }
 
     #[test]
     fn failed_layout_preserves_the_preview_and_a_cancelled_failure_is_not_shown() -> Result<()> {

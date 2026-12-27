@@ -43,7 +43,8 @@ impl Default for Controls {
 #[derive(Clone, Copy, Debug)]
 struct Trigger {
     start: f64,
-    hit: Option<usize>,
+    // Only two hit timbres. Keep both layouts' cue lists compact even on 64-bit hosts.
+    hit: Option<u8>,
     guide: bool,
 }
 
@@ -69,7 +70,7 @@ impl Plan {
                 .into_iter()
                 .map(|cue| Trigger {
                     start: cue.start,
-                    hit: Some(usize::from(cue.is_path)),
+                    hit: Some(u8::from(cue.is_path)),
                     guide: true,
                 })
                 .collect(),
@@ -221,7 +222,7 @@ impl Tones {
         for cue in state.voices(position, true) {
             let index = ((position - cue.start) * rate / tempo).round() as usize;
             if let Some(tones) = self.samples.get(index) {
-                let hit = cue.hit.map_or(0.0, |i| tones[i] * controls.hits);
+                let hit = cue.hit.map_or(0.0, |i| tones[usize::from(i)] * controls.hits);
                 sum += hit + if cue.guide { tones[2] * controls.guide } else { 0.0 };
             }
         }
