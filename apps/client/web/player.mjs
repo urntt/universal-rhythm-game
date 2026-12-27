@@ -24,7 +24,8 @@ export class Player {
     #painter;
     #timer;
     #pendingSync;
-    #pendingSeek;
+    #destination;
+    #marking;
     #loopChange;
     #loopNotice;
     #hasTruncated = false;
@@ -116,7 +117,8 @@ export class Player {
             this.source = source;
             this.chartOffsetMs = undefined;
             this.#hasTruncated = false;
-            this.#pendingSeek = undefined;
+            this.#destination = undefined;
+            this.#marking = undefined;
             this.#loopChange = undefined;
             this.#loopNotice?.();
             this.#loopNotice = undefined;
@@ -311,30 +313,40 @@ export class Player {
         if (!this.info) return;
         const loop = ["loop", "beginLoop", "clearLoop"].includes(command);
         const transport = command === "play" || command === "pause";
-        const moving = loop || transport
-            || ["seek", "seconds", "beats", "measures", "frames", "rate"].includes(command);
+        const step = ["seconds", "beats", "measures", "frames"].includes(command);
+        const reposition = step || command === "seek" || command === "beginLoop";
+        const moving = reposition || loop || transport || command === "rate";
         // Pause must also supersede a pending play (or seek) before the worker has replied.
         // Keep the token after settlement so even an out-of-order reply stays obsolete.
         if (transport) this.#intent = { pending: command === "play" };
         const intent = this.#intent;
         const generation = this.#song;
         const wake = command === "state" ? this.#pendingSync : undefined;
-        if (!wake) this.#cancelPendingSync();
-        const revision = ++this.#revision;
-        if (command === "seek") this.#pendingSeek = { revision, at: a };
-        let now, state, videoAt;
+        let now, state, videoAt, revision;
         try {
             if (moving) this.mixer.cancel();
             if (command === "play") this.mixer.unlock();
             if (command === "pause") this.mixer.pause();
+            // Unlock and pause inside the gesture. Only dispatch waits for a loop endpoint
+            // whose position depends on a step the worker hasn't finished yet.
+            while (this.#marking) {
+                await this.#marking;
+                if (generation !== this.#song || (this.#busy && command !== "pause")) return;
+                if (wake && wake !== this.#pendingSync) return;
+            }
+            if (!wake) this.#cancelPendingSync();
+            revision = ++this.#revision;
             now = this.mixer.time;
             videoAt = this.mixer.videoTime;
-            state = await this.#client.call("control", { command, now, a, b, offset: this.#offset() });
+            const reply = this.#client.call("control", { command, now, a, b, offset: this.#offset() });
+            if (reposition) this.#destination = { revision, reply, step, at: command === "seek" ? a : undefined };
+            state = await reply;
         } finally {
             if (transport) intent.pending = undefined;
-            if (this.#pendingSeek?.revision === revision) this.#pendingSeek = undefined;
+            if (this.#destination?.revision === revision) this.#destination = undefined;
         }
         if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
+        if (intent?.pending === false && state.playing) return;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         this.mixer.sync(state, moving, now, videoAt);
@@ -356,12 +368,34 @@ export class Player {
         return state;
     }
 
+    async bookmarkPosition() {
+        const generation = this.#song;
+        while (this.#marking) await this.#marking;
+        if (generation !== this.#song || this.#busy) return;
+        const target = this.#destination;
+        if (!target) return this.state.at;
+        // Capture this request even if another move arrives before its reply.
+        const state = await target.reply;
+        if (generation === this.#song && !this.#busy) return state.position;
+    }
+
     async toggleLoop() {
-        // The thumb moves before the worker confirms the new song position.
-        const at = this.#pendingSeek?.at ?? this.state.at;
-        // A third press can arrive before the worker acknowledges B. Use the
-        // last requested state, without deferring any command past newer input.
+        const generation = this.#song;
+        while (this.#marking) await this.#marking;
+        if (generation !== this.#song || this.#busy) return;
+        // A third press can arrive before the worker acknowledges B.
         const active = this.#loopChange?.enabled ?? Boolean(this.state.loop);
+        const target = this.#destination;
+        let at = target?.at ?? this.state.at;
+        if (!active && target?.step) {
+            // A slider has an absolute target. Only Rust knows where a relative step lands.
+            // Release later commands once we can enqueue beginLoop, without waiting for its reply.
+            const marking = this.#marking = target.reply.then((state) => state.position, () => undefined);
+            at = await marking;
+            if (this.#marking !== marking) return;
+            this.#marking = undefined;
+            if (at == null || this.#busy) return;
+        }
         const first = this.timeline.pending;
         this.timeline.pending = undefined;
         if (!active && first == null) {

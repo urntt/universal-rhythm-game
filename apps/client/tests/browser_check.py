@@ -685,6 +685,41 @@ def reopen(page: Page, local: Path):
     print("Verified restored difficulty, local PCM recovery and seeking into the last second of the music.")
 
 
+def mark_during_steps(page: Page):
+    # Send each burst in one task. A real worker cannot reply between these actions.
+    seek = page.locator("#seek")
+    notice = page.locator("#notice")
+    unit = page.locator("#unit").input_value()
+    page.locator("#unit").evaluate("node => node.value = 'seconds'")
+    seek.evaluate("""node => {
+        node.valueAsNumber = 68.25;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+        for (const id of ["next", "loop", "next", "loop"]) document.getElementById(id).click();
+    }""")
+    expect(notice).to_have_text("Loop enabled")
+    expect(seek).to_have_value("69.25")
+    page.locator("#loop").click()
+    expect(notice).to_have_text("Loop cleared")
+    for action, label, at in [
+        ("seek", "saved", "15.25"), ("ArrowRight", "saved", "16.25"),
+        ("ArrowLeft", "removed", "15.25"), ("ArrowRight", "removed", "16.25"),
+    ]:
+        seek.evaluate("""(node, action) => {
+            const key = key => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+            if (action === "seek") {
+                node.valueAsNumber = 15.25;
+                node.dispatchEvent(new Event("input", { bubbles: true }));
+            } else {
+                key(action);
+            }
+            key("b");
+        }""", action)
+        expect(notice).to_have_text(f"Bookmark {label} 0:{at}")
+        expect(seek).to_have_value(at)
+    page.locator("#unit").evaluate("(node, unit) => node.value = unit", unit)
+    print("Verified loop endpoints and bookmarks immediately after seeks and steps in both directions.")
+
+
 def loop_without_frames(page: Page):
     # Keep the document visible and the main thread responsive. Only withhold the
     # page's animation callbacks, so a media element can still advance on its own.
@@ -1894,6 +1929,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             progress = links(page, url)
             try:
                 reopen(page, site / "samples" / "Unary.adx")
+                mark_during_steps(page)
                 loop_without_frames(page)
                 playback_notices(page)
                 compact_keyboard(page)

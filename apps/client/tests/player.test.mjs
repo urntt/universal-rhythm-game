@@ -112,6 +112,140 @@ test("loop markers use the latest slider input while the worker is still seeking
     assert.equal(player.timeline.pending, undefined);
 });
 
+test("stepping and marking twice uses both worker destinations before a later seek", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = { ...frame, at: 1, position: 1, visual: 1, playing: false };
+    player.state = paused;
+    const first = player.control("beats", 1);
+    const a = player.toggleLoop();
+    const next = player.control("measures", 1);
+    const b = player.toggleLoop();
+    const last = player.control("seek", 8);
+    calls[0].resolve({ ...paused, position: 1.5 });
+    await first;
+    await new Promise(setImmediate);
+    assert.equal(player.timeline.pending, 1.5);
+    assert.deepEqual(calls.map((call) => call.command), ["beats", "measures"]);
+    calls[1].resolve({ ...paused, position: 3 });
+    await next;
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.slice(2).map(({ command, a, b }) => [command, a, b]), [
+        ["beginLoop", 1.5, 3], ["seek", 8, 0],
+    ]);
+    const loop = { ...paused, position: 1.5, loop: [1.5, 3] };
+    calls[2].resolve(loop);
+    calls[3].resolve({ ...loop, position: 8 });
+    await Promise.all([a, b, last]);
+    assert.equal(player.state.at, 8);
+    assert.equal(player.timeline.pending, undefined);
+});
+
+test("a bookmark captures the requested position even if a second move follows", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = { ...frame, playing: false, position: 1, at: 1 };
+    player.state = paused;
+    const seek = player.control("seek", 6);
+    const mark = player.bookmarkPosition();
+    const step = player.control("frames", -1, 60);
+    const previous = player.bookmarkPosition();
+    calls[0].resolve({ ...paused, position: 6 });
+    calls[1].resolve({ ...paused, position: 6 - 1 / 60 });
+    await Promise.all([seek, step]);
+    assert.equal(await mark, 6);
+    assert.equal(await previous, 6 - 1 / 60);
+    assert.equal(await player.bookmarkPosition(), 6 - 1 / 60);
+});
+
+test("a bookmark after a loop starts uses the return to A, even before the next seek", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = player.state = { ...frame, at: 2, position: 2, playing: false };
+    await player.toggleLoop();
+    const move = player.control("seek", 6);
+    const loop = player.toggleLoop();
+    const mark = player.bookmarkPosition();
+    const after = player.control("seek", 4);
+    calls[0].resolve({ ...paused, position: 6 });
+    calls[1].resolve({ ...paused, loop: [2, 6] });
+    calls[2].resolve({ ...paused, position: 4, loop: [2, 6] });
+    await Promise.all([move, loop, after]);
+    assert.equal(await mark, 2);
+    assert.equal(player.state.at, 4);
+});
+
+test("a failed step cannot change a marker and releases later controls", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = { ...frame, playing: false, position: 1, at: 1 };
+    player.state = paused;
+    await player.toggleLoop();
+    const step = player.control("seconds", 1);
+    const marker = player.toggleLoop();
+    const seek = player.control("seek", 6);
+    calls[0].reject(Error("step failed"));
+    await assert.rejects(step, /step failed/);
+    await marker;
+    await new Promise(setImmediate);
+    assert.equal(player.timeline.pending, 1);
+    assert.deepEqual(calls.map((call) => call.command), ["seconds", "seek"]);
+    calls[1].resolve({ ...paused, position: 6 });
+    await seek;
+    const retry = player.toggleLoop();
+    assert.deepEqual([calls[2].command, calls[2].a, calls[2].b], ["beginLoop", 1, 6]);
+    calls[2].resolve({ ...paused, loop: [1, 6] });
+    await retry;
+});
+
+test("pausing while waiting for B silences audio immediately and keeps the loop", async (test) => {
+    const { player, calls } = timedPlayer(test, false);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    assert.equal(music.paused, false);
+    await player.toggleLoop();
+    const step = player.control("seconds", 1);
+    const mark = player.toggleLoop();
+    const pause = player.suspend();
+    assert.equal(music.paused, true);
+    calls[1].resolve({ ...frame, position: 6.25 });
+    await step;
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.map((call) => call.command), ["play", "seconds", "beginLoop", "pause"]);
+    const state = { ...frame, loop: [5.25, 6.25] };
+    calls[2].resolve(state);
+    await mark;
+    assert.equal(music.paused, true);
+    calls[3].resolve({ ...state, playing: false });
+    await pause;
+    assert.equal(player.state.playing, false);
+    assert.deepEqual(player.state.loop, state.loop);
+});
+
+test("a chart switch discards pending marks and controls for the old chart", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    elements.loading = {};
+    elements.chart = {};
+    test.after(() => { delete elements.loading; delete elements.chart; });
+    const paused = player.state = { ...frame, playing: false };
+    await player.toggleLoop();
+    const step = player.control("seconds", 1);
+    const bookmark = player.bookmarkPosition();
+    const mark = player.toggleLoop();
+    const seek = player.control("seek", 7);
+    const select = player.select("next");
+    await new Promise(setImmediate);
+    assert.equal(calls.length, 2);
+    calls[0].resolve({ ...paused, position: 6.25 });
+    await Promise.all([step, mark, seek]);
+    assert.equal(await bookmark, undefined);
+    assert.equal(calls.length, 2);
+    calls[1].reject(Error("chart unavailable"));
+    await assert.rejects(select, /chart unavailable/);
+    assert.equal(player.timeline.pending, paused.at);
+    const retry = player.toggleLoop();
+    assert.equal(calls[2].command, "beginLoop");
+    calls[2].resolve({ ...paused, loop: [5.25, 6.25] });
+    await retry;
+});
+
 test("a failed seek cannot change where the next loop begins", async (test) => {
     const { player, calls } = timedPlayer(test);
     player.state = { ...frame, playing: false, at: 1 };
