@@ -1,5 +1,7 @@
 //! Play, pause, seek, rate and A-B loops.
 
+use std::num::NonZeroU32;
+
 use crate::PlaybackError;
 
 /// The part of the song that playback repeats, from `start` to `end` in song seconds.
@@ -63,8 +65,14 @@ pub struct Playhead {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Anchor {
-    Paused { position: f64 },
-    Playing { since: f64, from: f64 },
+    Paused {
+        position: f64,
+    },
+    Playing {
+        since: f64,
+        from: f64,
+        samples: Option<NonZeroU32>,
+    },
 }
 
 /// The song position under play, pause, seek, rate changes and an A-B loop.
@@ -129,9 +137,19 @@ impl Transport {
         self.length
     }
 
+    /// Use the output sample clock for the current playback. At a loop boundary
+    /// the mixer and its observers must agree on the first sample of the new lap.
+    /// Seeking and changing speed retain the clock. Pausing detaches it.
+    /// Has no effect while paused.
+    pub fn use_sample_clock(&mut self, samples_per_second: NonZeroU32) {
+        if let Anchor::Playing { samples, .. } = &mut self.anchor {
+            *samples = Some(samples_per_second);
+        }
+    }
+
     /// Where playback is at `now`.
     pub fn position(&self, now: f64) -> Playhead {
-        let (since, from) = match self.anchor {
+        let (since, from, samples) = match self.anchor {
             Anchor::Paused { position } => {
                 return Playhead {
                     position,
@@ -139,13 +157,32 @@ impl Transport {
                     has_ended: self.length.is_some_and(|length| position >= length),
                 };
             }
-            Anchor::Playing { since, from } => (since, from),
+            Anchor::Playing { since, from, samples } => (since, from, samples),
         };
         let elapsed = if now > since { now - since } else { 0.0 };
         let raw = from + elapsed * self.rate;
         if let Some(range) = self.range {
             let end = self.length.map_or(range.end, |length| range.end.min(length));
-            if from < end && raw >= end && end > range.start {
+            let span = end - range.start;
+            // The sampled clock can land on either side of B. Each subsequent lap
+            // also repeats the rounding of B - A, especially for short loops late in a song.
+            // Leave explicit seeks alone. Only correct uncertainty below half an output
+            // step and half a loop, so distinct samples and laps stay distinguishable.
+            let roundoff = |spans: f64| {
+                let Some(hz) = samples else { return 0.0 };
+                if elapsed == 0.0 {
+                    return 0.0;
+                }
+                let clock = (since.abs() + elapsed) * self.rate + from.abs() + end.abs();
+                let repeated = spans * (range.start.abs() + end.abs());
+                let bound = f64::EPSILON * (4.0 * clock + repeated);
+                if 2.0 * bound < (self.rate / f64::from(hz.get())).min(span) {
+                    bound
+                } else {
+                    0.0
+                }
+            };
+            if from < end && span > 0.0 && (raw >= end || end - raw <= roundoff(0.0)) {
                 if self.range_end == RangeEnd::Rewind {
                     return Playhead {
                         position: range.start,
@@ -153,14 +190,14 @@ impl Transport {
                         has_ended: false,
                     };
                 }
-                let span = end - range.start;
-                let past = raw - end;
+                let past = (raw - end).max(0.0);
                 let laps = (past / span).floor();
                 // The product can round just past the dividend. Pin a negative remainder to the same lap's
                 // start. If adding the remainder rounds up to the end, the head has entered another lap.
                 let candidate = range.start + (past - laps * span);
-                let returns = if candidate >= end { 2 } else { 1 };
-                let position = if (range.start..end).contains(&candidate) {
+                let error = roundoff(laps + 1.0);
+                let returns = if end - candidate <= error { 2 } else { 1 };
+                let position = if returns == 1 && candidate - range.start > error {
                     candidate
                 } else {
                     range.start
@@ -213,7 +250,11 @@ impl Transport {
         } else {
             here.position
         };
-        self.anchor = Anchor::Playing { since: now, from };
+        self.anchor = Anchor::Playing {
+            since: now,
+            from,
+            samples: None,
+        };
     }
 
     /// Pauses playback at `now`, keeping the position it reached.
@@ -235,9 +276,10 @@ impl Transport {
         let position = self.length.map_or(position, |length| position.min(length));
         self.anchor = match self.anchor {
             Anchor::Paused { .. } => Anchor::Paused { position },
-            Anchor::Playing { .. } => Anchor::Playing {
+            Anchor::Playing { samples, .. } => Anchor::Playing {
                 since: now,
                 from: position,
+                samples,
             },
         };
         Ok(())
@@ -295,9 +337,10 @@ impl Transport {
         let position = self.position(now).position;
         self.anchor = match self.anchor {
             Anchor::Paused { .. } => Anchor::Paused { position },
-            Anchor::Playing { .. } => Anchor::Playing {
+            Anchor::Playing { samples, .. } => Anchor::Playing {
                 since: now,
                 from: position,
+                samples,
             },
         };
     }
@@ -465,6 +508,72 @@ mod tests {
         let head = transport.position(0.015);
         assert_eq!(head.position, 0.001);
         assert_eq!(head.laps, 2);
+    }
+
+    #[test]
+    fn sampled_wraps_keep_the_exact_lap_through_a_pause_and_ignore_explicit_seeks() {
+        let (a, b) = (1001.0 / 8000.0, 2007.0 / 8000.0);
+        let mut transport = Transport::new();
+        transport.set_loop(0.0, Some(LoopRange::new(a, b).unwrap())).unwrap();
+        transport.seek(0.0, a).unwrap();
+        transport.play(0.0);
+        let boundary = 1006.0 / 8000.0;
+        // A continuous clock must distinguish adjacent instants, even next to a sampled edge.
+        assert_eq!(transport.position(boundary).laps, 0);
+        transport.use_sample_clock(NonZeroU32::new(8000).unwrap());
+        for lap in 1..=64 {
+            let at = (1006 * lap) as f64 / 8000.0;
+            let head = transport.position(at);
+            assert_eq!((head.position, head.laps), (a, lap));
+            let last = transport.position(at - 1.0 / 8000.0);
+            assert_eq!(last.laps, lap - 1);
+            assert!((last.position - 2006.0 / 8000.0).abs() < 1e-12);
+        }
+        transport.pause(boundary);
+        assert_eq!(transport.position(1.0).position, a);
+        transport.play(0.0);
+        assert_eq!(transport.position(boundary).laps, 0);
+        transport.use_sample_clock(NonZeroU32::new(48000).unwrap());
+        transport.seek(0.5, b.next_down()).unwrap();
+        for time in [0.49, 0.5] {
+            assert_eq!(transport.position(time).position, b.next_down());
+            assert_eq!(transport.position(time).laps, 0);
+        }
+        transport.seek(1.0, b).unwrap();
+        assert_eq!(transport.position(2.0).position, b + 1.0);
+    }
+
+    #[test]
+    fn many_short_laps_late_in_a_song_preserve_aligned_and_fractional_edges() {
+        let start = 68.25;
+        for (hz, rate) in [(8000, 1.0), (44100, 0.5), (48000, 2.0), (384000, 4.0)] {
+            let mut t = Transport::new();
+            t.seek(0.0, start).unwrap();
+            t.set_rate(0.0, rate).unwrap();
+            t.play(0.0);
+            t.use_sample_clock(NonZeroU32::new(hz).unwrap());
+            for quarters in [4u64, 129 * 4, 1006 * 4, 1006 * 4 + 1] {
+                let step = rate / f64::from(hz);
+                let end = start + quarters as f64 * step / 4.0;
+                t.set_loop(0.0, Some(LoopRange::new(start, end).unwrap())).unwrap();
+                for lap in [1, 4, 63, 100, 499, 1000, 5000] {
+                    let last = quarters * lap;
+                    // Keep a fractional loop duration. The first output sample after
+                    // the boundary can be partway into the next lap.
+                    for frame in [last.div_ceil(4) - 1, last.div_ceil(4)] {
+                        let head = t.position(frame as f64 / f64::from(hz));
+                        assert_eq!(head.laps, frame * 4 / quarters);
+                        let rest = frame * 4 % quarters;
+                        let expected = start + rest as f64 * step / 4.0;
+                        if rest == 0 {
+                            assert_eq!(head.position, start);
+                        } else {
+                            assert!((head.position - expected).abs() < 1e-9);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

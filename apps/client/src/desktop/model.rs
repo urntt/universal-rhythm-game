@@ -10,6 +10,7 @@ pub use memory::FrameMemory;
 pub use monitor::{FrameAudio, StageTime};
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -902,7 +903,7 @@ impl Model {
             // at the last audible sample so losing the device latency does not skip ahead.
             let wall = self.clock();
             if let Some(song) = &mut self.song {
-                rebase(&mut song.player, audible, wall);
+                rebase(&mut song.player, audible, wall, None);
             }
             self.tell(self.t(
                 "音频不可用，继续无声预览。检查音乐和设备，暂停后重试",
@@ -962,7 +963,7 @@ impl Model {
         let now = self.origin.elapsed().as_secs_f64();
         if !mix_only {
             self.audio_reading = None;
-            rebase(&mut song.player, at, now);
+            rebase(&mut song.player, at, now, NonZeroU32::new(output.rate()));
         }
         let controls = self.settings.controls;
         let plan = self.plan.get_or_insert_with(|| Plan::new(&song.player, controls));
@@ -1471,12 +1472,15 @@ impl Model {
 // Resolve transport changes against what the user actually heard, then start
 // the new output revision on the wall clock. Keeping the previous device lag
 // in its timestamp would accumulate another buffer of delay on every seek.
-fn rebase(player: &mut urg_client::Player, audible: f64, wall: f64) {
+fn rebase(player: &mut urg_client::Player, audible: f64, wall: f64, output: Option<NonZeroU32>) {
     if player.transport().is_playing() {
         let playing = player.is_playing(audible);
         player.pause(audible);
         if playing {
             player.play(wall);
+            if let Some(hz) = output {
+                player.use_sample_clock(hz);
+            }
         }
     }
 }
@@ -1688,6 +1692,30 @@ mod tests {
     }
 
     #[test]
+    fn rebasing_to_a_device_keeps_score_and_video_on_the_first_sample_of_the_lap() -> Result<()> {
+        let mut player = Player::read(b"&first=0.125125\n&inote_5=(480){4}1,2,3,4,E\n", None, None)?;
+        let (a, b) = (1001.0 / 8000.0, 2007.0 / 8000.0);
+        player.begin_loop(0.0, b, a)?;
+        player.set_rate(0.0, 2.0)?;
+        player.play(0.0);
+        let start = 123.4;
+        rebase(&mut player, 0.0, start, NonZeroU32::new(48000));
+        let wall = start + 6036.0 / 48000.0;
+        let sample = player.sample(wall, None, 0.0);
+        assert_eq!((sample.at, sample.visual), (a, a));
+        assert_eq!(player.transport().position(wall).laps, 2);
+        assert_eq!(player.view().demo().at(sample.visual).combo, 1);
+        assert_eq!(player.sample(wall, None, -0.05).visual, a);
+        assert_eq!(player.sample(wall, None, 0.1).visual, b.next_down());
+
+        // Lose the device on the same boundary, then continue from the last audible position.
+        rebase(&mut player, wall, 124.0, None);
+        assert_eq!(player.sample(124.0, None, 0.0).at, a);
+        assert!(player.is_playing(124.0));
+        Ok(())
+    }
+
+    #[test]
     fn reopening_a_stream_preserves_the_audible_loop_across_a_long_gap() -> Result<()> {
         let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,3,4,E", None, None)?;
         player.set_loop(1.0, Some((0.25, 1.25)))?;
@@ -1696,7 +1724,7 @@ mod tests {
         player.bookmarks_mut().add(0.5, "test")?;
         player.play(1.0);
 
-        rebase(&mut player, 1.375, 3.5);
+        rebase(&mut player, 1.375, 3.5, None);
         assert!(player.is_playing(3.5));
         assert_eq!(player.transport().position(3.5).position, 0.5);
         assert_eq!(player.transport().position(3.625).position, 0.75);
@@ -1713,14 +1741,14 @@ mod tests {
             let wall = f64::from(index) * 0.25;
             let audible = wall - 0.05;
             player.seek(audible, 0.5)?;
-            rebase(&mut player, audible, wall);
+            rebase(&mut player, audible, wall, None);
             assert_eq!(player.sample(wall, None, 0.0).at, 0.5);
             assert!((player.sample(wall + 0.1, None, 0.0).at - 0.6).abs() < 1e-8);
         }
         player.seek(25.0, player.end() - 0.01)?;
-        rebase(&mut player, 25.0, 25.1);
+        rebase(&mut player, 25.0, 25.1, None);
         assert!(player.is_playing(25.1));
-        rebase(&mut player, 25.2, 25.3);
+        rebase(&mut player, 25.2, 25.3, None);
         assert_eq!(player.sample(25.3, None, 0.0).at, player.end());
         assert!(!player.is_playing(25.3));
         Ok(())

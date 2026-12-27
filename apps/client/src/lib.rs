@@ -446,6 +446,12 @@ impl Player {
         self.transport.play_with_origin(now, self.start());
     }
 
+    /// Follow a sample-based output during the current playback so loop boundaries
+    /// match the mixer. Call after starting playback and again after a pause.
+    pub fn use_sample_clock(&mut self, samples_per_second: std::num::NonZeroU32) {
+        self.transport.use_sample_clock(samples_per_second);
+    }
+
     /// Stop at the current position.
     pub fn pause(&mut self, now: f64) {
         self.transport.pause(now);

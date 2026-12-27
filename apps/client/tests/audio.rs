@@ -193,11 +193,13 @@ fn a_loop_with_decimal_endpoints_repeats_the_exact_frame_sequence() -> Result<()
         (2.0, 48000, 123.4),
         (4.0, 8000, 0.0),
     ] {
-        let mut player = preview()?;
+        // One note at A and one just before B make a stale visual position observable in the score.
+        let mut player = Player::read(b"&first=0.125125\n&inote_5=(480){4}1,2,3,4,E\n", None, None)?;
         player.seek(since, start)?;
         player.set_loop(since, Some((start, end)))?;
         player.set_rate(since, speed)?;
         player.play(since);
+        player.use_sample_clock(std::num::NonZeroU32::new(output).context("sample rate")?);
         let track = Track::open(wave(8000).into())?;
         let mut mixer = Mixer::new(Some(track), output)?;
         mixer.apply(Plan::new(&player, controls), since)?;
@@ -206,7 +208,7 @@ fn a_loop_with_decimal_endpoints_repeats_the_exact_frame_sequence() -> Result<()
         // resampling halfway through the last source frame.
         let span = 1006 * output as usize;
         let step = (speed * 8000.0) as usize;
-        let mut data = vec![[0.0; 2]; span * 32 / step];
+        let mut data = vec![[0.0; 2]; span * 32 / step + 1];
         for chunk in data.chunks_mut(127) {
             mixer.render(chunk)?;
         }
@@ -217,6 +219,15 @@ fn a_loop_with_decimal_endpoints_repeats_the_exact_frame_sequence() -> Result<()
                 (frame[0] - expected).abs() < 1e-6,
                 "speed {speed}, frame {i}: {frame:?}"
             );
+            let at = since + i as f64 / f64::from(output);
+            let head = player.transport().position(at);
+            assert_eq!(head.laps, (i * step / span) as u64, "speed {speed}, frame {i}");
+            if (i * step).is_multiple_of(span) {
+                let sample = player.sample(at, None, 0.0);
+                assert_eq!((sample.at, sample.visual), (start, start));
+                assert_eq!(player.view().demo().at(sample.visual).combo, 1);
+                assert_eq!(player.frame(at), player.frame_at(start));
+            }
         }
     }
     Ok(())
@@ -236,6 +247,8 @@ fn an_explicit_seek_just_before_b_still_plays_the_final_sample() -> Result<()> {
         player.set_loop(0.0, Some((1001.0 / 8000.0, end)))?;
         player.seek(0.0, time)?;
         player.play(0.0);
+        player.use_sample_clock(std::num::NonZeroU32::new(8000).context("sample rate")?);
+        assert_eq!(player.sample(0.0, None, 0.0).at, time);
         mixer.apply(Plan::new(&player, controls), 0.0)?;
         let mut frame = [[0.0; 2]];
         mixer.render(&mut frame)?;

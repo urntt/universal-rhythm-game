@@ -289,26 +289,7 @@ impl Playing {
     fn sample_head(&self, output: f64) -> Playhead {
         // Calculate from the first frame rather than accumulating fractional durations.
         let elapsed = self.written as f64 / output;
-        let time = self.since + elapsed;
-        let transport = &self.plan.transport;
-        let mut head = transport.position(time);
-        let Some(range) = transport.loop_range() else {
-            return head;
-        };
-        let end = transport.length().map_or(range.end(), |length| length.min(range.end()));
-        if self.written == 0 || !(range.start()..end).contains(&head.position) {
-            return head;
-        }
-        // The sample at B can round just inside the previous lap, repeating
-        // its last frame and dropping A. Correct only clock round-off smaller
-        // than half an output step and half a lap. Never move an explicit seek.
-        let scale = (self.since.abs() + elapsed) * transport.rate() + range.start().abs() + end.abs();
-        let error = 4.0 * f64::EPSILON * scale;
-        if end - head.position <= error && 2.0 * error < (transport.rate() / output).min(end - range.start()) {
-            head.position = range.start();
-            head.laps = head.laps.saturating_add(1);
-        }
-        head
+        self.plan.transport.position(self.since + elapsed)
     }
 }
 
@@ -345,7 +326,7 @@ impl Mixer {
     /// # Errors
     ///
     /// Rejects invalid clock times, gains, tempo and pitch settings.
-    pub fn apply(&mut self, plan: Plan, now: f64) -> Result<()> {
+    pub fn apply(&mut self, mut plan: Plan, now: f64) -> Result<()> {
         let controls = plan.controls;
         ensure!(now.is_finite(), "invalid audio clock");
         plan.validate_gains()?;
@@ -355,6 +336,7 @@ impl Mixer {
         };
         let input = self.track.as_ref().map_or(self.output, Track::rate);
         let sampler = Stretch::new(input, self.output, speed)?;
+        plan.transport.use_sample_clock(self.output);
         let head = plan.transport.position(now);
         self.playing = plan.active(now).then(|| Playing {
             schedule: plan.schedule(head.position),
