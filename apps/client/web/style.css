@@ -736,6 +736,7 @@ dialog #notice {
 .library-options label { font-size: 14px; color: var(--sub); }
 .library-options select { color: var(--fg); }
 .library-options button { margin-left: auto; color: var(--sub); }
+.library-options button[aria-disabled=true] { cursor: progress; transform: none; }
 .songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(455px, 100%), 1fr)); gap: 20px; }
 .songs:has(.song-group) { overflow-anchor: none; }
 .song-group { display: grid; grid-column: 1 / -1; grid-template-columns: inherit; gap: inherit; }

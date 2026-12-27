@@ -233,6 +233,68 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
 }
 
+async function clearActions() {
+    const base = db.freshEntry(official[0]);
+    const visit = { ...base, card: { ...base.card, id: "pending-visit" }, last_opened: 1 };
+    await db.restore(await db.snapshot(), [visit]);
+    const before = await db.snapshot();
+    const library = new Library();
+    await library.load();
+    const page = el("section");
+    page.id = "library";
+    document.body.append(page);
+    const clear = () => page.querySelector(".library-options button");
+    const pending = () => clear().getAttribute("aria-disabled") === "true" && clear().textContent === "Clearing…";
+    const present = () => Boolean(page.querySelector('[data-key="pending-visit"]'));
+    const confirm = window.confirm;
+    const put = IDBObjectStore.prototype.put;
+    let confirmations = 0;
+    let fail = true;
+    try {
+        library.render(() => {});
+        const show = page.querySelector("select");
+        show.value = "recent";
+        show.dispatchEvent(new Event("change"));
+        const button = clear();
+        button.focus();
+        window.confirm = () => false;
+        await button.onclick();
+        check(present() && button.textContent === "Clear recent", "Cancelled clear leaves the list intact");
+
+        window.confirm = () => { ++confirmations; return true; };
+        IDBObjectStore.prototype.put = function(value, name) {
+            if (fail && name === "revision") throw new DOMException("Test quota", "QuotaExceededError");
+            return put.apply(this, arguments);
+        };
+        const failed = button.onclick();
+        const busy = pending() && getComputedStyle(button).cursor === "progress";
+        await Promise.all([failed, button.onclick()]);
+        check(confirmations === 1 && busy, "A pending clear cannot prompt or queue a second clear");
+        check(document.activeElement === button && !pending() && present() &&
+            $("notice").textContent.includes("Test quota"), "Failed clear keeps focus and reports the error");
+        check(JSON.stringify(await db.snapshot()) === JSON.stringify(before), "Failed clear keeps local history");
+
+        fail = false;
+        const saving = button.onclick();
+        // Leave and return while this library's write is waiting for the database.
+        library.rememberPosition();
+        library.render(() => {});
+        const returned = clear();
+        check(returned !== button && pending(), "The reopened library still shows the pending clear");
+        await Promise.all([saving, returned.onclick()]);
+        check(confirmations === 2 && (await db.snapshot()).revision === before.revision + 1,
+            "Only the explicit retry commits");
+        check(!present() && !pending() && returned.textContent === "Clear recent" &&
+            page.querySelector('[role="status"]').textContent === "0 packages",
+            "The completed clear refreshes the visible library after returning");
+    } finally {
+        window.confirm = confirm;
+        IDBObjectStore.prototype.put = put;
+        library.rememberPosition();
+        page.remove();
+    }
+}
+
 async function historyChecks() {
     // Interleave throwaway visits with different reasons to retain a row in each schema.
     const base = db.freshEntry(official[0]);
@@ -618,6 +680,7 @@ async function run() {
     await blobChecks();
     await damagedChecks();
     await diagnosticChecks();
+    await clearActions();
     await historyChecks();
 }
 

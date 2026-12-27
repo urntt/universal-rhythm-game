@@ -75,6 +75,8 @@ export class Library {
     #returnFocus;
     #save = Promise.resolve();
     #pendingEdits = new Map();
+    #clearing = false;
+    #clearStatus;
     #available = true;
 
     #replace({ entries, legacy }) {
@@ -400,6 +402,7 @@ export class Library {
         this.#position = this.#grid?.position();
         this.#grid?.close();
         this.#grid = undefined;
+        this.#clearStatus = undefined;
         const card = trigger?.closest("#library .song-card");
         this.#returnFocus = card && trigger === document.activeElement
             ? { key: card.dataset.key, level: trigger.dataset.level } : undefined;
@@ -442,12 +445,22 @@ export class Library {
         const sort = choice(t("排序", "Sort"), [
             ["recent", t("最近打开", "Recently opened")], ["title", t("曲名", "Title")], ["artist", t("艺术家", "Artist")],
         ], this.#order, (v) => { this.#order = v; list(); });
-        const clear = button(t("清除最近记录", "Clear recent"), async () => {
+        const label = t("清除最近记录", "Clear recent");
+        const clear = button(label, async () => {
+            if (this.#clearing || !clear.isConnected || page.hidden) return;
             const message = t("清除最近记录？保留收藏、原件、书签和校正。",
                 "Clear recent visits? Keep favorites, files, bookmarks and chart offsets.");
             if (!window.confirm(message)) return;
-            await this.#clear();
-            list();
+            this.#clearing = true;
+            let changed = false;
+            try {
+                this.#clearStatus?.();
+                await this.#clear();
+                changed = true;
+            } finally {
+                this.#clearing = false;
+                this.#clearStatus?.(changed);
+            }
         });
         filters.append(search, filter, sort, clear);
         const grid = el("div", undefined, "songs");
@@ -476,7 +489,15 @@ export class Library {
         credits.href = "./samples/README.md";
         credits.target = "_blank";
         hint.append(" ", credits);
+        // A clear can finish after leaving and reopening the library. Update
+        // only the current controls and keep keyboard focus during a write.
+        this.#clearStatus = changed => {
+            clear.setAttribute("aria-disabled", String(this.#clearing));
+            updateText(clear, this.#clearing ? t("正在清除…", "Clearing…") : label);
+            if (changed) list();
+        };
         page.replaceChildren(title, filters, grid, hint);
+        this.#clearStatus();
         list();
         this.#grid.restore(this.#position, this.#scroll);
         if (this.#returnFocus) {
