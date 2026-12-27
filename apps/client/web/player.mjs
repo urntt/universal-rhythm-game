@@ -11,6 +11,7 @@ import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./u
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
 const MIN_LOOP_INTERVAL_MS = 16;
+const PLAYBACK_OPTIONS = ["rate", "scroll", "auto", "effects", "contacts"];
 
 export class Player {
     #client = new Client();
@@ -18,7 +19,8 @@ export class Player {
     #confirmed = 0;
     #motion;
     #intent;
-    #switchingViews = false;
+    #switchingViews;
+    #choice;
     #dirty = false;
     #tick = 0;
     #lastTick;
@@ -98,7 +100,7 @@ export class Player {
     }
 
     get #busy() {
-        return this.openingChart || this.#switchingViews;
+        return this.openingChart || Boolean(this.#switchingViews);
     }
 
     // Layout changes replace info, but pending library edits still belong to the same chart.
@@ -108,65 +110,100 @@ export class Player {
     }
 
     async open(source, id, at, field, signal) {
+        if (this.#choice) await Promise.allSettled([this.#choice.done]);
+        signal?.throwIfAborted();
         const { files, format, level } = source;
-        await this.#replace("open", { files, format, level, id, field }, source, at, signal);
+        await this.#replace(async () => {
+            const data = await this.#read({ files, format, level, id, field }, source, signal);
+            await this.#present(data, source, at);
+        }, signal);
     }
 
     async select(id) {
-        if (id !== this.info.id) await this.#replace("select", { id, reusable: this.mixer.reusable }, this.source);
+        // The worker owns a single mutable preview. Finish an accepted selection,
+        // then use only the most recent input, including a return to the original.
+        if (this.#choice) {
+            this.#choice.id = id;
+            return this.#choice.done;
+        }
+        if (this.openingChart || id === this.info.id) return;
+        const choice = this.#choice = { id };
+        choice.done = this.#replace(async () => {
+            while (choice.id !== this.info.id) {
+                const target = choice.id;
+                let data;
+                try {
+                    data = await this.#client.call("select", { id: target, reusable: this.mixer.reusable });
+                } catch (error) {
+                    if (target === choice.id) throw error;
+                    logEvent("loadFailed");
+                    continue;
+                }
+                await this.#present(data, this.source);
+                if (target === choice.id) break;
+            }
+        });
+        return choice.done;
     }
 
-    async #replace(operation, data, source, at, signal) {
-        if (this.#busy) throw Error(t("请等待当前谱面载入", "Please wait for the current chart to finish loading."));
-        this.openingChart = true;
-        $("loading").hidden = false;
+    #loading(active) {
+        this.openingChart = active;
+        $("loading").hidden = !active;
+        this.#chartControl();
+        this.onloading?.(active);
+        this.onchartchange?.();
+    }
+
+    async #replace(change, signal) {
+        if (this.openingChart) throw Error(t("请等待当前谱面载入", "Please wait for the current chart to finish loading."));
         try {
-            this.onchartchange?.();
+            this.#loading(true);
+            if (this.#switchingViews) await Promise.allSettled([this.#switchingViews]);
             await this.suspend();
             ++this.#revision;
-            const { info, media, retained } = await this.#read(operation, data, source, signal);
-            this.#song = {};
-            const generation = this.#song;
-            this.info = info;
-            this.source = source;
-            this.chartOffsetMs = undefined;
-            this.#hasTruncated = false;
-            this.#destination = undefined;
-            this.#motion = undefined;
-            this.#marking = undefined;
-            this.#loopChange = undefined;
-            this.#loopNotice?.();
-            this.#loopNotice = undefined;
-            this.timeline.set(info);
-            await this.mixer.load(info, media, (duration) => {
-                if (generation === this.#song) this.control("audio", duration).catch(report);
-            }, (peaks) => {
-                this.timeline.audio = peaks;
-                this.invalidate();
-            }, retained);
-            for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
-                await this.control(key, Number(this.prefs[key]));
-            }
-            if (Number.isFinite(at)) await this.control("seek", at);
-            this.timeline.render(this.state, false);
-            this.details();
-            await this.onopen?.();
-            logEvent("loaded");
-            if (info.mapping) logEvent("approximation");
+            await change();
         } catch (error) {
             if (!signal?.aborted) logEvent("loadFailed");
-            if (this.info) $("chart").value = this.info.id;
             throw error;
         } finally {
-            $("loading").hidden = true;
-            this.openingChart = false;
-            this.onchartchange?.();
+            this.#choice = undefined;
+            this.#loading(false);
             this.invalidate();
         }
     }
 
-    async #read(operation, data, source, signal) {
-        if (operation !== "open") return this.#client.call(operation, data);
+    async #present({ info, media, retained }, source, at) {
+        this.#song = {};
+        const generation = this.#song;
+        this.info = info;
+        this.source = source;
+        this.chartOffsetMs = undefined;
+        this.#hasTruncated = false;
+        this.#destination = undefined;
+        this.#motion = undefined;
+        this.#marking = undefined;
+        this.#loopChange = undefined;
+        this.#loopNotice?.();
+        this.#loopNotice = undefined;
+        this.timeline.set(info);
+        await this.mixer.load(info, media, (duration) => {
+            if (generation === this.#song) this.control("audio", duration).catch(report);
+        }, (peaks) => {
+            this.timeline.audio = peaks;
+            this.invalidate();
+        }, retained);
+        for (const key of PLAYBACK_OPTIONS) {
+            await this.control(key, Number(this.prefs[key]));
+        }
+        if (Number.isFinite(at)) await this.#control("seek", at);
+        this.timeline.render(this.state, false);
+        this.details();
+        await this.onopen?.();
+        logEvent("loaded");
+        if (info.mapping) logEvent("approximation");
+    }
+
+    async #read(data, source, signal) {
         signal?.throwIfAborted();
         // Keep the last preview alive until the next worker has a valid scene and media manifest.
         // A fresh module also releases the old Wasm heap, which cannot shrink after a large package.
@@ -202,10 +239,10 @@ export class Player {
 
     async layout(field, strategy = this.prefs.strategy) {
         if (!this.info || this.#busy) return;
-        this.#switchingViews = true;
         ++this.#revision;
         try {
-            const { info } = await this.#client.call("layout", { field, settings: { strategy } });
+            this.#switchingViews = this.#client.call("layout", { field, settings: { strategy } });
+            const { info } = await this.#switchingViews;
             this.info = info;
             this.timeline.info = info;
             logEvent("layout");
@@ -214,9 +251,15 @@ export class Player {
             if (this.#playing && !this.mixer.starting) this.#readHead();
             this.details();
         } finally {
-            this.#switchingViews = false;
+            this.#switchingViews = undefined;
             this.invalidate();
         }
+    }
+
+    #chartControl() {
+        const chart = $("chart");
+        if (this.info) chart.value = this.#choice?.id ?? this.info.id;
+        chart.disabled = (this.openingChart && !this.#choice) || !(this.info?.charts?.length > 1);
     }
 
     details() {
@@ -232,8 +275,7 @@ export class Player {
             const label = chart.name || (chart.level ? "" : chart.id);
             $("chart").add(new Option((label + level).trim(), chart.id));
         }
-        $("chart").value = info.id;
-        $("chart").disabled = info.charts.length < 2;
+        this.#chartControl();
         for (const field of ["ring", "lines"]) {
             $(field).setAttribute("aria-pressed", String(info.field === field));
         }
@@ -326,7 +368,16 @@ export class Player {
         wake.timer = setTimeout(check, Math.max(boundary === end ? MIN_LOOP_INTERVAL_MS : 0, delay));
     }
 
-    async control(command, a = 0, b = 0) {
+    control(command, a, b) {
+        // Never enqueue a transport command behind a worker selection. Only the new
+        // preview's own starting position may seek while controls are unavailable.
+        if (this.openingChart && command !== "pause" && command !== "audio" && !PLAYBACK_OPTIONS.includes(command)) {
+            return Promise.resolve();
+        }
+        return this.#control(command, a, b);
+    }
+
+    async #control(command, a = 0, b = 0) {
         if (!this.info) return;
         const loop = ["loop", "beginLoop", "clearLoop"].includes(command);
         const transport = command === "play" || command === "pause";

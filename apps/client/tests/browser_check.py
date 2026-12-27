@@ -528,6 +528,78 @@ def chart_panels(page: Page):
     print("Verified chart-specific bookmarks and offsets in dialogs opened during a difficulty change.")
 
 
+def rapid_difficulties(page: Page):
+    # Hold back the library write while the user keeps choosing with the keyboard.
+    chart = page.locator("#chart")
+    chart.select_option(value="basic")
+    preview(page, "ring")
+    page.evaluate("""async () => {
+        const db = await new Promise((resolve, reject) => {
+            const opening = indexedDB.open("urg-local-player");
+            opening.onsuccess = () => resolve(opening.result);
+            opening.onerror = () => reject(opening.error);
+        });
+        let waiting = true;
+        const tx = db.transaction("records", "readwrite");
+        const hold = () => {
+            if (waiting) tx.objectStore("records").get("probe").onsuccess = hold;
+        };
+        hold();
+        window.finishVisit = () => { waiting = false; db.close(); };
+    }""")
+    try:
+        chart.focus()
+        for _ in range(3):
+            page.keyboard.press("ArrowDown")
+        expect(chart).to_have_value("master")
+        expect(page.locator("#loading")).to_be_visible()
+        expect(page.locator("#play")).to_be_disabled()
+        expect(page.locator("#seek")).to_be_disabled()
+        assert chart.evaluate("""node => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return document.elementFromPoint(x + width / 2, y + height / 2) === node;
+        }""")
+        page.locator("#stage").press("Space")
+        page.keyboard.press("ArrowRight")
+        seek = page.locator("#seek")
+        box = seek.bounding_box()
+        assert box
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        assert seek.evaluate("node => Math.abs(node.valueAsNumber - Number(node.min)) < 0.01")
+        page.locator("#marks").press("Enter")
+        expect(page.locator("#panelContent")).to_have_text("Opening chart…")
+    finally:
+        page.evaluate("() => { finishVisit(); delete window.finishVisit; }")
+    preview(page, "ring")
+    expect(page.locator("#panelContent button").first).to_have_text("Bookmark this position")
+    page.keyboard.press("Escape")
+    expect(page.locator("#play")).to_be_enabled()
+    expect(page.locator("#seek")).to_be_enabled()
+    result = page.evaluate("""async () => {
+        const $ = id => document.getElementById(id);
+        const db = await import("./database.mjs");
+        const current = async () => {
+            const { entries } = await db.snapshot();
+            const entry = entries.find(e => e.card.format === "adx");
+            return [$("chart").value, entry.selected, $("music").paused,
+                Math.abs($("seek").valueAsNumber - Number($("seek").min)) < 0.01];
+        };
+        const select = id => {
+            $("chart").value = id;
+            return $("chart").onchange();
+        };
+        const results = [await current()];
+        await Promise.all([select("advanced"), select("master")]);
+        results.push(await current());
+        await Promise.all([$("lines").onclick(), select("remaster")]);
+        results.push(await current());
+        return results;
+    }""")
+    assert result == [[key, key, True, True] for key in ("master", "master", "remaster")], result
+    preview(page, "ring")
+    print("Verified rapid difficulty changes with delayed library writes, keyboard input and a view switch.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#settings").tap()
@@ -2516,6 +2588,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             touch(page, chromium)
             difficulties(page)
             chart_panels(page)
+            rapid_difficulties(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

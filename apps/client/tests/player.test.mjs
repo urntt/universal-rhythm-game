@@ -13,8 +13,8 @@ function pendingPlayer(test) {
         test.mock.method(Player.prototype, method, () => {});
     }
     const calls = [];
-    test.mock.method(Client.prototype, "call", (_, { command, now, offset, a, b }) =>
-        new Promise((resolve, reject) => calls.push({ command, now, offset, a, b, resolve, reject })));
+    test.mock.method(Client.prototype, "call", (_, { command, now, offset, a, b, id }) =>
+        new Promise((resolve, reject) => calls.push({ command, now, offset, a, b, id, resolve, reject })));
     const player = new Player(prefs);
     player.info = { sounds: [], bookmarkTolerance: 0.001 };
     test.mock.method(player.timeline, "render", () => {});
@@ -219,15 +219,23 @@ test("pausing while waiting for B silences audio immediately and keeps the loop"
     assert.deepEqual(player.state.loop, state.loop);
 });
 
-test("changing views preserves the chart session but selecting or reopening starts a new one", async (test) => {
+function selectablePlayer(test) {
     const { player, calls } = pendingPlayer(test);
     elements.loading = {};
     elements.chart = {};
     test.after(() => { delete elements.loading; delete elements.chart; });
-    for (const method of ["details", "control"]) test.mock.method(player, method, () => {});
+    player.info = { ...player.info, id: "easy", charts: ["easy", "normal", "hard"] };
+    player.source = { files: [] };
+    test.mock.method(player, "details", () => {});
     test.mock.method(player.mixer, "load", () => {});
     test.mock.method(player.timeline, "set", () => {});
-    const source = { files: [] };
+    return { player, calls };
+}
+
+test("changing views preserves the chart session but selecting or reopening starts a new one", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    test.mock.method(player, "control", () => {});
+    const { source } = player;
     const changes = [];
     player.onchartchange = () => changes.push([player.openingChart, player.info?.id]);
     const open = async (request, id) => {
@@ -251,7 +259,7 @@ test("changing views preserves the chart session but selecting or reopening star
     assert.equal(player.chartSession, next);
     assert.notEqual(await open(player.open(source), "hard"), next);
     assert.deepEqual(changes, [
-        [true, undefined], [false, "easy"],
+        [true, "easy"], [false, "easy"],
         [true, "easy"], [false, "hard"],
         [true, "hard"], [false, "hard"],
         [true, "hard"], [false, "hard"],
@@ -282,6 +290,94 @@ test("a chart switch discards pending marks and controls for the old chart", asy
     const retry = player.toggleLoop();
     assert.equal(calls[2].command, "beginLoop");
     calls[2].resolve({ ...paused, loop: [5.25, 6.25] });
+    await retry;
+});
+
+test("a new difficulty supersedes an earlier choice while its worker is busy", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    const changes = [];
+    player.onchartchange = () => changes.push(player.openingChart);
+    const first = player.select("normal");
+    await new Promise(setImmediate);
+    const next = player.select("hard");
+    const last = player.select("expert");
+    const finished = Promise.allSettled([first, next, last]);
+    assert.equal(player.openingChart, true);
+    assert.deepEqual(calls.map((call) => call.id), ["normal"]);
+    calls.shift().reject(Error("normal unavailable"));
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.map((call) => call.id), ["expert"]);
+    assert.equal(player.openingChart, true);
+    test.mock.method(player, "control", () => {});
+    calls.shift().resolve({ info: { id: "expert" }, media: {} });
+    const results = await finished;
+    assert.deepEqual(results.map((result) => result.status), ["fulfilled", "fulfilled", "fulfilled"]);
+    assert.equal(player.info.id, "expert");
+    assert.equal(player.openingChart, false);
+    assert.deepEqual(changes, [true, false]);
+});
+
+test("a selection can return to the original level before making a worker request", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    const before = player.chartSession;
+    const change = Promise.all([player.select("hard"), player.select("easy")]);
+    await new Promise(setImmediate);
+    assert.equal(calls.length, 0);
+    await change;
+    assert.equal(player.chartSession, before);
+    assert.equal(player.openingChart, false);
+});
+
+test("a failed final choice keeps the last accepted chart and releases a waiting file", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    test.mock.method(player, "control", () => {});
+    const ready = Promise.withResolvers();
+    const opened = [];
+    player.onopen = () => {
+        opened.push(player.info.id);
+        return ready.promise;
+    };
+    const first = player.select("normal");
+    await new Promise(setImmediate);
+    calls.shift().resolve({ info: { id: "normal" }, media: {} });
+    await new Promise(setImmediate);
+    assert.deepEqual(opened, ["normal"]);
+    const last = player.select("hard");
+    const choices = Promise.all([first, last]);
+    const file = player.open({ files: [] });
+    assert.equal(calls.length, 0);
+    ready.resolve();
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.map((call) => call.id), ["hard"]);
+    calls.shift().reject(Error("hard unavailable"));
+    await assert.rejects(choices, /hard unavailable/);
+    await new Promise(setImmediate);
+    assert.equal(player.info.id, "normal");
+    assert.equal(elements.chart.value, "normal");
+    assert.equal(calls.length, 1);
+    calls.shift().resolve({ info: { id: "next" }, media: {} });
+    await file;
+    assert.deepEqual(opened, ["normal", "next"]);
+    assert.equal(player.info.id, "next");
+    assert.equal(player.openingChart, false);
+});
+
+test("a pending chart cannot receive old play or seek commands", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    const pending = player.select("hard");
+    await new Promise(setImmediate);
+    const play = player.toggle();
+    const seek = player.control("seek", 8);
+    const step = player.control("seconds", 1);
+    assert.deepEqual(calls.map((call) => call.command ?? call.id), ["hard"]);
+    calls.shift().reject(Error("hard unavailable"));
+    await assert.rejects(pending, /hard unavailable/);
+    await Promise.all([play, seek, step]);
+    assert.equal(player.openingChart, false);
+    assert.equal(player.info.id, "easy");
+    const retry = player.toggle();
+    assert.equal(calls[0].command, "play");
+    calls[0].resolve(frame);
     await retry;
 });
 

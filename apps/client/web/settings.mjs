@@ -480,6 +480,12 @@ export function playbackControls(player, library) {
     const fromStart = () => player.control("seek", player.info.start);
     const loop = () => player.toggleLoop();
     const bookmark = bookmarkControls(player, library);
+    player.onloading = (loading) => {
+        timeline.setSeekEnabled(!loading);
+        for (const id of ["start", "back", "play", "next", "loop", "zoom", "rate", "scroll", "favorite"]) {
+            $(id).disabled = loading;
+        }
+    };
     $("play").onclick = act(() => player.toggle());
     $("start").onclick = act(fromStart);
     $("back").onclick = act(() => step(-1));

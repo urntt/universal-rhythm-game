@@ -46,6 +46,11 @@ export class Timeline {
         if (range.hasPointerCapture(id)) range.releasePointerCapture(id);
     }
 
+    setSeekEnabled(enabled) {
+        if (!enabled) this.#release();
+        $("seek").disabled = !enabled;
+    }
+
     bindSeek(seek, invalidate) {
         const range = $("seek");
         // The native thumb leaves a platform-dependent inset at each end. Map pointer
@@ -71,7 +76,8 @@ export class Timeline {
         range.addEventListener("pointerdown", (event) => {
             if (event.button !== 0) return;
             event.preventDefault();
-            if (!event.isPrimary || this.dragging || !this.info) return;
+            // Disabled native ranges still receive pointer events in some browsers.
+            if (range.disabled || !event.isPrimary || this.dragging || !this.info) return;
             range.focus({ preventScroll: true });
             range.setPointerCapture(event.pointerId);
             this.#pointer = { range, id: event.pointerId };
@@ -89,6 +95,7 @@ export class Timeline {
             if (this.dragging || event.touches.length > 1) event.preventDefault();
         }, { passive: false });
         range.addEventListener("input", () => {
+            if (range.disabled) return;
             // Firefox can round Home or End just outside the window and trigger a spurious recenter.
             if (!this.dragging) seek(Math.max(this.#start, Math.min(this.#end, range.valueAsNumber)));
             else if (this.#pointer.at != null) range.valueAsNumber = this.#pointer.at;

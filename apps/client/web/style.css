@@ -348,6 +348,10 @@ option { color: CanvasText; background: Canvas; }
 }
 #autoFlag svg { width: 17px; }
 #loading { display: grid; place-items: center; background: #171823bc; font-size: 15px; z-index: 3; }
+#stage:has(#loading:not([hidden])) .tier:has(#chart:enabled) { z-index: 4; }
+@media (max-height: 480px) {
+    #stage:has(#chart:enabled) #loading { align-items: start; padding-top: 8px; }
+}
 #controls {
     border: 1px solid var(--line);
     border-top: 0;

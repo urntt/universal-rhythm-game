@@ -211,6 +211,29 @@ test("hits and drags use the full waveform including the pre-roll and zoomed end
     assert.deepEqual(seeks.slice(-2), [16, 56]);
 });
 
+test("pointer and native input on a disabled timeline cannot carry across an opening", () => {
+    const { range, seeks, timeline } = setup();
+    range.disabled = true;
+    range.pointer("pointerdown", 0.25);
+    range.dispatchEvent(new Event("input"));
+    assert.equal(timeline.dragging, false);
+    assert.equal(range.captured, undefined);
+    range.disabled = false;
+    range.pointer("pointermove", 0.5);
+    range.pointer("pointerup", 0.75);
+    assert.deepEqual(seeks, []);
+    range.pointer("pointerdown", 0.25);
+    timeline.setSeekEnabled(false);
+    assert.equal(range.disabled, true);
+    assert.equal(range.captured, undefined);
+    timeline.setSeekEnabled(true);
+    range.pointer("pointerup", 1);
+    assert.deepEqual(seeks, [36]);
+    range.pointer("pointerdown", 0.5);
+    range.pointer("pointerup", 0.5);
+    assert.deepEqual(seeks, [36, 76]);
+});
+
 test("rounded Home and End input stays inside the zoomed viewport", () => {
     const { range, seeks, timeline } = setup();
     const at = 60.251889734604845;
