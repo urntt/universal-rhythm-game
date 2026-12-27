@@ -6,6 +6,7 @@ mod layout;
 mod opening;
 mod output;
 mod queued;
+mod samples;
 mod selection;
 
 use anyhow::Context;
@@ -308,6 +309,7 @@ fn a_notice_does_not_jump_over_a_tapped_keyboard_selection_before_release() -> R
     app.touch(4, Started, at);
     app.ui.render(&mut app.model, SMALL)?;
     app.touch(4, Ended, at);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     app.key(KeyCode::Escape, false);
     assert_eq!(app.ui.focus, None);
@@ -396,6 +398,7 @@ fn returning_to_the_library_follows_the_keyboard_pick_across_reordering() -> Res
     }
     assert_eq!(app.ui.focus, Some(pick));
     app.key(KeyCode::Enter, false);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     assert_eq!(app.ui.focus, None);
     app.key(KeyCode::KeyD, false);
@@ -520,6 +523,7 @@ fn library_text_entry_handles_ime_before_shortcuts_and_searches_the_selected_pac
     assert_eq!(app.model.library.browser.hits.len(), 1);
     app.keyboard(KeyCode::Enter, Some("\r"), false);
     assert!(!app.model.library.browser.editing);
+    drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     assert_eq!(app.model.song.as_ref().context("song")?.player.id(), "remaster");
     app.key(KeyCode::Escape, false);

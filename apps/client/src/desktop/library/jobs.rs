@@ -10,12 +10,14 @@ use urg_library::local::{Entry, Package};
 
 use super::store::StoredOriginals;
 use super::{Library, Store};
+use crate::Sample;
 use crate::reading::ReadControl;
 use crate::song::{DifficultySource, Input, PreviewSource, Song};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Task {
     Save,
+    Sample,
     Files,
     Output,
     // Index in the current immutable document, never in the mutable library.
@@ -36,6 +38,19 @@ pub enum Event {
     Cancelled,
 }
 
+impl Event {
+    fn preview(source: PreviewSource, package: Package, loading: Loading, control: &ReadControl) -> Result<Self> {
+        let at = source.at;
+        let song = Box::new(source.prepare(loading, || control.check())?);
+        Ok(Self::Prepared {
+            song,
+            package,
+            loading,
+            at,
+        })
+    }
+}
+
 pub(super) struct Job {
     handle: JoinHandle<Result<Event>>,
     task: Task,
@@ -43,6 +58,7 @@ pub(super) struct Job {
 }
 
 pub(super) enum Request {
+    Sample(Sample, Package, String, Loading),
     Files(Vec<PathBuf>),
     Output(PreviewSource),
     Difficulty(usize, Box<DifficultySource>, Package, Loading),
@@ -53,6 +69,7 @@ pub(super) enum Request {
 impl Request {
     fn task(&self) -> Task {
         match self {
+            Self::Sample(..) => Task::Sample,
             Self::Files(_) => Task::Files,
             Self::Output(_) => Task::Output,
             Self::Difficulty(index, ..) => Task::Difficulty(*index),
@@ -64,6 +81,12 @@ impl Request {
     fn read(self, store: Option<Store>, control: &ReadControl) -> Result<Event> {
         control.check()?;
         let (source, package) = match self {
+            Self::Sample(sample, package, id, loading) => {
+                // Built-in package IDs come from the bundled catalog. Even copying the archive
+                // belongs on the worker, and no lookup of the remembered difficulty is needed.
+                let source = PreviewSource::new(Input::demo(sample), Some(id));
+                return Event::preview(source, package, loading, control);
+            }
             Self::Files(paths) => {
                 let input = Input::selected_with(&paths, control)?;
                 let package = input.package_with(control)?;
@@ -122,6 +145,10 @@ impl Library {
         self.request(Request::Files(paths.to_vec()))
     }
 
+    pub fn open_sample(&mut self, sample: Sample, package: Package, id: String, loading: Loading) -> Result<()> {
+        self.request(Request::Sample(sample, package, id, loading))
+    }
+
     pub fn preview_output(&mut self, source: PreviewSource) -> Result<()> {
         self.request(Request::Output(source))
     }
@@ -173,16 +200,7 @@ impl Library {
         if source.id.is_none() {
             source.id = self.preferred(&package).map(str::to_owned);
         }
-        self.spawn(task, move |control| {
-            let at = source.at;
-            let song = Box::new(source.prepare(loading, || control.check())?);
-            Ok(Event::Prepared {
-                song,
-                package,
-                loading,
-                at,
-            })
-        })
+        self.spawn(task, move |control| Event::preview(source, package, loading, control))
     }
 
     pub(super) fn spawn(

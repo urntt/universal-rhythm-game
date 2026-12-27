@@ -508,6 +508,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D579](../decisions/501-600.md#d579)，后台 `Store::store_originals` 只有在原件都已校验并无覆盖写入后才交出 `StoredOriginals`。`Model::poll_library` 在启动下一次选谱之前提交收藏。在一次 `Store::edit` 内重新读取记录，只设置托管和收藏标志。与此窗口的书签和校正操作共用同一执行顺序。外部写锁仍按零等待处理，失败时已写入的文件可在重试时重新核对。
 
+按 [D580](../decisions/501-600.md#d580)，曲库首次打开内置样谱时，`Request::Sample` 保存内置包、已知的谱包标识、难度 ID 与音乐加载参数。后台从应用内的文件构造 `Input` 并直接准备 `Event::Prepared`。它与本地选谱共用结果核对和撤回逻辑，不需查询外部原件。已经打开同包时走 `DifficultySource`。命令行初始预览和快照仍由启动流程同步完成。
+
 两端复用 `exchange::Inspection`、`Destination`、`Request::write` 和 `html_report`。诊断说明来自同一份[中文文案](../../apps/client/diagnostics.zh-CN.json)，网页构建时放入按需下载的转换模块。说明按稳定代码匹配，原始诊断仍保留在报告中。
 
 音频以听到的时刻定位。切换视图或改混音只替换未混音部分的提示音和音量。重定位、改倍率或改变循环区间时从当前听到的位置计算目标，设备改用新的队列版本。时间轴和 HUD 通过 `Timeline::bpm_at` 二分查找当前速度，变速当刻显示新 BPM。

@@ -211,6 +211,7 @@ fn local_library_selection_reuses_only_the_active_package() -> Result<()> {
         .position(|entry| model.library.sample(&entry.card.id) == Some(Sample::Adx))
         .context("official sample")?;
     model.apply(Action::Browse(Command::Pick(official, 4)), false, None)?;
+    model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("official song")?;
     assert_eq!(song.player.transport().position(0.0).position, 68.25);
     assert!(!Arc::ptr_eq(&audio, song.audio.as_ref().context("separate")?));

@@ -399,10 +399,12 @@ mod integration {
         let mut first = load(root.path())?;
         let card = index(&first, "adx")?;
         browse(&mut first, Command::Pick(card, 2))?;
+        drain(&mut first);
         let level = selected(&first)?.selected.clone();
         let mut other = load(root.path())?;
         let second = index(&other, "adx")?;
         browse(&mut other, Command::Pick(second, 0))?;
+        drain(&mut other);
         first.apply(Action::Mark, false, None)?;
         let mut latest = load(root.path())?;
         let card = index(&latest, "adx")?;
@@ -411,6 +413,7 @@ mod integration {
         assert_eq!(entry.marks[&level].len(), 1);
         assert!(entry.bookmarks()?.list().is_empty());
         browse(&mut latest, Command::Pick(card, 2))?;
+        drain(&mut latest);
         assert_eq!(latest.song.as_ref().context("song")?.player.bookmarks().list().len(), 1);
         latest.apply(Action::Mark, false, None)?;
         assert!(selected(&latest)?.marks.is_empty());
@@ -431,9 +434,11 @@ mod integration {
         let mut first = load(root.path())?;
         let card = index(&first, "adx")?;
         browse(&mut first, Command::Pick(card, 2))?;
+        drain(&mut first);
         let mut second = load(root.path())?;
         let card = index(&second, "adx")?;
         browse(&mut second, Command::Pick(card, 0))?;
+        drain(&mut second);
 
         let action = Action::Adjust(Setting::ChartOffset);
         first.apply(Action::Adjust(Setting::Offset), false, Some(0.48))?;
@@ -451,6 +456,7 @@ mod integration {
         assert_eq!(entry.visual_offsets_ms[&entry.ids[2]], 100);
         assert!(entry.last_opened.is_none());
         browse(&mut latest, Command::Pick(card, 2))?;
+        drain(&mut latest);
         assert_eq!(latest.library.chart_offset(), 100);
         latest.apply(Action::ResetChartOffset, false, None)?;
         latest.apply(Action::Difficulty, false, None)?;
@@ -459,6 +465,7 @@ mod integration {
         let mut next = load(root.path())?;
         let card = index(&next, "adx")?;
         browse(&mut next, Command::Pick(card, 0))?;
+        drain(&mut next);
         assert_eq!(next.library.chart_offset(), -50);
         assert_eq!(selected(&next)?.visual_offsets_ms.len(), 1);
         Ok(())
@@ -480,6 +487,7 @@ mod integration {
                 if builtin {
                     let card = index(&model, "adx")?;
                     browse(&mut model, Command::Pick(card, 0))?;
+                    drain(&mut model);
                 } else {
                     model.open_and_wait(std::slice::from_ref(&input))?;
                 }
@@ -634,6 +642,37 @@ mod integration {
         drain(&mut model);
         assert_eq!(selected(&model)?.card.title, "Second");
         assert!(model.library.favorite());
+        Ok(())
+    }
+
+    #[test]
+    fn choosing_a_sample_waits_for_the_originals_and_keeps_the_requested_level() -> Result<()> {
+        let root = tempdir()?;
+        let mut model = load(root.path())?;
+        let path = source(root.path())?;
+        model.open_and_wait(&[path])?;
+        let original = selected(&model)?.card.id.clone();
+        model.apply(Action::Favorite, false, None)?;
+        model.apply(Action::Page(Page::Library), false, None)?;
+        let adx = index(&model, "adx")?;
+        browse(&mut model, Command::Pick(adx, 4))?;
+        browse(&mut model, Command::Pick(adx, 0))?;
+        assert!(model.library.writing() && model.library.opening());
+        assert_eq!(model.page, Page::Library);
+        assert_eq!(selected(&model)?.card.id, original);
+        model.wait_for_difficulty()?;
+        let player = &model.song.as_ref().context("sample")?.player;
+        assert_eq!(player.id(), "basic");
+        assert_eq!(player.transport().position(0.0).position, player.start());
+        let rows = Store::new(root.path()).load()?;
+        assert!(
+            rows.iter()
+                .any(|e| e.card.id == original && e.managed && e.card.favorite)
+        );
+        assert!(
+            rows.iter()
+                .any(|e| e.card.format == "adx" && e.selected == "basic" && !e.managed)
+        );
         Ok(())
     }
 

@@ -727,7 +727,7 @@ impl Model {
                 }
                 self.install_song(*song, package, at).map(|()| match task {
                     LibraryTask::Files => Update::FileOpened,
-                    LibraryTask::Difficulty(_) => Update::DifficultyOpened,
+                    LibraryTask::Difficulty(_) | LibraryTask::Sample => Update::DifficultyOpened,
                     LibraryTask::Output => Update::OutputOpened,
                     _ => Update::Changed,
                 })
@@ -766,6 +766,10 @@ impl Model {
             return;
         }
         self.tell(match task {
+            LibraryTask::Sample => self.t(
+                "无法打开内置样谱，请选择其他谱面或检查安装",
+                "Could not open the sample. Choose another chart or check the installation.",
+            ),
             LibraryTask::Difficulty(_) => self.t(
                 "未能切换难度，可继续预览当前谱面或选择其他难度",
                 "Could not switch difficulty. Continue previewing this chart or choose another level.",
@@ -1027,7 +1031,12 @@ impl Model {
                 {
                     self.change_difficulty(&id)?;
                 } else if let Some(sample) = sample {
-                    self.open(Input::demo(sample), Some(&id), None)?;
+                    self.library.open_sample(
+                        sample,
+                        entry.package.clone(),
+                        id,
+                        self.settings.music_loading.options(),
+                    )?;
                 } else {
                     self.library.reopen(card, level)?;
                 }
