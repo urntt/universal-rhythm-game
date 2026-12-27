@@ -4432,6 +4432,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "urg-audio",
  "urg-converter",
  "urg-core",
  "urg-editor",

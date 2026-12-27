@@ -139,20 +139,24 @@ impl Stretch {
         let low = center.saturating_sub(radius);
         let high = center.saturating_add(radius).min(frames.len() - 1);
         let step = (self.input / SEARCH_RATE).ceil() as usize;
+        // The overlap uses the same offsets for every candidate. Truncate each
+        // position separately, including after resampling, and keep the table
+        // on the stack so the audio callback never allocates.
+        let offsets: [usize; COMPARE] = std::array::from_fn(|i| (width * i as f64 / COMPARE as f64) as usize);
+        let previous = &frames[reference..];
         let cost = |position: usize| {
+            let candidate = &frames[position..];
             let mut energy = 0.0;
             let mut error = 0.0;
-            for i in 0..COMPARE {
-                let offset = (width * i as f64 / COMPARE as f64) as usize;
-                let Some(a) = frames[reference..].get(offset) else {
-                    break;
-                };
-                let Some(b) = frames[position..].get(offset) else { break };
-                for channel in 0..2 {
-                    let diff = a[channel] - b[channel];
-                    error += diff * diff;
-                    energy += a[channel] * a[channel] + b[channel] * b[channel];
-                }
+            for &offset in &offsets {
+                let Some(a) = previous.get(offset) else { break };
+                let Some(b) = candidate.get(offset) else { break };
+                let left = a[0] - b[0];
+                let right = a[1] - b[1];
+                error += left * left;
+                error += right * right;
+                energy += a[0] * a[0] + b[0] * b[0];
+                energy += a[1] * a[1] + b[1] * b[1];
             }
             // Silence and repeated waves have many equivalent matches. Prefer the one nearest the clock.
             let distance = position.abs_diff(center) as f32 / radius as f32;
@@ -233,6 +237,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn alignment_compares_the_shared_overlap_and_preserves_fractional_phase() {
+        let speed = Speed {
+            rate: 0.75,
+            pitch: Pitch::Keep,
+        };
+        let mut sampler = Stretch::new(hz(44100), hz(48000), speed).expect("valid speed");
+        // At this ratio the comparison offsets are fractional. Repeat an
+        // anti-phase stereo signal two samples before each search center.
+        let mut samples = wave(44100);
+        let (early, late) = (201, 1698);
+        samples.copy_within(early..early + 800, late);
+        for tail in [3, 15, 110, 690, 800] {
+            let clip = &samples[..late + tail];
+            for (reference, matched) in [(early, late), (late, early)] {
+                sampler.previous = reference as f64 + 0.375;
+                assert_eq!(sampler.align(clip, matched as f64 + 2.25), matched as f64 + 0.375);
+            }
+        }
+        sampler.previous = samples.len() as f64;
+        assert_eq!(sampler.align(&samples, 123.25), 123.25);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Timing of the steps every conversion runs: reading and writing Simai and the judgment line formats (RPE, PEC,
 //! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON, and of playing a
-//! chart through the key judges, working out what a chart draws and editing every note at once. The charts are
-//! generated, so the numbers compare commits on one machine; they say nothing about real charts or target devices.
+//! chart through the key judges, stretching stereo audio, drawing and editing every note at once. Generated
+//! inputs let us compare commits on one machine. Real charts and target devices need separate measurements.
 //!
 //! Run with `cargo bench -p urg-tests --bench pipeline`; add `-- simai` to run only the benchmarks whose name has
 //! `simai` in it.
@@ -10,8 +10,11 @@
 
 use std::fmt::Write as _;
 use std::hint::black_box;
+use std::num::NonZeroU32;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
+use urg_audio::speed::{Pitch, Speed};
+use urg_audio::stretch::Stretch;
 use urg_converter::{BreakLayout, Options, StarLayout, Strategy, Target, convert, convert_with};
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
@@ -506,6 +509,38 @@ fn edit(c: &mut Criterion) {
     group.finish();
 }
 
+// One second of output in each case, excluding setup and decoding. Use different
+// stereo signals so a search based on only one channel cannot reproduce a match.
+fn stretch(c: &mut Criterion) {
+    let mut group = c.benchmark_group("stretch");
+    let output = NonZeroU32::new(48000).expect("positive sample rate");
+    group.throughput(Throughput::Elements(u64::from(output.get())));
+    for (input, rate) in [(48000, 0.5), (48000, 1.5), (44100, 0.75)] {
+        let input = NonZeroU32::new(input).expect("positive sample rate");
+        let samples: Vec<_> = (0..input.get() * 2)
+            .map(|index| {
+                let time = f64::from(index) * std::f64::consts::TAU / f64::from(input.get());
+                [(440.0 * time).sin() as f32, (613.0 * time).cos() as f32]
+            })
+            .collect();
+        let speed = Speed {
+            rate,
+            pitch: Pitch::Keep,
+        };
+        let mut sampler = Stretch::new(input, output, speed).expect("valid speed");
+        group.bench_function(format!("{input}_{rate}"), |b| {
+            b.iter(|| {
+                sampler.reset();
+                for frame in 0..output.get() {
+                    let time = f64::from(frame) * rate / f64::from(output.get());
+                    black_box(sampler.frame(&samples, time));
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     read,
@@ -516,6 +551,7 @@ criterion_group!(
     urc,
     judge,
     render,
-    edit
+    edit,
+    stretch
 );
 criterion_main!(benches);
