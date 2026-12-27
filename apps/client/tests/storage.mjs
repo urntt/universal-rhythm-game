@@ -272,6 +272,86 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
 }
 
+async function temporaryBackup() {
+    const library = new Library();
+    const empty = new Library();
+    const before = await db.snapshot();
+    const read = IDBObjectStore.prototype.getAll;
+    try {
+        IDBObjectStore.prototype.getAll = function() {
+            if (this.name === "records") throw new DOMException("No access", "NotAllowedError");
+            return read.apply(this, arguments);
+        };
+        await library.load();
+        await empty.load();
+    } finally {
+        IDBObjectStore.prototype.getAll = read;
+    }
+    const record = official.find(entry => entry.card.format === "adx");
+    const id = record.selected;
+    const player = { source: {}, info: { id, record, bookmarkTolerance: 0.001 }, timeline: {}, invalidate() {} };
+    const flow = new Transfer();
+    const client = new Client();
+    const index = { library: true, originals: false, settings: false };
+    const save = (selected = index, incremental = false) => flow.save(selected, incremental, () => {});
+    const page = el("section");
+    page.id = "library";
+    document.body.append(page);
+    const confirm = window.confirm;
+    try {
+        empty.render(() => {});
+        check(page.querySelector("h1").textContent === "Temporary library",
+            "A failed first read labels the temporary library");
+        const restored = await flow.load(empty);
+        check(!empty.temporary && !restored.temporary && page.querySelector("h1").textContent === "Library" &&
+            $("notice").hidden, "Regaining access with no temporary edits refreshes the current page");
+        empty.rememberPosition();
+        check(library.temporary, "Initial read failure starts a temporary library");
+        await library.opened(player);
+        await library.mark(player, 1.75);
+        const editing = library.setChartOffset(player, 23);
+        const inventory = await flow.load(library);
+        await editing;
+        check(library.temporary && inventory.temporary && inventory.packages === 1 && inventory.files === 0,
+            "Opening Backups after access returns preserves the temporary library");
+        await rejects(() => save({ ...index, settings: true }), "Session backup excludes site preferences");
+        await rejects(() => save({ ...index, originals: true }), "Session backup excludes site originals");
+        await rejects(() => save(index, true), "Session backup is a standalone archive");
+        const file = new File([await save()], "session.zip");
+        await rejects(() => flow.inspect([file]), "A temporary session cannot start a restore");
+        const run = (action, data) => client.call("backup", { action, ...data });
+        const info = await run("inspect", { files: [file] });
+        check(info.depth === 1 && info.available.library && !info.available.settings && !info.available.originals,
+            "The archive declares only the temporary library");
+        await run("preview", { selected: index, local: [], retained: [] });
+        const { entries } = await run("restore", { selected: index });
+        const [entry] = entries;
+        check(entries.length === 1 && entry.card.id === record.card.id && entry.marks[id][0].position === 1.75 &&
+            entry.visual_offsets_ms[id] === 23, "A temporary export includes queued bookmarks and chart offsets");
+        await library.opened(player);
+        check(player.timeline.marks.join() === "1.75" && player.chartOffsetMs === 23,
+            "Reopening after export retains temporary edits");
+        await rejects(() => save(), "Changing a temporary library invalidates its reviewed inventory");
+        library.render(() => {});
+        let prompt;
+        window.confirm = message => { prompt = message; return true; };
+        await page.querySelector(".library-options button").onclick();
+        const cleared = await library.prepareBackup();
+        const [kept] = cleared.snapshot.entries;
+        check(prompt.includes("this tab only") && !kept.last_opened && kept.marks[id].length === 1 &&
+            kept.visual_offsets_ms[id] === 23, "A temporary clear preserves marks and offsets in this tab");
+        check(JSON.stringify(await db.snapshot()) === JSON.stringify(before),
+            "Exporting and clearing a temporary library never changes the stored library");
+    } finally {
+        window.confirm = confirm;
+        empty.rememberPosition();
+        library.rememberPosition();
+        page.remove();
+        flow.close();
+        client.dispose();
+    }
+}
+
 async function clearActions() {
     const base = db.freshEntry(official[0]);
     const visit = { ...base, card: { ...base.card, id: "pending-visit" }, last_opened: 1 };
@@ -748,6 +828,7 @@ async function run() {
     await blobChecks();
     await damagedChecks();
     await diagnosticChecks();
+    await temporaryBackup();
     await clearActions();
     await historyChecks();
 }

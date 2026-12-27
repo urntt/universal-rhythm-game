@@ -21,6 +21,7 @@ function inventory(entries) {
 export class Transfer {
     #client = new Client();
     #local;
+    #session;
     #candidates = [];
     #retained = [];
     #closed = false;
@@ -32,16 +33,18 @@ export class Transfer {
     }
 
     #run(action, params = {}, transfer = []) {
+        if (this.#session && action !== "save") {
+            throw Error(t("临时曲库只能导出", "Temporary libraries can only be exported."));
+        }
         return this.#client.call("backup", { action, ...params }, transfer);
     }
 
     async load(library, player) {
-        // Include any retried preference edits in the same snapshot as the library.
-        await flushSettings();
-        const { snapshot, failed } = await library.prepareBackup(player);
+        const { snapshot, failed } = await library.prepareBackup(player, flushSettings);
         this.#local = snapshot;
+        this.#session = snapshot.temporary ? library : undefined;
         this.#latest = undefined;
-        return { ...inventory(this.#local.entries), legacy: this.#local.legacy.length, failed };
+        return { ...inventory(snapshot.entries), legacy: snapshot.legacy.length, failed, temporary: !!this.#session };
     }
 
     async inspect(files) {
@@ -61,7 +64,14 @@ export class Transfer {
     }
 
     async save(selected, incremental, progress) {
-        await db.checkExport(this.#local, selected);
+        if (this.#session) {
+            if (incremental || !selected.library || selected.settings || selected.originals) {
+                throw Error(t("请单独导出临时曲库", "Export the temporary library on its own."));
+            }
+            if (this.#session.sessionRevision !== this.#local.revision) throw new db.Conflict();
+        } else {
+            await db.checkExport(this.#local, selected);
+        }
         const input = {
             selected, incremental, entries: selected.library || selected.originals ? this.#local.entries : [],
             preferences: selected.settings ? portablePreferences(this.#local.prefs?.data ?? {}) : null,

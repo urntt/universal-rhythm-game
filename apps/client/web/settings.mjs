@@ -406,7 +406,8 @@ function bookmarkControls(player, library) {
         // A save belongs to the chart. Only refresh the list visible when it finishes.
         if (dialog.open && !refresh?.()) return;
         const label = added ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ");
-        notice(label + format(at, true));
+        const temporary = library.temporary ? t("（仅此标签页）", " (this tab only)") : "";
+        notice(label + format(at, true) + temporary);
     };
 
     $("marks").onclick = () => chartPanel(player, t("书签", "Bookmarks"), showMarks);

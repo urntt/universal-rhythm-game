@@ -1,6 +1,6 @@
 // Keep original bytes after explicit collection. Temporary previews retain only the verified inventory.
 import { logEvent } from "./journal.mjs";
-import { $, act, button, choice, el, keyboardTrigger, notice, report, t, updateText } from "./ui.mjs";
+import { $, act, button, choice, el, keyboardTrigger, notice, t, updateText } from "./ui.mjs";
 import { official } from "./official.mjs";
 import { SongGrid } from "./song-grid.mjs";
 import { Client, localChart, trackPicker } from "./client.mjs";
@@ -76,8 +76,10 @@ export class Library {
     #save = Promise.resolve();
     #pendingEdits = new Map();
     #clearing = false;
-    #clearStatus;
+    #refreshView;
     #available = true;
+    #sessionRevision = 0;
+    #dismissUnavailable;
 
     #replace({ entries, legacy }) {
         const records = new Map();
@@ -92,7 +94,12 @@ export class Library {
     async #reload() {
         const snapshot = await db.snapshot();
         this.#replace(snapshot);
-        this.#available = true;
+        if (this.temporary) {
+            this.#available = true;
+            this.#dismissUnavailable?.();
+            this.#dismissUnavailable = undefined;
+            this.#refreshView?.(true);
+        }
         logEvent("libraryReady");
         return snapshot;
     }
@@ -105,7 +112,9 @@ export class Library {
         } catch (error) {
             this.#available = false;
             logEvent("libraryUnavailable");
-            report(error);
+            const message = t("无法读取曲库。本页记录仅临时保留，关闭前可在离线备份中导出。",
+                "Library unavailable. Edits last only in this tab. Export in Offline backups before closing.");
+            this.#dismissUnavailable = notice(message + " " + error.message, 7200);
         }
     }
 
@@ -265,6 +274,10 @@ export class Library {
         return !this.#available;
     }
 
+    get sessionRevision() {
+        return this.temporary ? this.#sessionRevision : undefined;
+    }
+
     async setChartOffset(player, value, session = player.chartSession) {
         const entry = this.#active;
         const { info } = player;
@@ -284,11 +297,14 @@ export class Library {
     }
 
     async #clear() {
+        const temporary = this.temporary;
         await this.#queue(async () => {
+            if (temporary !== this.temporary) throw Error(t("曲库已变动，请重试", "Library changed. Try again."));
             if (this.#available) {
                 this.#replace(await db.clearRecent());
                 logEvent("libraryUpdated");
             } else {
+                ++this.#sessionRevision;
                 this.#index = undefined;
                 for (const [id, entry] of this.#records) {
                     entry.last_opened = null;
@@ -348,17 +364,25 @@ export class Library {
         picker.click();
     }
 
-    async prepareBackup(player) {
-        await this.#save;
-        // Re-read v1 rows before migration. A second tab may have moved them or cleared recent visits.
-        let snapshot = await this.#reload();
+    async prepareBackup(player, flushSettings) {
+        let snapshot = await this.#queue(async () => {
+            // Access may have returned since startup. Never replace edits made in
+            // this tab with the unrelated library now available in IndexedDB.
+            if (this.temporary && this.#records.size) {
+                const entries = structuredClone([...this.#records.values()]);
+                return { temporary: true, revision: this.#sessionRevision, entries, legacy: [] };
+            }
+            await flushSettings?.();
+            // A second tab may have migrated v1 rows or cleared recent visits.
+            return this.#reload();
+        });
         // V1 temporary records have no inventory. They need the exact files from the user.
         const pending = snapshot.legacy.filter(old => old.favorite || oldSample(old));
         let failed = 0;
         if (pending.length) {
             failed = await this.#migrate(pending);
             // Migration can change both tables and the revision while files are being checked.
-            snapshot = await this.#reload();
+            snapshot = await this.#queue(() => this.#reload());
         }
         if (player?.info) {
             const current = this.#records.get(player.source?.key);
@@ -393,6 +417,7 @@ export class Library {
     }
 
     #remember(entry) {
+        if (this.temporary) ++this.#sessionRevision;
         this.#records.set(entry.card.id, entry);
         if (!this.#index) return;
         const item = listItem(entry);
@@ -419,7 +444,7 @@ export class Library {
         this.#position = this.#grid?.position();
         this.#grid?.close();
         this.#grid = undefined;
-        this.#clearStatus = undefined;
+        this.#refreshView = undefined;
         const card = trigger?.closest("#library .song-card");
         this.#returnFocus = card && trigger === document.activeElement
             ? { key: card.dataset.key, level: trigger.dataset.level } : undefined;
@@ -431,7 +456,8 @@ export class Library {
         const title = el("div", undefined, "library-title");
         const count = el("span");
         count.setAttribute("role", "status");
-        title.append(el("h1", t("我的曲库", "Library")), count);
+        const heading = el("h1");
+        title.append(heading, count);
         const filters = el("div", undefined, "row library-options");
         const search = el("input");
         search.type = "search";
@@ -465,18 +491,20 @@ export class Library {
         const label = t("清除最近记录", "Clear recent");
         const clear = button(label, async () => {
             if (this.#clearing || !clear.isConnected || page.hidden) return;
-            const message = t("清除最近记录？保留收藏、原件、书签和校正。",
-                "Clear recent visits? Keep favorites, files, bookmarks and chart offsets.");
+            const message = this.temporary ? t("仅清除此标签页的最近记录？保留书签和本谱校正。",
+                "Clear visits in this tab only? Keep bookmarks and chart offsets.") :
+                t("清除最近记录？保留收藏、原件、书签和校正。",
+                    "Clear recent visits? Keep favorites, files, bookmarks and chart offsets.");
             if (!window.confirm(message)) return;
             this.#clearing = true;
             let changed = false;
             try {
-                this.#clearStatus?.();
+                this.#refreshView?.();
                 await this.#clear();
                 changed = true;
             } finally {
                 this.#clearing = false;
-                this.#clearStatus?.(changed);
+                this.#refreshView?.(changed);
             }
         });
         filters.append(search, filter, sort, clear);
@@ -506,15 +534,16 @@ export class Library {
         credits.href = "./samples/README.md";
         credits.target = "_blank";
         hint.append(" ", credits);
-        // A clear can finish after leaving and reopening the library. Update
-        // only the current controls and keep keyboard focus during a write.
-        this.#clearStatus = changed => {
+        // A clear or a successful storage retry can finish after leaving and
+        // reopening the library. Refresh only the current controls.
+        this.#refreshView = changed => {
+            updateText(heading, this.temporary ? t("临时曲库", "Temporary library") : t("我的曲库", "Library"));
             clear.setAttribute("aria-disabled", String(this.#clearing));
             updateText(clear, this.#clearing ? t("正在清除…", "Clearing…") : label);
             if (changed) list();
         };
         page.replaceChildren(title, filters, grid, hint);
-        this.#clearStatus();
+        this.#refreshView();
         list();
         this.#grid.restore(this.#position, this.#scroll);
         if (this.#returnFocus) {

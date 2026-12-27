@@ -2530,6 +2530,62 @@ def offline_page(context, url: str, webkit: bool):
     return page
 
 
+def session_backup(page: Page, url: str, root: Path):
+    # Block the local player database even after the first access. Do not
+    # interfere with separate stores used by the app cache or diagnostics.
+    page.add_init_script("""
+        const openStore = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function(name) {
+            if (name === "urg-local-player") throw new DOMException("Test denied", "NotAllowedError");
+            return openStore.apply(this, arguments);
+        };
+    """)
+    page.goto(url + "#unary-adx")
+    preview(page, "ring")
+    page.locator("#marks").press("Enter")
+    button(page, "Bookmark this position").press("Enter")
+    expect(page.locator("#panelContent [aria-label^='Remove bookmark']")).to_have_count(1)
+    page.keyboard.press("Escape")
+    page.locator("#audio").press("Enter")
+    chart = page.locator("#panelContent").get_by_role("slider", name="This chart", exact=True)
+    chart.press("ArrowRight")
+    expect(chart).to_have_attribute("aria-valuetext", "1 millisecond")
+    page.keyboard.press("Escape")
+    page.locator("#settings").press("Enter")
+    button(page, "Offline backups").press("Enter")
+    session = button(page, "Export temporary library")
+    expect(session).to_be_focused()
+    expect(button(page, "Inspect backup")).to_have_count(0)
+    expect(page.locator("#panelContent input")).to_have_count(0)
+    expect(page.locator("#panelContent")).to_contain_text("Your saved library stays intact")
+    page.keyboard.press("Enter")
+    link = page.get_by_role("link", name="Download ZIP")
+    expect(link).to_be_focused()
+    with page.expect_download() as pending:
+        link.tap()
+    download = pending.value
+    assert download.suggested_filename == "urg-session.zip"
+    path = root / download.suggested_filename
+    download.save_as(path)
+    with ZipFile(path) as written:
+        assert written.testzip() is None
+        assert set(written.namelist()) == {"manifest.json", "library.json"}
+        [entry] = json.loads(written.read("library.json"))
+        assert entry["card"]["format"] == "adx" and not entry["managed"]
+        level = entry["selected"]
+        assert entry["visual_offsets_ms"] == {level: 1}
+        [mark] = entry["marks"][level]
+        assert abs(mark["position"] - 68.25) < 0.01, mark
+    button(page, "Back").press("Enter")
+    expect(session).to_be_focused()
+    page.keyboard.press("Escape")
+    page.locator('nav a[href="#library"]').tap()
+    expect(page.locator("#library h1")).to_have_text("Temporary library")
+    page.locator(".library-options select").first.select_option("recent")
+    expect(page.locator("#library [role=status]")).to_have_text("1 package")
+    print("Verified a standalone session ZIP with a bookmark and chart offset while storage was denied.")
+
+
 def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
     """Recover a native ZIP with no sample cache, then download and inspect a full and incremental backup."""
     with ZipFile(native) as archive:
@@ -2723,6 +2779,8 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.locator("#library").wait_for()
         restored_preferences(page)
     print("Verified offline restore, both downloads, bookmarks, local calibration and preferences after restart.")
+    with loopback(www, NoStore) as origin, launch("session") as context:
+        session_backup(context.pages[0], origin + "/player/", root)
 
 
 @contextmanager

@@ -6,6 +6,7 @@ import { applySettings } from "./settings.mjs";
 import { $, button, el, formatSize, onPanelClose, panel, t, toggle } from "./ui.mjs";
 
 const all = { settings: true, library: true, originals: true };
+const libraryOnly = { settings: false, library: true, originals: false };
 
 function stats(pairs) {
     const list = el("dl", undefined, "backup-stats");
@@ -206,14 +207,16 @@ export async function backups(player, library, refresh) {
 
     function save() {
         return run(t("正在生成备份…", "Building backup…"), async () => {
-            const blob = await flow.save(selected, Boolean(chain), progress);
+            const blob = await flow.save(info.temporary ? libraryOnly : selected, Boolean(chain), progress);
             if (closed()) return;
             release();
             downloadUrl = URL.createObjectURL(blob);
             logEvent("backupReady");
             success = t("备份已生成，请下载并妥善保存。", "Backup ready. Download and keep it safe.") +
                 " " + formatSize(blob.size);
-        }, t("未生成备份。请检查空间和原件，重新打开备份页。", "Check space and originals, then reopen Backups."));
+        }, info.temporary ? t("请检查空间和播放器模块，关闭本页前重试。",
+            "Check storage and the player module. Retry before closing this tab.") :
+            t("未生成备份。请检查空间和原件，重新打开备份页。", "Check space and originals, then reopen Backups."));
     }
 
     function restore() {
@@ -256,7 +259,14 @@ export async function backups(player, library, refresh) {
             retry.focus();
             return;
         }
-        const rows = [...details(), ...categories()];
+        const rows = info.temporary ? [
+            stats([[t("临时谱包", "Temporary packages"), info.packages]]),
+            text(t("关闭本页会丢失临时记录。请先下载备份。原有曲库不会改动。",
+                "Download before closing this tab or edits will be lost. Your saved library stays intact."), true),
+            text(t("未加密的 ZIP 只含本页曲库、书签和本谱校正。请保留原件，存储恢复后另开页面读取备份。",
+                "The unencrypted ZIP includes only this tab's library, bookmarks and chart offsets. " +
+                "Keep your files. When storage works again, open another tab to restore the backup.")),
+        ] : [...details(), ...categories()];
         if (!Object.values(selected).some(Boolean)) {
             rows.push(text(t("请选择至少一类内容。", "Choose at least one category."), true));
         }
@@ -275,11 +285,17 @@ export async function backups(player, library, refresh) {
         }
         if (downloadUrl) {
             const link = el("a", t("下载 ZIP", "Download ZIP"), "button primary");
-            link.download = chain ? "urg-increment.zip" : "urg-backup.zip";
+            link.download = info.temporary ? "urg-session.zip" : chain ? "urg-increment.zip" : "urg-backup.zip";
             link.href = downloadUrl;
             rows.push(status, link, button(t("返回", "Back"), reset));
             panel(title(), rows);
             link.focus({ preventScroll: true });
+            return;
+        }
+        if (info.temporary) {
+            const exportSession = button(t("导出临时曲库", "Export temporary library"), save, "", "primary");
+            panel(title(), [...rows, exportSession, status]);
+            exportSession.focus();
             return;
         }
         if (!chain) {
