@@ -311,7 +311,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `5b4415e` 的[清空搜索后滚动与卡片图标](https://github.com/urntt/universal-rhythm-game/actions/runs/52120908650)五项通过，含三种浏览器。macOS 因托管运行器容量不足未启动。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `a6c94cc` 的[网页曲库分批读写与清除操作](https://github.com/urntt/universal-rhythm-game/actions/runs/52122787602)五项通过，含三个浏览器的离线备份。macOS 因托管运行器容量不足未启动。
 
 ### 其他跟进事项
 
