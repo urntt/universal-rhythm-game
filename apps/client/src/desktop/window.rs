@@ -288,7 +288,31 @@ impl App {
         }
     }
 
+    fn dropped_file(&mut self, path: PathBuf, now: Instant) {
+        // winit sends one event per path, including each asset in a single drop.
+        self.model.library.cancel_open();
+        self.dropped = Some(now + DROP_WINDOW);
+        self.files.push(path);
+    }
+
+    fn cancel_drop(&mut self) {
+        self.dropped = None;
+        self.files.clear();
+    }
+
+    fn poll_drop(&mut self, now: Instant) {
+        if self.dropped.is_some_and(|deadline| deadline <= now) {
+            let files = std::mem::take(&mut self.files);
+            let page = self.model.page;
+            self.selected(&files);
+            if self.model.page != page {
+                self.changed_page(page);
+            }
+        }
+    }
+
     fn selected(&mut self, files: &[PathBuf]) {
+        self.cancel_drop();
         self.blur_search();
         if let Err(error) = self.model.open_paths(files) {
             self.model.logs.record(LogEvent::LoadFailed);
@@ -370,10 +394,11 @@ impl App {
                 let title = self
                     .model
                     .t("选择原谱面及相同的媒体", "Select the original chart and its media");
-                if let Some(files) = rfd::FileDialog::new().set_title(title).pick_files()
-                    && let Err(error) = self.model.reselect(card, level, &files)
-                {
-                    self.model.tell(format!("{title} · {error}"));
+                if let Some(files) = rfd::FileDialog::new().set_title(title).pick_files() {
+                    self.cancel_drop();
+                    if let Err(error) = self.model.reselect(card, level, &files) {
+                        self.model.tell(format!("{title} · {error}"));
+                    }
                 }
             }
             Action::Backup(command @ (Backup::Inspect | Backup::Export | Backup::Increment)) => {
@@ -411,6 +436,9 @@ impl App {
                 }
             }
             _ => {
+                if matches!(action, Action::Browse(Browse::Pick(..))) {
+                    self.cancel_drop();
+                }
                 if let Err(error) = self.model.apply(action, reverse, fraction) {
                     let title = self.model.t("操作未完成", "Could not finish");
                     self.model.tell(format!("{title} · {error}"));
@@ -456,6 +484,7 @@ impl App {
     }
 
     fn changed_page(&mut self, previous: Page) {
+        self.cancel_drop();
         let focus = self.ui.focus.take();
         // Returning to the converter consumes the preview's back destination.
         // Leaving it normally must not send the user around the same loop.
@@ -861,11 +890,7 @@ impl ApplicationHandler for App {
                 };
                 self.scroll(-dy);
             }
-            WindowEvent::DroppedFile(path) => {
-                // winit sends one event per path, including each asset in a single drop.
-                self.dropped = Some(Instant::now() + DROP_WINDOW);
-                self.files.push(path);
-            }
+            WindowEvent::DroppedFile(path) => self.dropped_file(path, Instant::now()),
             WindowEvent::Focused(false) => self.interrupted(),
             WindowEvent::Occluded(hidden) => {
                 self.hidden = hidden;
@@ -881,11 +906,7 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         let now = Instant::now();
-        if self.dropped.is_some_and(|deadline| deadline <= now) {
-            let files = std::mem::take(&mut self.files);
-            self.dropped = None;
-            self.selected(&files);
-        }
+        self.poll_drop(now);
         match self.model.profile.poll(now) {
             Ok(true) => self.redraw(),
             Ok(false) => {}

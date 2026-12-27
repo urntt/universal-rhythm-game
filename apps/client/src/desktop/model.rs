@@ -515,6 +515,7 @@ impl Model {
             self.backups.task() != Some(BackupTask::Restore),
             self.t("正在恢复", "Restore in progress")
         );
+        self.library.cancel_open();
         let input = Input::selected(paths)?;
         if self.page == Page::Convert {
             self.studio.select(input, None)
@@ -632,6 +633,7 @@ impl Model {
                 });
             }
             match result {
+                Ok(LibraryEvent::Cancelled) => {}
                 Ok(LibraryEvent::Saved(entry)) => {
                     self.logs.record(Event::LibraryUpdated);
                     self.library.saved(*entry);
@@ -846,6 +848,7 @@ impl Model {
     }
 
     pub fn reselect(&mut self, card: usize, level: usize, files: &[PathBuf]) -> Result<()> {
+        self.library.cancel_open();
         let (entry, id) = self.library.pick(card, level)?;
         let input = Input::selected(files)?;
         anyhow::ensure!(
@@ -861,6 +864,7 @@ impl Model {
     fn browse(&mut self, command: Browse, reverse: bool) -> Result<()> {
         match command {
             Browse::Pick(card, level) => {
+                self.library.cancel_open();
                 let (entry, id) = self.library.pick(card, level)?;
                 let sample = self.library.sample(&entry.card.id);
                 if self.song.as_ref().is_some_and(|song| song.input.sample == sample)

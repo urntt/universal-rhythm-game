@@ -1,6 +1,7 @@
 //! Exercise actual app routing without creating a window or opening an OS dialog.
 
 mod convert;
+mod selection;
 
 use anyhow::Context;
 use clap::Parser;

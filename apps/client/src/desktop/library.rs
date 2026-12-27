@@ -20,6 +20,7 @@ use crate::song::{Input, Song};
 pub enum Event {
     Saved(Box<Entry>),
     Loaded(Input, String),
+    Cancelled,
 }
 
 struct Job {
@@ -36,6 +37,7 @@ pub struct Library {
     store: Option<Store>,
     official: Vec<(Sample, Entry)>,
     job: Option<Job>,
+    next_open: Option<(Entry, String)>,
 }
 
 pub(crate) fn official_entries() -> Result<Vec<(Sample, Entry)>> {
@@ -67,6 +69,7 @@ impl Library {
             store: store.filter(|_| !issue && !profile.read_only()),
             official,
             job: None,
+            next_open: None,
         };
         library.replace(loaded.ok().flatten().unwrap_or_default());
         Ok(library)
@@ -140,7 +143,7 @@ impl Library {
     }
 
     pub fn busy(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.next_open.is_some()
     }
 
     pub fn writing(&self) -> bool {
@@ -362,6 +365,17 @@ impl Library {
     pub fn reopen(&mut self, card: usize, level: usize) -> Result<()> {
         let (entry, id) = self.pick(card, level)?;
         let entry = entry.clone();
+        self.cancel_open();
+        if self.job.is_some() {
+            // Keep only the newest request while the worker releases the previous files.
+            // A concurrent save can reorder the cards, so retain the entry and difficulty, not their indexes.
+            self.next_open = Some((entry, id));
+            return Ok(());
+        }
+        self.read_original(entry, id)
+    }
+
+    fn read_original(&mut self, entry: Entry, id: String) -> Result<()> {
         let store = self.store.clone().context("cannot read originals")?;
         self.spawn(false, move || Ok(Event::Loaded(store.reopen(&entry)?, id)))
     }
@@ -378,6 +392,7 @@ impl Library {
     }
 
     pub fn cancel_open(&mut self) {
+        self.next_open = None;
         if let Some(job) = &mut self.job
             && !job.writing
         {
@@ -386,6 +401,13 @@ impl Library {
     }
 
     pub fn poll(&mut self) -> Option<Result<Event>> {
+        // Deliver the outcome of a write before starting any queued read.
+        if self.job.is_none()
+            && let Some((entry, id)) = self.next_open.take()
+            && let Err(error) = self.read_original(entry, id)
+        {
+            return Some(Err(error));
+        }
         if !self.job.as_ref()?.handle.is_finished() {
             return None;
         }
@@ -395,7 +417,7 @@ impl Library {
             .join()
             .map_err(|_| anyhow::anyhow!("library worker failed"))
             .and_then(|r| r);
-        (!job.cancelled).then_some(result)
+        Some(if job.cancelled { Ok(Event::Cancelled) } else { result })
     }
 }
 

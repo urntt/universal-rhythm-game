@@ -475,6 +475,101 @@ mod integration {
         Ok(())
     }
 
+    fn saved_pair(root: &Path) -> Result<(Model, usize, usize)> {
+        let mut first = load(root)?;
+        for title in ["First", "Second"] {
+            let path = root.join(format!("{title}.txt"));
+            std::fs::write(&path, format!("&title={title}\n&inote_5=(120){{4}}1,2,E\n"))?;
+            first.open_paths(&[path])?;
+            first.apply(Action::Favorite, false, None)?;
+            drain(&mut first);
+            assert!(first.library.favorite());
+        }
+        drop(first);
+        let model = load(root)?;
+        let card = |name: &str| {
+            model
+                .library
+                .entries
+                .iter()
+                .position(|entry| entry.card.title == name)
+                .context("saved chart")
+        };
+        let (one, two) = (card("First")?, card("Second")?);
+        Ok((model, one, two))
+    }
+
+    #[test]
+    fn a_later_saved_pick_supersedes_the_pending_reopen() -> Result<()> {
+        let root = tempdir()?;
+        let (mut model, first, second) = saved_pair(root.path())?;
+        browse(&mut model, Command::Pick(first, 0))?;
+        browse(&mut model, Command::Pick(first, 0))?;
+        browse(&mut model, Command::Pick(second, 0))?;
+        drain(&mut model);
+        assert_eq!(selected(&model)?.card.title, "Second");
+        assert!(model.library.favorite());
+        Ok(())
+    }
+
+    #[test]
+    fn a_queued_pick_preserves_an_in_progress_save_and_opens_the_requested_card() -> Result<()> {
+        let root = tempdir()?;
+        let (mut model, _, _) = saved_pair(root.path())?;
+        model.open_paths(&[source(root.path())?])?;
+        model.apply(Action::Favorite, false, None)?;
+        assert!(model.library.writing());
+        model.apply(Action::Page(Page::Library), false, None)?;
+        let card = model
+            .library
+            .entries
+            .iter()
+            .position(|entry| entry.card.title == "Second")
+            .context("second chart")?;
+        browse(&mut model, Command::Pick(card, 0))?;
+        assert!(model.library.writing());
+        drain(&mut model);
+        assert_eq!(selected(&model)?.card.title, "Second");
+        let saved = load(root.path())?;
+        assert!(
+            saved
+                .library
+                .entries
+                .iter()
+                .any(|e| e.card.title == "Orbit" && e.managed)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn leaving_the_library_discards_the_waiting_read_and_its_replacement() -> Result<()> {
+        let root = tempdir()?;
+        let (mut model, first, second) = saved_pair(root.path())?;
+        browse(&mut model, Command::Pick(first, 0))?;
+        browse(&mut model, Command::Pick(second, 0))?;
+        model.apply(Action::Page(Page::Convert), false, None)?;
+        drain(&mut model);
+        assert_eq!(model.page, Page::Convert);
+        assert!(model.song.is_none());
+        assert!(model.studio.input.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_invalid_new_file_cannot_reactivate_a_pending_library_selection() -> Result<()> {
+        let root = tempdir()?;
+        let (mut model, first, _) = saved_pair(root.path())?;
+        browse(&mut model, Command::Pick(first, 0))?;
+        assert!(model.open_paths(&[root.path().join("missing.txt")]).is_err());
+        drain(&mut model);
+        assert_eq!(model.page, Page::Library);
+        assert!(model.song.is_none());
+        browse(&mut model, Command::Pick(first, 0))?;
+        drain(&mut model);
+        assert_eq!(selected(&model)?.card.title, "First");
+        Ok(())
+    }
+
     #[test]
     fn another_page_cancels_late_reopen_without_losing_the_saved_card() -> Result<()> {
         let root = tempdir()?;
