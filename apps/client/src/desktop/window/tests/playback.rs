@@ -137,6 +137,18 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         "pause failed"
     );
     ensure!(app.paint()?, "paused presentation failed");
+    app.model.apply(Action::Page(Page::Sync), false, None)?;
+    let summary = app.model.sync_report.context("no post-seek sync readings")?;
+    ensure!(
+        summary.rate == case.rate && summary.offset_ms == case.offset_ms,
+        "unexpected sync settings"
+    );
+    ensure!(
+        summary.max_lead_ms <= f64::from(case.offset_ms) + 0.1,
+        "invalid sync report"
+    );
+    ensure!(app.paint()?, "sync report presentation failed");
+    println!("{}", app.model.sync_export()?);
     Ok(())
 }
 
@@ -146,7 +158,7 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64) -> Resu
     let mut switch = step;
     let mut view = Field::Ring;
     let mut ready = true;
-    let mut sought = false;
+    let mut post_seek = None;
     let mut previous: Option<urg_playback::Playhead> = None;
     let mut clock = 0.0;
     let mut stats = Measurements::default();
@@ -164,12 +176,12 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64) -> Resu
             switch += step;
             ready = false;
         }
-        if !sought && secs >= limit / 2.0 && !app.model.layout_busy() {
+        if post_seek.is_none() && secs >= limit / 2.0 && !app.model.layout_busy() {
             let [a, b] = app.model.timeline;
             app.model.apply(Action::Seek, false, Some((case.seek - a) / (b - a)))?;
             ensure!(app.model.audio_reading.is_none(), "stale audio sample after seek");
             previous = None;
-            sought = true;
+            post_seek = Some(now);
         }
         ensure!(app.paint()?, "presentation failed at {secs}s");
         let audible = app.model.audible();
@@ -194,7 +206,7 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64) -> Resu
         } else {
             // Reading before the anchor gives the exact requested start, independent of output delay.
             let at = transport.position(0.0).position;
-            let expected = if sought { case.seek } else { case.start };
+            let expected = if post_seek.is_some() { case.seek } else { case.start };
             ensure!((at - expected).abs() < 1e-8, "unexpected seek to {at}s");
             stats.laps += head.laps;
         }
@@ -247,12 +259,19 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64) -> Resu
         }
         thread::sleep(Duration::from_secs_f64(1.0 / f64::from(case.fps)).saturating_sub(now.elapsed()));
     }
-    ensure!(ready && sought && stats.switches > 0, "seek or view switch incomplete");
+    ensure!(ready && stats.switches > 0, "seek or view switch incomplete");
     ensure!(
         stats.ring > 0 && stats.ring < stats.verified && stats.samples > 0,
         "missing a view or paired audio and video samples"
     );
     ensure!(stats.laps > 0, "no loop completed");
+    let segment = app
+        .model
+        .sync_history
+        .report()
+        .context("missing post-seek measurements")?;
+    let span = post_seek.context("no seek")?.elapsed().as_secs_f64();
+    ensure!(segment.span_seconds <= span, "pre-seek measurements included");
     stats.report(app, start.elapsed().as_secs_f64())
 }
 

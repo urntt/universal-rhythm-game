@@ -1,12 +1,12 @@
 //! Copy and export only the requested local log or reviewed report.
 
-use crate::diagnostics::Export;
+use crate::diagnostics::save_text;
 
 use super::*;
 
 impl App {
-    pub(super) fn copy_log(&mut self, target: Export) {
-        let result = self.model.logs.export(target).and_then(|text| self.copy_text(text));
+    pub(super) fn copy_report(&mut self, text: Result<String>) {
+        let result = text.and_then(|text| self.copy_text(text));
         if result.is_err() {
             self.model.tell(
                 self.model
@@ -15,22 +15,12 @@ impl App {
         }
     }
 
-    pub(super) fn export_log(&mut self, target: Export) {
+    pub(super) fn export_report(&mut self, name: &str, text: impl FnOnce(&Model) -> Result<String>) {
         let title = self.model.t("导出到新文件", "Export as a new file");
-        let Some(path) = rfd::FileDialog::new()
-            .set_title(title)
-            .set_file_name(target.name())
-            .save_file()
-        else {
+        let Some(path) = rfd::FileDialog::new().set_title(title).set_file_name(name).save_file() else {
             return;
         };
-        let message = if self
-            .model
-            .logs
-            .export(target)
-            .and_then(|text| target.save(&path, &text))
-            .is_ok()
-        {
+        let message = if text(&self.model).and_then(|text| save_text(&path, &text)).is_ok() {
             self.model.t("已导出到本机", "Saved locally")
         } else {
             self.model.t(

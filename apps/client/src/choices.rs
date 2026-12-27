@@ -41,6 +41,8 @@ pub struct Choices {
     pub rates: Vec<f64>,
     /// Selectable display frame limits. Zero follows the display.
     pub fps: Vec<u32>,
+    /// Maximum number of paired submission and music clock readings to retain.
+    pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.
     pub offset_limit_ms: i32,
     /// Selectable output profiles. Picking one never changes the system output.
@@ -75,6 +77,7 @@ mod tests {
         assert!(CHOICES.rates.contains(&1.0));
         assert!(CHOICES.rates.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.fps.contains(&0));
+        assert!(CHOICES.sync_samples > 0);
         assert!(CHOICES.fps.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.max_open_bytes() > 0);
         assert!(CHOICES.offset_limit_ms > 0);

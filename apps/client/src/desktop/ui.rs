@@ -9,6 +9,7 @@ mod library;
 mod outputs;
 mod pages;
 mod player;
+mod sync;
 mod text;
 mod tuning;
 
@@ -162,6 +163,7 @@ impl Ui {
             Page::Device(key) => readings = self.device_tuning(model, body, key),
             Page::Backups => self.backups(model, body),
             Page::Calibration => self.calibration(model, body),
+            Page::Sync => self.sync_review(model, body),
             Page::Diagnostics => self.diagnostics(model, body),
             Page::Convert => self.convert(model, body),
         }

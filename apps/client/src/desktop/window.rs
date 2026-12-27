@@ -251,7 +251,7 @@ impl App {
                     self.model.gpu_ms = screen.gpu_ms();
                     if self.model.sample_draw {
                         self.model.stage_draw = Some(screen.stage_draw());
-                        self.model.audio_reading = self.model.frame_audio(self.ui.scene.stage_time, finished);
+                        self.model.observe_audio(self.ui.scene.stage_time, finished);
                         self.model.sample_memory(screen.graphics_memory());
                     }
                     self.model.submitted(now, finished, cpu);
@@ -447,8 +447,12 @@ impl App {
                 }
             }
             Action::Fullscreen => self.fullscreen(),
-            Action::Log(Log::Copy(target)) => self.copy_log(target),
-            Action::Log(Log::Export(target)) => self.export_log(target),
+            Action::Log(Log::Copy(target)) => self.copy_report(self.model.logs.export(target)),
+            Action::Log(Log::Export(target)) => self.export_report(target.name(), |model| model.logs.export(target)),
+            Action::CopySync if self.model.sync_report.is_some() => self.copy_report(self.model.sync_export()),
+            Action::ExportSync if self.model.sync_report.is_some() => {
+                self.export_report("urg-playback-sync.json", Model::sync_export);
+            }
             Action::Convert(Command::Save(kind)) => {
                 if let Some(product) = &self.model.studio.product {
                     let title = self.model.t("请另存为新文件", "Save as a new file");
@@ -698,6 +702,7 @@ impl App {
                         Page::Player if self.output_return.is_some() => Page::Convert,
                         Page::Player => Page::Library,
                         Page::Device(_) => Page::Outputs,
+                        Page::Sync => Page::Calibration,
                         Page::Backups | Page::Calibration | Page::Outputs => Page::Settings,
                         _ => Page::Player,
                     };
@@ -730,6 +735,7 @@ impl App {
             (Page::Device(key), Page::Outputs) if self.model.check_device(key).is_ok() => Action::Page(page),
             (Page::Device(_), Page::Outputs) => Action::Page(Page::Settings),
             (Page::Device(_) | Page::Outputs, Page::Settings) => Action::Adjust(Setting::OutputDevice),
+            (Page::Sync, Page::Calibration) => Action::Page(page),
             (Page::Calibration | Page::Backups | Page::Diagnostics, Page::Settings) => Action::Page(page),
             _ => return,
         };

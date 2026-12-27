@@ -96,6 +96,16 @@ fn cut_and_paste_only_committed_selections() -> Result<()> {
     let runtime = log.model.logs.export(Export::Runtime)?;
     log.dispatch(Action::Log(Log::Copy(Export::Runtime)), false, None);
     assert_eq!(external.get_text()?, runtime);
+    log.model.settings.monitor = true;
+    log.model.sync_history.observe(100.0, 1.5, -30, Some(2.5));
+    log.dispatch(Action::Page(Page::Sync), false, None);
+    let summary = log.model.sync_export()?;
+    log.dispatch(Action::CopySync, false, None);
+    assert_eq!(external.get_text()?, summary);
+    log.dispatch(Action::ClearSync, false, None);
+    external.set_text("unchanged")?;
+    log.dispatch(Action::CopySync, false, None);
+    assert_eq!(external.get_text()?, "unchanged");
     Ok(())
 }
 

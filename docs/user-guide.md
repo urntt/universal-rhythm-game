@@ -87,7 +87,11 @@
 
 1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
 2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
-3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时设备、采样率或采用的缓冲请求有变，播放器会清除旧声音结果和建议，保留画面结果。测试音无法启动、设备断开或发生欠载时也一样。指定设备离线时仍可做静音的“看过线”。接回设备或选择可用的输出后，重新做“听节拍”。换线后请先试听再采用。
+3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。退出校准后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时设备、采样率或采用的缓冲请求有变，播放器会清除旧声音结果和建议，保留画面结果。测试音无法启动、设备断开或发生欠载时也一样。指定设备离线时仍可做静音的“看过线”。接回设备或选择可用的输出后，重新做“听节拍”。换线后请先试听再采用。
+
+**播放同步自检。** 在设置中开启性能监视器，播放一首有音乐的谱面，连续播放约 15 秒后暂停。按 `M` 进入设置，再按 `K`，选择“同步自检”。也可先在自检页开启监视器。查看最近一段播放的画面提前量中位数、标准差和每分钟变化。正值表示画面提前，变化为正表示越来越提前，读数包含画面校正。有效样本跨度不足 10 秒时，变化一栏显示“—”。这些软件估计只能对照画面提交和音乐位置，屏幕与扬声器的实际延迟需另测。
+
+仅在内存中保留最近 7,200 对有效读数。恢复播放、定位、更换输出、变速、调整画面偏移或切换音乐静音状态后，下次抽样会重新统计。静音、跨圈或画面偏移受边界限制时跳过该次读数。选“复制”或“导出”可保留本机 JSON 摘要，不含原始读数、曲名或设备名称。选“清除”或关闭监视器可丢弃记录。按 `Esc` 返回校准，已完成的校准轮次仍会保留。
 
 ### 桌面日志和诊断
 
@@ -976,7 +980,11 @@ In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pau
 
 1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
 2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
-3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. The player clears the sound result and estimate if the device, rate or accepted buffer size changes during preview, or if the sound test fails to start or stops because the device disconnects or reports an underrun. It keeps the Watch result. You can still use Watch while the selected device is offline. Reconnect the device or select a working output, then run Listen again. After switching devices, preview before applying.
+3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving calibration discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. The player clears the sound result and estimate if the device, rate or accepted buffer size changes during preview, or if the sound test fails to start or stops because the device disconnects or reports an underrun. It keeps the Watch result. You can still use Watch while the selected device is offline. Reconnect the device or select a working output, then run Listen again. After switching devices, preview before applying.
+
+**Playback sync.** Enable the performance monitor in Settings. Play a chart with music for about 15 seconds without seeking, then pause. Press `M` to open Settings, press `K`, and choose Sync test. You can also enable the monitor from that page. Check the median picture lead, standard deviation and change per minute for the last continuous segment. Positive lead means the picture is ahead. Positive change means it is gaining on the music. The readings include your visual offset. A dash means the samples span less than 10 seconds. The software compares frame submission with the estimated music position. Actual display and speaker delays need separate tests.
+
+The last 7,200 valid pairs stay in memory. Resuming playback, seeking, changing output, speed or visual offset, or muting or unmuting music starts a new segment at the next sample. The player skips muted music, frames spanning two laps and offsets clipped at a boundary. Choose Copy or Export to keep a local JSON summary without raw readings, track titles or device names. Choose Clear or disable the monitor to discard the readings. Press `Esc` to return to calibration with completed trials intact.
 
 ### Desktop logs and diagnostics
 

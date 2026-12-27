@@ -13,6 +13,7 @@ mod playback;
 mod queued;
 mod samples;
 mod selection;
+mod sync;
 
 use anyhow::Context;
 use clap::Parser;

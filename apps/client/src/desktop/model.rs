@@ -22,6 +22,7 @@ use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
+use urg_client::performance::sync::{SyncHistory, SyncReport};
 use urg_client::performance::{FrameMeter, FrameReport};
 use urg_client::stage::Layers;
 use urg_library::local::Package;
@@ -50,6 +51,7 @@ pub enum Page {
     Device(OutputKey),
     Backups,
     Calibration,
+    Sync,
     Diagnostics,
 }
 
@@ -88,6 +90,10 @@ pub enum Action {
     Convert(Command),
     Backup(Backup),
     Calibrate(Calibrate),
+    EnableMonitor,
+    CopySync,
+    ExportSync,
+    ClearSync,
     Log(Log),
     Open,
     OpenPreview,
@@ -258,6 +264,8 @@ pub struct Model {
     pub notice: Option<(String, NoticeExpiry)>,
     pub monitor: Option<FrameReport>,
     frame_meter: FrameMeter,
+    pub sync_history: SyncHistory,
+    pub sync_report: Option<SyncReport>,
     pub sample_draw: bool,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
@@ -323,6 +331,8 @@ impl Model {
             notice: None,
             monitor: None,
             frame_meter: FrameMeter::default(),
+            sync_history: SyncHistory::default(),
+            sync_report: None,
             sample_draw: false,
             stage_draw: None,
             audio_reading: None,
@@ -504,7 +514,17 @@ impl Model {
         self.is_playing() || self.calibration.active()
     }
 
+    fn clear_sync(&mut self) {
+        self.sync_history.clear();
+        self.sync_report = None;
+    }
+
     pub fn clear_monitor(&mut self) {
+        if self.settings.monitor {
+            self.sync_history.finish();
+        } else {
+            self.clear_sync();
+        }
         self.frame_meter.clear();
         self.monitor = None;
         self.stage_draw = None;
@@ -991,6 +1011,7 @@ impl Model {
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
         if !mix_only {
+            self.sync_history.finish();
             self.audio_reading = None;
             rebase(&mut song.player, at, now, NonZeroU32::new(output.rate()));
         }
@@ -1129,6 +1150,11 @@ impl Model {
             self.logs.record(Event::ActionFailed);
         }
         if before != self.settings {
+            if !self.settings.monitor {
+                self.clear_sync();
+            } else if (before.controls.music > 0.0) != (self.settings.controls.music > 0.0) {
+                self.sync_history.finish();
+            }
             self.logs.record(Event::SettingsChanged);
             self.profile.update(before, self.settings, Instant::now());
             if self.profile.safe_mode()
@@ -1146,6 +1172,15 @@ impl Model {
             Action::Backup(Backup::Apply) => return self.start_backup(BackupTask::Restore, Vec::new()),
             Action::Backup(command) => return self.backups.change(command),
             Action::Calibrate(command) => return self.calibrate(command),
+            Action::EnableMonitor if self.page == Page::Sync => {
+                self.settings.monitor = true;
+                return Ok(());
+            }
+            Action::ClearSync if self.page == Page::Sync => {
+                self.settings_scroll = 0.0;
+                self.clear_sync();
+                return Ok(());
+            }
             Action::SelectOutput(key) => return self.select_output(key),
             Action::Tune(control) => return self.tune(Some(control), reverse, fraction),
             Action::ResetTuning => return self.tune(None, false, None),
@@ -1164,7 +1199,9 @@ impl Model {
                     page = Page::Library;
                 }
                 self.backups.confirming = false;
-                if self.page == Page::Calibration {
+                if matches!(self.page, Page::Calibration | Page::Sync)
+                    && !matches!(page, Page::Calibration | Page::Sync)
+                {
                     self.calibration = Calibration::default();
                 }
                 if page == Page::Diagnostics {
@@ -1178,12 +1215,18 @@ impl Model {
                         | Page::Convert
                         | Page::Backups
                         | Page::Calibration
+                        | Page::Sync
                         | Page::Diagnostics
                         | Page::Outputs
                         | Page::Device(_)
                 ) {
                     self.pause();
                 }
+                self.sync_report = if page == Page::Sync {
+                    self.sync_history.report()
+                } else {
+                    None
+                };
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
                     self.convert(Command::Current, false)?;
                 }
@@ -1366,7 +1409,7 @@ impl Model {
                 self.studio.reveal_output = false;
                 &mut self.studio.scroll
             }
-            Page::Settings | Page::Device(_) => &mut self.settings_scroll,
+            Page::Settings | Page::Sync | Page::Device(_) => &mut self.settings_scroll,
             Page::Outputs => &mut self.outputs.scroll,
             Page::Library => &mut self.library.browser.scroll,
             Page::Backups => &mut self.backups.scroll,

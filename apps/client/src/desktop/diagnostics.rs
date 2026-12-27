@@ -61,16 +61,16 @@ impl Export {
             Self::Report => "urg-diagnostic.txt",
         }
     }
+}
 
-    pub fn save(self, path: &Path, text: &str) -> Result<()> {
-        ensure!(!text.is_empty(), "empty export");
-        let parent = path.parent().context("invalid export directory")?;
-        let mut temp = NamedTempFile::new_in(parent)?;
-        temp.write_all(text.as_bytes())?;
-        temp.as_file().sync_all()?;
-        temp.persist_noclobber(path)?;
-        Ok(())
-    }
+pub fn save_text(path: &Path, text: &str) -> Result<()> {
+    ensure!(!text.is_empty(), "empty export");
+    let parent = path.parent().context("invalid export directory")?;
+    let mut temp = NamedTempFile::new_in(parent)?;
+    temp.write_all(text.as_bytes())?;
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(path)?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

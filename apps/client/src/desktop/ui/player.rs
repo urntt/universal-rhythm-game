@@ -80,6 +80,7 @@ impl Ui {
             model.sample_draw.then_some(&mut self.scene.notes),
         );
         let image = model.sample_draw.then(|| StageTime {
+            clipped: sampled.visual_clipped,
             visual: sampled.visual,
             laps: player.transport().position(audible).laps,
         });

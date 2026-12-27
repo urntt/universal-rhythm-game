@@ -344,9 +344,9 @@ fn report_wrapping_never_elides_content_and_local_exports_never_replace_files() 
     }
     let dir = tempdir()?;
     let path = dir.path().join(Export::Report.name());
-    assert!(Export::Report.save(&path, "").is_err());
-    Export::Report.save(&path, &long)?;
-    assert!(Export::Report.save(&path, "replacement").is_err());
+    assert!(save_text(&path, "").is_err());
+    save_text(&path, &long)?;
+    assert!(save_text(&path, "replacement").is_err());
     assert_eq!(fs::read_to_string(path)?, long);
     assert_eq!(fs::read_dir(dir.path())?.count(), 1);
     Ok(())

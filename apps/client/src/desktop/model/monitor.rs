@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+use anyhow::{Context, Result};
+
 use urg_client::audio::UnderrunCounts;
 use urg_playback::Playhead;
 
@@ -10,6 +12,7 @@ use super::Model;
 /// The position used to prepare the submitted stage, including visual correction.
 #[derive(Clone, Copy)]
 pub struct StageTime {
+    pub clipped: bool,
     pub visual: f64,
     pub laps: u64,
 }
@@ -35,6 +38,23 @@ pub struct FrameAudio {
 }
 
 impl Model {
+    pub fn sync_export(&self) -> Result<String> {
+        let report = self.sync_report.context("no sync readings")?;
+        Ok(serde_json::to_string_pretty(&report)?)
+    }
+
+    pub fn observe_audio(&mut self, image: Option<StageTime>, submitted: Instant) {
+        let frame = self.frame_audio(image, submitted);
+        self.audio_reading = frame;
+        let rate = self.settings.rate;
+        let offset = self.visual_offset_ms();
+        let lead = frame
+            .and_then(|reading| reading.lead_ms)
+            .filter(|_| image.is_some_and(|sample| !sample.clipped));
+        let at = (submitted - self.origin).as_secs_f64() * 1_000.0;
+        self.sync_history.observe(at, rate, offset, lead);
+    }
+
     pub fn frame_audio(&self, image: Option<StageTime>, submitted: Instant) -> Option<FrameAudio> {
         let output = self.output.as_ref()?;
         let rate = output.rate();
@@ -77,7 +97,11 @@ mod tests {
 
     #[test]
     fn visual_lead_uses_the_submitted_frame_and_rate_in_wall_seconds() {
-        let image = StageTime { visual: 5.25, laps: 2 };
+        let image = StageTime {
+            clipped: false,
+            visual: 5.25,
+            laps: 2,
+        };
         assert_eq!(image.lead_ms(cursor(5.0), 2.0), Some(125.0));
         assert_eq!(image.lead_ms(cursor(5.375), 0.5), Some(-250.0));
         assert_eq!(image.lead_ms(cursor(5.25), 1.5), Some(0.0));
@@ -85,7 +109,11 @@ mod tests {
 
     #[test]
     fn a_wrap_or_end_during_drawing_cannot_be_reported_as_clock_skew() {
-        let image = StageTime { visual: 5.25, laps: 2 };
+        let image = StageTime {
+            clipped: false,
+            visual: 5.25,
+            laps: 2,
+        };
         let previous = Playhead {
             laps: 1,
             ..cursor(5.375)

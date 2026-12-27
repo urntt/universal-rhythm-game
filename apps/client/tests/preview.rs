@@ -642,6 +642,11 @@ fn samples_from_other_laps_and_outside_a_loop_do_not_leak_into_the_current_frame
     let before = player.sample(1.0625, Some((0, 1.125)), 0.5);
     assert!(before.resync && before.visual < 1.125);
     assert_eq!(before.visual, before.visual_end);
+    assert!(before.visual_clipped);
+    // Exactly B counts as clipped. Even a one-ULP correction must not enter the sync history.
+    let edge = player.sample(1.0625, None, 0.0625);
+    assert_eq!(edge.visual, 1.125_f64.next_down());
+    assert!(edge.visual_clipped);
     assert_eq!(before.visual_wait, 0.0);
     let lap = player.sample(1.125, Some((0, 1.0625)), -0.5);
     assert!(lap.resync);
@@ -670,13 +675,16 @@ fn video_holds_follow_the_audible_sample_and_end_with_the_current_lap() -> Resul
     let low = player.sample(0.625, Some((0, 1.125)), -0.25);
     assert_eq!((low.at, low.visual, low.visual_wait), (1.125, 1.0, 0.375));
     assert_eq!(low.visual_end, 2_f64.next_down());
+    assert!(low.visual_clipped);
     let moving = player.sample(0.75, None, -0.25);
     assert_eq!((moving.visual, moving.visual_wait), (1.0, 0.0));
+    assert!(!moving.visual_clipped);
     let entire_lap = player.sample(1.125, None, -f64::MAX);
     assert_eq!(entire_lap.visual_wait, entire_lap.visual_end - entire_lap.at);
     player.pause(1.125);
     let still = player.sample(1.5, None, -0.25);
     assert_eq!((still.visual_wait, still.visual_end), (0.0, still.at));
+    assert!(!still.visual_clipped);
     Ok(())
 }
 

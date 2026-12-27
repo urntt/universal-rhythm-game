@@ -41,6 +41,9 @@ pub struct Sample {
     pub at: f64,
     /// The position for the stage, video, visual effects and score.
     pub visual: f64,
+    /// Whether a loop or song boundary prevented applying the full visual offset.
+    /// Exclude such frames when estimating clock drift over repeated laps.
+    pub visual_clipped: bool,
     /// How many song seconds to hold this frame before advancing it, at most until the next boundary.
     pub visual_wait: f64,
     /// Last valid visual position on this part of the timeline, even for an independently playing video.
@@ -402,6 +405,7 @@ impl Player {
             return Sample {
                 at: position,
                 visual: position,
+                visual_clipped: false,
                 visual_wait: 0.0,
                 visual_end: position,
                 resync: false,
@@ -432,9 +436,11 @@ impl Player {
         let at = output.map_or(position, |(_, time)| time);
         let correction = if offset.is_finite() { offset * rate } else { 0.0 };
         let target = at + correction;
+        let visual = target.clamp(low, high);
         Sample {
             at,
-            visual: target.clamp(low, high),
+            visual,
+            visual_clipped: visual != target,
             visual_wait: (low - target).max(0.0).min(high - at),
             visual_end: high,
             resync: audio.is_some() && output.is_none(),

@@ -3,6 +3,8 @@
 //! Submission is the last point both hosts can observe. Actual display presentation,
 //! GPU execution time and the physical audio output require separate measurements.
 
+pub mod sync;
+
 use std::time::Duration;
 
 use serde::Serialize;

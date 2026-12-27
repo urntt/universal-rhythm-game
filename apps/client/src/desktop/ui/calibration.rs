@@ -30,17 +30,16 @@ impl Ui {
             800,
             Align::Left,
         );
-        let tempo = Rect::new(left + width - 75.0, top + 4.0, 75.0, 28.0);
+        let tempo = Rect::new(left + width - 75.0, top, 75.0, 36.0);
         self.scene.panel(tempo, 9.0, Paint::hex(c.accent).fade(0.12));
         let pattern = pattern();
-        self.scene.label(
-            tempo,
-            format!("{:.0} BPM", 60.0 / pattern.period),
-            12.0,
-            c.accent,
-            700,
-            Align::Center,
-        );
+        let label = if model.calibration.active() {
+            format!("{:.0} BPM", 60.0 / pattern.period)
+        } else {
+            self.bind(tempo, Action::Page(Page::Sync));
+            model.t("同步自检", "Sync test").to_owned()
+        };
+        self.scene.label(tempo, label, 12.0, c.accent, 700, Align::Center);
         let content = Rect::new(left, top + 44.0, width, bottom - top - 44.0);
         if let Some(frame) = model.calibration.frame(model.clock()) {
             self.active_trial(model, frame, content);

@@ -425,6 +425,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [桌面音频输出](../../apps/client/src/audio/device.rs)按 [D504](../decisions/501-600.md#d504) 在回调缺少混音块和设备报告欠载时各自递增一个原子计数器。监视器用 `Output::underrun_counts` 分别读两项，`Output::underruns` 返回合计。校准和设备设置沿用合计，只有设备事件更新低延迟重试窗口。按 [D516](../decisions/501-600.md#d516)，后端报告欠载时另用一个原子值记下整块排队的帧数。读队列前查验已送出当前播放序号的音频，读后再次比对序号。尚无可靠读数和队列为空分别处理。
 
+[播放同步自检](../../apps/client/src/performance/sync.rs)按 [D617](../decisions/601-700.md#d617) 在桌面端复用性能监视器的抽样帧。`SyncHistory` 只留最近一段中有效的单调时刻和画面提前量。`finish` 允许在下一次采样前查阅上一段，`clear` 丢弃全部读数。打开校准内的自检页时才用 `Summary` 和 `Drift` 汇总，正负号从播放库的延后量换为界面使用的提前量。桌面复制和另存为共用同一份只含统计量与采样条件的 `SyncReport` 快照。
+
 按 [D505](../decisions/501-600.md#d505) 在生成帧报告时启动[进程采样](../../apps/client/src/desktop/model/memory.rs)，只在监视期间持有请求通道。画面提交不等系统调用返回。用 [wgpu 计数器](../../apps/client/src/desktop/gpu.rs)分别读取缓冲区和纹理分配，缺项时返回[绘制资源](../../apps/client/src/desktop/draw.rs)的逻辑字节数。桌面图像由上传槽计数，保留的视频帧存储仍占空间。网页 [Worker](../../apps/client/web/worker.mjs) 在抽样帧绘制完成后读取当时的 `memory.buffer.byteLength`，[WebGL](../../apps/client/web/draw.mjs) 取保留的实例缓冲容量，加上当前固定图层的 RGBA8 存储。两端都不读取像素来统计占用。
 
 按 [D506](../decisions/501-600.md#d506) 在[成功提交](../../apps/client/src/desktop/window.rs)时向 `FrameMeter::submit_with_cpu` 传入界面线程时间，复用 `Monitor::stats` 的最近一秒平均值。[桌面计时](../../apps/client/src/desktop/gpu/timing.rs)按抽样帧写一对时间戳，用独立的缓冲区解析和异步映射。后续 `Queue::submit` 驱动回调，先减整数再乘每个时钟单位的纳秒数。回调只持有这次映射的完成标记，不保留窗口或设备。
