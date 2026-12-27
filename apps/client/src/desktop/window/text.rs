@@ -31,6 +31,62 @@ impl App {
         }
     }
 
+    fn input_action(&self) -> Option<Action> {
+        if let Some(field) = self.model.logs.fields.active {
+            Some(Action::Log(Log::Edit(field)))
+        } else {
+            self.model
+                .library
+                .browser
+                .editing
+                .then_some(Action::Browse(Browse::Search))
+        }
+    }
+
+    pub(super) fn place_text(&mut self, action: Action, x: f32, dragging: bool) {
+        let active = self.input_action() == Some(action);
+        if !active && dragging {
+            return;
+        }
+        if active
+            && self
+                .active_input()
+                .is_some_and(|(editor, _)| !editor.composing.is_empty())
+        {
+            // A position in preedit text is owned by the system input method.
+            return;
+        }
+        let source = self
+            .ui
+            .inputs
+            .iter()
+            .find(|input| input.action == action)
+            .and_then(|input| {
+                let scene = &self.ui.scene;
+                let word = scene.words.get(input.word)?;
+                let byte = if x <= word.area.x {
+                    0
+                } else if x >= word.area.right() {
+                    word.value.len()
+                } else {
+                    self.screen.as_ref()?.field_hit(scene, input.word, x)?
+                };
+                Some(input.offsets.source(byte))
+            });
+        if !active {
+            self.pointer_action(action, false, None);
+        }
+        if let Some(index) = source
+            && self.input_action() == Some(action)
+        {
+            self.edit_text(Edit::Move {
+                to: Destination::Index(index),
+                extend: active && (dragging || self.modifiers.shift_key()),
+            });
+            self.reveal_editor();
+        }
+    }
+
     fn edit_text(&mut self, edit: Edit<'_>) {
         let fields = &mut self.model.logs.fields;
         let library = &mut self.model.library;
@@ -56,6 +112,11 @@ impl App {
     }
 
     pub(super) fn ime(&mut self, event: Ime) {
+        // Enabling the IME can follow the press that focused this field.
+        // Keep its drag anchor until composition or an actual commit begins.
+        if matches!(event, Ime::Commit(_)) || matches!(&event, Ime::Preedit(text, _) if !text.is_empty()) {
+            self.stop_text_drag();
+        }
         let fields = &mut self.model.logs.fields;
         let browser = &mut self.model.library.browser;
         let editor = if fields.active.is_some() {
@@ -79,6 +140,7 @@ impl App {
     }
 
     pub(super) fn keyboard(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        self.stop_text_drag();
         let Some((editor, buffer)) = self.active_input() else {
             self.key(code, repeat);
             return;

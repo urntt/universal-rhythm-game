@@ -4,6 +4,7 @@
 mod clipboard;
 mod convert;
 mod difficulty;
+mod editing;
 mod layout;
 mod opening;
 mod output;
@@ -1213,6 +1214,7 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         assert_eq!(app.model.graphics.preferred(), app.model.settings.renderer);
         assert!(app.model.graphics.software_only);
         assert_eq!(app.screen.as_ref().context("switched window")?.window.id(), id);
+        editing::drawn_field(&mut app)?;
         app.model.session.finish();
         Ok(())
     }

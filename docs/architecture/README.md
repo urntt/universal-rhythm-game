@@ -441,6 +441,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [桌面文本编辑器](../../apps/client/src/desktop/editor.rs)按 [D613](../decisions/601-700.md#d613) 在扩展字素簇边界保存光标和选区锚点，替换后重新检查相邻字素是否合并。字段负责长度和换行规则，曲库只在提交内容变化后重查。[窗口](../../apps/client/src/desktop/window/text.rs)负责把输入法、剪贴板和按键交给活动字段，只在用户选择复制、剪切或粘贴时连接系统剪贴板。
 
+[桌面输入框](../../apps/client/src/desktop/ui/text.rs)按 [D615](../decisions/601-700.md#d615) 关联当前场景中的标签序号和[可见字素到原文的映射](../../apps/client/src/desktop/preedit/line.rs)。[字体排版](../../apps/client/src/desktop/font.rs)使用绘制该标签时缓存的字形读出点击的字节位置，在提交画面后提供输入法参考矩形。光标、组字选区和换行标记都可能与原文相同，按生成画面时的位置定位。
+
 [桌面异常边界](../../apps/client/src/desktop/diagnostics/fault.rs)只在使用持久配置的交互进程捕获主线程 panic 位置和回溯，在主调用栈展开完成后再筛选并保存，避免在 panic 钩子里访问存储。窗口或图形错误退出前先等日志线程结束，再保存报告与提示标记。窗口创建成功后按保留期限清理，在同一事务中读取并确认提示。只读截图不消费提示。
 
 [网页日志](../../apps/client/web/journal.mjs)使用独立数据库 `urg-local-diagnostics`。首个播放器 Worker 返回事件表和默认值，页面之前的短队列只在内存中。每批写入同一事务内确认当前记录策略和序号，跨标签页更改策略前核对旧值，按时间和序号裁剪。无法读取策略时关闭记录，用户仍可启用临时日志。[日志页](../../apps/client/web/diagnostics.mjs)用独立 Worker 读取一次快照，重新筛选不访问存储。关闭界面释放快照和报告草稿。

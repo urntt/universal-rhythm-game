@@ -21,6 +21,7 @@ use wgpu::{
     RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceConfiguration,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
 };
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::Window;
 
 use crate::draw::Painter;
@@ -360,6 +361,21 @@ impl Screen {
 
     pub fn clear_timer(&mut self) {
         self.timer = None;
+    }
+
+    pub fn ime_position(&self, scene: &Scene, index: usize, byte: usize) {
+        let dpi = self.config.width as f32 / scene.size[0];
+        if let Some(word) = scene.words.get(index)
+            && let Some(rect) = self.renderer.fonts.caret(word, index, byte, dpi)
+        {
+            self.window
+                .set_ime_cursor_area(PhysicalPosition::new(rect.x, rect.y), PhysicalSize::new(rect.w, rect.h));
+        }
+    }
+
+    pub fn field_hit(&self, scene: &Scene, index: usize, x: f32) -> Option<usize> {
+        let dpi = self.config.width as f32 / scene.size[0];
+        self.renderer.fonts.hit(scene.words.get(index)?, index, x, dpi)
     }
 
     pub fn gpu_ms(&self) -> Option<f64> {

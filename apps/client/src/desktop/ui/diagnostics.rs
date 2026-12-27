@@ -182,14 +182,14 @@ impl Ui {
                     };
                     self.scene.panel(box_area, 10.0, fill);
                     let budget = ((width - 30.0) / 13.0).floor() as usize;
-                    let value = fields.display(field, budget);
-                    let (text, color) = if value.is_empty() {
-                        (placeholder.to_owned(), c.muted)
-                    } else {
-                        (value, c.text)
-                    };
-                    self.scene
-                        .label(box_area.inset(11.0, 0.0), text, 13.0, color, 500, Align::Left);
+                    self.input(
+                        Action::Log(Command::Edit(field)),
+                        box_area.inset(11.0, 0.0),
+                        fields.display(field, budget),
+                        placeholder,
+                        13.0,
+                        500,
+                    );
                     self.log_bind(Command::Edit(field), box_area, viewport);
                 }
                 Row::Label(text, color) => {

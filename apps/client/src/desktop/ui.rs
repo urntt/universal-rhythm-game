@@ -9,6 +9,7 @@ mod library;
 mod outputs;
 mod pages;
 mod player;
+mod text;
 mod tuning;
 
 use anyhow::Result;
@@ -84,6 +85,7 @@ pub struct Ui {
     pub mouse: Option<[f32; 2]>,
     pub focus: Option<Action>,
     pub hits: Vec<Hit>,
+    pub inputs: Vec<text::Input>,
     // Keep a briefly disabled keyboard selection visible without making it a pointer target.
     disabled_focus: Option<Hit>,
     pub scroll_limit: f32,
@@ -100,6 +102,7 @@ impl Default for Ui {
             mouse: None,
             focus: None,
             hits: Vec::new(),
+            inputs: Vec::new(),
             disabled_focus: None,
             scroll_limit: 0.0,
             chart_drag: None,
@@ -138,6 +141,7 @@ impl Ui {
     fn layout(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
         self.colors = if model.settings.light { LIGHT } else { DARK };
         self.hits.clear();
+        self.inputs.clear();
         self.disabled_focus = None;
         self.stops.clear();
         self.scroll_limit = 0.0;

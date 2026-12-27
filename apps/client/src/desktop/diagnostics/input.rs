@@ -2,10 +2,10 @@
 //! offsets on grapheme boundaries even when an IME commits several code points at once.
 
 use time::Date;
-use unicode_segmentation::UnicodeSegmentation;
 use urg_client::diagnostics::{Draft, Filter, MAX_TEXT};
 
 use crate::editor::{Change, Edit, Editor};
+use crate::preedit::Line;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -62,17 +62,13 @@ impl Fields {
     }
 
     /// Keep the caret visible without rendering the entire report in the input box.
-    pub fn display(&self, field: Field, budget: usize) -> String {
+    pub fn display(&self, field: Field, budget: usize) -> Line {
         let text = self.value(field);
         if self.active == Some(field) {
-            return self.editor.display(text, budget).replace('\n', "⏎");
+            self.editor.display(text, budget)
+        } else {
+            Line::inactive(text, budget, false)
         }
-        let mut chars = text.graphemes(true);
-        let mut clipped: String = chars.by_ref().take(budget).collect();
-        if chars.next().is_some() {
-            clipped.push('…');
-        }
-        clipped.replace('\n', "⏎")
     }
 
     pub fn edit(&mut self, edit: Edit<'_>) -> Change {

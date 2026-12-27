@@ -12,7 +12,7 @@ use anyhow::Result;
 use urg_client::diagnostics::{Cause, Event as LogEvent};
 use urg_urc::PlayfieldKind;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
@@ -66,6 +66,10 @@ pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
         .map_err(|issue| anyhow::anyhow!(issue.message(app.model.settings.language)))?;
     result?;
     app.error.map_or(Ok(()), Err)
+}
+
+fn is_field(action: Action) -> bool {
+    matches!(action, Action::Browse(Browse::Search) | Action::Log(Log::Edit(_)))
 }
 
 enum OutputReturn {
@@ -234,24 +238,13 @@ impl App {
             now + Duration::from_secs_f64(1.0 / f64::from(fps))
         };
         self.ui.render(&mut self.model, [size.width, size.height])?;
-        let editor = match self.model.logs.fields.active {
-            Some(field) => Some((Action::Log(Log::Edit(field)), 11.0)),
-            None if self.model.library.browser.editing => Some((Action::Browse(Browse::Search), 42.0)),
-            None => None,
-        };
-        if let Some((action, inset)) = editor
-            && let Some(hit) = self.ui.hits.iter().find(|hit| hit.action == action)
-        {
-            let r = hit.area;
-            screen.window.set_ime_cursor_area(
-                LogicalPosition::new(r.x + inset, r.y),
-                LogicalSize::new(r.w - inset, r.h),
-            );
-        }
         // A new session has no report yet. Retire pending reads even if pause
         // and resume were both handled between redraws.
         match screen.draw(&self.ui.scene, self.model.monitor.is_some()) {
             Ok(submitted) => {
+                if submitted && let Some((word, byte)) = self.ui.ime_target() {
+                    screen.ime_position(&self.ui.scene, word, byte);
+                }
                 if submitted && measuring {
                     let finished = Instant::now();
                     let cpu = cpu_start.and_then(|start| thread_time()?.checked_sub(start));
@@ -648,7 +641,14 @@ impl App {
         }
     }
 
+    fn stop_text_drag(&mut self) {
+        if self.drag.is_some_and(|hit| is_field(hit.action)) {
+            self.drag = None;
+        }
+    }
+
     fn blur_search(&mut self) {
+        self.stop_text_drag();
         if (self.model.library.browser.editing || self.model.logs.fields.active.is_some())
             && let Some(screen) = &self.screen
         {
@@ -764,7 +764,9 @@ impl App {
         let point = position.to_logical::<f32>(screen.window.scale_factor());
         let coords = [point.x, point.y];
         let hit = self.ui.hit(coords);
-        let cursor = if hit.is_some() {
+        let cursor = if hit.is_some_and(|h| is_field(h.action)) {
+            CursorIcon::Text
+        } else if hit.is_some() {
             CursorIcon::Pointer
         } else {
             CursorIcon::Default
@@ -773,7 +775,11 @@ impl App {
         let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
         self.ui.mouse = Some(coords);
         if let Some(drag) = self.drag {
-            self.pointer_action(drag.action, false, drag.fraction(coords[0]));
+            if is_field(drag.action) {
+                self.place_text(drag.action, coords[0], true);
+            } else {
+                self.pointer_action(drag.action, false, drag.fraction(coords[0]));
+            }
         } else if previous != hit.map(|h| h.action) {
             self.redraw();
         }
@@ -806,6 +812,7 @@ impl App {
             self.ui.mouse = None;
         }
         match event {
+            Event::Activate(action, _) if is_field(action) => self.place_text(action, coords[0], false),
             Event::Activate(action, value) => self.pointer_action(action, false, value),
             Event::Scroll(delta) => self.scroll(delta),
             Event::None => self.redraw(),
@@ -822,6 +829,11 @@ impl App {
         self.ui.chart_drag = None;
         let Some(position) = self.ui.mouse else { return };
         if let Some(hit) = self.ui.hit(position) {
+            if is_field(hit.action) {
+                self.place_text(hit.action, position[0], false);
+                self.drag = Some(hit);
+                return;
+            }
             let value = hit.fraction(position[0]);
             self.drag = value.map(|_| hit);
             self.pointer_action(hit.action, reverse, value);

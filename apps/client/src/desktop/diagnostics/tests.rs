@@ -214,7 +214,7 @@ fn text_edits_keep_unicode_boundaries_and_reject_whole_oversized_pastes() {
         extend: false,
     });
     fields.edit(Edit::Delete(Destination::Previous));
-    assert_eq!(fields.display(Field::Search, 10), "声│音");
+    assert_eq!(fields.display(Field::Search, 10).text, "声│音");
     assert_eq!(fields.edit(Edit::Insert(&"字".repeat(255))), Change::TooLong);
     assert_eq!(fields.value(Field::Search), "声音");
     fields.edit(Edit::SelectAll);
@@ -227,7 +227,7 @@ fn text_edits_keep_unicode_boundaries_and_reject_whole_oversized_pastes() {
     assert_eq!(fields.value(Field::Search), "raphics");
     fields.begin(Field::Description);
     assert_eq!(fields.edit(Edit::Insert("一\r\n二")), Change::Modified);
-    assert_eq!(fields.display(Field::Description, 12), "一⏎二│");
+    assert_eq!(fields.display(Field::Description, 12).text, "一⏎二│");
     fields.edit(Edit::SelectAll);
     fields.edit(Edit::Delete(Destination::Next));
     assert_eq!(fields.value(Field::Description), "");
@@ -249,7 +249,7 @@ fn long_composition_keeps_the_caret_visible_without_changing_the_draft() {
         .composing
         .update(preedit, Some((preedit.len(), preedit.len())));
     for budget in [8, 14, 21] {
-        let visible = fields.display(field, budget);
+        let visible = fields.display(field, budget).text;
         assert!(visible.contains("音│"), "{visible}");
         assert!(visible.chars().count() <= budget, "{visible}");
     }

@@ -1,11 +1,11 @@
 //! A package is one card. Its difficulty buttons, including those outside the viewport, are tab stops.
 
-use unicode_segmentation::UnicodeSegmentation;
 use urg_gameplay::history::Playfield;
 use urg_library::Hit as SearchHit;
 
 use super::*;
 use crate::library::{Command, Filter, Order};
+use crate::preedit::Line;
 
 const GAP: f32 = 18.0;
 const COLUMN_GAP: f32 = 8.0;
@@ -177,24 +177,14 @@ impl Ui {
             .icon(Icon::Search, search.x + 21.0, search.cy(), 19.0, c.muted);
         let field = Rect::new(search.x + 42.0, search.y, search.w - 87.0, search.h);
         let budget = (field.w / 14.0) as usize;
-        if browser.editing {
-            let text = browser.editor.display(&browser.text, budget);
-            self.scene.label(field, text, 14.0, c.text, 550, Align::Left);
-        } else if browser.text.is_empty() {
-            let hint = model.t("曲名、艺术家或谱师", "Title, artist or designer");
-            self.scene.label(field, hint, 14.0, c.muted, 450, Align::Left);
+        let line = if browser.editing {
+            browser.editor.display(&browser.text, budget)
         } else {
-            let clusters = browser.text.graphemes(true);
-            let skip = clusters.clone().count().saturating_sub(budget);
-            self.scene.label(
-                field,
-                clusters.skip(skip).collect::<String>(),
-                14.0,
-                c.text,
-                550,
-                Align::Left,
-            );
-        }
+            Line::inactive(&browser.text, budget, true)
+        };
+        let hint = model.t("曲名、艺术家或谱师", "Title, artist or designer");
+        let weight = if line.text.is_empty() { 450 } else { 550 };
+        self.input(Action::Browse(Command::Search), field, line, hint, 14.0, weight);
         let reset = Rect::new(search.right() - 38.0, search.y, 38.0, bar.h);
         self.bind(
             Rect::new(search.x, search.y, search.w - 39.0, bar.h),

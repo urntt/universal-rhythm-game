@@ -1,8 +1,9 @@
 //! Shared, display-only IME preedit and single-line clipping for desktop text inputs.
 
-use unicode_segmentation::UnicodeSegmentation;
+mod line;
 
-use crate::scene::MAX_LABEL_CHARS;
+use line::Piece;
+pub use line::{Line, Offsets};
 
 const MAX_PREEDIT: usize = 256;
 
@@ -55,66 +56,33 @@ impl Preedit {
     }
 
     /// Keep the cursor or selection start visible even when both sides overflow.
-    pub fn display(&self, before: &str, after: &str, budget: usize) -> String {
+    pub fn display(&self, before: &str, replaced: &str, after: &str, budget: usize) -> Line {
         let (head, tail) = self.text.split_at(self.anchor);
         let tail = if self.is_empty() { "│" } else { tail };
-        window(
-            before.graphemes(true).chain(head.graphemes(true)),
-            tail.graphemes(true).chain(after.graphemes(true)),
+        let start = before.len();
+        let end = start + replaced.len();
+        let middle = if tail.is_empty() { end } else { start };
+        Line::window(
+            Piece::content(before, 0).chain(Piece::pending(head, start, middle)),
+            Piece::pending(tail, middle, end).chain(Piece::content(after, end)),
             budget,
         )
     }
 
     /// Show the moving end of a selection. Brackets belong to the display only.
-    pub fn selection(before: &str, selected: &str, after: &str, at_start: bool, budget: usize) -> String {
-        let span = ["["].into_iter().chain(selected.graphemes(true));
-        let right = ["]"].into_iter().chain(after.graphemes(true));
+    pub fn selection(before: &str, selected: &str, after: &str, at_start: bool, budget: usize) -> Line {
+        let end = before.len() + selected.len();
+        let span = [Piece::mark("[", before.len())]
+            .into_iter()
+            .chain(Piece::content(selected, before.len()));
+        let right = [Piece::mark("]", end)].into_iter().chain(Piece::content(after, end));
+        let left = Piece::content(before, 0);
         if at_start {
-            window(before.graphemes(true), span.chain(right), budget)
+            Line::window(left, span.chain(right), budget)
         } else {
-            window(before.graphemes(true).chain(span), right, budget)
+            Line::window(left.chain(span), right, budget)
         }
     }
-}
-
-fn window<'a>(
-    left: impl DoubleEndedIterator<Item = &'a str>,
-    right: impl Iterator<Item = &'a str> + Clone,
-    budget: usize,
-) -> String {
-    // Reserve at most half for the tail. Give unused space to the other side
-    // when the caret is at the start or end of a long field.
-    let tail = right.clone().take(budget.div_ceil(2));
-    let reserve = tail.clone().count();
-    let chars = tail.map(|s| s.chars().count()).sum::<usize>().min(MAX_LABEL_CHARS / 2);
-    let left = clipped(left.rev(), budget - reserve, MAX_LABEL_CHARS - chars);
-    let used = left.iter().map(|s| s.chars().count()).sum::<usize>();
-    let right = clipped(right, budget - left.len(), MAX_LABEL_CHARS - used);
-    left.into_iter().rev().chain(right).collect()
-}
-
-fn clipped<'a>(input: impl Iterator<Item = &'a str>, limit: usize, mut remaining: usize) -> Vec<&'a str> {
-    // A single grapheme can contain thousands of marks. Keep both halves within
-    // the scene label's character limit without losing the caret or splitting it.
-    let mut result = Vec::new();
-    for cluster in input {
-        if result.len() == limit {
-            if limit > 1 {
-                result[limit - 1] = "…";
-            }
-            break;
-        }
-        let size = cluster.chars().count();
-        if size > remaining {
-            if remaining > 0 {
-                result.push("…");
-            }
-            break;
-        }
-        result.push(cluster);
-        remaining -= size;
-    }
-    result
 }
 
 #[cfg(test)]

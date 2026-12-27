@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::preedit::Preedit;
+use crate::preedit::{Line, Preedit};
 
 #[cfg(test)]
 mod tests;
@@ -12,6 +12,8 @@ mod tests;
 #[derive(Clone, Copy)]
 pub enum Destination {
     Start,
+    /// Byte offset in the text seen when the input was drawn.
+    Index(usize),
     Previous,
     Next,
     End,
@@ -21,11 +23,22 @@ impl Destination {
     fn offset(self, text: &str, at: usize) -> usize {
         match self {
             Self::Start => 0,
+            Self::Index(index) => boundary(text, index),
             Self::Previous => text[..at].grapheme_indices(true).next_back().map_or(0, |(i, _)| i),
             Self::Next => text[at..].graphemes(true).next().map_or(at, |s| at + s.len()),
             Self::End => text.len(),
         }
     }
+}
+
+fn boundary(text: &str, index: usize) -> usize {
+    // A pointer may arrive before a pending redraw with newer text.
+    if index >= text.len() {
+        return text.len();
+    }
+    text.grapheme_indices(true)
+        .find_map(|(at, _)| (at >= index).then_some(at))
+        .unwrap_or(text.len())
 }
 
 pub enum Edit<'a> {
@@ -71,7 +84,7 @@ impl Editor {
         self.anchor != self.position && self.composing.is_empty()
     }
 
-    pub fn display(&self, text: &str, budget: usize) -> String {
+    pub fn display(&self, text: &str, budget: usize) -> Line {
         let range = self.range();
         let before = &text[..range.start];
         let after = &text[range.end..];
@@ -79,7 +92,7 @@ impl Editor {
             Preedit::selection(before, self.selected(text), after, self.position == range.start, budget)
         } else {
             // A pending replacement can be cancelled. Keep both endpoints and the original bytes.
-            self.composing.display(before, after, budget)
+            self.composing.display(before, self.selected(text), after, budget)
         }
     }
 
@@ -134,13 +147,7 @@ impl Editor {
         text.replace_range(range, &insertion);
         // Inserting a base before an accent or deleting the gap between two regional
         // indicators can join graphemes across the edit. Never leave a split cluster.
-        self.position = if caret == text.len() {
-            caret
-        } else {
-            text.grapheme_indices(true)
-                .find_map(|(index, _)| (index >= caret).then_some(index))
-                .unwrap_or(text.len())
-        };
+        self.position = boundary(text, caret);
         self.anchor = self.position;
         Change::Modified
     }

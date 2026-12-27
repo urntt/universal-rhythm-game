@@ -8,10 +8,11 @@ use glyphon::{
     TextBounds, TextRenderer, Viewport, Weight, Wrap, fontdb,
 };
 use image::{Rgba, RgbaImage};
+use unicode_segmentation::UnicodeSegmentation;
 use urg_client::stage::Label;
 use wgpu::{Device, Queue, RenderPass, TextureFormat};
 
-use crate::scene::{Align, Text};
+use crate::scene::{Align, Rect, Text};
 
 struct Run {
     text: String,
@@ -41,6 +42,47 @@ impl Run {
             width,
             constraint: None,
         }
+    }
+
+    fn left(&self, word: &Text, dpi: f32) -> f32 {
+        let spare = (word.area.w * dpi - self.width).max(0.0);
+        let offset = match word.align {
+            Align::Left => 0.0,
+            Align::Center => spare * 0.5,
+            Align::Right => spare,
+        };
+        (word.area.x * dpi + offset).round()
+    }
+
+    fn caret(&self, word: &Text, byte: usize, dpi: f32) -> Option<Rect> {
+        let line = self.buffer.layout_runs().next()?;
+        let glyph = line
+            .glyphs
+            .iter()
+            .find(|g| g.start <= byte && byte < g.end)
+            .or_else(|| line.glyphs.iter().find(|g| g.end == byte))?;
+        let cluster = self.text.get(glyph.start..glyph.end)?;
+        let prefix = self.text.get(glyph.start..byte)?;
+        let count = cluster.graphemes(true).count().max(1);
+        let fraction = prefix.graphemes(true).count() as f32 / count as f32;
+        let advance = if glyph.level.is_rtl() { 1.0 - fraction } else { fraction };
+        let x = self.left(word, dpi) + glyph.x + glyph.w * advance;
+        let visible = word.bounds;
+        let left = (visible.x * dpi).floor();
+        let right = (visible.right() * dpi).ceil();
+        let top = (visible.y * dpi).floor();
+        let bottom = (visible.bottom() * dpi).ceil();
+        Some(Rect::new(
+            x.round().clamp(left, (right - 1.0).max(left)),
+            top,
+            1.0,
+            (bottom - top).max(1.0),
+        ))
+    }
+
+    fn hit(&self, word: &Text, x: f32, dpi: f32) -> Option<usize> {
+        let cursor = self.buffer.hit(x * dpi - self.left(word, dpi), self.pixels * 0.5)?;
+        Some(cursor.index)
     }
 
     fn fit(mut self, fonts: &mut FontSystem, constraint: Option<f32>) -> Self {
@@ -188,17 +230,10 @@ impl Fonts {
         let areas = self.runs.iter().zip(words).map(|(run, word)| {
             let rect = word.area;
             let line = run.pixels * 1.35;
-            let spare = (rect.w * dpi - run.width).max(0.0);
-            let left = rect.x * dpi
-                + match word.align {
-                    Align::Left => 0.0,
-                    Align::Center => spare * 0.5,
-                    Align::Right => spare,
-                };
             let [_, red, green, blue] = word.color.to_be_bytes();
             TextArea {
                 buffer: &run.buffer,
-                left: left.round(),
+                left: run.left(word, dpi),
                 top: (rect.cy() * dpi - line * 0.5).round(),
                 scale: 1.0,
                 bounds: TextBounds {
@@ -226,6 +261,23 @@ impl Fonts {
     pub fn render(&self, pass: &mut RenderPass<'_>) -> Result<()> {
         self.renderer.render(&self.atlas, &self.viewport, pass)?;
         Ok(())
+    }
+
+    fn field(&self, word: &Text, index: usize, dpi: f32) -> Option<&Run> {
+        let run = self.runs.get(index)?;
+        // A resize or an input event before submission can leave the previous
+        // frame's shaping in the cache. Do not apply its offsets to new text.
+        (run.text == word.value && run.pixels == (word.size * dpi).max(1.0) && run.weight == word.weight).then_some(run)
+    }
+
+    /// Physical caret rectangle from the exact glyphs prepared for this frame.
+    pub fn caret(&self, word: &Text, index: usize, byte: usize, dpi: f32) -> Option<Rect> {
+        self.field(word, index, dpi)?.caret(word, byte, dpi)
+    }
+
+    /// Display byte nearest a logical pointer coordinate in a single-line editor.
+    pub fn hit(&self, word: &Text, index: usize, x: f32, dpi: f32) -> Option<usize> {
+        self.field(word, index, dpi)?.hit(word, x, dpi)
     }
 
     pub fn trim(&mut self) {
@@ -283,6 +335,37 @@ pub(super) fn bundled_width(word: &Text) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_hits_and_ime_rectangles_share_the_prepared_glyphs_at_every_scale() {
+        let mut system = configure(FontSystem::new_with_locale_and_db(
+            "en-US".into(),
+            fontdb::Database::new(),
+        ));
+        let mut scene = crate::scene::Scene::default();
+        let area = Rect::new(18.25, 4.5, 240.0, 32.0);
+        scene.label(area, "Wi曲│库", 14.0, 0, 550, Align::Left);
+        let word = &mut scene.words[0];
+        for dpi in [1.0, 1.25, 2.0] {
+            word.bounds = area;
+            let run = Run::new(&mut system, &word.value, word.size * dpi, word.weight);
+            let first = run.caret(word, 0, dpi).unwrap();
+            let mid = run.caret(word, "Wi".len(), dpi).unwrap();
+            let byte = "Wi曲".len();
+            let caret = run.caret(word, byte, dpi).unwrap();
+            assert_eq!(first.x, (area.x * dpi).round());
+            assert!(first.x < mid.x && mid.x < caret.x);
+            assert_eq!(caret.w, 1.0);
+            assert_eq!(run.hit(word, (mid.x + 1.0) / dpi, dpi), Some(2));
+            assert_eq!(run.hit(word, (caret.x - 1.0) / dpi, dpi), Some(byte));
+            assert!(run.caret(word, 3, dpi).is_none());
+            word.bounds = Rect::new(area.x, area.y + 12.0, 8.0, 20.0);
+            let clipped = run.caret(word, byte, dpi).unwrap();
+            assert_eq!(clipped.x + 1.0, (word.bounds.right() * dpi).ceil());
+            assert_eq!(clipped.y, (word.bounds.y * dpi).floor());
+            assert!(clipped.h < caret.h);
+        }
+    }
 
     #[test]
     fn all_bundled_interface_characters_have_glyphs() {
