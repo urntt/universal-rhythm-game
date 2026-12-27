@@ -1,5 +1,6 @@
 use super::store::Store;
 use crate::Sample;
+use crate::reading::ReadControl;
 use crate::song::Input;
 use anyhow::{Context, Result};
 use std::sync::Arc;
@@ -71,6 +72,68 @@ fn temporary_previews_store_no_files_and_collecting_keeps_exact_bytes() -> Resul
     assert_eq!(read.package()?, input.package()?);
     assert_eq!(read.bytes, input.bytes);
     assert_eq!(read.read(false)?.document(), input.read(false)?.document());
+    Ok(())
+}
+
+#[test]
+fn cancelling_an_original_read_keeps_the_complete_record_available_for_retry() -> Result<()> {
+    let root = tempdir()?;
+    let store = Store::new(root.path());
+    let input = loose();
+    let entry = store.collect(&describe(&input)?, &input)?;
+    let cancelled = ReadControl::default();
+    cancelled.cancel();
+    assert!(input.package_with(&cancelled).is_err());
+    assert!(store.reopen_with(&entry, &cancelled).is_err());
+    assert_eq!(store.reopen(&entry)?.package()?, entry.package);
+    assert_eq!(store.load()?, [entry]);
+    Ok(())
+}
+
+#[test]
+fn replacing_the_same_path_notifies_the_worker_and_reads_fresh_bytes() -> Result<()> {
+    use super::{Event, Library, Task};
+    use crate::profile::Profile;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let root = tempdir()?;
+    let path = root.path().join("notes.txt");
+    std::fs::write(&path, b"first")?;
+    let mut library = Library::load(&Profile::temporary())?;
+    let (resume, gate) = mpsc::channel();
+    let (report, observation) = mpsc::channel();
+    let timeout = Duration::from_secs(10);
+    let first = path.clone();
+    library.spawn(Task::Files, move |control| {
+        gate.recv_timeout(timeout)?;
+        let read = Input::selected_with(&[first], control);
+        report.send(read.is_err() && control.cancelled())?;
+        anyhow::bail!("superseded error")
+    })?;
+    library.preview(std::slice::from_ref(&path))?;
+    std::fs::write(&path, b"second")?;
+    library.preview(&[path])?;
+    resume.send(())?;
+    assert!(observation.recv_timeout(timeout)?);
+    let mut next = || -> Result<Event> {
+        let until = Instant::now() + timeout;
+        loop {
+            if let Some((task, event)) = library.poll() {
+                assert!(task == Task::Files);
+                return event;
+            }
+            assert!(Instant::now() < until);
+            std::thread::yield_now();
+        }
+    };
+    assert!(matches!(next()?, Event::Cancelled));
+    let Event::Identified(source, package) = next()? else {
+        anyhow::bail!("expected the replacement");
+    };
+    assert_eq!(&*source.file.bytes, b"second");
+    assert!(package.files[0].matches(b"second"));
+    assert!(!library.busy());
     Ok(())
 }
 

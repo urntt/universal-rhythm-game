@@ -6,7 +6,7 @@ mod tests;
 
 pub use artwork::Artwork;
 
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -23,6 +23,7 @@ use urg_urc::source::SourcePolicy;
 use urg_wasm::{Chart, Format};
 
 use crate::movie::{Issue, Movie};
+use crate::reading::ReadControl;
 use crate::{Field, Language, Sample};
 
 const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
@@ -90,11 +91,16 @@ impl Input {
     }
 
     pub fn selected(paths: &[PathBuf]) -> Result<Self> {
+        Self::selected_with(paths, &ReadControl::default())
+    }
+
+    pub fn selected_with(paths: &[PathBuf], control: &ReadControl) -> Result<Self> {
         let mut remaining = CHOICES.max_open_bytes();
         let limit_message = || SelectionLimit(CHOICES.max_open_mib);
         let mut source = None;
         let mut attachments = Vec::new();
         for path in paths {
+            control.check()?;
             let name = path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -109,8 +115,7 @@ impl Input {
             ensure!(path.is_file(), "choose a regular file");
             let file = std::fs::File::open(path)?;
             ensure!(file.metadata()?.len() <= remaining, limit_message());
-            let mut data = Vec::new();
-            file.take(remaining + 1).read_to_end(&mut data)?;
+            let data = control.read(file, remaining)?;
             remaining = remaining.checked_sub(data.len() as u64).with_context(limit_message)?;
             let blob = (name, Arc::from(data));
             if paths.len() == 1 || is_chart {

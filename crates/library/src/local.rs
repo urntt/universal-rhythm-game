@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use urg_playback::{Bookmark, Bookmarks, MAX_OFFSET, SAME_BOOKMARK};
 use urg_urc::Document;
-use urg_urc::source::sha256_hex;
+use urg_urc::source::{sha256_hex, try_sha256_hex};
 
 use crate::Card;
+
+const HASH_CHUNK_BYTES: usize = 256 * 1024;
 
 /// A chart or one explicitly selected attachment. The name is for matching assets, never a host path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,11 +27,22 @@ pub struct File {
 impl File {
     /// Describe one original without retaining it.
     pub fn describe(name: &str, contents: &[u8]) -> Self {
-        Self {
+        let Ok(file) = Self::try_describe(name, contents, || Ok::<_, std::convert::Infallible>(()));
+        file
+    }
+
+    /// Describe an original, letting the caller interrupt a long read between blocks of bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from `check` without producing a partial file record.
+    pub fn try_describe<E>(name: &str, contents: &[u8], mut check: impl FnMut() -> Result<(), E>) -> Result<Self, E> {
+        let chunks = contents.chunks(HASH_CHUNK_BYTES).map(|chunk| check().map(|()| chunk));
+        Ok(Self {
             name: name.to_owned(),
             bytes: contents.len() as u64,
-            hash: sha256_hex(contents),
-        }
+            hash: try_sha256_hex(chunks)?,
+        })
     }
 
     /// Whether these are the exact bytes identified by this record.

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +17,7 @@ use urg_urc::source::sha256_hex;
 use urg_wasm::Format;
 
 use crate::database::Schema;
+use crate::reading::ReadControl;
 use crate::song::Input;
 
 const OBJECTS: &str = "originals";
@@ -158,7 +159,7 @@ impl Store {
         let dir = self.object_dir(true)?;
         let path = dir.join(&file.hash);
         if damaged.is_none() && path.try_exists()? {
-            read_original(&dir, file)?;
+            read_original(&dir, file, &ReadControl::default())?;
             return Ok(None);
         }
         let mut temp = NamedTempFile::new_in(&dir)?;
@@ -202,7 +203,7 @@ impl Store {
                 if e.error.kind() != std::io::ErrorKind::AlreadyExists {
                     return Err(e.error.into());
                 }
-                read_original(&dir, &original)?;
+                read_original(&dir, &original, &ReadControl::default())?;
             }
         }
         Ok(())
@@ -210,7 +211,7 @@ impl Store {
 
     pub fn export(&self, object: &Original) -> Result<Vec<u8>> {
         // The archive writer checks the digest before accepting the bytes.
-        read_bounded(&self.object_dir(false)?, &object_file(object)?)
+        read_bounded(&self.object_dir(false)?, &object_file(object)?, &ReadControl::default())
     }
 
     pub fn stage_object(&self, object: &Original, bytes: &[u8], damaged: Option<Original>) -> Result<Option<Staged>> {
@@ -241,7 +242,7 @@ impl Store {
             meta.is_file() && bytes <= CHOICES.max_open_bytes(),
             "invalid stored original"
         );
-        let contents = read_file(&path, bytes)?;
+        let contents = ReadControl::default().read(fs::File::open(&path)?, bytes)?;
         ensure!(contents.len() as u64 == bytes, "original size changed");
         Ok(Some(Original {
             hash: sha256_hex(&contents),
@@ -264,12 +265,17 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn reopen(&self, entry: &Entry) -> Result<Input> {
+        self.reopen_with(entry, &ReadControl::default())
+    }
+
+    pub fn reopen_with(&self, entry: &Entry, control: &ReadControl) -> Result<Input> {
         encode_entry(entry)?;
         ensure!(entry.managed, "no retained original");
         let dir = self.object_dir(false)?;
         let mut files = entry.package.files.iter().map(|file| {
-            let bytes = read_original(&dir, file)?;
+            let bytes = read_original(&dir, file, control)?;
             Ok((file.name.clone(), bytes))
         });
         let (name, bytes) = files.next().context("empty file selection")??;
@@ -294,7 +300,17 @@ impl Input {
     }
 
     pub fn package(&self) -> Result<Package> {
-        let files = self.files().map(|(name, bytes)| File::describe(name, bytes)).collect();
+        self.package_with(&ReadControl::default())
+    }
+
+    pub fn package_with(&self, control: &ReadControl) -> Result<Package> {
+        let files = self
+            .files()
+            .map(|(name, bytes)| {
+                control.check()?;
+                File::try_describe(name, bytes, || control.check())
+            })
+            .collect::<Result<_>>()?;
         Ok(Package::new(files, self.level.clone())?)
     }
 }
@@ -344,24 +360,23 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     }
 }
 
-fn read_bounded(dir: &Path, file: &File) -> Result<Vec<u8>> {
+fn read_bounded(dir: &Path, file: &File, control: &ReadControl) -> Result<Vec<u8>> {
+    control.check()?;
     let path = dir.join(&file.hash);
     let metadata = path.symlink_metadata()?;
     ensure!(
         metadata.is_file() && metadata.len() == file.bytes,
         "unexpected original size"
     );
-    read_file(&path, file.bytes)
+    control.read(fs::File::open(path)?, file.bytes)
 }
 
-fn read_file(path: &Path, bytes: u64) -> Result<Vec<u8>> {
-    let mut contents = Vec::new();
-    fs::File::open(path)?.take(bytes + 1).read_to_end(&mut contents)?;
-    Ok(contents)
-}
-
-fn read_original(dir: &Path, file: &File) -> Result<Arc<[u8]>> {
-    let contents = read_bounded(dir, file)?;
-    ensure!(file.matches(&contents), "original no longer matches the index");
+fn read_original(dir: &Path, file: &File, control: &ReadControl) -> Result<Arc<[u8]>> {
+    let contents = read_bounded(dir, file, control)?;
+    ensure!(
+        contents.len() as u64 == file.bytes && File::try_describe(&file.name, &contents, || control.check())? == *file,
+        "original no longer matches the index"
+    );
+    control.check()?;
     Ok(Arc::from(contents))
 }

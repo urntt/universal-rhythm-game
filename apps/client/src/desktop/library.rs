@@ -278,7 +278,7 @@ impl Library {
                 .context("a data folder is required to retain originals")?;
             let input = input.clone();
             let entry = seed.clone();
-            self.spawn(Task::Save, move || {
+            self.spawn(Task::Save, move |_| {
                 Ok(Event::Saved(Box::new(store.collect(&entry, &input)?)))
             })?;
         } else {

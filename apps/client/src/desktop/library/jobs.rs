@@ -1,6 +1,7 @@
 //! Serialize original-file writes and preview preparation. Only the newest waiting selection is retained.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread::{Builder, JoinHandle};
 
 use anyhow::{Context, Result, ensure};
@@ -8,6 +9,7 @@ use urg_client::audio::Loading;
 use urg_library::local::{Entry, Package};
 
 use super::{Library, Store};
+use crate::reading::ReadControl;
 use crate::song::{Input, PreviewSource, Song};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub enum Event {
 pub(super) struct Job {
     handle: JoinHandle<Result<Event>>,
     task: Task,
-    cancelled: bool,
+    control: Arc<ReadControl>,
 }
 
 pub(super) enum Request {
@@ -54,25 +56,26 @@ impl Request {
         }
     }
 
-    fn read(self, store: Option<Store>) -> Result<Event> {
+    fn read(self, store: Option<Store>, control: &ReadControl) -> Result<Event> {
+        control.check()?;
         let (source, package) = match self {
             Self::Files(paths) => {
-                let input = Input::selected(&paths)?;
-                let package = input.package()?;
+                let input = Input::selected_with(&paths, control)?;
+                let package = input.package_with(control)?;
                 (PreviewSource::new(input, None), package)
             }
             Self::Output(source) => {
-                let package = source.file.package()?;
+                let package = source.file.package_with(control)?;
                 (source, package)
             }
             Self::Reselect(paths, package, id) => {
-                let input = Input::selected(&paths)?;
-                ensure!(input.package()? == package, "original files do not match");
+                let input = Input::selected_with(&paths, control)?;
+                ensure!(input.package_with(control)? == package, "original files do not match");
                 (PreviewSource::new(input, Some(id)), package)
             }
             Self::Reopen(entry, id) => {
-                // Store::reopen already checks every original against this package.
-                let input = store.context("cannot read originals")?.reopen(&entry)?;
+                // Store::reopen_with already checks every original against this package.
+                let input = store.context("cannot read originals")?.reopen_with(&entry, control)?;
                 (PreviewSource::new(input, Some(id)), entry.package)
             }
         };
@@ -96,7 +99,7 @@ impl Library {
     pub fn opening_task(&self) -> Option<Task> {
         self.next_open.as_ref().map(Request::task).or_else(|| {
             let job = self.job.as_ref()?;
-            (!job.cancelled && job.task != Task::Save).then_some(job.task)
+            (!job.control.cancelled() && job.task != Task::Save).then_some(job.task)
         })
     }
 
@@ -130,7 +133,7 @@ impl Library {
 
     fn read(&mut self, request: Request) -> Result<()> {
         let store = self.store.clone();
-        self.spawn(request.task(), move || request.read(store))
+        self.spawn(request.task(), move |control| request.read(store, control))
     }
 
     pub fn prepare(&mut self, task: Task, mut source: PreviewSource, package: Package, loading: Loading) -> Result<()> {
@@ -138,7 +141,8 @@ impl Library {
         if source.id.is_none() {
             source.id = self.preferred(&package).map(str::to_owned);
         }
-        self.spawn(task, move || {
+        self.spawn(task, move |control| {
+            control.check()?;
             let at = source.at;
             let song = Box::new(source.prepare(loading)?);
             Ok(Event::Prepared {
@@ -150,14 +154,16 @@ impl Library {
         })
     }
 
-    pub(super) fn spawn(&mut self, task: Task, work: impl FnOnce() -> Result<Event> + Send + 'static) -> Result<()> {
+    pub(super) fn spawn(
+        &mut self,
+        task: Task,
+        work: impl FnOnce(&ReadControl) -> Result<Event> + Send + 'static,
+    ) -> Result<()> {
         ensure!(!self.busy(), "library busy");
-        let handle = Builder::new().name("urg-library".into()).spawn(work)?;
-        self.job = Some(Job {
-            handle,
-            task,
-            cancelled: false,
-        });
+        let control = Arc::new(ReadControl::default());
+        let worker = control.clone();
+        let handle = Builder::new().name("urg-library".into()).spawn(move || work(&worker))?;
+        self.job = Some(Job { handle, task, control });
         Ok(())
     }
 
@@ -166,7 +172,7 @@ impl Library {
         if let Some(job) = &mut self.job
             && job.task != Task::Save
         {
-            job.cancelled = true;
+            job.control.cancel();
         }
     }
 
@@ -189,6 +195,13 @@ impl Library {
             .join()
             .map_err(|_| anyhow::anyhow!("library worker failed"))
             .and_then(|r| r);
-        Some((job.task, if job.cancelled { Ok(Event::Cancelled) } else { result }))
+        Some((
+            job.task,
+            if job.control.cancelled() {
+                Ok(Event::Cancelled)
+            } else {
+                result
+            },
+        ))
     }
 }

@@ -86,13 +86,20 @@ fn canonical(stored: &[u8]) -> Result<Option<Snapshot<Typed>>, serde_json::Error
 
 /// Returns the SHA-256 hash of `bytes` as lowercase hexadecimal.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut text, byte| {
-            use std::fmt::Write;
-            let _ = write!(text, "{byte:02x}");
-            text
-        })
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Hash successive byte slices as one file, using the same encoding as [`sha256_hex`].
+///
+/// # Errors
+///
+/// Stops at the first input error and returns it without producing a digest of the prefix.
+pub fn try_sha256_hex<'a, E>(chunks: impl IntoIterator<Item = Result<&'a [u8], E>>) -> Result<String, E> {
+    let mut digest = Sha256::new();
+    for chunk in chunks {
+        digest.update(chunk?);
+    }
+    Ok(format!("{:x}", digest.finalize()))
 }
 
 /// Makes the contents of [`SOURCE_FILE`]: `source`, the ID of the chart that was written, if the target holds one
@@ -377,6 +384,17 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn hashing_chunks_requires_the_complete_stream() {
+        let pieces = [Ok(b"a".as_slice()), Ok(b""), Ok(b"bc")];
+        assert_eq!(try_sha256_hex::<()>(pieces), Ok(sha256_hex(b"abc")));
+        assert_eq!(try_sha256_hex::<()>([]), Ok(sha256_hex(b"")));
+
+        let mut chunks = [Ok(b"a".as_slice()), Err("stopped"), Ok(b"bc")].into_iter();
+        assert_eq!(try_sha256_hex(&mut chunks), Err("stopped"));
+        assert_eq!(chunks.next(), Some(Ok(b"bc".as_slice())));
     }
 
     #[test]

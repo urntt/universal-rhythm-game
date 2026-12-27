@@ -15,6 +15,7 @@ mod model;
 mod movie;
 mod outputs;
 mod profile;
+mod reading;
 mod scene;
 mod self_check;
 mod song;

@@ -22,6 +22,24 @@ fn opened() -> Entry {
 }
 
 #[test]
+fn checking_an_original_can_stop_inside_one_file_without_describing_a_prefix() {
+    let contents = (0..2 * HASH_CHUNK_BYTES + 3).map(|i| i as u8).collect::<Vec<_>>();
+    let mut checks = 0;
+    let stopped = File::try_describe("input", &contents, || {
+        checks += 1;
+        if checks == 2 { Err("stopped") } else { Ok(()) }
+    });
+    assert_eq!(stopped, Err("stopped"));
+    assert_eq!(checks, 2);
+    for bytes in [b"".as_slice(), &contents[..HASH_CHUNK_BYTES], &contents] {
+        let file = File::try_describe("input", bytes, || Ok::<_, ()>(())).unwrap();
+        assert_eq!(file, File::describe("input", bytes));
+        assert!(file.matches(bytes));
+        assert_eq!(file.hash, sha256_hex(bytes));
+    }
+}
+
+#[test]
 fn picker_order_does_not_change_the_identity_but_roles_names_and_content_do() {
     let package = package();
     let key = package.key().unwrap();
