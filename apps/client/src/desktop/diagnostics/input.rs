@@ -4,6 +4,8 @@
 use time::Date;
 use urg_client::diagnostics::{Draft, Filter, MAX_TEXT};
 
+use crate::preedit::Preedit;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Search,
@@ -30,7 +32,7 @@ impl Field {
 #[derive(Default)]
 pub struct Editor {
     pub field: Option<Field>,
-    pub composing: String,
+    pub composing: Preedit,
     pub selected: bool,
     cursor: usize,
 }
@@ -80,21 +82,11 @@ impl Fields {
     /// Keep the caret visible without rendering the entire report in the input box.
     pub fn display(&self, field: Field, budget: usize) -> String {
         let text = self.value(field);
-        let mut visible = String::new();
         if self.editor.field == Some(field) {
             let (left, right) = text.split_at(self.editor.cursor);
-            let start = left.char_indices().rev().nth(budget / 2).map_or(0, |(i, _)| i);
-            if start > 0 {
-                visible.push('…');
-            }
-            visible.push_str(&left[start..]);
-            visible.push_str(&self.editor.composing);
-            visible.push('│');
-            visible.push_str(right);
-        } else {
-            visible.push_str(text);
+            return self.editor.composing.display(left, right, budget).replace('\n', "⏎");
         }
-        let mut chars = visible.chars();
+        let mut chars = text.chars();
         let mut clipped: String = chars.by_ref().take(budget).collect();
         if chars.next().is_some() {
             clipped.push('…');

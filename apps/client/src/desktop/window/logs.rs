@@ -62,19 +62,30 @@ impl App {
         }
     }
 
+    fn reveal_log_editor(&mut self) {
+        // Scrolling moves the focus outline away without ending the edit. The next
+        // input must bring the active field back, unless Tab or Escape already left it.
+        if let Some(field) = self.model.logs.fields.editor.field {
+            self.ui.focus = Some(Action::Log(Command::Edit(field)));
+        }
+        self.redraw();
+    }
+
     pub(super) fn log_ime(&mut self, event: Ime) {
         match event {
-            Ime::Preedit(text, _) => {
-                self.model.logs.fields.editor.composing = text.chars().take(256).collect();
-            }
+            Ime::Preedit(text, cursor) => self.model.logs.fields.editor.composing.update(&text, cursor),
             Ime::Commit(text) => {
                 self.model.logs.fields.editor.composing.clear();
                 self.insert_text(&text);
             }
-            Ime::Disabled => self.model.logs.fields.editor.composing.clear(),
+            Ime::Disabled => {
+                self.model.logs.fields.editor.composing.clear();
+                self.redraw();
+                return;
+            }
             Ime::Enabled => return,
         }
-        self.redraw();
+        self.reveal_log_editor();
     }
 
     pub(super) fn log_key(&mut self, field: Field, code: KeyCode, text: Option<&str>, repeat: bool) {
@@ -119,13 +130,12 @@ impl App {
             KeyCode::ArrowRight | KeyCode::ArrowLeft => editor.shift(code == KeyCode::ArrowRight, shortcut, false),
             KeyCode::Home | KeyCode::End => editor.shift(code == KeyCode::End, true, false),
             _ if !shortcut && !self.modifiers.alt_key() => {
-                if let Some(text) = text {
-                    self.insert_text(text);
-                }
+                let Some(text) = text else { return };
+                self.insert_text(text);
             }
             _ => return,
         }
-        self.redraw();
+        self.reveal_log_editor();
     }
 
     pub(super) fn log_back(&mut self) {

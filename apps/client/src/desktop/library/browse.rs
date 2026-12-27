@@ -5,6 +5,7 @@ use urg_library::local::Entry;
 use urg_library::{Hit, Query, Sort, search};
 
 use crate::model::cycle;
+use crate::preedit::Preedit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -64,7 +65,7 @@ pub struct Browser {
     pub filter: Filter,
     pub order: Order,
     pub text: String,
-    pub composing: String,
+    pub composing: Preedit,
     pub editing: bool,
     pub confirming: bool,
 }
@@ -129,10 +130,6 @@ impl Browser {
         }
         self.scroll = 0.0;
         self.refresh(entries);
-    }
-
-    pub fn preedit(&mut self, text: &str) {
-        self.composing = text.chars().filter(|c| !c.is_control()).take(MAX_QUERY).collect();
     }
 
     pub fn type_text(&mut self, text: Option<&str>, entries: &[Entry]) {

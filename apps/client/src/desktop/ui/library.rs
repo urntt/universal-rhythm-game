@@ -170,19 +170,18 @@ impl Ui {
         self.scene
             .icon(Icon::Search, search.x + 21.0, search.cy(), 19.0, c.muted);
         let field = Rect::new(search.x + 42.0, search.y, search.w - 87.0, search.h);
-        let mut text = format!("{}{}", browser.text, browser.composing);
+        let budget = (field.w / 14.0) as usize;
         if browser.editing {
-            text.push('│');
-        }
-        if text.is_empty() {
+            let text = browser.composing.display(&browser.text, "", budget);
+            self.scene.label(field, text, 14.0, c.text, 550, Align::Left);
+        } else if browser.text.is_empty() {
             let hint = model.t("曲名、艺术家或谱师", "Title, artist or designer");
             self.scene.label(field, hint, 14.0, c.muted, 450, Align::Left);
         } else {
-            let budget = (field.w / 13.0) as usize;
-            let skip = text.chars().count().saturating_sub(budget);
+            let skip = browser.text.chars().count().saturating_sub(budget);
             self.scene.label(
                 field,
-                text.chars().skip(skip).collect::<String>(),
+                browser.text.chars().skip(skip).collect::<String>(),
                 14.0,
                 c.text,
                 550,

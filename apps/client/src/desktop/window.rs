@@ -667,9 +667,9 @@ impl App {
             return;
         }
         match event {
-            Ime::Preedit(text, _) => library.browser.preedit(&text),
+            Ime::Preedit(text, cursor) => library.browser.composing.update(&text, cursor),
             Ime::Commit(text) => library.browser.type_text(Some(&text), &library.entries),
-            Ime::Disabled => library.browser.preedit(""),
+            Ime::Disabled => library.browser.composing.clear(),
             Ime::Enabled => return,
         }
         self.redraw();

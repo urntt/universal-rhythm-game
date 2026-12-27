@@ -14,6 +14,7 @@ mod library;
 mod model;
 mod movie;
 mod outputs;
+mod preedit;
 mod profile;
 mod reading;
 mod scene;

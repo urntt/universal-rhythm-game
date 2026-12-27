@@ -227,6 +227,26 @@ fn text_edits_keep_unicode_boundaries_and_reject_whole_oversized_pastes() {
 }
 
 #[test]
+fn long_composition_keeps_the_caret_visible_without_changing_the_draft() {
+    let mut fields = Inputs::default();
+    let field = Field::Description;
+    fields.begin(field);
+    assert!(fields.insert("开头的一段文字🌙"));
+    fields.shift(false, false, false);
+    let preedit = "尚未提交的输入候选音";
+    fields
+        .editor
+        .composing
+        .update(preedit, Some((preedit.len(), preedit.len())));
+    for budget in [8, 14, 21] {
+        let visible = fields.display(field, budget);
+        assert!(visible.contains("音│"), "{visible}");
+        assert!(visible.chars().count() <= budget, "{visible}");
+    }
+    assert_eq!(fields.value(field), "开头的一段文字🌙");
+}
+
+#[test]
 fn utc_bounds_check_real_calendar_times_and_order() -> Result<()> {
     for invalid in [
         "2024-02-30",

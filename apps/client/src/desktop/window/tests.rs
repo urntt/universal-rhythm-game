@@ -510,6 +510,11 @@ fn library_text_entry_handles_ime_before_shortcuts_and_searches_the_selected_pac
     assert_eq!(app.model.library.browser.text, "cm ");
     assert_eq!(app.model.page, Page::Library);
     app.ime(Ime::Preedit("谱面".into(), Some((0, 6))));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.ui.scene.words.iter().any(|word| word.value == "cm [谱面]"));
+    app.ime(Ime::Preedit("谱面".into(), Some((3, 3))));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.ui.scene.words.iter().any(|word| word.value == "cm 谱│面"));
     app.keyboard(KeyCode::Enter, Some("\r"), false);
     app.keyboard(KeyCode::Backspace, None, false);
     assert_eq!(app.model.library.browser.text, "cm ");
@@ -1223,6 +1228,47 @@ fn journal_search_and_draft_editing_keep_ime_and_shortcuts_separate() -> Result<
     app.keyboard(KeyCode::Escape, None, false);
     assert_eq!(app.model.page, Page::Settings);
     assert!(app.model.logs.fields.draft.description.is_empty());
+    Ok(())
+}
+
+#[test]
+fn editing_a_scrolled_out_report_field_reveals_it_again() -> Result<()> {
+    use crate::diagnostics::Field;
+
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    app.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    let field = Field::Description;
+    let edit = Action::Log(Log::Edit(field));
+    app.dispatch(edit, false, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, edit)?;
+
+    let scroll_away = |app: &mut App| -> Result<()> {
+        app.scroll(app.ui.scroll_limit);
+        app.ui.render(&mut app.model, SMALL)?;
+        assert!(control(app, edit).is_err());
+        assert_eq!(app.model.logs.fields.editor.field, Some(field));
+        Ok(())
+    };
+    let check = |app: &mut App, expected| -> Result<()> {
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.ui.focus, Some(edit));
+        control(app, edit)?;
+        assert!(app.ui.scene.words.iter().any(|word| word.value == expected));
+        Ok(())
+    };
+
+    scroll_away(&mut app)?;
+    app.keyboard(KeyCode::KeyA, Some("a"), false);
+    check(&mut app, "a│")?;
+    scroll_away(&mut app)?;
+    app.ime(Ime::Preedit("拼".into(), None));
+    check(&mut app, "a拼")?;
+    scroll_away(&mut app)?;
+    app.ime(Ime::Commit("音".into()));
+    check(&mut app, "a音│")?;
+    assert_eq!(app.model.logs.fields.value(field), "a音");
     Ok(())
 }
 
