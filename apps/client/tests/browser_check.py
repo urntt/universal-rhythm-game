@@ -2414,6 +2414,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
     """Recover a native ZIP with no sample cache, then download and inspect a full and incremental backup."""
     with ZipFile(native) as archive:
         [source] = json.loads(archive.read("library.json"))
+        prefs = json.loads(archive.read("settings.json"))
         name = "originals/" + source["package"]["files"][0]["hash"]
         original = archive.read(name)
     level = source["selected"]
@@ -2439,6 +2440,13 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         expect(page.locator("#panelContent")).to_contain_text(first["label"])
         expect(page.locator("#panelContent [aria-label^='Remove bookmark']")).to_have_count(count)
         page.locator("#close").tap()
+
+    def backup_state(page):
+        return page.evaluate("""async () => {
+            const db = await import("./database.mjs");
+            const { revision, prefs } = await db.snapshot();
+            return [revision, prefs.data];
+        }""")
 
     def inspect_download(page, increment):
         link = page.get_by_role("link", name="Download ZIP")
@@ -2542,8 +2550,59 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         button(page, "Save backup").tap()
         inspect_download(page, False)
     with launch("backup") as context:
-        open_song(offline_page(context, url, webkit), 2)
-    print("Verified offline keyboard restore, touch cancellation, bookmarks, both downloads and cold restart.")
+        page = offline_page(context, url, webkit)
+        open_song(page, 2)
+        # Give this installation its own decoder choice and wired calibration before importing preferences.
+        content = page.locator("#panelContent")
+        page.locator("#display").tap()
+        content.get_by_role("checkbox", name="Background video", exact=True).uncheck()
+        page.locator("#close").tap()
+        page.locator("#audio").tap()
+        content.get_by_role("combobox", name="Calibration", exact=True).select_option("wired")
+        content.get_by_role("slider", name="Visual offset", exact=True).press("ArrowRight")
+        page.locator("#close").tap()
+        backups(page)
+        for key in ("library", "originals", "settings"):
+            checkbox = page.locator("#backup-" + key)
+            expect(checkbox).to_be_enabled()
+            checkbox.press("Space")
+            expect(checkbox).to_be_enabled()
+            expect(checkbox).to_be_checked(checked=key == "settings")
+            if key == "originals":
+                expect(button(page, "Restore")).to_be_disabled()
+        before, _ = backup_state(page)
+        button(page, "Restore").tap()
+        expect(button(page, "Cancel")).to_be_focused()
+        button(page, "Confirm restore").tap()
+        expect(content).to_contain_text("恢复完成")
+        page.locator("#close").tap()
+
+        def restored_preferences(page):
+            expect(page.locator("html")).to_have_attribute("lang", prefs["lang"])
+            expect(page.locator("html")).to_have_class(prefs["theme"])
+            for key in ("rate", "scroll", "unit"):
+                expect(page.locator("#" + key)).to_have_value(str(prefs[key]))
+            revision, settings = backup_state(page)
+            assert revision == before, "Preferences should leave the library untouched"
+            for key, value in prefs.items():
+                if key != "vsync":
+                    assert settings[key] == value, key
+            assert "vsync" not in settings and settings["video"] is False
+            assert settings["calibrationTarget"] == "wired" and settings["wiredOffset"] == 1
+
+        restored_preferences(page)
+        page.locator("#audio").tap()
+        profile = content.get_by_role("slider", name="画面校正", exact=True)
+        expect(profile).to_have_attribute("aria-valuetext", "1 毫秒")
+        offset = source["visual_offsets_ms"][level]
+        chart = content.get_by_role("slider", name="本谱画面", exact=True)
+        expect(chart).to_have_attribute("aria-valuetext", f"{offset} 毫秒")
+        expect(content).to_contain_text(f"合计 {1 + offset} ms")
+    with launch("backup") as context:
+        page = offline_page(context, url, webkit)
+        page.locator("#library").wait_for()
+        restored_preferences(page)
+    print("Verified offline restore, both downloads, bookmarks, local calibration and preferences after restart.")
 
 
 @contextmanager
