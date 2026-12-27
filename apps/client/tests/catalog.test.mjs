@@ -227,3 +227,39 @@ test("name sorting trims the same Unicode whitespace as library search", () => {
     assert.deepEqual(index.select("", "all", "title").map(item => item.key), [1, 0, 2, 3]);
     assert.deepEqual(index.select("\uFEFFA", "all", "title").map(item => item.key), [2]);
 });
+
+test("level labels keep the source order and use the ID only when both display fields are empty", () => {
+    const row = record();
+    row.ids = ["one", "two", "__proto__", "last"];
+    row.card.levels = [
+        { name: "Master", level: "13+", designer: "Akira" },
+        { name: "Extra", level: "", designer: "Akira" },
+        { name: "", level: "", designer: "" },
+        { name: "", level: "0", designer: "星" },
+    ];
+    const snapshot = recordView(row, false);
+    row.card.levels[0].level = "14";
+    assert.deepEqual(snapshot.levels, [
+        ["one", "Master 13+"], ["two", "Extra"], ["__proto__", "__proto__"], ["last", "0"],
+    ]);
+    assert.deepEqual(snapshot.designers, ["Akira", "星"]);
+});
+
+test("only a valid adjacent kana and voicing mark combine, even after an earlier search", () => {
+    const data = ["ウﾞ", "はﾟ", "ワﾞ", "ﾜ\u3099", "ｶﾞﾞ", "ﾞ", "Ｂﾟ", "は\u309a", "ΣＯΣ", "①"];
+    const rows = data.map((title, key) => [key, { key, title, levels: [], last: data.length - key }]);
+    const index = new SongIndex(new Map(rows));
+    const find = query => index.select(query, "all", "recent").map(item => item.key);
+    for (let pass = 0; pass < 2; ++pass) {
+        assert.deepEqual(find("ゔ"), [0]);
+        assert.deepEqual(find("パ"), [1, 7]);
+        assert.deepEqual(find("わ゛"), [2]);
+        assert.deepEqual(find("わ\u3099"), [3]);
+        assert.deepEqual(find("が゛"), [4]);
+        assert.deepEqual(find("ﾞ"), [2, 4, 5]);
+        assert.deepEqual(find("b゜"), [6]);
+        assert.deepEqual(find("σoσ"), [8]); // The full-width Latin O stays distinct from Greek omicron.
+        assert.deepEqual(find("σοσ"), []);
+        assert.deepEqual(find("1"), []);
+    }
+});

@@ -2873,6 +2873,8 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         with loopback(www, NoStore) as origin, launch("large") as context:
             library_case.exercise(context.pages[0], origin + "/player/", library_only, chromium)
         if library_only:
+            with loopback(www, NoStore) as origin, launch("mixed") as context:
+                library_case.measure_mixed(context.pages[0], origin + "/player/")
             assert not errors, errors
             return
 

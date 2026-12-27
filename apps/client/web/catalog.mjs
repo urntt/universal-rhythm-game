@@ -4,31 +4,56 @@ import options from "./options.mjs";
 
 export function recordView(entry, sample) {
     const { card, package: source, ids, selected, last_opened, managed } = entry;
+    const designers = new Set();
+    const levels = [];
+    for (let i = 0; i < card.levels.length; ++i) {
+        const { name, level, designer } = card.levels[i];
+        if (designer) designers.add(designer);
+        const label = name && level ? name + " " + level : name || level || ids[i];
+        levels.push([ids[i], label]);
+    }
     return {
         key: card.id, sample, managed, name: source.files[0].name, format: card.format,
         id: selected, title: card.title, artist: card.artist, favorite: card.favorite,
         last: last_opened ?? 0, source: sample ? "official" : "local",
         origin: card.source, tags: card.tags,
-        designers: [...new Set(card.levels.map((item) => item.designer).filter(Boolean))],
-        levels: card.levels.map((level, i) => [ids[i], [level.name, level.level].filter(Boolean).join(" ") || ids[i]]),
+        designers: [...designers], levels,
     };
 }
 
 // Match urg_library's width and kana rules. Limit compatibility normalization
 // to full-width ASCII, half-width kana and their punctuation. Preserve symbols
 // such as Roman numerals and circled digits in distinct titles.
+// Only the finite set of characters and kana/mark pairs below can enter
+// this cache. In particular it never grows with the number of songs.
+const foldedUnits = new Map([
+    ["\uff9e", "\u309b"], ["\uff9f", "\u309c"],
+    ["\u03a3", "\u03c3"], // Rust lowercases even word-final capital sigma to ordinary sigma.
+]);
+
+function foldUnit(unit) {
+    const cached = foldedUnits.get(unit);
+    if (cached !== undefined) return cached;
+    let value = unit[0].normalize("NFKC");
+    if (value >= "\u30a1" && value <= "\u30f6") value = String.fromCharCode(value.charCodeAt(0) - 0x60);
+    if (unit.length === 2) {
+        // Join the voicing mark only if a single voiced hiragana exists.
+        const voiced = (value + unit[1]).normalize("NFKC");
+        value = voiced.length === 1 ? voiced : value + (foldedUnits.get(unit[1]) ?? unit[1]);
+    }
+    foldedUnits.set(unit, value);
+    return value;
+}
+
+// Match a pair before the base alone so we never separate its voicing mark.
+const foldPattern = new RegExp(
+    "[\u3041-\u3096\u30a1-\u30f6\uff66-\uff9d][\uff9e\uff9f\u3099\u309a]" +
+    "|[\u03a3\u3000\u30a1-\u30f6\uff01-\uff5e\uff61-\uff9f]", "gu",
+);
+
 function fold(text) {
     if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase();
-    return text.replace(/[\u3000\uff01-\uff5e\uff61-\uff9d]+/gu, part => part.normalize("NFKC"))
-        .replace(/[\u30a1-\u30f6]/gu, kana => String.fromCodePoint(kana.codePointAt(0) - 0x60))
-        .replace(/[\u3041-\u3096][\uff9e\uff9f\u3099\u309a]/gu, pair => {
-            // Join a voicing mark only where a single voiced hiragana exists.
-            const voiced = pair.normalize("NFKC");
-            return voiced.length === 1 ? voiced : pair;
-        })
-        .replaceAll("\uff9e", "\u309b").replaceAll("\uff9f", "\u309c")
-        // Rust lowercases individual characters, including word-final capital sigma.
-        .replaceAll("\u03a3", "\u03c3").toLowerCase();
+    return text.replace(foldPattern, foldUnit).toLowerCase();
 }
 
 // Rust trims Unicode White_Space. JavaScript trim() misses NEL and also drops U+FEFF.

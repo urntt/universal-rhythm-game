@@ -5,6 +5,8 @@ import time
 
 from playwright.sync_api import Page, expect
 
+LARGE = 10_000
+
 
 def viewport(page: Page, ratio=None):
     state = page.evaluate("""async ratio => {
@@ -30,26 +32,32 @@ def viewport(page: Page, ratio=None):
     return state["visible"]
 
 
-def measure(page: Page, packages: int, reload_ms: float):
+def measure(page: Page, packages: int, reload_ms: float, mixed: bool):
     # Time the event handlers and synchronous layout on the page, without Playwright round trips.
-    timings = page.evaluate("""async () => {
+    timings = page.evaluate("""async ({ packages, mixed }) => {
+        const count = document.querySelector('#library [role="status"]');
+        const total = packages - 2;
         const input = document.getElementById("librarySearch");
         const [show, sort] = document.querySelectorAll(".library-options select");
         const root = document.documentElement;
         const frame = () => new Promise(requestAnimationFrame);
-        const edit = (control, value) => {
+        const edit = (control, value, matches = packages) => {
             const start = performance.now();
             control.value = value;
             control.dispatchEvent(new Event(control === input ? "input" : "change", { bubbles: true }));
             void root.scrollHeight;
-            return Math.round((performance.now() - start) * 10) / 10;
+            const ms = Math.round((performance.now() - start) * 10) / 10;
+            const expected = matches === 1 ? "1 package" : matches + " packages";
+            if (count.textContent !== expected) throw Error(value + ": " + count.textContent + " vs " + expected);
+            return ms;
         };
         const inputMs = {
-            firstQuery: edit(input, "synthetic-00498"),
-            broad: edit(input, "track"),
-            repeat: edit(input, "synthetic-00498"),
+            firstQuery: edit(input, "synthetic-00498", 1),
+            broad: mixed ? edit(input, "がーど", total) : edit(input, "track", total - Math.ceil(total / 50)),
+            repeat: edit(input, "synthetic-00498", 1),
+            kana: edit(input, "ﾌﾞﾙｰ　a+1 は\u309aんだ", mixed ? total : 1),
             clear: edit(input, ""),
-            favorites: edit(show, "favorite"),
+            favorites: edit(show, "favorite", Math.ceil(total / 41)),
             all: edit(show, "all"),
             title: edit(sort, "title"),
             recent: edit(sort, "recent"),
@@ -71,8 +79,8 @@ def measure(page: Page, packages: int, reload_ms: float):
         const ms = p => Math.round(gaps[Math.ceil(p * gaps.length) - 1] * 10) / 10;
         const frameMs = { p50: ms(.50), p95: ms(.95), p99: ms(.99), max: ms(1) };
         return { inputMs, frameMs, frames: gaps.length, maxMounted, scrollY };
-    }""")
-    print(json.dumps({"packages": packages, "reloadMs": round(reload_ms), **timings}), flush=True)
+    }""", {"packages": packages, "mixed": mixed})
+    print(json.dumps({"packages": packages, "mixed": mixed, "reloadMs": round(reload_ms), **timings}), flush=True)
     assert timings["scrollY"] > 0 and 0 < timings["maxMounted"] < 80, timings
     assert viewport(page)
     viewport(page, 0)
@@ -163,14 +171,11 @@ def touch_return(page: Page):
     print("Verified touch return to the same visible song after recent visits changed order.", flush=True)
 
 
-def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
-    total = 10_000 if large else 512
+def load_library(page: Page, url: str, total: int, mixed: bool):
     packages = total + 2
-    favorites = (total - 1) // 41 + 1
     page.goto(url)
-    search = page.locator("#librarySearch")
-    search.wait_for()
-    page.evaluate("""async total => {
+    page.locator("#librarySearch").wait_for()
+    page.evaluate("""async ({ total, mixed }) => {
         const db = await import("./database.mjs");
         const { official } = await import("./official.mjs");
         const fixture = official.find(e => e.card.format === "adx");
@@ -178,19 +183,26 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
             const id = "synthetic-" + String(i).padStart(5, "0");
             const title = i % 50 ? "Library track " + id : ("多言語曲名 " + "Tiny melody ".repeat(5) + id);
             const card = { ...fixture.card, id, title, source: "local", favorite: i % 41 === 0 };
-            if (i === 498) {
+            if (mixed || i === 498) {
                 card.artist = "ブルー Ａ＋１";
                 card.tags = ["ﾊﾟﾝﾀﾞ", "星光"];
             }
-            if (i % 97 === 0) card.levels = fixture.card.levels.map((level, j) =>
-                j ? level : { ...level, name: "ExtraLongDifficulty".repeat(4) });
+            if (mixed) {
+                card.title = "夜空 ｶﾞｰﾄﾞ " + id;
+                card.levels = fixture.card.levels.map((level, j) =>
+                    j === 1 ? { ...level, designer: "星の光 (MIX)" } : level);
+            }
+            if (i % 97 === 0) {
+                card.levels = card.levels.map((level, j) =>
+                    j ? level : { ...level, name: "ExtraLongDifficulty".repeat(4) });
+            }
             return { ...fixture, card, last_opened: total - i, managed: false, selected: "master" };
         });
-        // At the same timestamp the built-in Unary sorts after Library track 00001.
+        // In the default fixture the built-in Unary sorts after track 00001 on a tie.
         entries.push({ ...fixture, last_opened: total - 1 });
         const prior = await db.snapshot();
         await db.restore(prior, entries);
-    }""", total)
+    }""", {"total": total, "mixed": mixed})
     started = time.perf_counter()
     page.reload()
     count = page.locator("#library").get_by_role("status")
@@ -198,8 +210,24 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     cards = page.locator(".song-card")
     expect(cards.first).to_have_attribute("aria-setsize", str(packages))
     page.evaluate("document.fonts.ready.then(() => true)")
+    return (time.perf_counter() - started) * 1000
+
+
+def measure_mixed(page: Page, url: str):
+    reload_ms = load_library(page, url, LARGE, mixed=True)
+    measure(page, LARGE + 2, reload_ms, mixed=True)
+
+
+def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
+    total = LARGE if large else 512
+    packages = total + 2
+    favorites = (total - 1) // 41 + 1
+    reload_ms = load_library(page, url, total, mixed=False)
     if large:
-        measure(page, packages, (time.perf_counter() - started) * 1000)
+        measure(page, packages, reload_ms, mixed=False)
+    search = page.locator("#librarySearch")
+    count = page.locator("#library").get_by_role("status")
+    cards = page.locator(".song-card")
     anchor = None
     for width, height in [(320, 420), (1200, 720), (390, 844)]:
         page.set_viewport_size({"width": width, "height": height})
