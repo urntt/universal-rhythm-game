@@ -15,6 +15,7 @@ class Element extends EventTarget {
     contains(item) { return this === item || this.children.includes(item); }
     setAttribute(key, value) { this[key] = value; }
     focus() { document.activeElement = this; }
+    select() { this.selected = this.value; }
     scrollIntoView() { this.revealed = true; }
     showModal() { this.open = true; }
     close() {
@@ -45,12 +46,13 @@ globalThis.Worker = class {
         const sound = params.sound ? stats : null;
         const sight = params.sight ? stats : null;
         const result = { sound, sight, suggestedMs: sound && sight ? -32 : null };
-        queueMicrotask(() => this.onmessage({ data: { serial, value: { pattern, result } } }));
+        queueMicrotask(() => this.onmessage({ data: { serial, value: { pattern, result, minimumDriftSeconds: 10 } } }));
     }
     terminate() { closed = true; }
 };
 
 const { calibration } = await import("../web/calibration.mjs");
+const { SyncReadings } = await import("../web/sync-readings.mjs");
 const { panel } = await import("../web/ui.mjs");
 const find = (label) => content.children.find((node) => node.textContent?.startsWith(label));
 
@@ -67,6 +69,7 @@ async function open(test, prefs = { offset: 57 }) {
     const events = [];
     const player = {
         prefs,
+        syncReadings: new SyncReadings(),
         suspend: () => events.push("pause"),
         mixer: Object.assign(new EventTarget(), {
             async calibration(beats, signal) {
@@ -77,10 +80,14 @@ async function open(test, prefs = { offset: 57 }) {
             },
         }),
     };
-    await calibration(player, (...change) => events.push(change), () => events.push("back"));
+    await calibration(player, (key, value) => {
+        events.push([key, value]);
+        player.prefs[key] = value;
+    }, () => events.push("back"));
     return {
         events,
         mixer: player.mixer,
+        readings: player.syncReadings,
         reroute() { player.mixer.dispatchEvent(new Event("sinkchange")); },
         step(seconds) { current += seconds; return frame(); },
         active() { return Boolean(frame); },
@@ -343,4 +350,78 @@ test("an output change stops the tones but leaves a silent trial running", async
     dialog.close();
     reroute();
     assert.ok(!dialog.open);
+});
+
+test("sync review can enable the monitor without playing audio or losing an earlier trial", async (test) => {
+    const { events, step } = await open(test);
+    await find("Watch").onclick();
+    await step(8);
+    const summary = () => find("Watch").children.at(-1).textContent;
+    const trial = summary();
+    assert.match(trial, /MAD/);
+    await find("Sync test").onclick();
+    assert.equal(nodes.panelTitle.textContent, "Playback sync");
+    assert.match(find("Play for over").textContent, /10 s/);
+    await find("Enable monitor").onclick();
+    assert.equal(find("Enable monitor"), undefined);
+    assert.deepEqual(events, ["pause", ["monitor", true]]);
+    const escape = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+    dialog.dispatchEvent(escape);
+    assert.ok(escape.defaultPrevented);
+    assert.equal(document.activeElement, find("Sync test"));
+    assert.equal(summary(), trial);
+});
+
+test("a delayed sync summary cannot replace a new page or change the playback offset", async (test) => {
+    const { events, readings } = await open(test, { monitor: true, offset: 57 });
+    readings.observe(20, { rate: 1.5 }, 0.057, -5);
+    let complete;
+    test.mock.method(Worker.prototype, "postMessage", function({ type, serial, samples, rate, offsetMs }, transfer) {
+        assert.equal(type, "syncReport");
+        assert.deepEqual(transfer, [samples.buffer]);
+        assert.deepEqual([...samples], [20, -5]);
+        assert.equal(rate, 1.5);
+        assert.equal(offsetMs, 57);
+        complete = () => this.onmessage({ data: { serial, value: {} } });
+    });
+    const review = find("Sync test").onclick();
+    assert.ok(find("Preparing"));
+    await find("Back to calibration").onclick();
+    complete();
+    await review;
+    assert.equal(nodes.panelTitle.textContent, "Timing calibration");
+    assert.equal(document.activeElement, find("Sync test"));
+    assert.deepEqual(events, ["pause"]);
+});
+
+test("a short sync review uses a dash and clears its snapshot before returning", async (test) => {
+    const { events, readings } = await open(test, { monitor: true, offset: 0 });
+    readings.observe(10, { rate: 1 }, 0, -2);
+    test.mock.method(Worker.prototype, "postMessage", function({ serial }) {
+        const value = {
+            medianLeadMs: -2, jitterMs: 0, rate: 1, offsetMs: 0, count: 1,
+            spanSeconds: 0, minimumDriftSeconds: 10, driftMsPerMinute: null,
+        };
+        queueMicrotask(() => this.onmessage({ data: { serial, value } }));
+    });
+    await find("Sync test").onclick();
+    const table = content.children.find((node) => node.tagName === "DL");
+    assert.equal(table.children[1].textContent, "-2.0 ms");
+    assert.equal(table.children[3].textContent, "—");
+    assert.match(find("Minimum span").textContent, /10 s/);
+    const actions = content.children.find((node) => node.className === "log-actions");
+    // No clipboard permission in this harness. Fall back to a selected local, read-only copy.
+    await actions.children[1].onclick();
+    const preview = content.children.find((node) => node.tagName === "TEXTAREA");
+    assert.equal(preview.hidden, false);
+    assert.equal(preview.readOnly, true);
+    assert.equal(document.activeElement, preview);
+    assert.equal(JSON.parse(preview.selected).medianLeadMs, -2);
+    await actions.children[0].onclick();
+    preview.selected = undefined;
+    await actions.children[1].onclick();
+    assert.equal(preview.selected, undefined);
+    assert.equal(readings.snapshot(), undefined);
+    assert.ok(find("No sync readings"));
+    assert.deepEqual(events, ["pause"]);
 });

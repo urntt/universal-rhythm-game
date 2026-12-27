@@ -57,6 +57,7 @@ async function exercise(offline = false, compiled) {
         }
         await diagnostics(call);
         await calibration(call);
+        await syncReport(call);
         await loopAudio(call);
         const { info, media } = await call("open", { files, id: "remaster", requestModule: true });
         assert.ok(compiled instanceof WebAssembly.Module);
@@ -101,7 +102,8 @@ async function exercise(offline = false, compiled) {
         assert.equal(coarse.timing.workMs, null);
         assert.equal(coarse.timing.workerMs, undefined);
         assert.equal((await sample({ frame: null })).timing, undefined);
-        const { visibleNotes, ...unchanged } = timed.hud;
+        const { visibleNotes, visualClipped, ...unchanged } = timed.hud;
+        assert.equal(visualClipped, false);
         assert.ok(Number.isInteger(visibleNotes) && visibleNotes > 0);
         assert.deepEqual(unchanged, (await sample({})).hud);
         const shifted = await sample({ audible: 5.2, offset: 0.2 });
@@ -120,6 +122,10 @@ async function exercise(offline = false, compiled) {
         assert.ok(Math.abs(same.hud.visualWait - 0.08) < 1e-9);
         assert.ok(same.hud.visualEnd < 5.5 && same.hud.visualEnd > 5.499);
         assert.equal(same.hud.resync, false);
+        const clipped = { now: 5.51, audible: 5.02, laps: 1, offset: -0.1 };
+        await sample({ ...clipped, frame: [2000, 8] });
+        const boundary = await sample({ ...clipped, frame: [2500, 8] });
+        assert.equal(boundary.hud.visualClipped, true);
         const back = await call("control", { command: "beginLoop", a: 6.75, b: 6.25, now: 5.6 });
         assert.deepEqual(back.loop, [6.25, 6.75]);
         assert.equal(back.position, 6.25);
@@ -264,7 +270,8 @@ async function diagnostics(call) {
 }
 
 async function calibration(call) {
-    const { pattern, result } = await call("calibrate");
+    const { pattern, result, minimumDriftSeconds } = await call("calibrate");
+    assert.equal(minimumDriftSeconds, 10);
     const { beats, warmup, required } = pattern;
     assert.equal(result.suggestedMs, null);
     const sound = { taps: beats.map((at) => at + 0.075) };
@@ -277,6 +284,33 @@ async function calibration(call) {
     sight.taps.length = required + warmup - 1;
     assert.equal((await call("calibrate", { sound, sight })).result.suggestedMs, null);
     await assert.rejects(call("calibrate", { sound: { path: "bad" } }));
+}
+
+async function syncReport(call) {
+    const ask = (samples, rate = 2) => call("syncReport", { samples: new Float64Array(samples), rate, offsetMs: 30 });
+    const first = 4_200_000_000;
+    const inputs = [first, -3, first + 5000, 1];
+    const short = await ask(inputs);
+    assert.equal(short.driftMsPerMinute, null);
+    assert.equal(short.residualMs, null);
+    assert.equal(short.jitterMs, 2);
+    const full = await ask([...inputs, first + 10000, 5]);
+    assert.equal(full.format, "urg-playback-sync-1");
+    assert.equal(full.estimated, true);
+    assert.equal(full.count, 3);
+    assert.equal(full.rate, 2);
+    assert.equal(full.offsetMs, 30);
+    assert.equal(full.medianLeadMs, 1);
+    assert.ok(Math.abs(full.driftMsPerMinute - 48) < 1e-7);
+    assert.ok(full.residualMs < 1e-7);
+    assert.equal(Object.keys(full).length, 15);
+    for (const bad of [[], [0], [100, 1, 100, 2], [90, 1, 10, 2], [NaN, 5], [0, Infinity]]) {
+        await assert.rejects(ask(bad));
+    }
+    await assert.rejects(ask(inputs, 0));
+    await assert.rejects(ask(new Float64Array(2 * (full.sampleLimit + 1))));
+    await assert.rejects(call("syncReport", { samples: inputs, rate: 1, offsetMs: 0 }));
+    await assert.rejects(call("syncReport", { samples: new Float64Array(inputs), rate: 1, offsetMs: NaN }));
 }
 
 async function backup(call, entry, original) {

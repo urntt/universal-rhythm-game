@@ -1,8 +1,10 @@
 import init, {
     WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, playerModule, stretchLoop,
+    summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
+import options from "./options.mjs";
 
 const archives = new Archives();
 const downloads = new ArchiveDownloads();
@@ -64,6 +66,12 @@ function run(request, memory) {
             return [JSON.parse(logs.crashPreview(request.at, request.text, request.environment, request.stack))];
         case "crashReport":
             return [logs.crashReport(request.at, request.text, now, JSON.stringify(request.draft), request.stack)];
+        case "syncReport": {
+            const { samples, rate, offsetMs } = request;
+            if (!(samples instanceof Float64Array) || samples.length > options.syncSamples * 2 ||
+                !options.rates.includes(rate) || (offsetMs | 0) !== offsetMs) throw Error("Invalid sync history");
+            return [JSON.parse(summarizeSync(samples, rate, offsetMs))];
+        }
         case "calibrate":
             return [JSON.parse(assessCalibration(
                 JSON.stringify(request.sound ?? {}), JSON.stringify(request.sight ?? {}),

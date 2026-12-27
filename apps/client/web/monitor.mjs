@@ -96,7 +96,7 @@ export class FrameMonitor {
         const at = performance.now();
         this.#pending = [at, at - session.start];
         if (timing) {
-            this.#report = { ...timing, drawing, notes, audio: readAudio?.() };
+            this.#report = { ...timing, drawing, notes, audio: readAudio?.(at) };
             this.#render();
         }
     }

@@ -1160,7 +1160,10 @@ export class Mixer extends EventTarget {
             }
             // Only delay startup once. A slow decode can join on the next return to A.
             clip.waited = clip.pending || this.#audio?.state !== "running";
-            this.#finishStart();
+            // The ready notification, the worker's clock read and the reply can span
+            // several ticks. Keep the original anchor until sync consumes the reply.
+            // Releasing it here would skip the first samples and cues on a cold start.
+            wait.ready = true;
             this.onReady();
         };
         wait.timer = setTimeout(poll, START_CHECK_MS);
@@ -1168,7 +1171,7 @@ export class Mixer extends EventTarget {
 
     #syncLoop(clip, state, now, jumped) {
         if (this.#starting?.loop) {
-            if (!jumped && this.#starting.loop === clip) return true;
+            if (!jumped && this.#starting.loop === clip && !this.#starting.ready) return true;
             this.#finishStart();
         }
         // Avoid doubling a playing native decoder, even when a background

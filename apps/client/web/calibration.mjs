@@ -1,5 +1,6 @@
 import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
+import { playbackSync } from "./sync-view.mjs";
 import { calibrationTarget, offsetKey, outputOffset } from "./offsets.mjs";
 import { $, button, clock, el, onPanelClose, panel, t, tip } from "./ui.mjs";
 
@@ -34,6 +35,8 @@ export async function calibration(player, set, back) {
     let current;
     let source;
     let soundNotice;
+    let review;
+    let minimumDriftSeconds;
     let pattern;
     let result;
     const target = calibrationTarget(player.prefs);
@@ -83,26 +86,31 @@ export async function calibration(player, set, back) {
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) cancel();
     }, { signal });
+    const backOnePage = () => {
+        if (review) home();
+        else cancel();
+    };
     // A native dialog's cancel event is not always cancelable after successive
     // Escape presses. Consume the key while a trial owns it, including repeats.
     dialog.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.isComposing || (!current && !event.repeat)) return;
+        if (event.key !== "Escape" || event.isComposing || (!current && !review && !event.repeat)) return;
         event.preventDefault();
-        if (!event.repeat) cancel();
+        if (!event.repeat) backOnePage();
     }, { signal });
     dialog.addEventListener("cancel", (event) => {
-        if (current) {
+        if (current || review) {
             event.preventDefault();
-            cancel();
+            backOnePage();
         }
     }, { signal });
 
     function home(message) {
         if (!dialog.open || signal.aborted) return;
+        review = undefined;
         message ||= soundNotice;
         const count = pattern.beats.length - pattern.warmup;
         const assessment = result;
-        const available = () => dialog.open && !signal.aborted && !current && assessment === result;
+        const available = () => dialog.open && !signal.aborted && !current && !review && assessment === result;
         let restore;
         const action = (kind, label, icon, offset) => {
             const run = () => available() && start(kind, offset);
@@ -143,6 +151,15 @@ export async function calibration(player, set, back) {
                 mixer();
             }, "", "primary"));
         }
+        const sync = button(t("同步自检", "Sync test"), () => {
+            if (!available()) return;
+            const page = review = {};
+            source = "sync";
+            const active = () => review === page && dialog.open && !signal.aborted;
+            return playbackSync(player, client, set, minimumDriftSeconds, active, home);
+        }, "pulse");
+        items.push(sync);
+        if (source === "sync") restore = sync;
         // Keep the explanation next to its action even in a short, scrolled dialog.
         // Current and estimated offsets may be identical, so use the action, not the label.
         let status;
@@ -280,7 +297,7 @@ export async function calibration(player, set, back) {
     try {
         await player.suspend();
         if (signal.aborted) return;
-        ({ pattern, result } = await client.call("calibrate"));
+        ({ pattern, result, minimumDriftSeconds } = await client.call("calibrate"));
         if (!signal.aborted && dialog.open) home();
     } catch (error) {
         if (!signal.aborted && dialog.open) show(caption(error.message), exit());

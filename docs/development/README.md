@@ -235,7 +235,7 @@ URG_PLAYBACK_SECONDS=15 xvfb-run -a cargo test --release --locked -p urg-client 
     --bin urg-player -- --ignored --exact window::tests::playback::live_loops_keep_their_view_clock_and_direct_frames --nocapture
 ```
 
-两端都用单独的暂停播放器对照绘制数据。只比较每次定位后同一段内的时钟增量。桌面分别报告混音和设备欠载，网页记录最长绘制回复间隔。用[验收记录](m3-review.md#连续播放与独立定位)中的测量范围解读这些数值。
+两端都用单独的暂停播放器对照绘制数据。只比较每次定位后同一段内的时钟增量。桌面分别报告混音和设备欠载，网页记录最长绘制回复间隔。用[验收记录](m3-review.md#连续播放与独立定位)中的测量范围解读这些数值。 现在还会在暂停后读取[播放同步自检](m3-review.md#桌面播放同步自检)摘要。网页测试从实际读数独立核对下载的 JSON，再用普通音乐检查关闭监视器时清除记录。定位后样本跨度不足十秒时，导出文件中的趋势和残差均为 `null`。
 
 ## 更新网页安装图标
 

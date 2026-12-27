@@ -1453,3 +1453,28 @@ test("a pause supersedes even an in-flight play, and no late reply restarts musi
     assert.equal(music.paused, false);
     player.mixer.clear();
 });
+
+test("only accepted moves interrupt sync readings, even a seek to the same time", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    player.state = { ...frame, playing: true, at: 1 };
+    const series = player.syncReadings;
+    const observe = (at) => series.observe(at, { rate: 1 }, 0, at);
+    observe(50);
+    const failed = player.control("seek", 2);
+    calls.shift().reject(Error("seek failed"));
+    await assert.rejects(failed);
+    observe(100);
+    const poll = player.control("state");
+    calls.shift().resolve(player.state);
+    await poll;
+    observe(150);
+    assert.deepEqual([...series.snapshot().samples], [50, 50, 100, 100, 150, 150]);
+    const seek = player.control("seek", 1);
+    calls.shift().resolve(player.state);
+    await seek;
+    observe(200);
+    assert.deepEqual([...series.snapshot().samples], [200, 200]);
+    player.mixer.dispatchEvent(new Event("sinkchange"));
+    observe(250);
+    assert.deepEqual([...series.snapshot().samples], [250, 250]);
+});

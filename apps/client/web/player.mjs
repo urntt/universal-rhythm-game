@@ -4,6 +4,7 @@ import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
 import { loopEnd } from "./media-clock.mjs";
 import { FrameMonitor } from "./monitor.mjs";
+import { SyncReadings } from "./sync-readings.mjs";
 import { Timeline } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
 import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
@@ -43,6 +44,7 @@ export class Player {
     prefs;
     timeline;
     mixer;
+    syncReadings = new SyncReadings();
 
     constructor(prefs) {
         this.prefs = prefs;
@@ -54,6 +56,7 @@ export class Player {
             notice(t("音频输出中断，已暂停。检查设备后按播放继续",
                 "Audio interrupted. Check the output, then press Play to resume."));
         });
+        this.mixer.addEventListener("sinkchange", () => this.syncReadings.finish());
         this.mixer.onReady = () => {
             if (this.#playing && !this.#motion) this.#readHead();
         };
@@ -87,6 +90,8 @@ export class Player {
     }
 
     #configureMonitor(restart = false) {
+        if (!this.prefs.monitor) this.syncReadings.clear();
+        else if (restart || !this.state.playing || !this.prefs.music) this.syncReadings.finish();
         if (!this.prefs.monitor || !this.state.playing) this.#painter.clearTiming();
         this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend, restart);
     }
@@ -452,6 +457,8 @@ export class Player {
     }
 
     #syncControl({ state, moving, now, videoAt }, revision) {
+        // Only accepted moves split the review. Ordinary loop wraps and layout changes keep the clock.
+        if (moving) this.syncReadings.finish();
         this.mixer.sync(state, moving, now, videoAt);
         this.mixer.cues(this.state, this.info.sounds, this.mixer.elapsed);
         // The next draw can arrive much later. Leave a newer pointer or keyboard seek alone.
@@ -591,7 +598,11 @@ export class Player {
             const measure = msg.timing && hud.playing && this.#monitor.current(session);
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure);
             if (hud.playing) {
-                const readAudio = msg.timing ? () => this.mixer.frameAudio(hud, sample) : undefined;
+                const readAudio = measure ? (submitted) => {
+                    const audio = this.mixer.frameAudio(hud, sample);
+                    this.syncReadings.observe(submitted, hud, offset, this.prefs.music ? audio.leadMs : undefined);
+                    return audio;
+                } : undefined;
                 this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes, readAudio);
             }
             this.#lastTick = time;

@@ -823,6 +823,23 @@ button.trial { justify-content: flex-start; min-height: 64px; white-space: norma
 .trial-score { color: var(--sub); font-size: 13px; margin-inline-start: auto; }
 .matched .trial-score, .trial-status { color: var(--accent); }
 .trial-status { font-size: 14px; }
+.sync-stats {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 2px 0;
+    margin: 0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.sync-stats > * { margin: 0; padding: 10px; background: var(--raised); }
+.sync-stats dt { border-radius: 9px 0 0 9px; }
+.sync-stats dd { border-radius: 0 9px 9px 0; font-weight: 650; text-align: end; }
+.sync-stats dt:first-child, .sync-stats dt:first-child + dd {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+}
 .trial-pad {
     display: flex;
     position: relative;

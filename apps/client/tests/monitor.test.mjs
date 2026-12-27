@@ -68,9 +68,10 @@ test("only WebGL reports submitted vertices and copies, and zero is a real sampl
 });
 
 test("audio is sampled only on refresh and cannot leak into the next session", (test) => {
-    const { monitor } = meter(test);
+    const { monitor, tick } = meter(test);
     let reads = 0;
-    const sample = () => {
+    const sample = (submitted) => {
+        assert.equal(submitted, 502.5);
         ++reads;
         return { buffered: 0, baseMs: 5.9, outputMs: undefined, leadMs: 3.125 };
     };
@@ -79,6 +80,7 @@ test("audio is sampled only on refresh and cannot leak into the next session", (
     const frame = monitor.begin({});
     monitor.submitted(frame, undefined, undefined, undefined, sample);
     assert.equal(reads, 0);
+    tick(502.5);
     monitor.submitted(frame, report, { calls: 1, vertices: 4, blits: 0 }, 1, sample);
     assert.equal(elements.frameAudio.hidden, false);
     assert.equal(elements.frameBuffer.textContent, "0.0 s");

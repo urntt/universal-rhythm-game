@@ -212,6 +212,27 @@ test("a short wait holds the head, cancellation never starts an old source", asy
     assert.equal(events.interrupted, 0);
 });
 
+test("a pause after loop preparation cannot start an unconfirmed cut on resume", async (test) => {
+    const gate = Promise.withResolvers();
+    const { mixer, sources, tick, events } = await mixerTest(test, gate.promise);
+    mixer.sync(section, true);
+    tick(80);
+    gate.resolve();
+    await setImmediate();
+    tick(20);
+    assert.equal(events.ready, 1);
+    assert.equal(mixer.time, 0);
+    mixer.pause();
+    mixer.sync({ ...section, playing: false }, true);
+    tick(200);
+    assert.equal(mixer.starting, false);
+    assert.equal(sources.length, 0);
+    assert.equal(events.ready, 1);
+    mixer.sync({ ...section, position: 0.3125 }, true);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].offset, 0.1875);
+});
+
 test("a slow decode leaves the current native lap alone until a fresh start", async (test) => {
     const gate = Promise.withResolvers();
     const { mixer, sources, events, tick } = await mixerTest(test, gate.promise);
@@ -220,6 +241,8 @@ test("a slow decode leaves the current native lap alone until a fresh start", as
     assert.equal(events.ready, 0);
     tick(650);
     assert.equal(events.ready, 1);
+    tick(32);
+    assert.equal(mixer.time, 0);
     mixer.sync(section);
     assert.equal(music.paused, false);
     music.currentTime = 0.14;
@@ -558,8 +581,14 @@ test("a ready clip starts at the requested position after the cold worker finish
     await setImmediate();
     tick(20);
     assert.equal(events.ready, 1);
+    // The host may read the clock on a later tick than the readiness callback.
+    // Rust integrates elapsed time from the requested start, even on a "state" read.
+    tick(12);
+    const now = mixer.time;
+    assert.equal(now, 0);
+    tick(9);
+    mixer.sync({ ...state, position: state.position + now * state.rate }, false, now);
     assert.equal(mixer.starting, false);
-    mixer.sync(state);
     assert.equal(music.paused, true);
     assert.equal(sources[0].offset, 0.125);
     assert.equal(mixer.time, 0);

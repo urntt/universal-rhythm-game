@@ -88,9 +88,32 @@ pub fn assess_calibration(sound: &str, sight: &str) -> Result<String, JsError> {
         return Err(JsError::new("calibration trial too large"));
     }
     let result = assess(&serde_json::from_str(sound)?, &serde_json::from_str(sight)?);
-    Ok(serde_json::to_string(
-        &json!({ "pattern": schedule, "result": result }),
-    )?)
+    Ok(serde_json::to_string(&json!({
+        "pattern": schedule, "result": result,
+        "minimumDriftSeconds": urg_playback::sync_check::MIN_DRIFT_SPAN,
+    }))?)
+}
+
+/// Summarize pairs of host timestamps and picture lead in milliseconds for one playback segment.
+///
+/// # Errors
+///
+/// Reports empty, incomplete, unordered, non-finite or oversized input and unknown rates.
+#[wasm_bindgen(js_name = summarizeSync)]
+pub fn summarize_sync(samples: &[f64], rate: f64, offset_ms: i32) -> Result<String, JsError> {
+    let (pairs, extra) = samples.as_chunks::<2>();
+    if pairs.is_empty() || pairs.len() > crate::choices::CHOICES.sync_samples || !extra.is_empty() {
+        return Err(JsError::new("invalid sync history length"));
+    }
+    let mut history = crate::performance::sync::SyncHistory::default();
+    for &[at, lead] in pairs {
+        history.observe(at, rate, offset_ms, Some(lead));
+    }
+    let report = history
+        .report()
+        .filter(|summary| summary.count == pairs.len())
+        .ok_or_else(|| JsError::new("invalid sync readings"))?;
+    Ok(serde_json::to_string(&report)?)
 }
 
 /// One local file, used only in the player worker.
@@ -329,6 +352,7 @@ impl WebPlayer {
         hud["fixed"] = json!(self.stage.fixed_instances);
         if observe {
             hud["visibleNotes"] = json!(self.notes.count());
+            hud["visualClipped"] = json!(sample.visual_clipped);
         }
         hud["truncated"] = json!(self.stage.batch.is_truncated());
         hud["labels"] = Value::Array(labels);

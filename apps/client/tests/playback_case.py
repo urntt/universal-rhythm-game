@@ -1,6 +1,7 @@
 """Compare loop timing and direct draws in an offline browser, using the native test's chart and controls."""
 
 import json
+import statistics
 import time
 from pathlib import Path
 
@@ -83,3 +84,84 @@ def run(page: Page, seconds: int, webkit: bool):
     assert sought and final["starts"] == 2, final
     assert final["laps"] > 0 and final["layouts"] == switch - 1, final
     assert final["ring"] and final["lines"], final
+    sync_review(page)
+    music_review(page)
+
+
+def sync_review(page: Page):
+    panel = page.locator("#panelContent")
+
+    def button(name):
+        return panel.get_by_role("button", name=name, exact=True)
+
+    samples = page.evaluate("() => playback.leads()")
+    assert samples, "no valid submission and music pairs after seek"
+    page.locator("#audio").tap()
+    button("Timing calibration").tap()
+    button("Sync test").press("Enter")
+    expect(panel.locator(".sync-stats")).to_contain_text("Median lead")
+    assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    with page.expect_download() as saved:
+        button("Export").tap()
+    assert saved.value.suggested_filename == "urg-playback-sync.json"
+    report = json.loads(saved.value.path().read_text(encoding="utf-8"))
+    print(json.dumps(report), flush=True)
+    assert report["format"] == "urg-playback-sync-1" and report["estimated"] is True
+    assert len(report) == 15 and report["count"] == len(samples) <= report["sampleLimit"]
+    assert report["offsetMs"] == CASE["offset_ms"] and report["rate"] == CASE["rate"]
+    assert abs(statistics.median(samples) - report["medianLeadMs"]) < 1e-6
+    assert abs(statistics.pstdev(samples) - report["jitterMs"]) < 1e-6
+    assert abs(min(samples) - report["minLeadMs"]) < 1e-6
+    assert abs(max(samples) - report["maxLeadMs"]) < 1e-6
+    assert report["maxLeadMs"] <= CASE["offset_ms"] + 0.1
+    short = report["spanSeconds"] < report["minimumDriftSeconds"]
+    assert (report["driftMsPerMinute"] is None) == short
+    assert (report["residualMs"] is None) == short
+    button("Clear").tap()
+    expect(panel).to_contain_text("No sync readings")
+    expect(button("Export")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(button("Sync test")).to_be_focused()
+    button("Sync test").press("Enter")
+    expect(panel).to_contain_text("No sync readings")
+    button("Back to calibration").tap()
+    expect(button("Sync test")).to_be_focused()
+
+
+def music_review(page: Page):
+    # Use ordinary media playback with the loop stopped, then retire the segment via Settings.
+    panel = page.locator("#panelContent")
+
+    def button(name):
+        return panel.get_by_role("button", name=name, exact=True)
+
+    def review():
+        page.locator("#audio").tap()
+        button("Timing calibration").tap()
+        button("Sync test").tap()
+
+    page.locator("#close").tap()
+    loop = page.locator("#loop")
+    loop.tap()
+    expect(loop).to_have_attribute("aria-pressed", "false")
+    page.locator("#rate").select_option("1")
+    page.locator("#play").tap()
+    page.wait_for_function("""() => !document.getElementById("music").paused &&
+        !document.getElementById("frameAudio").hidden &&
+        document.getElementById("frameLead").textContent.endsWith(" ms")""")
+    page.locator("#play").tap()
+    review()
+    expect(panel.locator(".sync-stats")).to_contain_text("1×")
+    expect(button("Export")).to_be_enabled()
+    page.locator("#close").tap()
+    page.locator("#settings").tap()
+    panel.get_by_role("checkbox", name="Performance monitor").uncheck()
+    page.locator("#close").tap()
+    review()
+    expect(panel).to_contain_text("No sync readings")
+    expect(button("Export")).to_have_count(0)
+    button("Enable monitor").tap()
+    expect(button("Enable monitor")).to_have_count(0)
+    page.locator("#close").tap()
+    expect(page.locator("#frameRate")).to_have_text("Paused")
+    print("Verified sync review on the media clock and cleared it by disabling the monitor.")

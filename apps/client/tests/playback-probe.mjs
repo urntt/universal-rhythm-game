@@ -3,6 +3,8 @@
 async (test) => {
     const { Client } = await import("./client.mjs");
     const { LoopAudio } = await import("./loop-audio.mjs");
+    const { Mixer } = await import("./media.mjs");
+    const { default: options } = await import("./options.mjs");
     const get = (id) => document.getElementById(id);
     const seek = (at) => {
         const input = get("seek");
@@ -46,6 +48,19 @@ async (test) => {
         stats[field]++;
     }
 
+    // Count every usable paired observation on the live output, independently of report collection.
+    // A layout change must preserve these, and the deliberate seek must discard the first run.
+    const leads = [];
+    const readAudio = Mixer.prototype.frameAudio;
+    Mixer.prototype.frameAudio = function(state, sample) {
+        const reading = readAudio.call(this, state, sample);
+        if (active && Number.isFinite(reading.leadMs) && !state.resync &&
+            state.visual === state.at + state.rate * (test.offset_ms / 1000)) {
+            if (leads.length === options.syncSamples) leads.shift();
+            leads.push(reading.leadMs);
+        }
+        return reading;
+    };
     const select = LoopAudio.prototype.select;
     const play = LoopAudio.prototype.play;
     const stop = LoopAudio.prototype.stop;
@@ -63,10 +78,13 @@ async (test) => {
                 fail("Unexpected loop or stretch rate");
             }
             const anchor = stats.starts ? test.seek : test.start;
-            if (Math.abs(state.position - anchor) > 0.000001) fail("Loop started from the wrong seek position");
+            if (Math.abs(state.position - anchor) > 0.000001) {
+                fail(`Loop started at ${state.position}s instead of ${anchor}s`);
+            }
             if (stats.starts && !seeking) fail("Unexpected restart");
             seeking = false;
             stats.starts++;
+            leads.length = 0;
             active = { now, position: state.position, laps: state.laps, last: now, previous: state.laps };
         }
         return result;
@@ -128,6 +146,7 @@ async (test) => {
             seek(test.seek);
         },
         read: () => ({ ...stats, view, online: navigator.onLine, nodes: document.querySelectorAll("*").length }),
+        leads: () => leads,
         finish: async () => {
             await pending;
             reference.dispose();
