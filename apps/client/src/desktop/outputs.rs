@@ -1,6 +1,8 @@
 //! The picker probes output endpoints only on entry and refresh. A snapshot never probes audio.
 
 mod probe;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
 
 use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};

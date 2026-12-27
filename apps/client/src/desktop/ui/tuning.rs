@@ -9,7 +9,7 @@ use crate::outputs::{Control, latency_text};
 use crate::profile::devices::{Buffer, Tuning};
 
 impl Ui {
-    pub(super) fn device_tuning(&mut self, model: &mut Model, area: Rect, key: OutputKey) {
+    pub(super) fn device_tuning(&mut self, model: &mut Model, area: Rect, key: OutputKey) -> Option<Rect> {
         let c = self.colors;
         let width = (area.w - 32.0).min(620.0);
         let left = area.cx() - width * 0.5;
@@ -144,7 +144,7 @@ impl Ui {
             }
         }
         let summary = Rect::new(left, origin + height - footer, width, footer);
-        if let Some(recent) = recent
+        let readings = if let Some(recent) = recent
             && summary.bottom() <= area.bottom() + 0.1
         {
             let period = recent
@@ -209,13 +209,17 @@ impl Ui {
                     Align::Left,
                 );
             }
-        }
+            Some(summary)
+        } else {
+            None
+        };
         if self.scroll_limit > 0.0 {
             let thumb = (available * available / height).max(12.0);
             let y = start + model.settings_scroll / self.scroll_limit * (available - thumb);
             self.scene
                 .panel(Rect::new(left + width + 5.0, y, 4.0, thumb), 2.0, Paint::hex(c.muted));
         }
+        readings
     }
 
     fn stream_option(&mut self, model: &Model, r: Rect, control: Control, value: Tuning, enabled: bool) {

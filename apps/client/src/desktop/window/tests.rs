@@ -1567,3 +1567,63 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     }
     Ok(())
 }
+
+#[test]
+fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Result<()> {
+    use crate::Language;
+    use crate::outputs::{Control, RecentStream};
+    use urg_client::audio::{Endpoint, OutputKey, StreamFormat};
+
+    let mut app = settings()?;
+    let key = OutputKey::from_identifier("fallback");
+    app.model.page = Page::Device(key);
+    app.model.outputs.devices.push(Endpoint {
+        key: Some(key),
+        name: "Default".to_owned(),
+        is_default: true,
+    });
+    app.model.outputs.probe.simulate(key);
+    let buffer = Action::Tune(Control::Buffer);
+    for queue in [None, Some(1024)] {
+        app.model.outputs.recent = Some(RecentStream {
+            key,
+            format: StreamFormat {
+                sample_rate: 48000,
+                buffer_frames: Some(1024),
+            },
+            frames: Some(682),
+            latency: Some(std::time::Duration::from_millis(15)),
+            underruns: 1,
+            last_underrun_queue: queue,
+            recovered: false,
+        });
+        for language in [Language::English, Language::Chinese] {
+            app.model.settings.language = language;
+            for (device, format) in [(true, false), (false, true), (true, true)] {
+                app.model.report_fallback(device, format);
+                for size in [SMALL, [480.0, 360.0], [640.0, 540.0], [1180.0, 795.0]] {
+                    for focus in [None, Some(buffer)] {
+                        app.ui.focus = focus;
+                        app.model.settings_scroll = f32::MAX;
+                        app.ui.render(&mut app.model, size)?;
+                        let card = control(&app, Action::DismissNotice)?.area;
+                        if let Some(action) = focus {
+                            assert_eq!(app.ui.focus, focus);
+                            let overlap = card.intersection(control(&app, action)?.area);
+                            assert_eq!(overlap.w * overlap.h, 0.0);
+                        }
+                        for text in ["48000 Hz", "682", "15.0 ms"] {
+                            let words = &app.ui.scene.words;
+                            assert!(words.iter().any(|word| word.value.contains(text)), "{text} at {size:?}");
+                        }
+                        if queue.is_some() {
+                            let label = app.model.t("上次设备欠载", "Last device underrun");
+                            assert!(app.ui.scene.words.iter().any(|word| word.value.starts_with(label)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

@@ -142,6 +142,7 @@ impl Ui {
         let [header, body, footer] = panels(size, playing)?;
         self.navigation(model, header);
         let mut settings_title = None;
+        let mut readings = None;
         match model.page {
             Page::Library => self.library(model, body),
             Page::Player => {
@@ -150,7 +151,7 @@ impl Ui {
             }
             Page::Settings => settings_title = Some(self.settings(model, body)),
             Page::Outputs => self.outputs(model, body),
-            Page::Device(key) => self.device_tuning(model, body, key),
+            Page::Device(key) => readings = self.device_tuning(model, body, key),
             Page::Backups => self.backups(model, body),
             Page::Calibration => self.calibration(model, body),
             Page::Diagnostics => self.diagnostics(model, body),
@@ -181,7 +182,9 @@ impl Ui {
                 .pending_difficulty()
                 .map(|_| Action::Difficulty)
                 .or_else(|| model.requested_layout().map(Action::Switch));
-            let card = self.avoid_controls(card, body.y, size[1], pending);
+            // Keep output feedback visible while the notice explains what caused a fallback.
+            let reserved = readings.or_else(|| pending.and_then(|action| self.action_area(action)));
+            let card = self.avoid_controls(card, body.y, size[1], reserved);
             // Hit testing runs front to back. The temporary overlay absorbs a
             // tap without adding an extra stop to keyboard navigation.
             self.hits.push(Hit {
@@ -204,26 +207,30 @@ impl Ui {
         Ok(())
     }
 
-    fn avoid_controls(&self, mut card: Rect, top: f32, height: f32, pending: Option<Action>) -> Rect {
+    fn action_area(&self, action: Action) -> Option<Rect> {
+        self.hits.iter().find(|hit| hit.action == action).map(|hit| hit.area)
+    }
+
+    fn avoid_controls(&self, mut card: Rect, top: f32, height: f32, reserved: Option<Rect>) -> Rect {
         const GAP: f32 = 6.0;
-        let protected = |action: Option<Action>| {
-            let action = action?;
-            let hit = self.hits.iter().find(|hit| hit.action == action)?;
-            let area = hit.area.inset(-GAP, -GAP);
+        let protected = |area: Rect| {
+            let area = area.inset(-GAP, -GAP);
             (area.x < card.right() && area.right() > card.x).then_some(area)
         };
-        let focus = protected(self.focus);
-        let loading = protected(pending);
+        let focus = self
+            .focus
+            .and_then(|action| self.action_area(action))
+            .and_then(protected);
+        let reserved = reserved.and_then(protected);
         let clears = |y: f32, area: Option<Rect>| area.is_none_or(|r| y + card.h <= r.y || y >= r.bottom());
-        if clears(card.y, focus) && clears(card.y, loading) {
+        if clears(card.y, focus) && clears(card.y, reserved) {
             return card;
         }
-        // A media notice can overlap the only indication of a pending switch.
         // Preserve keyboard focus first if the window is too short to avoid both.
         let choices = [
             Some(top + GAP),
             focus.map(|r| r.bottom()),
-            loading.map(|r| r.bottom()),
+            reserved.map(|r| r.bottom()),
             Some(GAP),
             Some(height - card.h - GAP),
         ];
@@ -231,7 +238,11 @@ impl Ui {
             .into_iter()
             .flatten()
             .filter(|&y| y >= 0.0 && y + card.h <= height && clears(y, focus));
-        if let Some(y) = allowed.clone().find(|&y| clears(y, loading)).or_else(|| allowed.next()) {
+        if let Some(y) = allowed
+            .clone()
+            .find(|&y| clears(y, reserved))
+            .or_else(|| allowed.next())
+        {
             card.y = y;
         }
         card
@@ -285,12 +296,9 @@ impl Ui {
 
     fn focus_outline(&mut self) {
         let Some(action) = self.focus else { return };
-        let Some(hit) = self.hits.iter().find(|hit| hit.action == action) else {
-            return;
-        };
+        let Some(r) = self.action_area(action) else { return };
         // Draw above adjacent buttons. The inner stroke separates the accent
         // from a primary button or a selected level filled with the same color.
-        let r = hit.area;
         let radius = if action == Action::Toggle { r.h * 0.5 } else { 9.0 };
         self.scene.panel(
             r.inset(-2.0, -2.0),

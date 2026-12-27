@@ -48,7 +48,7 @@ jobs:
       - name: Test AAC timing and playback recovery on a private null sink
         if: runner.os == 'Linux'
         run: cargo nextest run --locked --workspace --features urg-client/desktop --test audio --run-ignored only
-      - name: Test software rendering, presentation and background video
+      - name: Test output settings, software rendering, presentation and video
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
       - name: Doc tests
