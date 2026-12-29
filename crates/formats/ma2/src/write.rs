@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, Span, TempoMap};
@@ -275,12 +276,25 @@ impl Writer<'_> {
             return Ok(());
         }
 
-        // A bent slide whose corner MA2 cannot place becomes two straight segments through the corner.
+        let wait_end = self.end(&track.wait, note.beat)?;
+        let first = self.tick(note.beat)?;
+        let moving = self.tick(wait_end)?;
+        let spans = match &track.duration {
+            SlideDuration::Total(span) => std::slice::from_ref(span),
+            SlideDuration::PerSegment(spans) => spans.as_slice(),
+        };
+        // Match timing to the original path. Expanding a bend or Slide Code must not retime its neighbors.
+        // As in slide_sections, use the whole duration if the number of spans does not match the path.
+        let individual = spans.len() == track.segments.len();
+        let mut lengths = Vec::with_capacity(track.segments.len());
+        let mut beat = wait_end;
+        let mut tick = moving;
         let mut segments: Vec<SlideSegment> = Vec::with_capacity(track.segments.len());
         let mut split = false;
         let mut coded = false;
         let mut from = start;
-        for segment in &track.segments {
+        for (index, segment) in track.segments.iter().enumerate() {
+            let begin = segments.len();
             match (&segment.shape, Shape::of(from, segment), segment.via) {
                 (SlideShape::ViaKey, None, Some(via)) => {
                     split = true;
@@ -301,6 +315,11 @@ impl Writer<'_> {
                 }
                 _ => segments.push(segment.clone()),
             }
+            if individual {
+                let end = self.end(&spans[index], beat)?;
+                tick = self.share(from, &segments[begin..], beat..end, tick, &mut lengths)?;
+                beat = end;
+            }
             from = segment.end;
         }
         if coded {
@@ -318,44 +337,18 @@ impl Writer<'_> {
             );
         }
 
-        let wait_end = self.end(&track.wait, note.beat)?;
-        let first = self.tick(note.beat)?;
-        let moving = self.tick(wait_end)?;
-        let lengths = match &track.duration {
-            SlideDuration::PerSegment(spans) if spans.len() == segments.len() => {
-                let mut beat = wait_end;
-                let mut tick = moving;
-                let mut lengths = Vec::with_capacity(spans.len());
-                for span in spans {
-                    beat = self.end(span, beat)?;
-                    let next = self.tick(beat)?;
-                    lengths.push(next - tick);
-                    tick = next;
-                }
-                lengths
-            }
-            duration => {
-                let end = match duration {
-                    SlideDuration::Total(span) => self.end(span, wait_end)?,
-                    SlideDuration::PerSegment(spans) => {
-                        let mut beat = wait_end;
-                        for span in spans {
-                            beat = self.end(span, beat)?;
-                        }
-                        beat
-                    }
-                };
-                let total = self.tick(end)? - moving;
-                if segments.len() > 1 {
-                    self.warn(
-                        "ma2.export.split_duration",
-                        "MA2 times each part of a chained slide; the total time is shared by path length",
-                        Some(id),
-                    );
-                }
-                Self::share(start, &segments, total)
-            }
-        };
+        if !individual {
+            let end = spans.iter().try_fold(wait_end, |beat, span| self.end(span, beat))?;
+            self.share(start, &segments, wait_end..end, moving, &mut lengths)?;
+        }
+        let sections = if individual { spans.len() } else { 1 };
+        if segments.len() > sections {
+            self.warn(
+                "ma2.export.split_duration",
+                "MA2 times each part of a chained slide; shared durations are split by path length in seconds",
+                Some(id),
+            );
+        }
 
         let prefix = if track.modifiers.is_break { "BR" } else { "NM" };
         let mut tick = first;
@@ -419,38 +412,65 @@ impl Writer<'_> {
         segments
     }
 
-    /// Shares `total` ticks among segments by their path length, so the parts add up to `total` exactly.
-    fn share(start: Key, segments: &[SlideSegment], total: i128) -> Vec<i128> {
+    /// Append one timed section and return its exact rounded end tick, even when some parts round to zero.
+    fn share(
+        &mut self,
+        start: Key,
+        segments: &[SlideSegment],
+        beats: Range<Rational>,
+        first: i128,
+        lengths: &mut Vec<i128>,
+    ) -> Result<i128, FormatError> {
+        let last = self.tick(beats.end)?;
+        if last < first {
+            return Err(overflow("MA2 cannot store a negative slide duration"));
+        }
+        if segments.len() <= 1 || last == first {
+            lengths.extend(std::iter::repeat_n(last - first, segments.len()));
+            return Ok(last);
+        }
+
+        // Motion is uniform in seconds. Even at constant BPM, rounding before interpolation can
+        // shift a joint by a tick, so map each joint independently and only then take differences.
+        let begin = self.tempo.seconds_at(beats.start).map_err(overflow)?;
+        let end = self.tempo.seconds_at(beats.end).map_err(overflow)?;
+        let duration = end.checked_sub(begin).map_err(overflow)?;
         let mut from = start;
         let weights: Vec<f64> = segments
             .iter()
             .map(|segment| {
                 let length = slide_path(from, std::slice::from_ref(segment)).length();
                 from = segment.end;
-                if length.is_finite() && length > 0.0 {
-                    length
-                } else {
-                    1.0
-                }
+                length
             })
             .collect();
         let sum: f64 = weights.iter().sum();
-        let mut lengths = Vec::with_capacity(weights.len());
+        // Rotating an equal-length chord can change its last few bits. Use exact fractions for these
+        // paths (including a stationary chain) so even thirds can land exactly on a tempo change.
+        let equal = sum == 0.0
+            || !sum.is_finite()
+            || weights
+                .iter()
+                .all(|length| (length - weights[0]).abs() <= 32.0 * f64::EPSILON * weights[0]);
         let mut covered = 0.0;
-        let mut previous = 0;
-        for (index, weight) in weights.iter().enumerate() {
+        let mut previous = first;
+        for (index, weight) in weights[..weights.len() - 1].iter().enumerate() {
             covered += weight;
-            let reached = if index + 1 == weights.len() {
-                total
+            let fraction = if equal {
+                Rational::new((index + 1) as i128, weights.len() as i128)
             } else {
-                // The float only picks where each part ends; the parts still add up to `total` exactly.
-                ((covered / sum) * total as f64).round() as i128
-            };
-            let reached = reached.clamp(previous, total);
+                Rational::from_f64_decimal(covered / sum)
+            }
+            .map_err(overflow)?;
+            let offset = duration.checked_mul(fraction).map_err(overflow)?;
+            let at = begin.checked_add(offset).map_err(overflow)?;
+            let beat = self.tempo.beat_at(at).map_err(overflow)?;
+            let reached = self.tick(beat)?.clamp(previous, last);
             lengths.push(reached - previous);
             previous = reached;
         }
-        lengths
+        lengths.push(last - previous);
+        Ok(last)
     }
 }
 

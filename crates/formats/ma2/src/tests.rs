@@ -1,5 +1,6 @@
 use urg_core::{Rational, Severity, Span};
 use urg_format_simai::Simai;
+use urg_urc::geometry::{SlideTiming, slide_sections};
 use urg_urc::ring::{
     Key, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape, TapStyle, TouchArea, TouchGroup,
 };
@@ -537,4 +538,87 @@ fn per_segment_times_are_kept() {
         panic!("not a slide");
     };
     assert!(matches!(&tracks[0].duration, SlideDuration::PerSegment(spans) if spans.len() == 2));
+}
+
+/// Read the emitted connections the same way as the preview and check that a second export is stable.
+fn split_slide(body: &str, ticks: &[i128]) -> Document {
+    let maidata = format!("&inote_5=(120){{4}}{body},E\n");
+    let source = Simai.import(maidata.as_bytes()).unwrap();
+    assert!(source.diagnostics.is_empty(), "{:?}", source.diagnostics);
+    let (text, codes) = export(&source.document);
+    assert_eq!(codes.iter().filter(|s| *s == "ma2.export.split_duration").count(), 1);
+    let (again, codes) = import(&text);
+    assert!(codes.is_empty(), "{codes:?}\n{text}");
+    let RingNoteKind::Slide { tracks, .. } = &notes(&again)[0].kind else {
+        panic!("not a slide");
+    };
+    let spans = ticks
+        .iter()
+        .map(|t| Span::Beats(Rational::new(*t, 96).unwrap()))
+        .collect();
+    assert_eq!(tracks[0].duration, SlideDuration::PerSegment(spans), "{body}\n{text}");
+    assert_eq!(export(&again).0, text);
+    again
+}
+
+#[test]
+fn equal_paths_take_equal_seconds_across_tempo_changes() {
+    for (body, ticks, end) in [
+        ("1-3-5[2:1]/2h[4:3],,(240)5", [96, 192], "1.5"),
+        ("1-3-5[2:1]/2h[4:3],,(60)5", [96, 48], "1.5"),
+        ("1-3-5[4:3]/2h[2:2],,(240)5", [192, 288], "2"),
+    ] {
+        let chart = split_slide(body, &ticks);
+        let tempo = &chart.charts[0].timing.tempo;
+        let RingNoteKind::Slide { key, tracks, .. } = &notes(&chart)[0].kind else {
+            panic!("not a slide");
+        };
+        let track = &tracks[0];
+        let parts = slide_sections(*key, &track.segments, track, Rational::ZERO, tempo).unwrap();
+        assert_eq!(tempo.seconds_at(parts[0].start).unwrap(), beats("0.5"));
+        assert_eq!(tempo.seconds_at(parts[1].end).unwrap(), beats(end));
+        let timing = SlideTiming::new(*key, &track.segments, track, Rational::ZERO, tempo).unwrap();
+        assert!((timing.time_at(0.5) - 0.5).abs() < 1e-12);
+        let RingNoteKind::Hold { duration, .. } = &notes(&chart)[1].kind else {
+            panic!("not a hold");
+        };
+        assert_eq!(duration.end_beat(Rational::ZERO, tempo).unwrap(), parts[1].end);
+    }
+}
+
+#[test]
+fn expanding_a_path_only_shares_its_own_duration() {
+    split_slide("2-4[4:1]A6K8[4:3],,(240)5", &[96, 288, 288]);
+    split_slide("1A3K5[4:1]-7[4:3],,(240)5", &[48, 48, 576]);
+    split_slide("2V56[4:1]-2[4:3],,(240)5", &[68, 28, 576]);
+    split_slide("1A3K5[4:3]-7[4:1],,(240)5", &[192, 288, 192]);
+    split_slide("1A3K5[4:1]A7K1[4:3],,(240)5", &[48, 48, 288, 288]);
+}
+
+#[test]
+fn short_and_zero_duration_connections_keep_the_rounded_end() {
+    split_slide("1-3-5[4:0],,(240)5", &[0, 0]);
+    split_slide("1A3K5[4:0]-7[4:1],,(240)5", &[0, 0, 96]);
+    // Half a tick shared by two equal parts puts the joint at 96.25, not halfway from 96 to 97.
+    split_slide("1A3K5[768:1]-7[4:1],,(240)5", &[0, 1, 96]);
+    split_slide("1-3[768:1]A5K7[384:1],,(240)5", &[1, 0, 1]);
+    split_slide("1-3-5[4:3],,(171.25)5", &[165, 205]);
+}
+
+#[test]
+fn a_stationary_part_takes_no_share_of_a_moving_path() {
+    split_slide("1-1-3[2:1],,(240)5", &[0, 288]);
+    split_slide("1-3-3[2:1],,(240)5", &[288, 0]);
+    split_slide("1-1-1[2:1],,(240)5", &[96, 192]);
+    split_slide("1-1-1[4:0],,(240)5", &[0, 0]);
+}
+
+#[test]
+fn crossing_key_eight_and_a_bar_line_preserves_exact_thirds() {
+    let body = "7-1-3-5[4:3]/2h[2:2],,(240)5,,(120)3";
+    let chart = split_slide(body, &[96, 192, 96]);
+    assert!(export(&chart).0.contains("CNSI_\t1\t0\t2\t0\t96\t4\n"));
+    let maidata = format!("&inote_5=(120){{4}}{body},E\n");
+    let source = Simai.import(maidata.as_bytes()).unwrap();
+    assert_eq!(export(&source.document).1, ["ma2.export.split_duration"]);
 }
