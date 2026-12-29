@@ -1,9 +1,10 @@
-import { $, button, el, formatSize, panel, t } from "./ui.mjs";
+import { $, button, el, formatSize, icon, onPanelClose, panel, t } from "./ui.mjs";
 import { installOptions } from "./install.mjs";
 import { siteStorage } from "./site-storage.mjs";
 
 let installing;
 let pending;
+let stopWatching;
 const responseLimit = 90000;
 
 export function storageIssue(code) {
@@ -142,24 +143,46 @@ async function checkUpdate(service) {
     }
 }
 
-// The worker aborts requests it has already received. A tab can also be
-// waiting for an update check or installation before it contacts that worker.
-function removalChannel(service) {
+// Keep the channel name understood by earlier tabs, including during an update.
+const downloadKey = (service) => "urg:remove:" + service.scope;
+
+function downloadChannel(service) {
     if (!service.scope || !globalThis.BroadcastChannel) return;
     try {
-        return new BroadcastChannel("urg:remove:" + service.scope);
+        return new BroadcastChannel(downloadKey(service));
     } catch (error) {
         console.warn("Download notifications unavailable", error.name);
     }
 }
 
+// One removal can span two workers. A later download in another window must not
+// finish between those two messages and then lose its files to the older removal.
+async function removalBarrier(service, kind, remove) {
+    let entered = false;
+    try {
+        const locks = service.scope && globalThis.navigator?.locks;
+        if (locks) {
+            return await locks.request(downloadKey(service) + ":" + kind, () => {
+                entered = true;
+                return remove?.();
+            });
+        }
+    } catch (error) {
+        if (entered) throw error;
+        console.warn("Download coordination unavailable", error.name);
+    }
+    return remove?.();
+}
+
 export async function manageDownloads(service, action, group, failure) {
-    const channel = action === "status" ? undefined : removalChannel(service);
+    const channel = action === "status" ? undefined : downloadChannel(service);
+    const kind = group === "samples" ? "samples" : "optional";
     let cancelled;
     try {
+        // The worker aborts requests it has already received. A tab can still
+        // be waiting for an update check or installation before contacting it.
         if (channel && action === "remove") channel.postMessage(group);
         if (channel && action === "prepare") {
-            const kind = group === "samples" ? "samples" : "optional";
             channel.onmessage = ({ data }) => {
                 if (data === kind) cancelled = new OfflineError(storageIssue("AbortError"));
             };
@@ -168,7 +191,12 @@ export async function manageDownloads(service, action, group, failure) {
             if (cancelled) throw cancelled;
             return request(target, action, group, currentUrls);
         };
-        const result = await applyDownload(service, action, failure, send);
+        const apply = () => applyDownload(service, action, failure, send);
+        if (action === "remove") return await removalBarrier(service, kind, apply);
+        // Do not hold the lock during a transfer. A newer removal must still be able to cancel it.
+        if (action === "prepare") await removalBarrier(service, kind);
+        if (cancelled) throw cancelled;
+        const result = await apply();
         if (cancelled) throw cancelled;
         return result;
     } finally {
@@ -193,7 +221,10 @@ async function applyDownload(service, action, failure, send) {
 }
 
 function storageButton(back) {
-    return button(t("站点存储", "Site storage"), () => siteStorage(back), "sliders");
+    return button(t("站点存储", "Site storage"), () => {
+        stopWatching?.();
+        siteStorage(back);
+    }, "sliders");
 }
 
 function link(name, url) {
@@ -204,46 +235,95 @@ function link(name, url) {
     return anchor;
 }
 
-async function downloads(action, group, failure) {
-    return manageDownloads(await register(), action, group, failure);
+async function downloads(job) {
+    const service = job.service = await register();
+    const channel = job.channel = downloadChannel(service);
+    // Listen before the first read. Another window may finish while we are
+    // still checking a large cached file. Never trust another tab's inventory.
+    if (channel) channel.onmessage = ({ data }) => {
+        if (data !== "changed") return;
+        job.changed = true;
+        job.refresh?.();
+    };
+    try {
+        return await manageDownloads(service, job.action, job.group, job.failure);
+    } finally {
+        // Even a failed download can leave some usable files behind.
+        if (job.action !== "status") channel?.postMessage("changed");
+    }
+}
+
+function watchDownloads(job, anchor, update) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const current = () => !signal.aborted && $("panel").open && anchor.isConnected;
+    const stop = stopWatching = () => {
+        if (stopWatching === stop) stopWatching = undefined;
+        controller.abort();
+        job.channel?.close();
+    };
+    onPanelClose(stop, signal);
+    let reading = false;
+    job.refresh = async () => {
+        if (!current()) return stop();
+        if (reading) return;
+        reading = true;
+        try {
+            while (job.changed && current()) {
+                job.changed = false;
+                const result = await manageDownloads(job.service, "status");
+                if (!job.changed && current()) update(result);
+            }
+        } catch (error) {
+            // Re-enter the normal status and recovery flow without repeating a download.
+            console.warn("Could not refresh offline files", error.name);
+            if (current()) await open();
+        } finally {
+            reading = false;
+        }
+    };
+    job.service.addEventListener("updatefound", () => {
+        job.changed = true;
+        job.refresh();
+    }, { signal });
+    if (job.changed) job.refresh();
 }
 
 export async function open(action = "status", group, failure) {
+    stopWatching?.();
     const title = t("离线使用", "Offline use");
     const loading = el("p", t("正在检查本机文件…", "Checking local files…"));
     loading.setAttribute("role", "status");
     panel(title, [loading]);
     // Closing the dialog leaves an explicit download running. A second opening
     // observes that same request without starting another transfer.
-    const job = pending ??= { action, group, result: downloads(action, group, failure) };
+    const job = pending ??= { action, group, failure };
+    job.loading = loading;
     try {
-        const { status, updating } = await job.result;
+        const result = await (job.result ??= downloads(job));
         if (!$("panel").open || !loading.isConnected) return;
-        const rows = [el("p", t(
-            "下载后可在此浏览器断网使用。完整应用含播放器、转换器和许可文件，样例单独下载。",
-            "Keep this app in this browser. The full app includes both tools and licenses. Samples are separate.",
-        ), "hint")];
-        if (updating) rows.unshift(el("p", t(
+        const version = el("p", t(
             "新版已就绪。下方显示新版的下载状态。关闭本站所有标签页和应用窗口后再打开即可更新。移除下载对两个版本都生效。",
             "Showing downloads for the next version. Close all tabs and app windows for this site, then reopen it. " +
                 "Removal affects both versions.",
-        )));
+        ));
+        const rows = [version, el("p", t(
+            "下载后可在此浏览器断网使用。完整应用含播放器、转换器和许可文件，样例单独下载。",
+            "Keep this app in this browser. The full app includes both tools and licenses. Samples are separate.",
+        ), "hint")];
+        const controls = [];
         for (const [id, label] of [
             ["player", t("播放器", "Player")],
             ["converter", t("播放器与转换工具", "Player & converter")],
             ["complete", t("完整应用", "Full app")],
             ["samples", t("《Unary》两套谱包", "Both Unary samples")],
         ]) {
-            const { saved, size: total } = status[id];
-            const ready = saved === total;
             const line = el("div", undefined, "row");
             const info = el("div");
-            const remaining = t("还需 ", "Remaining ") + formatSize(total - saved);
-            info.append(el("strong", label), el("p", ready ? formatSize(total) : remaining, "hint"));
-            const text = ready ? t("已就绪", "Ready") : t("下载", "Download");
-            const save = button(text, () => open("prepare", id), ready ? "" : "save");
-            save.setAttribute("aria-label", text + " " + label);
-            save.disabled = ready;
+            const size = el("p", undefined, "hint");
+            info.append(el("strong", label), size);
+            const save = button("", () => open("prepare", id));
+            controls.push({ id, label, size, save });
             line.append(info, save);
             rows.push(line);
         }
@@ -251,14 +331,33 @@ export async function open(action = "status", group, failure) {
             "浏览器可能回收缓存。下面的操作保留收藏、最近记录和个人设置。",
             "The browser can evict cached files. Removing downloads keeps favorites, history and preferences.",
         ), "hint"));
-        if (status.samples.saved) {
-            rows.push(button(t("移除样例缓存", "Remove sample cache"), () => open("remove", "samples"), "trash"));
-        }
+        const samples = button(t("移除样例缓存", "Remove sample cache"), () => open("remove", "samples"), "trash");
+        rows.push(samples);
         rows.push(button(t("移除可选模块缓存", "Remove optional modules"), () => open("remove", "optional"), "trash"));
         rows.push(link(t("第三方声明", "Third-party notices"), "./THIRD-PARTY-NOTICES.txt"),
             link("GPL-3.0-or-later", "./LICENSES/GPL-3.0-or-later.txt"),
             link(t("界面字体与授权", "Interface font license"), "./fonts/NOTICE.txt"));
+        const update = ({ status, updating }) => {
+            version.hidden = !updating;
+            for (const { id, label, size, save } of controls) {
+                const { saved, size: total } = status[id];
+                const ready = saved === total;
+                size.textContent = ready ? formatSize(total) : t("还需 ", "Remaining ") + formatSize(total - saved);
+                if (save.disabled === ready && save.hasAttribute("aria-label")) continue;
+                const text = ready ? t("已就绪", "Ready") : t("下载", "Download");
+                if (ready && document.activeElement === save) $("close").focus({ preventScroll: true });
+                save.textContent = text;
+                if (ready) delete save.dataset.icon;
+                else icon(save, "save");
+                save.setAttribute("aria-label", text + " " + label);
+                save.disabled = ready;
+            }
+            if (!status.samples.saved && document.activeElement === samples) $("close").focus({ preventScroll: true });
+            samples.hidden = !status.samples.saved;
+        };
+        update(result);
         panel(title, rows);
+        watchDownloads(job, version, update);
     } catch (error) {
         if (!$("panel").open || !loading.isConnected) return;
         const check = job.action === "prepare" && error.checkUpdate;
@@ -280,6 +379,9 @@ export async function open(action = "status", group, failure) {
         };
         showFailure();
     } finally {
-        if (pending === job) pending = undefined;
+        if (job.loading === loading) {
+            pending = undefined;
+            if (!job.refresh) job.channel?.close();
+        }
     }
 }

@@ -175,8 +175,36 @@ def cache_player(page: Page, url: str):
         expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
 
 
+def shared_downloads(page: Page, url: str):
+    if not page.evaluate("() => typeof BroadcastChannel === 'function'"):
+        return
+    other = page.context.new_page()
+    try:
+        other.goto(url)
+        other.locator("#library").wait_for()
+        other.locator("#settings").tap()
+        button(other, "Offline use").tap()
+        expect(button(other, "Ready Both Unary samples")).to_be_disabled()
+        storage = button(page, "Site storage")
+        storage.focus()
+        button(other, "Remove sample cache").tap()
+        for tab in (other, page):
+            expect(button(tab, "Download Both Unary samples")).to_be_enabled()
+            expect(button(tab, "Remove sample cache")).to_be_hidden()
+            expect(button(tab, "Ready Full app")).to_be_disabled()
+        expect(storage).to_be_focused()
+        button(page, "Download Both Unary samples").tap()
+        for tab in (page, other):
+            expect(button(tab, "Ready Both Unary samples")).to_be_disabled(timeout=60000)
+            expect(button(tab, "Remove sample cache")).to_be_enabled()
+    finally:
+        other.close()
+    print("Verified removal and redownload across two open offline dialogs without moving focus.")
+
+
 def download(page: Page, url: str, chromium: bool):
     cache_player(page, url)
+    shared_downloads(page, url)
     damaged_download(page)
     site_storage(page)
     installation_guide(page)

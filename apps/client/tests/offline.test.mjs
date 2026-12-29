@@ -599,6 +599,73 @@ test("removal reaches the active and waiting workers, including a pending instal
     }
 });
 
+function withLocks(test, request) {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+    test.after(() => { delete navigator.locks; });
+}
+
+test("a new download survives an older removal reaching the waiting worker", async (test) => {
+    const locks = new Map();
+    withLocks(test, (name, task) => {
+        const work = (locks.get(name) ?? Promise.resolve()).then(task);
+        locks.set(name, work.catch(() => {}));
+        return work;
+    });
+    const { active, waiting } = await revisions(true);
+    active.registration.waiting = waiting;
+    waiting.registration.waiting = waiting;
+    const service = { active, waiting, scope };
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const post = waiting.postMessage;
+    waiting.postMessage = async function(message, ports) {
+        if (message.action === "remove") {
+            held.resolve();
+            await release.promise;
+        }
+        return post.call(this, message, ports);
+    };
+    const removal = manageDownloads(service, "remove", "optional");
+    await held.promise;
+    const download = manageDownloads(service, "prepare", "player");
+    try {
+        // An unrelated group remains available while the second half of the removal is pending.
+        const { status } = await manageDownloads(service, "prepare", "samples");
+        assert.equal(status.samples.saved, status.samples.size);
+    } finally {
+        release.resolve();
+    }
+    const [, { status }] = await Promise.all([removal, download]);
+    assert.equal(status.player.saved, status.player.size);
+    await waiting.activate();
+    waiting.disconnect();
+    assert.equal((await waiting.request("pkg/player.wasm")).digest, "2");
+    assert.equal((await waiting.request("samples/Unary.pez")).digest, "stable");
+    await assert.rejects(waiting.request("convert.mjs"), /offline/);
+});
+
+test("blocked locks keep downloads usable but a failed removal is never replayed", async (test) => {
+    let allowed = false;
+    withLocks(test, async (_, task) => {
+        if (!allowed) throw new DOMException("private origin", "SecurityError");
+        return task();
+    });
+    const warnings = test.mock.method(console, "warn", () => {});
+    const active = installWorker();
+    await active.install();
+    const service = { active, scope };
+    const saved = await manageDownloads(service, "prepare", "samples");
+    assert.equal(saved.status.samples.saved, 200);
+    const removed = await manageDownloads(service, "remove", "samples");
+    assert.equal(removed.status.samples.saved, 0);
+    assert.equal(warnings.mock.callCount(), 2);
+    for (const call of warnings.mock.calls) assert.doesNotMatch(call.arguments.join(" "), /private/);
+    allowed = true;
+    const remove = test.mock.method(active, "postMessage", () => { throw Error("worker closed"); });
+    await assert.rejects(manageDownloads(service, "remove", "samples"), /worker closed/);
+    assert.equal(remove.mock.callCount(), 1);
+});
+
 test("a failed update cannot bring back an explicitly removed player or sample", async () => {
     for (const group of ["optional", "samples"]) {
         const optional = group === "optional";
