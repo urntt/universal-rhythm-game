@@ -325,7 +325,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `5f2bb74` 的[网页循环音乐和延迟读数](https://github.com/urntt/universal-rhythm-game/actions/runs/52129895345)五项通过，macOS 因运行器容量不足未启动。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `3e9918f` 的[网页离线转换与 CLI 下载对照](https://github.com/urntt/universal-rhythm-game/actions/runs/52429677723)四项通过，Linux 构建空间不足，网页对照时面板意外收起。两项都已调整，待复验。
 
 ### 其他跟进事项
 
