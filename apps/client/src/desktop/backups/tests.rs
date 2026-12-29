@@ -428,6 +428,33 @@ fn tampered_archive_or_concurrent_catalog_write_does_not_publish_staged_content(
 }
 
 #[test]
+fn backup_file_choosers_and_category_edits_follow_the_active_task() -> Result<()> {
+    use Command::*;
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    let mut model = load(&root.path().join("to"))?;
+    assert!(model.can_backup(Inspect) && model.can_backup(Export));
+    assert!(!model.can_backup(Increment));
+    model.start_backup(Task::Inspect, vec![zip])?;
+    for command in [
+        Settings, Originals, Library, Inspect, Export, Close, Increment, Arm, Apply, Cancel,
+    ] {
+        assert!(!model.can_backup(command), "{command:?}");
+    }
+    drain(&mut model);
+    assert!(!model.can_backup(Inspect) && !model.can_backup(Export));
+    assert!(model.can_backup(Increment) && model.can_backup(Arm));
+    assert!(!model.can_backup(Apply) && !model.can_backup(Cancel));
+    command(&mut model, Arm)?;
+    assert!(model.can_backup(Apply) && model.can_backup(Cancel));
+    assert!(!model.can_backup(Increment) && !model.can_backup(Arm));
+    command(&mut model, Settings)?;
+    assert!(model.can_backup(Arm));
+    assert!(!model.can_backup(Apply));
+    Ok(())
+}
+
+#[test]
 fn settings_only_backup_needs_an_explicit_choice_and_rejects_a_stale_profile() -> Result<()> {
     let root = tempdir()?;
     let mut source = load(&root.path().join("from"))?;
@@ -440,6 +467,10 @@ fn settings_only_backup_needs_an_explicit_choice_and_rejects_a_stale_profile() -
     let mut target = load(&to)?;
     run(&mut target, Task::Inspect, &[&zip])?;
     assert!(!target.backups.selected.any());
+    assert!(target.can_backup(Command::Settings));
+    assert!(!target.can_backup(Command::Library));
+    assert!(!target.can_backup(Command::Originals));
+    assert!(!target.can_backup(Command::Arm));
     assert!(command(&mut target, Command::Arm).is_err());
     assert!(command(&mut target, Command::Library).is_err());
     command(&mut target, Command::Settings)?;
@@ -603,6 +634,8 @@ fn safe_mode_exports_saved_preferences_and_refuses_to_restore_them_before_librar
     run(&mut safe, Task::Inspect, &[&zip])?;
     command(&mut safe, Command::Settings)?;
     assert!(safe.restore_protected());
+    assert!(!safe.can_backup(Command::Arm));
+    assert!(safe.can_backup(Command::Increment));
     let mut ui = Ui::default();
     ui.render(&mut safe, [1000.0, 740.0])?;
     assert!(!ui.hits.iter().any(|hit| hit.action == Action::Backup(Command::Arm)));

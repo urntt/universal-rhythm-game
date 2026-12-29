@@ -204,6 +204,32 @@ impl crate::model::Model {
         self.profile.safe_mode() && self.backups.selected.settings
     }
 
+    // File pickers, shortcuts and delayed clicks must obey the same rules as the displayed form.
+    pub fn can_backup(&self, command: Command) -> bool {
+        let state = &self.backups;
+        if self.page != crate::model::Page::Backups || state.task().is_some() {
+            return false;
+        }
+        if command != Command::Cancel && (self.library.busy() || self.library.temporary()) {
+            return false;
+        }
+        let review = state.depth() != 0;
+        let selected = state.selected.any();
+        let can_restore = review && selected && !self.restore_protected();
+        match command {
+            Command::Library => state.available().library,
+            Command::Originals => state.available().originals,
+            Command::Settings => state.available().settings,
+            Command::Inspect => !review,
+            Command::Export => !review && selected,
+            Command::Close => review && !state.confirming,
+            Command::Increment => review && !state.confirming && selected,
+            Command::Arm => can_restore && !state.confirming,
+            Command::Apply => can_restore && state.confirming,
+            Command::Cancel => state.confirming,
+        }
+    }
+
     pub fn start_backup(&mut self, task: Task, paths: Vec<PathBuf>) -> Result<()> {
         ensure!(
             task != Task::Restore || !self.restore_protected(),

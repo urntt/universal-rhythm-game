@@ -22,8 +22,6 @@ impl Ui {
         );
         let state = &model.backups;
         let depth = state.depth();
-        let busy = state.task().is_some() || model.library.busy();
-        let ready = !busy && !model.library.temporary();
         let reviewing = depth != 0;
         if reviewing {
             let badge = Rect::new(left + width - 58.0, top + 4.0, 58.0, 28.0);
@@ -70,7 +68,7 @@ impl Ui {
         let y = start - offset + 4.0;
         for (index, item) in choices(model).into_iter().enumerate() {
             let r = Rect::new(left, y + index as f32 * row_height, width, row_height - 7.0);
-            self.backup_choice(r, viewport, item, ready);
+            self.backup_choice(model, r, viewport, item);
         }
         for (index, (line, highlight)) in summary.into_iter().enumerate() {
             self.scene.label(
@@ -98,13 +96,13 @@ impl Ui {
             );
         }
         let actions = Rect::new(left, viewport.bottom() + 8.0, width, 42.0);
-        self.backup_actions(model, actions, ready);
+        self.backup_actions(model, actions);
     }
 
-    fn backup_choice(&mut self, area: Rect, view: Rect, choice: Choice, ready: bool) {
+    fn backup_choice(&mut self, model: &Model, area: Rect, view: Rect, choice: Choice) {
         let c = self.colors;
         let selected = choice.selected && choice.available;
-        let active = choice.available && ready;
+        let active = model.can_backup(choice.command);
         self.scene.panel(area, 12.0, Paint::hex(c.surface));
         let icon = Rect::new(area.x + 15.0, area.cy() - 11.0, 22.0, 22.0);
         if selected {
@@ -156,28 +154,27 @@ impl Ui {
         }
     }
 
-    fn backup_actions(&mut self, model: &Model, area: Rect, ready: bool) {
+    fn backup_actions(&mut self, model: &Model, area: Rect) {
         use Command::*;
         let c = self.colors;
         let state = &model.backups;
-        let enabled = ready && state.selected.any();
-        let can_restore = enabled && !model.restore_protected();
         let mut actions = Vec::new();
         if state.depth() == 0 {
-            actions.push((Inspect, model.t("读取备份", "Inspect backup"), ready));
-            actions.push((Export, model.t("新建备份", "Save backup"), enabled));
+            actions.push((Inspect, model.t("读取备份", "Inspect backup")));
+            actions.push((Export, model.t("新建备份", "Save backup")));
         } else if state.confirming {
             // Place confirmation away from Restore so a double click cannot perform the restore.
-            actions.push((Apply, model.t("确认恢复", "Confirm restore"), can_restore));
-            actions.push((Cancel, model.t("取消", "Cancel"), ready));
+            actions.push((Apply, model.t("确认恢复", "Confirm restore")));
+            actions.push((Cancel, model.t("取消", "Cancel")));
         } else {
-            actions.push((Close, model.t("关闭", "Close"), ready));
-            actions.push((Increment, model.t("保存增量", "Increment"), enabled));
-            actions.push((Arm, model.t("恢复", "Restore"), can_restore));
+            actions.push((Close, model.t("关闭", "Close")));
+            actions.push((Increment, model.t("保存增量", "Increment")));
+            actions.push((Arm, model.t("恢复", "Restore")));
         }
         let n = actions.len();
         let w = (area.w + 8.0) / n as f32 - 8.0;
-        for (i, (command, label, active)) in actions.into_iter().enumerate() {
+        for (i, (command, label)) in actions.into_iter().enumerate() {
+            let active = model.can_backup(command);
             let r = Rect::new(area.x + i as f32 * (w + 8.0), area.y, w, area.h);
             let primary = matches!(command, Export | Apply | Arm);
             let (fill, text) = match (active, primary) {

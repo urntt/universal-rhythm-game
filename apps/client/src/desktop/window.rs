@@ -386,9 +386,6 @@ impl App {
     }
 
     fn backup_dialog(&mut self, command: Backup) {
-        if self.model.backups.task().is_some() {
-            return;
-        }
         let picker = rfd::FileDialog::new().add_filter("URG backup", &["zip"]);
         let (task, paths) = if command == Backup::Inspect {
             let title = self
@@ -425,6 +422,11 @@ impl App {
         if self.model.backups.task() == Some(BackupTask::Restore) {
             return;
         }
+        if let Action::Backup(command) = action
+            && !self.model.can_backup(command)
+        {
+            return;
+        }
         // A queued click may refer to the previous log page or filter. Reject it before
         // blurring an active draft, accessing the clipboard or opening a native file dialog.
         if let Action::Log(Log::Copy(target) | Log::Export(target)) = action
@@ -439,7 +441,6 @@ impl App {
         }
         let page = self.model.page;
         let mode = self.model.logs.mode;
-        let confirming = self.model.backups.confirming;
         if !matches!(action, Action::Browse(Browse::Confirm)) {
             self.blur_input();
         }
@@ -542,6 +543,8 @@ impl App {
             self.ui.focus = Some(Action::Backup(Backup::Cancel));
         } else if action == Action::Backup(Backup::Cancel) {
             self.ui.focus = Some(Action::Backup(Backup::Arm));
+        } else if action == Action::Backup(Backup::Close) {
+            self.ui.focus = Some(Action::Backup(Backup::Inspect));
         }
         if let Some(input) = self.input_action() {
             self.ui.focus = Some(input);
@@ -558,7 +561,7 @@ impl App {
             self.retire_results();
         } else if mode != self.model.logs.mode
             || (page == Page::Diagnostics && self.model.logs.busy())
-            || confirming != self.model.backups.confirming
+            || matches!(action, Action::Backup(_))
         {
             if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
                 self.ui.focus = self

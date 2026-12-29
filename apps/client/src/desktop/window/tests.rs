@@ -1430,6 +1430,72 @@ fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<
 }
 
 #[test]
+fn backup_close_disarms_review_hits_before_redraw() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(crate::backups::backup_review(root.path())?, [320, 280]);
+    app.ui.render(&mut app.model, SMALL)?;
+    let old = control(&app, Action::Backup(Backup::Increment))?.area;
+    app.ui.focus = Some(Action::Backup(Backup::Close));
+    app.key(KeyCode::Enter, false);
+    assert_eq!(app.model.backups.depth(), 0);
+    assert!(app.ui.hit([old.cx(), old.cy()]).is_none());
+    assert_eq!(app.ui.focus, Some(Action::Backup(Backup::Inspect)));
+    app.key(KeyCode::Tab, false);
+    assert_eq!(app.ui.focus, Some(Action::Backup(Backup::Export)));
+    assert!(app.ui.hit([old.cx(), old.cy()]).is_none());
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, Action::Backup(Backup::Export))?;
+    Ok(())
+}
+
+#[test]
+fn backup_commands_cannot_affect_another_page_or_confirmation() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(crate::backups::backup_review(root.path())?, [320, 280]);
+    let selected = app.model.backups.selected;
+    app.dispatch(Action::Page(Page::Settings), false, None);
+    app.dispatch(Action::Backup(Backup::Settings), false, None);
+    app.dispatch(Action::Backup(Backup::Arm), false, None);
+    assert_eq!(app.model.backups.selected, selected);
+    assert!(!app.model.backups.confirming);
+
+    app.dispatch(Action::Page(Page::Backups), false, None);
+    app.dispatch(Action::Backup(Backup::Arm), false, None);
+    let focus = Some(Action::Backup(Backup::Cancel));
+    assert_eq!(app.ui.focus, focus);
+    app.dispatch(Action::Backup(Backup::Close), false, None);
+    assert!(app.model.backups.confirming);
+    assert_eq!(app.model.backups.depth(), 1);
+    assert_eq!(app.ui.focus, focus);
+    app.key(KeyCode::Escape, false);
+    assert!(!app.model.backups.confirming);
+    Ok(())
+}
+
+#[test]
+fn deselecting_the_last_backup_category_retires_restore_before_redraw() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(crate::backups::backup_review(root.path())?, [320, 280]);
+    app.dispatch(Action::Backup(Backup::Originals), false, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    let arm = Action::Backup(Backup::Arm);
+    let old = control(&app, arm)?.area;
+    let success = String::from("unchanged");
+    app.dispatch(Action::Backup(Backup::Library), false, None);
+    assert!(!app.model.backups.selected.any());
+    assert!(app.ui.hit([old.cx(), old.cy()]).is_none());
+    app.model.backups.success = Some(success.clone());
+    app.ui.focus = Some(arm);
+    app.key(KeyCode::Enter, false);
+    assert!(!app.model.backups.confirming);
+    assert_eq!(app.model.backups.success, Some(success));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(control(&app, arm).is_err());
+    assert!(control(&app, Action::Backup(Backup::Increment)).is_err());
+    Ok(())
+}
+
+#[test]
 fn keyboard_restore_focus_starts_on_cancel_and_returns_to_review() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut app = App::new(crate::backups::backup_review(root.path())?, [320, 280]);
