@@ -120,6 +120,8 @@ impl Strategy {
                 | "simai.export.inexact_number"
                 | "simai.export.rounded"
                 | "pec.export.beat_rounded"
+                | "pec.export.offset_rounded"
+                | "pec.export.bpm_rounded"
                 | "pbc.export.time_rounded"
                 | "pbc.export.time_range"
                 | "pgr.export.offset_rounded"

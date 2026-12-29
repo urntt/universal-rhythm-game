@@ -98,6 +98,39 @@ fn reports_point_back_into_the_source_text() {
 }
 
 #[test]
+fn strict_pec_checks_the_final_offset_and_tempo_in_both_containers() -> Result<(), ApiError> {
+    use urg_core::{Rational, TempoMap};
+    use urg_format_pez::ChartEncoding;
+
+    for code in ["pec.export.offset_rounded", "pec.export.bpm_rounded"] {
+        let mut document = Chart::read(b"150\nbp 0 120\nn1 0 4 0 1 0\n", Some(Format::Pec))?
+            .document()
+            .clone();
+        let timing = &mut document.charts[0].timing;
+        if code == "pec.export.offset_rounded" {
+            timing.offset = Rational::new(1, 3).unwrap();
+        } else {
+            timing.tempo = TempoMap::constant(Rational::new(360, 7).unwrap()).unwrap();
+        }
+        let chart = Chart::from_document(document);
+        let (strict, _) = chart.convert(Target::Lines, &Options::from(Strategy::Strict))?;
+        for result in [
+            strict.export(Format::Pec, None),
+            strict.export_pez(ChartEncoding::Pec, None, None),
+        ] {
+            assert!(matches!(
+                result,
+                Err(ApiError::Conversion(ConversionError::NotExact(entry))) if entry.diagnostic.code == code
+            ));
+        }
+        let (bytes, diagnostics) = chart.export_pez(ChartEncoding::Pec, None, None)?;
+        assert!(diagnostics.iter().any(|item| item.code == code));
+        Chart::read(&bytes, Some(Format::Pez))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn strict_encoding_uses_the_final_package_precision() -> Result<(), ApiError> {
     // With no hit at beat zero, the package keeps the original grid and its exact remainder.
     let input = Chart::read(b"&first=0.1235\n&inote_2=(120){4},1,2,E\n", Some(Format::Simai))?;

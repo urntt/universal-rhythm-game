@@ -16,8 +16,9 @@ use urg_urc::{Chart, FormatError};
 
 use crate::{NOTE_UNIT, OFFSET_SHIFT, Property, RPE_HALF_WIDTH};
 
-/// Digits after the decimal point in written numbers. Beats that need more are rounded and reported.
-const DECIMALS: i32 = 6;
+/// Usual precision for visual values and repeating beat fractions.
+const DECIMALS: usize = 6;
+const SCALE: i128 = 10_i128.pow(DECIMALS as u32);
 
 /// One stretch of a line's animation, as PEC writes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -167,11 +168,78 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[Tempo
 
 /// Formats a number with at most [`DECIMALS`] digits after the point, without trailing zeros.
 fn number(value: f64) -> String {
-    let scale = 10f64.powi(DECIMALS);
+    let scale = SCALE as f64;
     let rounded = (value * scale).round() / scale;
-    let text = format!("{rounded:.6}");
+    let text = format!("{rounded:.DECIMALS$}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" { "0".to_owned() } else { text.to_owned() }
+}
+
+// The reader parses a double, then reconstructs its shortest decimal. Check that same decimal
+// before emitting it. Rounding a small positive BPM to six places could otherwise write zero.
+fn decimal(value: Rational, field: &str) -> Result<(String, Rational), FormatError> {
+    let text = value.to_f64().to_string();
+    let read = Rational::parse_decimal(&text)
+        .map_err(|error| FormatError::Overflow(format!("PEC {field} {value} cannot be read back: {error}")))?;
+    Ok((text, read))
+}
+
+fn compact(beat: Rational) -> bool {
+    // Within i32 the double precision grid is finer than a millionth of a beat.
+    i32::try_from(beat.floor()).is_ok() && SCALE % beat.denom() == 0
+}
+
+/// Most charts need no table. For the others, keep exact decimal keys and use the full
+/// precision of the reader wherever rounding could move one key onto or past another.
+fn precise_beats(
+    changes: &[TempoChange],
+    lines: &[ExportLine<'_>],
+) -> Result<BTreeMap<Rational, (String, bool)>, FormatError> {
+    let times = || {
+        let changes = changes.iter().map(|change| change.beat);
+        changes.chain(lines.iter().flat_map(|line| {
+            // Use the actual appearance lines, including any new opacity boundaries.
+            let events = line.layers.iter().flat_map(EventLayer::events);
+            let notes = line.notes.iter().flat_map(|note| {
+                let end = (note.kind == LineNoteKind::Hold).then_some(note.end_beat);
+                std::iter::once(note.beat).chain(end)
+            });
+            events.flat_map(|event| [event.start, event.end]).chain(notes)
+        }))
+    };
+    let mut result = BTreeMap::new();
+    if times().all(compact) {
+        return Ok(result);
+    }
+    let mut keys: Vec<_> = times().collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let mut previous = None;
+    for (i, &beat) in keys.iter().enumerate() {
+        let value = beat.to_f64();
+        let next = keys.get(i + 1).map(|beat| beat.to_f64());
+        if next == Some(value) {
+            return Err(FormatError::Overflow(format!(
+                "PEC cannot distinguish beat {beat} from {}",
+                keys[i + 1]
+            )));
+        }
+        if !compact(beat) {
+            let (text, read) = decimal(beat, "beat")?;
+            // One rounding step on either side also covers rounding the scaled double itself.
+            // Outside i32 the double grid can be coarser than the six-place grid.
+            let close = |other: f64| (other - value).abs() * SCALE as f64 <= 2.0;
+            if read == beat
+                || i32::try_from(beat.floor()).is_err()
+                || previous.is_some_and(close)
+                || next.is_some_and(close)
+            {
+                result.insert(beat, (text, read == beat));
+            }
+        }
+        previous = Some(value);
+    }
+    Ok(result)
 }
 
 /// Turns an RPE-unit value back into the PEC value the reader turns into it.
@@ -201,9 +269,8 @@ impl Losses {
 
 fn loss_message(code: &str, count: usize) -> String {
     match code {
-        "pec.export.beat_rounded" => format!(
-            "{count} beat(s) have no decimal with {DECIMALS} digits and were rounded; write RPE to keep them exact"
-        ),
+        "pec.export.beat_rounded" => format!("{count} beat(s) were rounded to PEC decimals"),
+        "pec.export.bpm_rounded" => format!("{count} BPM value(s) were rounded to PEC decimals"),
         "pec.export.layers" => {
             format!("{count} line(s) have several event layers; PEC has one, so their values were added together")
         }
@@ -264,17 +331,33 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
         .checked_add(shift)
         .and_then(|seconds| seconds.checked_mul(Rational::from_integer(1000)))
         .map_err(|error| FormatError::Overflow(format!("offset: {error}")))?;
+    let (lines, appearance) = appearance_lines(chart, crate::FORMAT_ID, crate::MAX_LINES, true);
     let mut beats = Beats {
         losses: &mut losses,
         object: 0,
         changes: &chart.timing.tempo.changes()[1..],
+        precise: precise_beats(chart.timing.tempo.changes(), &lines)?,
     };
-    let _ = writeln!(text, "{}", number(offset.to_f64()));
+    let (milliseconds, read) = decimal(offset, "offset")?;
+    let restored = read
+        .checked_div(Rational::from_integer(1000))
+        .and_then(|seconds| seconds.checked_sub(shift))
+        .map_err(|error| FormatError::Overflow(format!("PEC offset: {error}")))?;
+    if restored != chart.timing.offset {
+        diagnostics.push(Diagnostic::warning(
+            "pec.export.offset_rounded",
+            format!("the offset was rounded from {} s to {restored} s", chart.timing.offset),
+        ));
+    }
+    let _ = writeln!(text, "{milliseconds}");
     for change in chart.timing.tempo.changes() {
         let beat = beats.write(change.beat);
-        let _ = writeln!(text, "bp {beat} {}", number(change.bpm.to_f64()));
+        let (bpm, read) = decimal(change.bpm, "BPM")?;
+        if read != change.bpm {
+            beats.losses.add("pec.export.bpm_rounded", 0);
+        }
+        let _ = writeln!(text, "bp {beat} {bpm}");
     }
-    let (lines, appearance) = appearance_lines(chart, crate::FORMAT_ID, crate::MAX_LINES, true);
     diagnostics.extend(appearance);
     for (index, line) in lines.iter().enumerate() {
         beats.object = line.source.id.0;
@@ -308,12 +391,16 @@ struct Beats<'a> {
     object: u64,
     /// Tempo changes after the initial BPM, which extends into negative beats.
     changes: &'a [TempoChange],
+    precise: BTreeMap<Rational, (String, bool)>,
 }
 
 impl Beats<'_> {
     fn write(&mut self, beat: Rational) -> String {
-        let text = number(beat.to_f64());
-        let exact = Rational::parse_decimal(&text).is_ok_and(|read| read == beat);
+        let (text, exact) = self.precise.get(&beat).cloned().unwrap_or_else(|| {
+            let text = number(beat.to_f64());
+            let exact = Rational::parse_decimal(&text).is_ok_and(|read| read == beat);
+            (text, exact)
+        });
         if !exact {
             self.losses.add("pec.export.beat_rounded", self.object);
         }
@@ -895,6 +982,78 @@ mod tests {
         let (_, diagnostics) = write_chart(&rpe).expect("the chart writes");
         let codes: Vec<_> = diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect();
         assert_eq!(codes, ["pec.export.line_length"], "RPE's shorter lines cannot be kept");
+    }
+
+    #[test]
+    fn close_tempo_keys_hold_ends_and_motion_stay_distinct_on_readback() {
+        let source = b"150.0000001\nbp 0 120\nbp 0.0000001 240.0000002\n\
+            cp 0 0 1024 700\ncm 0 0.3333332 0.3333334 1025 700 1\n\
+            n2 0 0.3333332 0.3333334 0 1 1\nn1 0 4 0 1 0\n";
+        let first = Pec.import(source).unwrap();
+        assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+        let (text, diagnostics) = write_chart(&first.document.charts[0]).unwrap();
+        let restored = Pec.import(text.as_bytes()).unwrap();
+        let chart = &restored.document.charts[0];
+        assert_eq!(chart.timing.tempo, first.document.charts[0].timing.tempo, "{text}");
+        assert_eq!(chart.timing.offset, first.document.charts[0].timing.offset);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(restored.diagnostics.is_empty(), "{:?}", restored.diagnostics);
+        let line = &chart.lines.as_ref().unwrap().lines[0];
+        let hold = &line.notes[0];
+        assert!(hold.is_fake && hold.end_beat > hold.beat);
+        let motion = line.layers[0].move_x.iter().find(|e| e.start == hold.beat).unwrap();
+        assert_eq!(motion.end, hold.end_beat);
+        assert_eq!(write_chart(chart).unwrap().0, text);
+    }
+
+    #[test]
+    fn a_repeating_fraction_cannot_cross_a_nearby_exact_decimal() {
+        let mut source = Pec.import(b"150\nbp 0 120\nn2 0 0.3333332 1 0 1 0\n").unwrap();
+        let chart = &mut source.document.charts[0];
+        chart.lines.as_mut().unwrap().lines[0].notes[0].end_beat = Rational::new(1, 3).unwrap();
+        let (text, diagnostics) = write_chart(chart).unwrap();
+        assert!(text.contains("n2 0 0.3333332 0.3333333333333333 "), "{text}");
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "pec.export.beat_rounded");
+        let restored = Pec.import(text.as_bytes()).unwrap();
+        assert!(restored.diagnostics.is_empty());
+        assert_eq!(write_chart(&restored.document.charts[0]).unwrap().0, text);
+    }
+
+    #[test]
+    fn a_positive_bpm_below_half_a_micro_unit_never_becomes_zero() {
+        let first = Pec.import(b"150\nbp 0 0.0000001\nn1 0 1 0 1 0\n").unwrap();
+        let (text, diagnostics) = write_chart(&first.document.charts[0]).unwrap();
+        assert!(diagnostics.is_empty());
+        assert!(text.contains("bp 0 0.0000001\n"), "{text}");
+        let restored = Pec.import(text.as_bytes()).unwrap();
+        assert_eq!(first.document.charts[0].timing, restored.document.charts[0].timing);
+    }
+
+    #[test]
+    fn tempo_and_offset_losses_are_visible_to_strict_export() {
+        let mut chart = Chart::new("chart", Rational::new(360, 7).unwrap());
+        chart.lines = Some(LinePlayfield {
+            line_length: crate::LINE_LENGTH,
+            ..LinePlayfield::default()
+        });
+        chart.timing.offset = Rational::new(-1, 3).unwrap();
+        let (_, diagnostics) = write_chart(&chart).unwrap();
+        let codes: Vec<_> = diagnostics.iter().map(|item| item.code.as_str()).collect();
+        assert_eq!(codes, ["pec.export.offset_rounded", "pec.export.bpm_rounded"]);
+    }
+
+    #[test]
+    fn unreadable_tempos_and_indistinguishable_beats_fail_before_export() {
+        let mut source = Pec.import(b"150\nbp 0 120\nn2 0 1 2 0 1 0\n").unwrap();
+        let chart = &mut source.document.charts[0];
+        let hold = &mut chart.lines.as_mut().unwrap().lines[0].notes[0];
+        hold.beat = Rational::new(3_333_333_333_333_333, 10_000_000_000_000_000).unwrap();
+        hold.end_beat = Rational::new(1, 3).unwrap();
+        assert!(matches!(write_chart(chart), Err(FormatError::Overflow(_))));
+        let mut tiny = Chart::new("tiny", Rational::new(1, i128::MAX).unwrap());
+        tiny.lines = Some(LinePlayfield::default());
+        assert!(matches!(write_chart(&tiny), Err(FormatError::Overflow(_))));
     }
 
     #[test]

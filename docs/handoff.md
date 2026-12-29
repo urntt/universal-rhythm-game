@@ -172,6 +172,7 @@
 - 按 [D778](decisions/701-800.md#d778) 在 [RPE 写出前核对相邻拍位](development/m3-review.md#rpe-相邻变速点和动画)。极近变速点不再和零拍合并，同拍动画、真假 Hold 和计分已用 CLI 回读复测。
 - 按 [D779](decisions/701-800.md#d779) 修复[桌面保调重复播放](development/m3-review.md#桌面保调循环的采样相位)。内存中模拟 61 分钟、7,320 圈，两声道 2,928 万帧和参考完全一致，未测实体声卡。
 - 按 [D780](decisions/701-800.md#d780) 补齐[网页收藏原件的存储回退](development/m3-review.md#网页原件存储的写入能力)。明确不支持 OPFS 写入时使用 IndexedDB，权限与容量错误仍然提示，已有原件不可读时不覆盖。
+- 按 [D781](decisions/701-800.md#d781) 保留 [PEC 相邻时刻、偏移和 BPM](development/m3-review.md#pec-时间数值的回读)。对无法准确表示的时序，独立 PEC 与 PEZ 内谱都遵守严格转换策略。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。
