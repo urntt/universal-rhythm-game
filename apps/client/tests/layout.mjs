@@ -160,6 +160,9 @@ async function sample(kind) {
                 await nextFrame();
             }
         }
+        // Keep the widest mapped difficulty beside a visible ring judgment.
+        const mappedRing = view === "mapped" && kind === "pez";
+        if (mappedRing) doc.getElementById("chart").selectedOptions[0].text = "Extra long chart name 15+";
         for (const [width, height] of viewports) {
             frame.width = width;
             frame.height = height;
@@ -172,6 +175,13 @@ async function sample(kind) {
                 await nextFrame();
             }
             showTiming();
+            if (mappedRing) {
+                doc.getElementById("streak").hidden = false;
+                const grade = doc.getElementById("grade");
+                grade.hidden = false;
+                grade.style.opacity = 1;
+                grade.textContent = "CRITICAL PERFECT";
+            }
             const issues = verify(doc, width, height);
             issues.push(...errors.splice(0));
             const row = document.createElement("li");

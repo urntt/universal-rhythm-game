@@ -253,16 +253,26 @@ option { color: CanvasText; background: Canvas; }
 }
 #combo { display: block; font-size: clamp(26px, min(6vw, 7.5vh), 88px); letter-spacing: -.05em; font-weight: 800; }
 #streak span { font-size: clamp(9px, 1vw, 13px); font-weight: 700; letter-spacing: .25em; color: #ffffffa8; }
-#streak em {
+#grade {
     display: block;
     position: absolute;
     width: max-content;
-    transform: translateX(-50%);
-    left: 50%;
-    top: 122%;
+    pointer-events: none;
     font: italic 900 clamp(11px, 1.25vw, 18px)/1 "Arial Black", sans-serif;
     color: #ffdf83;
     letter-spacing: .5px;
+}
+#streak #grade { left: 50%; top: 122%; transform: translateX(-50%); }
+#result:has(#grade) small { display: block; line-height: 1.1; }
+#result #grade { top: calc(100% + 2px); right: 0; font-size: 12px; }
+@media (max-width: 600px), (orientation: portrait) {
+    #result #grade { width: min-content; font-size: 11px; letter-spacing: 0; }
+}
+@media (min-height: 456px) and (orientation: portrait) {
+    /* Leave room for both lines even with a long difficulty and an Approximate button. */
+    #stage:not(.no-hud):has(#result:not([hidden]) #grade) .difficulty {
+        max-width: calc(100% - 2 * var(--pad) - 66px);
+    }
 }
 #stage:not(.falling) #streak {
     top: calc((100% + var(--play-top) - var(--play-bottom) + var(--ring-top, 0px) - var(--ring-bottom, 0px)) / 2);

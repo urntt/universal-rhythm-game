@@ -418,17 +418,21 @@ def hidden_score(page: Page):
     print("Verified the paused stage exposes only the current visible score and combo.")
 
 
+def wait_for_canvas(page: Page):
+    page.wait_for_function("""() => {
+        const view = document.getElementById("graphics");
+        const canvas = view.querySelector("canvas");
+        const ratio = Math.min(2, devicePixelRatio, 4096 / Math.max(view.clientWidth, view.clientHeight));
+        return canvas.width === Math.round(view.clientWidth * ratio) &&
+            canvas.height === Math.round(view.clientHeight * ratio);
+    }""")
+
+
 def ring_layout(page: Page):
     # Verify the actual paused canvas and combo, not just the CSS boxes in layout.html.
     for width, height in [(320, 425), (681, 670), (320, 280)]:
         page.set_viewport_size({"width": width, "height": height})
-        page.wait_for_function("""() => {
-            const view = document.getElementById("graphics");
-            const canvas = view.querySelector("canvas");
-            const ratio = Math.min(2, devicePixelRatio);
-            return canvas.width === Math.round(view.clientWidth * ratio) &&
-                canvas.height === Math.round(view.clientHeight * ratio);
-        }""")
+        wait_for_canvas(page)
         page.evaluate("""() => {
             const rect = selector => document.querySelector(selector).getBoundingClientRect();
             const field = rect("#graphics");
@@ -2300,6 +2304,27 @@ def media_notice_layout(page: Page):
     print("Verified media warnings leave the center of the playfield and controls clear in four viewports.")
 
 
+def grade_clearance(page: Page, beside: bool):
+    wait_for_canvas(page)
+    grade = page.locator("#grade")
+    expect(grade).to_have_text("CRITICAL PERFECT")
+    expect(grade).to_be_visible()
+    # Protect both edges of the judgment ring: keep the whole label inside
+    # or outside the band where notes arrive, including on a paused resize.
+    gap = grade.evaluate("""grade => {
+        const field = document.getElementById("graphics").getBoundingClientRect();
+        const x = field.x + field.width / 2;
+        const y = field.y + field.height / 2;
+        const radius = Math.min(field.width, field.height) * 0.402;
+        const r = grade.getBoundingClientRect();
+        const near = Math.hypot(Math.max(0, r.left - x, x - r.right), Math.max(0, r.top - y, y - r.bottom));
+        const far = Math.hypot(Math.max(Math.abs(r.left - x), Math.abs(r.right - x)),
+            Math.max(Math.abs(r.top - y), Math.abs(r.bottom - y)));
+        return { inside: 1 - far / radius, outside: near / radius - 1 };
+    }""")
+    assert gap["outside" if beside else "inside"] >= 0.12, gap
+
+
 def quiet_grade(page: Page):
     page.locator("#files").set_input_files({
         "name": "maidata.txt", "mimeType": "text/plain",
@@ -2320,21 +2345,33 @@ def quiet_grade(page: Page):
     expect(grade).to_be_visible()
     expect(page.locator("#combo")).to_have_text("1")
     paused_score(page, "Achievement")
+    original = page.viewport_size
+    for width, height in [(320, 280), (390, 390), (568, 320)]:
+        page.set_viewport_size({"width": width, "height": height})
+        grade_clearance(page, True)
+    score = page.locator("#score")
+    before = score.bounding_box()
     seek(2.5)
     expect(grade).to_be_hidden()
+    assert score.bounding_box() == before
     paused_score(page, "Achievement")
     seek(0)
     expect(page.locator("#streak")).to_be_hidden()
     expect(stage).to_have_accessible_description("Achievement 0.0000 %")
+    expect(grade).to_be_hidden()
     seek(1.1)
     expect(grade).to_be_visible()
+    grade_clearance(page, True)
+    page.set_viewport_size({"width": 1280, "height": 720})
+    grade_clearance(page, False)
+    page.set_viewport_size(original)
     for lang, label in [("zh-CN", "达成率"), ("en", "Achievement")]:
         page.locator("#settings").press("Enter")
         page.locator("#panelContent select").first.select_option(lang)
         page.keyboard.press("Escape")
         expect(page.locator("#panel")).to_be_hidden()
         paused_score(page, label)
-    print("Verified expired judgments, localized scores and the paused score before the first note.")
+    print("Verified judgment placement, fading, localized scores and the score before the first note.")
 
 
 def damaged_media(page: Page):

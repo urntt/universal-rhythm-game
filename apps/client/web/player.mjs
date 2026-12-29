@@ -28,6 +28,7 @@ export class Player {
     #lastTick;
     #monitor = new FrameMonitor();
     #painter;
+    #sideGrade = false;
     #timer;
     #pendingSync;
     #destination;
@@ -63,7 +64,13 @@ export class Player {
             if (this.#playing && !this.#motion) this.#readHead();
         };
         this.createPainter();
-        new ResizeObserver(() => this.invalidate()).observe($("graphics"));
+        new ResizeObserver(([{ contentRect: { width, height } }]) => {
+            // A small disc cannot contain the full judgment below the combo.
+            // Leave a column wide enough for two short lines beside the disc.
+            this.#sideGrade = height < 300 && width >= height + 100;
+            this.#placeGrade();
+            this.invalidate();
+        }).observe($("graphics"));
         new ResizeObserver(() => this.invalidate()).observe($("wave"));
         this.appearance();
     }
@@ -277,6 +284,12 @@ export class Player {
         chart.disabled = (this.openingChart && !this.#choice) || !(this.info?.charts?.length > 1);
     }
 
+    #placeGrade() {
+        const grade = $("grade");
+        const group = $(this.info?.field === "ring" && this.#sideGrade ? "result" : "streak");
+        if (grade.parentElement !== group) group.append(grade);
+    }
+
     details() {
         const info = this.info;
         if (!info) return;
@@ -295,6 +308,7 @@ export class Player {
             $(field).setAttribute("aria-pressed", String(info.field === field));
         }
         $("stage").classList.toggle("falling", info.field === "lines");
+        this.#placeGrade();
         $("mapped").hidden = !info.mapping;
         $("scoreLabel").textContent = info.field === "ring" ? t("达成率", "Achievement") : t("分数", "Score");
         this.invalidate();
@@ -671,7 +685,8 @@ export class Player {
             updateText($("scoreUnit"), ring ? "%" : "");
             const grade = $("grade");
             updateText(grade, ring ? "CRITICAL PERFECT" : "PERFECT");
-            const opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
+            const opacity = !hud.combo || hud.last == null ? 0
+                : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
             // Opacity alone leaves a faded judgment in the accessibility tree.
             if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
             if (opacity > 0) grade.style.opacity = opacity;
