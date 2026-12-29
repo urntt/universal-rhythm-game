@@ -565,6 +565,14 @@ impl ChartFormat for Pgr {
                     FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
                 })?,
         };
+        if let Some(field) = &chart.lines
+            && field.lines.len() > MAX_LINES
+        {
+            return Err(FormatError::Overflow(format!(
+                "{} judgment lines exceed URG's official JSON limit of {MAX_LINES}. Keep URC or choose RPE",
+                field.lines.len()
+            )));
+        }
         let reactive = urg_urc::animation::reactive_events(chart);
         let judge_motion = urg_urc::animation::judge_motion_lines(chart);
         let (prepared, intro) =

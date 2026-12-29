@@ -1188,6 +1188,33 @@ mod tests {
     }
 
     #[test]
+    fn indexed_writers_reject_an_unreadable_line_count_only_on_the_selected_chart() {
+        let mut document = Pec.import(b"150\nbp 0 120\nn1 9999 1 0 1 0\n").unwrap().document;
+        // Move the only note from the last readable line to the first unreadable one.
+        let lines = &mut document.charts[0].lines.as_mut().unwrap().lines;
+        let mut extra = lines[0].clone();
+        extra.id = urg_urc::ObjectId(10_002);
+        lines.insert(0, extra);
+        let mut small = Rpe.import(CHART.as_bytes()).unwrap().document.charts.remove(0);
+        small.id = "small".into();
+        document.charts.push(small);
+
+        for encoding in [ChartEncoding::Pec, ChartEncoding::Pgr] {
+            let result = export_with_encoding(&document, &ExportOptions::default(), encoding);
+            let Err(FormatError::Overflow(message)) = result else {
+                panic!("{encoding:?} must not write a chart it cannot read back");
+            };
+            assert!(message.contains("10001") && message.contains("10000"), "{message}");
+            let options = ExportOptions {
+                chart: Some("small".into()),
+            };
+            let output = export_with_encoding(&document, &options, encoding).unwrap();
+            let back = encoding.adapter().import(&output.chart).unwrap();
+            assert_eq!(back.document.charts[0].lines.as_ref().unwrap().lines[0].notes.len(), 1);
+        }
+    }
+
+    #[test]
     fn a_positive_offset_cannot_settle_beat_zero_during_the_song_intro() {
         let mut document = package(&[(CHART_FILE, CHART.as_bytes())]).unwrap().output.document;
         let mut chosen = document.charts[0].clone();
