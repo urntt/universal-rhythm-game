@@ -14,13 +14,19 @@ use crate::choices::CHOICES;
 #[cfg(test)]
 mod tests;
 
+struct Reading {
+    at_ms: f64,
+    lead_ms: f64,
+    delivered_seconds: Option<f64>,
+}
+
 /// A bounded history for one player. A pause keeps the last segment available for inspection.
 #[derive(Default)]
 pub struct SyncHistory {
     active: bool,
     rate: f64,
     offset_ms: i32,
-    readings: VecDeque<(f64, f64)>,
+    readings: VecDeque<Reading>,
 }
 
 impl SyncHistory {
@@ -43,6 +49,22 @@ impl SyncHistory {
     /// Clock reversals and changes to speed or offset start over.
     /// Returns true if this pair was retained so the host can keep matching audio readings.
     pub fn observe(&mut self, at_ms: f64, rate: f64, offset_ms: i32, lead_ms: Option<f64>) -> bool {
+        self.observe_with_delivery(at_ms, rate, offset_ms, lead_ms, None)
+    }
+
+    /// Like [Self::observe], optionally pairing the frame with the absolute delivery clock in seconds.
+    ///
+    /// This clock measures progress through the periods delivered to the output, independent of
+    /// song speed or lap count. A change of clock or a reversal starts a new segment. The delivery
+    /// readings are local to the host and are never included in the serialized report.
+    pub fn observe_with_delivery(
+        &mut self,
+        at_ms: f64,
+        rate: f64,
+        offset_ms: i32,
+        lead_ms: Option<f64>,
+        delivered_seconds: Option<f64>,
+    ) -> bool {
         let valid = |ms: f64| Duration::try_from_secs_f64(ms.abs() / 1_000.0).is_ok();
         if at_ms < 0.0 || !valid(at_ms) || !CHOICES.rates.contains(&rate) {
             return false;
@@ -50,35 +72,60 @@ impl SyncHistory {
         if !self.active
             || self.rate != rate
             || self.offset_ms != offset_ms
-            || self.readings.back().is_some_and(|&(last, _)| at_ms < last)
+            || self.readings.back().is_some_and(|last| at_ms < last.at_ms)
         {
             self.readings.clear();
             self.rate = rate;
             self.offset_ms = offset_ms;
             self.active = true;
         }
-        let Some(lead) = lead_ms.filter(|&ms| valid(ms)) else {
+        let Some(lead_ms) = lead_ms.filter(|&ms| valid(ms)) else {
             return false;
         };
-        if self.readings.back().is_some_and(|&(last, _)| at_ms == last) {
+        if delivered_seconds.is_some_and(|clock| Duration::try_from_secs_f64(clock).is_err()) {
             return false;
+        }
+        if let Some(last) = self.readings.back() {
+            if at_ms == last.at_ms {
+                return false;
+            }
+            if last.delivered_seconds.is_some() != delivered_seconds.is_some()
+                || last
+                    .delivered_seconds
+                    .zip(delivered_seconds)
+                    .is_some_and(|(a, b)| b < a)
+            {
+                self.readings.clear();
+            }
         }
         if self.readings.len() == CHOICES.sync_samples {
             self.readings.pop_front();
         }
-        self.readings.push_back((at_ms, lead));
+        self.readings.push_back(Reading {
+            at_ms,
+            lead_ms,
+            delivered_seconds,
+        });
         true
+    }
+
+    /// Elapsed audio in seconds over the report's exact sample window, if at least two pairs exist.
+    pub fn delivery_span(&self) -> Option<f64> {
+        if self.readings.len() < 2 {
+            return None;
+        }
+        Some(self.readings.back()?.delivered_seconds? - self.readings.front()?.delivered_seconds?)
     }
 
     /// Summarize the retained segment on request, outside the rendering and audio loops.
     pub fn report(&self) -> Option<SyncReport> {
-        let &(first, _) = self.readings.front()?;
-        let &(last, _) = self.readings.back()?;
+        let first = self.readings.front()?.at_ms;
+        let last = self.readings.back()?.at_ms;
         // The core measures lateness in seconds. The monitor and report both show lead in ms.
         let samples: Vec<_> = self
             .readings
             .iter()
-            .map(|&(at, lead)| ((at - first) / 1_000.0, -lead / 1_000.0))
+            .map(|sample| ((sample.at_ms - first) / 1_000.0, -sample.lead_ms / 1_000.0))
             .collect();
         let offsets: Vec<_> = samples.iter().map(|&(_, offset)| offset).collect();
         let summary = Summary::of(Measure::Sync, &offsets, true)?;

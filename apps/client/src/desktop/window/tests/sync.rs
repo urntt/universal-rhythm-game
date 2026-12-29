@@ -43,9 +43,13 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
     let mut app = settings()?;
     app.model.settings.monitor = true;
     for n in 0..21 {
-        app.model
-            .sync_history
-            .observe(f64::from(n) * 500.0, 1.5, 30, Some(2.0 - f64::from(n)));
+        app.model.sync_history.observe_with_delivery(
+            f64::from(n) * 500.0,
+            1.5,
+            30,
+            Some(2.0 - f64::from(n)),
+            Some(13.0 + f64::from(n) * 0.49375),
+        );
     }
     app.model.sync_audio = Some(crate::model::FrameAudio {
         rate: 44_100,
@@ -54,6 +58,7 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
         queued_ms: Some(52.2),
         underruns: Default::default(),
         lead_ms: Some(-18.0),
+        delivered_seconds: Some(22.875),
     });
     app.key(KeyCode::KeyK, false);
     app.model.calibration.attempted = [true, false];
@@ -76,7 +81,15 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
         app.model.settings_scroll = 0.0;
         app.ui.render(&mut app.model, [1_180.0, 960.0])?;
         let words = &app.ui.scene.words;
-        for value in ["-18.0 ms", "+2.0 ms", "44100 Hz", "≈8.3 ms", "52.2 ms"] {
+        for value in [
+            "-18.0 ms",
+            "+2.0 ms",
+            "44100 Hz",
+            "≈8.3 ms",
+            "52.2 ms",
+            "9.875 s",
+            "-125.0 ms",
+        ] {
             assert!(words.iter().any(|word| word.value == value), "{value}");
         }
         let callback = app.model.t("682 帧", "682 frames");
@@ -110,6 +123,7 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
     assert!(app.model.sync_history.report().is_none());
     assert!(app.model.sync_export().is_err());
     assert!(app.model.sync_audio.is_none());
+    assert_eq!(app.model.sync_history.delivery_span(), None);
     assert!(control(&app, Action::ClearSync).is_err());
     assert_ne!(app.ui.focus, Some(Action::ClearSync));
     Ok(())

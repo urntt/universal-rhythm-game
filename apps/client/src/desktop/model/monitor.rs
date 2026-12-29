@@ -35,6 +35,7 @@ pub struct FrameAudio {
     pub latency: Option<Duration>,
     pub underruns: UnderrunCounts,
     pub lead_ms: Option<f64>,
+    pub delivered_seconds: Option<f64>,
 }
 
 impl Model {
@@ -52,7 +53,11 @@ impl Model {
             .and_then(|reading| reading.lead_ms)
             .filter(|_| image.is_some_and(|sample| !sample.clipped));
         let at = (submitted - self.origin).as_secs_f64() * 1_000.0;
-        if self.sync_history.observe(at, rate, offset, lead) {
+        let delivered = frame.and_then(|reading| reading.delivered_seconds);
+        if self
+            .sync_history
+            .observe_with_delivery(at, rate, offset, lead, delivered)
+        {
             self.sync_audio = frame;
         }
     }
@@ -61,7 +66,7 @@ impl Model {
         let output = self.output.as_ref()?;
         let rate = output.rate();
         let queued = output.queued_frames();
-        let lead_ms = image.and_then(|image| {
+        let pair = image.and_then(|image| {
             let song = self.song.as_ref()?;
             if queued.is_none() || self.settings.controls.music == 0.0 {
                 return None;
@@ -72,7 +77,8 @@ impl Model {
             if !song.has_music_at(head.position) {
                 return None;
             }
-            image.lead_ms(head, transport.rate())
+            let lead = image.lead_ms(head, transport.rate())?;
+            Some((lead, audible))
         });
         Some(FrameAudio {
             rate,
@@ -80,7 +86,8 @@ impl Model {
             queued_ms: queued.map(|frames| frames as f64 * 1000.0 / f64::from(rate)),
             latency: output.callback_latency(),
             underruns: output.underrun_counts(),
-            lead_ms,
+            lead_ms: pair.map(|(lead, _)| lead),
+            delivered_seconds: pair.map(|(_, audible)| audible),
         })
     }
 }

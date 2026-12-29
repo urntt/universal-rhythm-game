@@ -99,3 +99,58 @@ fn only_the_most_recent_observations_contribute_to_a_long_run() {
     near(report.drift_ms_per_minute.unwrap(), -120.0);
     near(report.residual_ms.unwrap(), 0.0);
 }
+
+#[test]
+fn paired_delivery_covers_the_same_window_as_lead_even_across_laps_and_gaps() {
+    let mut history = SyncHistory::default();
+    let observe =
+        |history: &mut SyncHistory, at, audio| history.observe_with_delivery(at, 1.5, 30, Some(30.0), Some(audio));
+    assert!(observe(&mut history, 1_000.0, 8.0));
+    assert_eq!(history.delivery_span(), None);
+    assert!(!observe(&mut history, 1_000.0, 0.0));
+    assert!(!history.observe_with_delivery(1_500.0, 1.5, 30, None, Some(42.0)));
+    for bad in [f64::NAN, f64::INFINITY, -0.001] {
+        assert!(!observe(&mut history, 1_800.0, bad));
+    }
+    assert!(observe(&mut history, 2_000.0, 8.875));
+    assert_eq!(history.delivery_span(), Some(0.875));
+    let report = history.report().unwrap();
+    assert_eq!((report.count, report.span_seconds), (2, 1.0));
+    near(report.median_lead_ms, 30.0);
+    assert!(observe(&mut history, 2_500.0, 8.875));
+    history.finish();
+    assert_eq!(history.delivery_span(), Some(0.875));
+    assert!(observe(&mut history, 3_000.0, 9.0));
+    assert_eq!(history.delivery_span(), None);
+    assert!(observe(&mut history, 4_000.0, 0.0));
+    assert_eq!(history.report().unwrap().count, 1);
+    assert_eq!(history.delivery_span(), None);
+    assert!(observe(&mut history, 4_500.0, 0.0));
+    assert_eq!(history.delivery_span(), Some(0.0));
+    assert!(history.observe(5_000.0, 1.5, 30, Some(30.0)));
+    assert_eq!(history.report().unwrap().count, 1);
+    assert_eq!(history.delivery_span(), None);
+    history.clear();
+    assert!(history.report().is_none());
+}
+
+#[test]
+fn rolling_delivery_span_retires_exactly_the_same_samples_as_the_summary() {
+    let mut history = SyncHistory::default();
+    let limit = CHOICES.sync_samples;
+    let clock = |index: usize| index as f64 * 0.5 + (index % 5) as f64 / 32.0;
+    for index in 0..2 * limit + 7 {
+        let at = index as f64 * 500.0;
+        assert!(history.observe_with_delivery(at, 2.0, -20, Some(-20.0), Some(clock(index))));
+        if index > 0 {
+            let start = (index + 1).saturating_sub(limit);
+            assert_eq!(history.delivery_span(), Some(clock(index) - clock(start)));
+        }
+    }
+    let report = history.report().unwrap();
+    assert_eq!(report.count, limit);
+    near(report.span_seconds, (limit - 1) as f64 * 0.5);
+    assert!(!history.observe_with_delivery(1.0, 1.0, 0, None, None));
+    assert_eq!(history.delivery_span(), None);
+    assert!(history.report().is_none());
+}

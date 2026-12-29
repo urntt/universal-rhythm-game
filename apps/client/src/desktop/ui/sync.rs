@@ -58,13 +58,28 @@ impl Ui {
                 format!("{:.1} ms", report.jitter_ms),
             ));
             rows.push((
-                model.t("时长与样本数", "Time / samples"),
-                format!("{:.1} s   ·   {}", report.span_seconds, report.count),
+                model.t("本机时长与样本数", "Host time / samples"),
+                format!("{:.3} s   ·   {}", report.span_seconds, report.count),
             ));
             rows.push((
                 model.t("倍速与画面偏移", "Speed / offset"),
                 format!("{}×   ·   {:+} ms", report.rate, report.offset_ms),
             ));
+            if let Some(span) = model.sync_history.delivery_span() {
+                rows.push((model.t("音频时长", "Audio elapsed"), format!("{span:.3} s")));
+                rows.push((
+                    model.t("时长差（音频 - 本机）", "Audio minus host"),
+                    format!("{:+.1} ms", (span - report.span_seconds) * 1_000.0),
+                ));
+                hints.push(
+                    model
+                        .t(
+                            "时长差小于 0 表示同一段内音频时钟记录的时间比本机少。差值不含画面偏移。",
+                            "Below zero, audio advanced less than the host clock. The difference excludes the offset.",
+                        )
+                        .to_owned(),
+                );
+            }
             if let Some(audio) = model.sync_audio {
                 rows.push((model.t("采样率", "Sample rate"), format!("{} Hz", audio.rate)));
                 rows.extend(player::buffer_rows(model, audio));
@@ -75,8 +90,8 @@ impl Ui {
                 hints.push(
                     model
                         .t(
-                            "音频读数来自最后一对有效样本，仅在本机显示。",
-                            "Audio readings are from the last valid sample and stay out of the export.",
+                            "设备读数来自最后一对有效样本。音频读数仅在本机显示。",
+                            "Device readings use the last valid sample. Audio readings stay out of the export.",
                         )
                         .to_owned(),
                 );

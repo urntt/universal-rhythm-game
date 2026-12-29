@@ -166,6 +166,14 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         summary.max_lead_ms <= f64::from(case.offset_ms) + 0.1,
         "invalid sync report"
     );
+    let span = app
+        .model
+        .sync_history
+        .delivery_span()
+        .context("no paired delivery span")?;
+    ensure!(span > 0.0 && span <= limit, "invalid post-seek delivery span: {span}");
+    let difference = (span - summary.span_seconds) * 1_000.0;
+    println!("Paired audio time {span:.3} s, audio minus host {difference:+.1} ms");
     ensure!(app.paint()?, "sync report presentation failed");
     println!("{}", app.model.sync_export()?);
     check.verify(&app, &case)

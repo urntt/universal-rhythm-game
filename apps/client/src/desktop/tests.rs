@@ -50,6 +50,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
         latency: Some(Duration::from_micros(104_700)),
         underruns: urg_client::audio::UnderrunCounts { mixer: 2, backend: 1 },
         lead_ms: Some(-4.76),
+        delivered_seconds: Some(4.0),
     });
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;
