@@ -361,23 +361,85 @@ fn position_y(y: f64) -> f64 {
     round((y / RPE_HALF_HEIGHT + 1.0) / 2.0, VALUE_DECIMALS)
 }
 
+struct SpeedSpan {
+    start: f64,
+    end: f64,
+    value: f64,
+    /// Accumulated speed times time units, before conversion to seconds or rounding.
+    units_before: f64,
+}
+
+impl SpeedSpan {
+    fn units_until(&self, time: f64) -> f64 {
+        (self.end.min(time) - self.start) * self.value
+    }
+}
+
 /// Speed in official units over time units, for computing note heights.
 struct Speeds {
-    /// Start, end and official value of each speed event, in time units.
-    events: Vec<(f64, f64, f64)>,
+    spans: Vec<SpeedSpan>,
+    is_ordered: bool,
     seconds_per_unit: f64,
 }
 
 impl Speeds {
+    /// Index the actual encoded speeds and times. Using the original beats or adding rounded
+    /// floor positions would let note heights drift from the integral of the written track.
+    fn index(events: &mut [Value], bpm: f64) -> Self {
+        let mut spans = Vec::with_capacity(events.len());
+        let mut is_ordered = true;
+        let mut units_before = 0.0;
+        let mut previous_end = 0.0;
+        for event in events.iter() {
+            let field = |key: &str| event.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+            let span = SpeedSpan {
+                start: field("startTime").max(0.0),
+                end: field("endTime"),
+                value: field("value"),
+                units_before,
+            };
+            is_ordered &= previous_end <= span.start && span.start <= span.end;
+            units_before += span.units_until(span.end);
+            previous_end = span.end;
+            spans.push(span);
+        }
+        let speeds = Self {
+            spans,
+            is_ordered,
+            seconds_per_unit: SECONDS_PER_UNIT_BPM / bpm,
+        };
+        for (event, span) in events.iter_mut().zip(&speeds.spans) {
+            let floor = if is_ordered {
+                speeds.floor(span.units_before)
+            } else {
+                speeds.floor_at(span.start)
+            };
+            event["floorPosition"] = json!(floor);
+        }
+        speeds
+    }
+
+    fn floor(&self, units: f64) -> f64 {
+        round(units * self.seconds_per_unit, VALUE_DECIMALS)
+    }
+
     /// The distance covered from time 0 to `time`, as the official `floorPosition`.
     fn floor_at(&self, time: f64) -> f64 {
-        let units: f64 = self
-            .events
-            .iter()
-            .filter(|(start, _, _)| *start < time)
-            .map(|(start, end, value)| (end.min(time) - start) * value)
-            .sum();
-        round(units * self.seconds_per_unit, VALUE_DECIMALS)
+        if self.is_ordered {
+            let count = self.spans.partition_point(|span| span.start < time);
+            return self.spans[..count]
+                .last()
+                .map_or(0.0, |span| self.floor(span.units_before + span.units_until(time)));
+        }
+        // Very close times can reverse when one is exactly representable and the other is
+        // rounded to six decimals. Preserve the file-order sum when the index cannot apply.
+        self.floor(
+            self.spans
+                .iter()
+                .filter(|span| span.start < time)
+                .map(|span| span.units_until(time))
+                .sum(),
+        )
     }
 }
 
@@ -470,44 +532,18 @@ fn write_line(prepared: &ExportLine<'_>, clock: &mut Clock<'_>, bpm: f64) -> Val
         clock.losses.add("pgr.export.easing", Some(line.id.0));
     }
 
-    let speeds = sample(&[pick(|layer| &layer.speed)], changes);
-    let mut speed_values = Vec::with_capacity(speeds.segments.len());
-    let mut gradual = 0;
-    for segment in &speeds.segments {
+    let segments = sample(&[pick(|layer| &layer.speed)], changes).segments;
+    for segment in &segments {
         if !segment.is_constant() {
-            gradual += 1;
+            clock.losses.add("pgr.export.speed_tween", Some(line.id.0));
         }
+    }
+    let mut speed_events = events(&segments, clock, false, |segment, object| {
         // The average speed covers the same distance as a linear change.
-        speed_values.push(round(
-            f64::midpoint(segment.from[0], segment.to[0]) / SPEED_TO_RPE,
-            VALUE_DECIMALS,
-        ));
-    }
-    for _ in 0..gradual {
-        clock.losses.add("pgr.export.speed_tween", Some(line.id.0));
-    }
-    let mut values = speed_values.iter();
-    let mut speed_events = events(&speeds.segments, clock, false, |_, object| {
-        object.insert("value".into(), json!(values.next().copied().unwrap_or(0.0)));
+        let speed = f64::midpoint(segment.from[0], segment.to[0]) / SPEED_TO_RPE;
+        object.insert("value".into(), json!(round(speed, VALUE_DECIMALS)));
     });
-    let seconds_per_unit = SECONDS_PER_UNIT_BPM / bpm;
-    let mut speeds = Speeds {
-        events: Vec::with_capacity(speed_events.len()),
-        seconds_per_unit,
-    };
-    for event in &speed_events {
-        let field = |key: &str| event.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-        speeds
-            .events
-            .push((field("startTime").max(0.0), field("endTime"), field("value")));
-    }
-    for event in &mut speed_events {
-        let start = event.get("startTime").and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
-        let floor = speeds.floor_at(start);
-        if let Some(object) = event.as_object_mut() {
-            object.insert("floorPosition".into(), json!(floor));
-        }
-    }
+    let speeds = Speeds::index(&mut speed_events, bpm);
 
     let mut notes: Vec<&LineNote> = prepared.notes.iter().collect();
     notes.sort_by_key(|note| note.beat);
@@ -884,6 +920,77 @@ mod tests {
         assert_eq!(line["notesAbove"][1]["holdTime"], 32.0);
         assert_eq!(line["numOfNotes"], 2);
         assert_eq!(written["numOfNotes"], 2);
+    }
+
+    #[test]
+    fn event_and_note_floors_match_a_full_scan_of_the_written_speeds() {
+        let layer = EventLayer {
+            speed: (0..64)
+                .map(|i| {
+                    let from = (i % 9 - 4) as f64 / 3.0;
+                    let to = (i % 5 - 2) as f64;
+                    event(i * 2, i * 2 + 2, from, to, EasingCurve::Linear)
+                })
+                .collect(),
+            ..EventLayer::default()
+        };
+        let notes = (-1..=130).rev().map(|at| note(LineNoteKind::Tap, at, at)).collect();
+        let mut chart = chart(vec![line(vec![layer], notes)]);
+        chart.timing.tempo = TempoMap::new(vec![
+            TempoChange {
+                beat: Rational::ZERO,
+                bpm: beat(137),
+            },
+            TempoChange {
+                beat: Rational::new(47, 3).unwrap(),
+                bpm: beat(95),
+            },
+            TempoChange {
+                beat: beat(64),
+                bpm: beat(320),
+            },
+        ])
+        .unwrap();
+        let (output, _) = write(&chart);
+        let line = &output["judgeLineList"][0];
+        let speeds = line["speedEvents"].as_array().unwrap();
+        let notes = line["notesAbove"].as_array().unwrap();
+        let field = |value: &Value, key: &str| value[key].as_f64().unwrap();
+        let floor = |time: f64| {
+            let units: f64 = speeds
+                .iter()
+                .filter(|span| field(span, "startTime") < time)
+                .map(|span| {
+                    let duration = field(span, "endTime").min(time) - field(span, "startTime");
+                    duration * field(span, "value")
+                })
+                .sum();
+            round(units * (SECONDS_PER_UNIT_BPM / field(line, "bpm")), VALUE_DECIMALS)
+        };
+        for (items, key) in [(speeds, "startTime"), (notes, "time")] {
+            for item in items {
+                assert_eq!(field(item, "floorPosition"), floor(field(item, key)));
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_and_reversed_rounded_speed_keys_keep_the_file_order_sum() {
+        let span = |start: f64, end: f64, value: f64| json!({"startTime": start, "endTime": end, "value": value});
+        let mut same_time = [span(0.0, 2.0, 1.0), span(2.0, 2.0, 100.0), span(2.0, 3.0, -2.0)];
+        let index = Speeds::index(&mut same_time, SECONDS_PER_UNIT_BPM);
+        assert!(index.is_ordered);
+        assert_eq!(same_time[1]["floorPosition"], 2.0);
+        assert_eq!(same_time[2]["floorPosition"], 2.0);
+        assert_eq!(index.floor_at(2.5), 1.0);
+
+        let at = 1.000_000_31;
+        let mut reversed = [span(0.0, at, 1.0), span(at, 1.0, 2.0), span(1.0, 2.0, 3.0)];
+        let index = Speeds::index(&mut reversed, SECONDS_PER_UNIT_BPM);
+        assert!(!index.is_ordered);
+        assert_eq!(reversed[1]["floorPosition"], 1.000_001_24);
+        assert_eq!(reversed[2]["floorPosition"], 1.0);
+        assert_eq!(index.floor_at(1.5), 2.499_999_69);
     }
 
     #[test]

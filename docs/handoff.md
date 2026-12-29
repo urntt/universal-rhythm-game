@@ -150,6 +150,7 @@
 - 按 [D756](decisions/701-800.md#d756) 修复[重新启用提示音](development/m3-review.md#切换视图时的打击音)时从声音中间开始播放的问题，保留其他声部的余音。
 - 按 [D757](decisions/701-800.md#d757) 修复[桌面 MP4 首帧提前显示](development/m3-review.md#桌面-mp4-首帧提前显示)。带或不带内嵌音轨都保持歌曲时钟，等待期间显示曲绘。
 - 按 [D758](decisions/701-800.md#d758) 修复[桌面曲终的有效采样](development/m3-review.md#桌面曲终的有效采样)计数。最后一块的补零不再推进时钟，正好填满时也不会多排一块。
+- 按 [D759](decisions/701-800.md#d759) 加快[官方 JSON 的滚动距离计算](development/m3-review.md#官方-json-的滚动距离计算)。密集谱面导出改用累计值和二分查找。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。
