@@ -267,7 +267,7 @@ URG_PLAYBACK_SECONDS=15 xvfb-run -a cargo test --release --locked -p urg-client 
 python -B apps/client/tests/browser_check.py dist/player --playback-seconds 15 --check-output
 ```
 
-此选项只监听脚本自己启动的空输出 `urg.monitor`。起播和中途定位后各读取 1.28 秒，在内存中按 128 毫秒分段，与准备好的循环音乐比对。两行结果中，`matches` 是匹配段数，`best` 是最高相关系数。两声道在首末有效信号之间同时连续至少 5 毫秒低于或等于满幅的 0.5% 时，计入 `quietRuns` 和 `quietFrames`。帧数按 `monitorRate` 换算时长。这些数值只代表两次抽样，见[数字输出验收记录](m3-review.md#网页循环的数字输出)。不加此选项时，浏览器可能保持静音，仍可核对时钟和画面。
+此选项只监听脚本自己启动的空输出 `urg.monitor`。起播和中途定位后各读取 1.28 秒，在内存中按 128 毫秒分段，与准备好的循环音乐比对。两行结果中，`matches` 是匹配段数，`best` 是最高相关系数。`forwardWindows` 记录延伸到后半段、按时间间隔向前播放的最长匹配序列，至少要有三段。跳过未匹配的段时仍计入经过的时间，每次向前进度容许有半段的偏差。两声道在首末有效信号之间同时连续至少 5 毫秒低于或等于满幅的 0.5% 时，计入 `quietRuns` 和 `quietFrames`。帧数按 `monitorRate` 换算时长。这些数值只代表两次抽样，见[数字输出验收记录](m3-review.md#网页循环的数字输出)。不加此选项时，浏览器可能保持静音，仍可核对时钟和画面。
 
 ## 更新网页安装图标
 

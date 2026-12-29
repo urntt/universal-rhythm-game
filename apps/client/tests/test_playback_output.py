@@ -47,6 +47,7 @@ class LoopOutput(unittest.TestCase):
         actual = self.signal() * 0.4 + self.random.uniform(-0.02, 0.02, output.WINDOW * output.WINDOWS)
         result = output.compare(self.ref, self.stereo(actual))
         self.assertEqual(result["matches"], output.WINDOWS)
+        self.assertEqual(result["forwardWindows"], output.WINDOWS)
         self.assertEqual(result["quietFrames"], 0)
 
     def test_a_quiet_interval_is_measured_separately_from_matching_the_music(self):
@@ -71,11 +72,44 @@ class LoopOutput(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "loop music"):
                 output.compare(self.ref, self.stereo(signal))
 
+    def test_matching_music_must_also_advance_across_windows(self):
+        rows = self.signal().reshape(output.WINDOWS, output.WINDOW)
+        repeated = self.np.repeat(rows[4:5], output.WINDOWS - 4, axis=0)
+        for kind, signal in (
+            ("stuck", self.np.tile(rows[0], output.WINDOWS)),
+            ("two blocks", self.np.tile(rows[:2].ravel(), output.WINDOWS // 2)),
+            ("backwards", rows[::-1].ravel()),
+            ("skips", rows[self.np.arange(output.WINDOWS) * 2 % output.WINDOWS].ravel()),
+            ("old tail then stuck", self.np.concatenate((rows[:4], repeated)).ravel()),
+        ):
+            with self.subTest(kind=kind), self.assertRaisesRegex(AssertionError, "loop music"):
+                output.compare(self.ref, self.stereo(signal))
+
+    def test_missing_windows_still_count_towards_elapsed_time(self):
+        rows = self.signal().reshape(output.WINDOWS, output.WINDOW)
+        sparse = self.np.zeros_like(rows)
+        sparse[1::3] = rows[1::3]
+        result = output.compare(self.ref, self.stereo(sparse.ravel()))
+        self.assertEqual(result["forwardWindows"], 3)
+        sparse[1::3] = rows[:3]
+        with self.assertRaisesRegex(AssertionError, "loop music"):
+            output.compare(self.ref, self.stereo(sparse.ravel()))
+
+    def test_a_brief_stall_can_delay_the_music_without_reversing_it(self):
+        signal = self.signal()
+        start = output.WINDOW * 5
+        gap = output.RATE // 50
+        signal[start + gap:] = signal[start:-gap].copy()
+        signal[start:start + gap] = 0
+        result = output.compare(self.ref, self.stereo(signal))
+        self.assertEqual(result["quietRuns"], 1)
+        self.assertGreaterEqual(result["forwardWindows"], output.WINDOWS - 1)
+
     def test_missing_samples_or_an_unusable_reference_cannot_pass(self):
         actual = self.stereo(self.signal())
         with self.assertRaises(ValueError):
             output.compare(self.ref, actual[:-4])
-        for ref in ([], [0.0] * len(self.ref), [float("nan")] * len(self.ref)):
+        for ref in ([], self.signal(), [0.0] * len(self.ref), [float("nan")] * len(self.ref)):
             with self.assertRaises(ValueError):
                 output.compare(ref, actual)
 
