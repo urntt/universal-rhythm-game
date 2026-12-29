@@ -862,6 +862,58 @@ fn changing_speed_during_preroll_revises_the_first_estimate() -> anyhow::Result<
 }
 
 #[test]
+fn a_jittery_four_slot_cadence_does_not_restart_lookahead_on_every_other_draw() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    // At 4x and 30 Hz a draw just before a grid boundary can turn 4 + 4 into 3 + 5.
+    for index in [20, 23, 28, 31, 36, 39, 44, 47, 52] {
+        let exact = session.shared.lock().visible(index, false);
+        let image = session
+            .request(index, Some(4.0), false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        if index >= 31 {
+            let frame = exact.ok_or_else(|| anyhow::anyhow!("missed exact frame {index}"))?;
+            assert!(image.is_some_and(|shown| Arc::ptr_eq(&shown, &frame.image)));
+        }
+        finish_reads(&session);
+        let slot = session.shared.lock();
+        assert!(slot.visible(index, false).is_some());
+        assert!(slot.visible(index + 6, false).is_none());
+    }
+    for index in [56, 60] {
+        session
+            .request(index, Some(4.0), false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        finish_reads(&session);
+    }
+    let slot = session.shared.lock();
+    assert_eq!(slot.target, Some(64));
+    assert_eq!(slot.recent.iter().flatten().count(), 4);
+    Ok(())
+}
+
+#[test]
+fn fast_playback_can_prepare_the_next_lap_between_short_draws() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    // 60 Hz draws advance two slots each, but at 4x the loop prefix still lasts only 75 ms.
+    for index in [33, 35, 37, 39, 41] {
+        session
+            .request(index, Some(4.0), false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        finish_reads(&session);
+    }
+    let slot = session.shared.lock();
+    assert_eq!(slot.target, Some(24));
+    assert!(slot.visible(24, false).is_some());
+    for index in 41..=44 {
+        assert!(slot.visible(index, false).is_some());
+    }
+    Ok(())
+}
+
+#[test]
 fn fast_linear_draws_receive_exact_images_even_with_alternating_steps() -> anyhow::Result<()> {
     for indices in [
         [20, 23, 26, 29, 32, 35, 38, 41],
@@ -973,14 +1025,14 @@ fn restarting_a_fast_loop_must_not_drop_an_intermediate_or_visible_image() -> an
     slot.observe(Some((37, 1.0)));
     slot.observe(Some((41, 1.0)));
     slot.sample = Some(sample(44));
-    slot.recent = [43, 42, 41, 40].map(|i| Some(sample(i)));
+    slot.recent[..4].clone_from_slice(&[43, 42, 41, 40].map(|i| Some(sample(i))));
     assert!(
         slot.request_index(40) >= 40,
         "five tail images cannot survive the restart"
     );
     for indices in [[43, 41, 40, 39], [43, 42, 40, 41]] {
         // First 42 is missing. Then 41 would be evicted by publishing 24.
-        slot.recent = indices.map(|i| Some(sample(i)));
+        slot.recent[..4].clone_from_slice(&indices.map(|i| Some(sample(i))));
         assert!(slot.request_index(41) >= 41, "unsafe restart with {indices:?}");
     }
     Ok(())
@@ -994,7 +1046,7 @@ fn frames_before_the_first_gap_cannot_displace_the_tail_during_a_restart() -> an
         slot.observe(Some((37, 1.0)));
         slot.observe(Some((41, 1.0)));
         slot.sample = Some(sample(44));
-        slot.recent = [43, 42, 41, 40].map(|i| Some(sample(i)));
+        slot.recent[..4].clone_from_slice(&[43, 42, 41, 40].map(|i| Some(sample(i))));
         slot.target = Some(slot.request_index(41));
         assert_eq!(slot.target, Some(24));
         // A retained stream can first deliver an earlier image. Only the

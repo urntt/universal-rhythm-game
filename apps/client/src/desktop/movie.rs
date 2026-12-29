@@ -21,9 +21,13 @@ const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(14);
 const MAX_LAG: f64 = 0.1;
 const PREROLL_SECONDS: f64 = 0.5;
 const LOOKAHEAD: usize = 2;
-// A 30 fps draw at 4x can advance four positions on the 30 Hz grid.
-const MAX_LOOKAHEAD: usize = 4;
+// At 4x on a 30 Hz display, a draw just across a grid boundary can advance five slots.
+const MAX_LOOKAHEAD: usize = 5;
 const CATCH_UP_SECONDS: u64 = 3;
+
+fn initial_stride(rate: f64) -> usize {
+    (rate.ceil() as usize).min(MAX_LOOKAHEAD)
+}
 
 fn can_follow(from: u64, to: u64) -> bool {
     to.checked_sub(from)
@@ -125,9 +129,7 @@ impl Slot {
         self.advances = match (self.playing, draw) {
             // After starting or changing speed, allow for a 30 Hz draw cadence.
             // Actual strides replace this estimate within two distinct draws.
-            (old, Some((_, rate))) if old.is_none_or(|(_, previous)| previous != rate) => {
-                [(rate.ceil() as usize).min(MAX_LOOKAHEAD), 0]
-            }
+            (old, Some((_, rate))) if old.is_none_or(|(_, previous)| previous != rate) => [initial_stride(rate), 0],
             (Some((old, _)), Some((now, _))) if now > old && now - old <= MAX_LOOKAHEAD as u64 => {
                 [(now - old) as usize, self.advances[0]]
             }
@@ -137,7 +139,16 @@ impl Slot {
     }
 
     fn lookahead(&self) -> usize {
-        LOOKAHEAD.max(self.advances[0]).max(self.advances[1])
+        let observed = LOOKAHEAD.max(self.advances[0]).max(self.advances[1]);
+        // Higher refresh rates shorten the stride, not the time needed to open
+        // the decoder. Near B allow the same preparation time as at 30 Hz.
+        if let Some((index, rate)) = self.playing
+            && let Some(end) = self.cache.end_frame()
+            && end.saturating_sub(index) < MAX_LOOKAHEAD as u64
+        {
+            return observed.max(initial_stride(rate));
+        }
+        observed
     }
 
     fn select_loop(&mut self, range: Option<LoopRange>) {
