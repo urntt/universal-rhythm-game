@@ -6,6 +6,8 @@ mod convert;
 mod difficulty;
 mod editing;
 mod layout;
+#[cfg(any(target_os = "linux", windows))]
+mod native;
 mod navigation;
 mod opening;
 mod output;
@@ -1125,6 +1127,7 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         assert!(app.ui.focus.is_some());
         assert!(app.paint()?);
         assert!(!app.ui.hits.is_empty());
+        native::check_inputs(&mut app, events)?;
         let deadline = Instant::now() + Duration::from_secs(5);
         while app.model.logs.busy() {
             app.model.poll_logs();
@@ -1228,7 +1231,9 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         let id = screen.window.id();
         screen.disconnect_device()?;
         assert!(!app.paint()?);
+        assert!(app.ui.hits.is_empty());
         assert!(app.paint()?);
+        assert!(!app.ui.hits.is_empty());
         let song = app.model.song.as_ref().context("missing song after recovery")?;
         assert_eq!(song.player.view().field(), PlayfieldKind::Lines);
         assert_eq!(song.player.transport().position(app.model.audible()).position, before);

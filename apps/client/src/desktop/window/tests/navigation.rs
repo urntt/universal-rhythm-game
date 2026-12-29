@@ -151,3 +151,41 @@ fn input_before_a_resize_frame_cannot_scroll_to_the_top_or_blur_a_keyboard_choic
     assert!(app.ui.focus.is_none());
     Ok(())
 }
+
+#[test]
+fn a_zero_sized_window_defers_the_last_animation_frame_until_restored() -> Result<()> {
+    let mut app = settings()?;
+    app.advancing = true;
+    assert!(app.wants_animation_frame());
+    for size in [[0.0, 280.0], [320.0, 0.0], [0.0, 0.0]] {
+        app.resized(size.into());
+        assert!(!app.wants_animation_frame(), "invisible viewport {size:?}");
+    }
+    app.resized(SMALL.into());
+    assert!(app.wants_animation_frame());
+    app.hidden = true;
+    assert!(!app.wants_animation_frame());
+    app.hidden = false;
+    app.advancing = false;
+    assert!(!app.wants_animation_frame());
+    Ok(())
+}
+
+#[test]
+fn focus_loss_invalidates_the_displayed_controls_until_the_next_frame() -> Result<()> {
+    let mut app = settings()?;
+    let old = center(&app, Setting::Theme)?;
+    app.touch(1, Started, old);
+    app.interrupted();
+    app.touch(1, Ended, old);
+    assert!(!app.model.settings.light);
+    app.ui.mouse = Some(old);
+    app.press(false);
+    assert!(!app.model.settings.light);
+    app.ui.render(&mut app.model, SMALL)?;
+    let point = center(&app, Setting::Theme)?;
+    app.touch(2, Started, point);
+    app.touch(2, Ended, point);
+    assert!(app.model.settings.light);
+    Ok(())
+}

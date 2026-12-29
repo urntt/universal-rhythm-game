@@ -195,6 +195,12 @@ impl App {
         None
     }
 
+    fn wants_animation_frame(&self) -> bool {
+        // A zero-sized surface may not generate an Occluded event. Wait for Resized
+        // instead of repeatedly scheduling the last frame of a paused preview.
+        !self.hidden && !self.ui.scene.size.contains(&0.0) && (self.advancing || self.model.animating())
+    }
+
     fn paint(&mut self) -> Result<bool> {
         self.loading_frame = None;
         // Temporary sessions cannot defer a renderer change to the next launch.
@@ -221,6 +227,10 @@ impl App {
         if physical.width == 0 || physical.height == 0 || self.hidden {
             self.model.clear_monitor();
             screen.clear_timer();
+            if physical.width == 0 || physical.height == 0 {
+                self.ui.scene.begin([0.0; 2], self.ui.scene.clear);
+            }
+            self.discard_frame();
             return Ok(false);
         }
         let size = physical.to_logical::<f32>(screen.window.scale_factor());
@@ -241,11 +251,16 @@ impl App {
         // A new session has no report yet. Retire pending reads even if pause
         // and resume were both handled between redraws.
         match screen.draw(&self.ui.scene, self.model.monitor.is_some()) {
-            Ok(submitted) => {
-                if submitted && let Some((word, byte)) = self.ui.ime_target() {
+            Ok(false) => {
+                // A recoverable surface error can drop this frame after layout has already run.
+                self.discard_frame();
+                Ok(false)
+            }
+            Ok(true) => {
+                if let Some((word, byte)) = self.ui.ime_target() {
                     screen.ime_position(&self.ui.scene, word, byte);
                 }
-                if submitted && measuring {
+                if measuring {
                     let finished = Instant::now();
                     let cpu = cpu_start.and_then(|start| thread_time()?.checked_sub(start));
                     self.model.gpu_ms = screen.gpu_ms();
@@ -256,10 +271,10 @@ impl App {
                     }
                     self.model.submitted(now, finished, cpu);
                 }
-                if submitted && self.model.session.ready() {
+                if self.model.session.ready() {
                     self.startup_notice();
                 }
-                Ok(submitted)
+                Ok(true)
             }
             Err(problem) => {
                 // Release the old surface before binding the replacement to the same native window.
@@ -880,18 +895,29 @@ impl App {
         self.cancel_input();
     }
 
-    fn cancel_input(&mut self) {
+    fn clear_pointer(&mut self) {
         self.drag = None;
         self.ui.chart_drag = None;
         self.finger = None;
         self.ui.mouse = None;
+    }
+
+    fn cancel_input(&mut self) {
+        self.clear_pointer();
         self.redraw();
     }
 
+    fn discard_frame(&mut self) {
+        // Do not force a redraw while hidden or minimized. The surface or visibility event
+        // schedules the next attempt. Keep keyboard focus, but discard unpublished hit targets.
+        self.ui.retire_controls();
+        self.clear_pointer();
+    }
+
     fn interrupted(&mut self) {
+        self.discard_frame();
         if self.model.backups.confirming {
             self.model.backups.confirming = false;
-            self.ui.retire_controls();
             self.ui.focus = None;
         }
         if matches!(self.model.logs.mode, LogMode::Clear | LogMode::ClearHistory) {
@@ -900,13 +926,12 @@ impl App {
             } else {
                 LogMode::History
             };
-            self.ui.retire_controls();
             self.ui.focus = None;
         }
         self.blur_search();
         self.model.pause();
         self.modifiers = ModifiersState::empty();
-        self.cancel_input();
+        self.redraw();
     }
 }
 
@@ -1049,7 +1074,7 @@ impl ApplicationHandler for App {
             before(self.model.origin + Duration::from_secs_f64(expiry.at));
         }
         // Draw one final frame at a natural end before sleeping on input.
-        if !self.hidden && self.screen.is_some() && (self.advancing || self.model.animating()) {
+        if self.screen.is_some() && self.wants_animation_frame() {
             if self.next_frame <= now {
                 self.redraw();
             } else {
