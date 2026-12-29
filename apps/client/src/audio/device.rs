@@ -1,9 +1,11 @@
 //! A bounded queue between the decoding thread and the output device.
 //!
 //! A revision invalidates both queued blocks and a partially consumed block. All decoder state, allocations,
-//! transport changes and time stretching stay on the producer side. The callback only drains ready frames.
+//! transport changes and time stretching stay on the producer side. The callback applies the latest
+//! gains to prepared layers while converting frames to the device format.
 
 mod clock;
+mod faders;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -16,11 +18,12 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_queue::ArrayQueue;
 use urg_audio::devices::{BUFFER_FRAMES, Profile};
-use urg_audio::stretch::Stereo;
 
 use clock::{Clock, Delivery, History};
+use faders::Faders;
 
-use super::{Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
+use super::mixer::Layers;
+use super::{Controls, Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
 
 /// Frames in each block sent by the mixing thread to the output queue.
 pub const FRAMES: usize = 256;
@@ -56,12 +59,14 @@ impl UnderrunCounts {
 struct Block {
     revision: u64,
     first_time: f64,
-    samples: [Stereo; FRAMES],
+    levels: Controls,
+    samples: [Layers; FRAMES],
     is_last: bool,
 }
 
 struct Shared {
     queue: ArrayQueue<Block>,
+    faders: Faders,
     history: History,
     prefetch: AtomicUsize,
     recovery_limit: usize,
@@ -96,6 +101,7 @@ impl Shared {
         let capacity = blocks.max(2 * (*BUFFER_FRAMES.end() as usize).div_ceil(FRAMES));
         Self {
             queue: ArrayQueue::new(capacity),
+            faders: Faders::default(),
             history: History::default(),
             prefetch: AtomicUsize::new(blocks),
             recovery_limit: blocks_for(RECOVERY_PREFETCH).min(capacity),
@@ -271,6 +277,7 @@ impl Shared {
 struct Reader {
     shared: Arc<Shared>,
     block: Option<Block>,
+    levels: Option<(u64, Controls)>,
     index: usize,
     rate: f64,
     channels: usize,
@@ -303,6 +310,7 @@ impl Reader {
         data.fill(T::EQUILIBRIUM);
         let mut written = 0;
         let mut delivered: Option<Delivery> = None;
+        let mut levels = Controls::default();
         let total = data.len() / self.channels;
         if total > 0 {
             if cfg!(target_os = "linux") {
@@ -329,8 +337,20 @@ impl Reader {
             }
             let Some(block) = self.block.as_ref() else { break };
             let revision = block.revision;
-            if delivered.is_none_or(|span| span.revision != revision) && !self.shared.ready(revision, total - written) {
-                break;
+            if delivered.is_none_or(|span| span.revision != revision) {
+                if !self.shared.ready(revision, total - written) {
+                    break;
+                }
+                // Sample all three faders together, once per period or seek. A new plan
+                // publishes its levels before its first block is available.
+                levels = self.shared.faders.read().unwrap_or(match self.levels {
+                    Some((last, levels)) if last == revision => levels,
+                    _ => block.levels,
+                });
+                if self.shared.current() != revision {
+                    continue;
+                }
+                self.levels = Some((revision, levels));
             }
             // Timestamps describe the first device frame. A seek may start the new revision
             // inside the callback, and a callback can pick up a partially consumed mixer block.
@@ -339,7 +359,8 @@ impl Reader {
             let count = (FRAMES - self.index).min(total - written);
             let destination = &mut data[written * self.channels..(written + count) * self.channels];
             let frames = &block.samples[self.index..self.index + count];
-            for (frame, &[left, right]) in destination.chunks_exact_mut(self.channels).zip(frames) {
+            for (frame, layers) in destination.chunks_exact_mut(self.channels).zip(frames) {
+                let [left, right] = layers.mix(levels);
                 if self.channels == 1 {
                     frame[0] = T::from_sample((left + right) * 0.5);
                 } else {
@@ -392,6 +413,7 @@ struct Change {
 
 fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> Result<()> {
     let mut revision = 0;
+    let mut levels = Controls::default();
     loop {
         let change = if mixer.next_time().is_none() {
             let Ok(change) = changes.recv() else { return Ok(()) };
@@ -413,12 +435,16 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
             if shared.current() != change.revision {
                 continue;
             }
+            levels = change.plan.controls();
             if let Some(now) = change.restart {
                 revision = change.revision;
                 while shared.queue.pop().is_some() {}
                 mixer.apply(change.plan, now)?;
             } else {
                 mixer.update_mix(change.plan)?;
+            }
+            shared.faders.publish(levels);
+            if change.restart.is_none() {
                 // The queue might still be full, or playback may have just ended.
                 continue;
             }
@@ -427,10 +453,11 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
             let mut block = Block {
                 revision,
                 first_time,
-                samples: [[0.0; 2]; FRAMES],
+                levels,
+                samples: [Layers::default(); FRAMES],
                 is_last: false,
             };
-            mixer.render(&mut block.samples)?;
+            mixer.render_layers(&mut block.samples)?;
             block.is_last = mixer.next_time().is_none();
             if shared.current() == revision {
                 let is_last = block.is_last;
@@ -569,7 +596,8 @@ impl Output {
         self.send(revision, plan, Some(now))
     }
 
-    /// Change the mix after buffered samples, without discarding audio or resetting the output clock.
+    /// Apply accepted gain changes to queued layers at the next callback without resetting the clock.
+    /// Previously muted layers, new cues and pitch changes take effect as new blocks are prepared.
     /// Playback timing, rate, loops and seeks are only changed by [`Self::apply`].
     ///
     /// # Errors
@@ -721,6 +749,7 @@ fn start_stream(
     let reader = Reader {
         shared: shared.clone(),
         block: None,
+        levels: None,
         index: 0,
         rate: f64::from(rate),
         channels: usize::from(config.channels),
@@ -776,10 +805,12 @@ fn stream<T: SizedSample + FromSample<f32>>(
 
 #[cfg(test)]
 mod tests {
+    mod levels;
+
     use super::*;
     use crate::Player;
-    use crate::audio::Controls;
     use cpal::Sample;
+    use urg_audio::stretch::Stereo;
 
     fn reader(channels: usize) -> Reader {
         reader_at(channels, 8192)
@@ -791,6 +822,7 @@ mod tests {
         Reader {
             shared,
             block: None,
+            levels: None,
             index: 0,
             rate: f64::from(rate),
             channels,
@@ -804,7 +836,14 @@ mod tests {
                 .push(Block {
                     revision,
                     first_time,
-                    samples: [frame; FRAMES],
+                    levels: Controls {
+                        music: 1.0,
+                        ..Default::default()
+                    },
+                    samples: [Layers {
+                        music: frame,
+                        ..Default::default()
+                    }; FRAMES],
                     is_last: false,
                 })
                 .is_ok()
@@ -1421,7 +1460,7 @@ mod tests {
         assert!(reader.shared.prefetched());
         let first = reader.shared.queue.pop().context("queued audio")?;
         assert_eq!((first.revision, first.first_time), (1, 0.0));
-        assert!(first.samples.iter().any(|s| s[0] != 0.0));
+        assert!(first.samples.iter().any(|s| s.mix(Controls::default())[0] != 0.0));
         Ok(())
     }
 
@@ -1458,7 +1497,7 @@ mod tests {
         assert!(reader.shared.prefetched());
         let first = reader.shared.queue.pop().context("expected queued audio")?;
         assert_eq!((first.revision, first.first_time), (2, 0.5));
-        assert!(first.samples.iter().any(|s| s[0] != 0.0));
+        assert!(first.samples.iter().any(|s| s.mix(Controls::default())[0] != 0.0));
         Ok(())
     }
 }

@@ -28,6 +28,23 @@ pub struct Controls {
     pub pitch: Pitch,
 }
 
+// Keep the music and the two mono cue buses separate until delivery. Do not clamp
+// before applying the three independent gains, even when many voices overlap.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Layers {
+    pub music: Stereo,
+    pub hits: f32,
+    pub guide: f32,
+}
+
+impl Layers {
+    pub fn mix(self, controls: Controls) -> Stereo {
+        let tone = self.hits * controls.hits + self.guide * controls.guide;
+        self.music
+            .map(|sample| (sample * controls.music + tone).clamp(-1.0, 1.0))
+    }
+}
+
 impl Default for Controls {
     fn default() -> Self {
         Self {
@@ -193,6 +210,10 @@ impl Plan {
         events.into()
     }
 
+    pub(super) fn controls(&self) -> Controls {
+        self.controls
+    }
+
     fn validate_gains(&self) -> Result<()> {
         let c = self.controls;
         ensure!(
@@ -227,22 +248,28 @@ impl Tones {
         Self { samples }
     }
 
-    fn at(&self, state: &Playing, position: f64, rate: f64) -> f32 {
+    fn add_to(&self, layers: &mut Layers, state: &Playing, position: f64, rate: f64) {
         let plan = &state.plan;
         let controls = plan.controls;
         if controls.guide == 0.0 && controls.hits == 0.0 {
-            return 0.0;
+            return;
         }
         let tempo = plan.transport.rate();
-        let mut sum = 0.0;
         for cue in state.voices(position, true) {
             let index = ((position - cue.start) * rate / tempo).round() as usize;
             if let Some(tones) = self.samples.get(index) {
-                let hit = cue.hit.map_or(0.0, |i| tones[usize::from(i)] * controls.hits);
-                sum += hit + if cue.guide { tones[2] * controls.guide } else { 0.0 };
+                // A muted layer may be absent from the compensated voice schedule. Do
+                // not revive those cues at an incorrect time if it is enabled later.
+                if controls.hits > 0.0
+                    && let Some(hit) = cue.hit
+                {
+                    layers.hits += tones[usize::from(hit)];
+                }
+                if controls.guide > 0.0 && cue.guide {
+                    layers.guide += tones[2];
+                }
             }
         }
-        sum
     }
 }
 
@@ -414,11 +441,19 @@ impl Mixer {
     ///
     /// Returns an error when part of the local music cannot be decoded.
     pub fn render(&mut self, data: &mut [Stereo]) -> Result<()> {
-        data.fill([0.0; 2]);
+        self.render_into(data, Layers::mix)
+    }
+
+    pub(super) fn render_layers(&mut self, data: &mut [Layers]) -> Result<()> {
+        self.render_into(data, |layers, _| layers)
+    }
+
+    fn render_into<T: Default + Copy>(&mut self, data: &mut [T], finish: impl Fn(Layers, Controls) -> T) -> Result<()> {
+        data.fill(T::default());
         let Some(state) = &mut self.playing else { return Ok(()) };
         let output = f64::from(self.output.get());
         let plan = &state.plan;
-        let volume = plan.controls.music;
+        let controls = plan.controls;
         let range = plan.transport.loop_range();
         for frame in data {
             let head = state.sample_head(output);
@@ -438,8 +473,8 @@ impl Mixer {
                 state.sampler.reset();
             }
             let position = head.position;
-            let mut signal = [0.0; 2];
-            if volume > 0.0
+            let mut layers = Layers::default();
+            if controls.music > 0.0
                 && let Some(track) = &mut self.track
             {
                 let mut bounds = 0.0..f64::INFINITY;
@@ -452,10 +487,10 @@ impl Mixer {
                     bounds.end = range.end();
                 }
                 let window = track.window(position, bounds)?;
-                signal = state.sampler.window(window.frames, window.first, position);
+                layers.music = state.sampler.window(window.frames, window.first, position);
             }
-            let tone = self.tones.at(state, position, output);
-            *frame = signal.map(|value| (value * volume + tone).clamp(-1.0, 1.0));
+            self.tones.add_to(&mut layers, state, position, output);
+            *frame = finish(layers, controls);
             state.written += 1;
         }
         Ok(())
