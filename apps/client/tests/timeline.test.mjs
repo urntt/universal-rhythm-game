@@ -234,6 +234,35 @@ test("pointer and native input on a disabled timeline cannot carry across an ope
     assert.deepEqual(seeks, [36, 76]);
 });
 
+test("native seeking announces the new value before the worker can reply", () => {
+    const { range, seeks, timeline } = setup();
+    const elapsed = document.getElementById("elapsed");
+    for (const [at, text] of [[-4, "−0:04.00"], [12.125, "0:12.13"], [156, "2:36.00"]]) {
+        range.valueAsNumber = at;
+        range.dispatchEvent(new Event("input"));
+        assert.equal(seeks.at(-1), at);
+        assert.equal(range.getAttribute("aria-valuetext"), text);
+        assert.equal(elapsed.textContent, text);
+    }
+    timeline.render({ at: 36, end: 156 });
+    assert.equal(range.getAttribute("aria-valuetext"), "0:36.00");
+    assert.equal(elapsed.textContent, "0:36.00");
+});
+
+test("a late draw cannot replace the visible time under a moving pointer", () => {
+    const { range, seeks, timeline } = setup();
+    const elapsed = document.getElementById("elapsed");
+    range.pointer("pointerdown", 0.25);
+    assert.equal(elapsed.textContent, "0:36.00");
+    range.pointer("pointermove", 0.75);
+    timeline.render({ at: 36, end: 156 });
+    assert.equal(range.getAttribute("aria-valuetext"), "1:56.00");
+    assert.equal(elapsed.textContent, "1:56.00");
+    range.pointer("pointerup", 0.5);
+    assert.equal(elapsed.textContent, "1:16.00");
+    assert.deepEqual(seeks, [36, 116, 76]);
+});
+
 test("rounded Home and End input stays inside the zoomed viewport", () => {
     const { range, seeks, timeline } = setup();
     const at = 60.251889734604845;

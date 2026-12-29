@@ -417,10 +417,18 @@ def touch(page: Page, chromium: bool):
     page.mouse.move(x(1.05), y)
     page.mouse.up()
     position(1)
-    page.keyboard.press("Home")
-    position(0)
-    page.keyboard.press("End")
-    position(1)
+    for key, edge in (("Home", 0), ("End", 1)):
+        # Observe inside the same native event, before the player worker can respond.
+        seek.evaluate("""node => {
+            delete node.reading;
+            node.addEventListener("input", () => {
+                node.reading = [node.getAttribute("aria-valuetext"), document.getElementById("elapsed").textContent];
+            }, { once: true });
+        }""")
+        page.keyboard.press(key)
+        position(edge)
+        expected = page.locator("#elapsed").inner_text()
+        assert seek.evaluate("node => node.reading") == [expected, expected]
     assert seek.evaluate("node => [node.min, node.max]") == limits
     point = round(x(0.375))
     page.mouse.click(point, y)

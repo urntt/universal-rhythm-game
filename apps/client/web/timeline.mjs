@@ -20,6 +20,12 @@ function columnPeak(values, start, end, rate, error) {
     return peak;
 }
 
+function showTime(range, seconds) {
+    const elapsed = format(seconds, true);
+    if (range.getAttribute("aria-valuetext") !== elapsed) range.setAttribute("aria-valuetext", elapsed);
+    updateText($("elapsed"), elapsed);
+}
+
 export class Timeline {
     #canvas = $("wave").querySelector("canvas");
     #start = 0;
@@ -53,6 +59,11 @@ export class Timeline {
 
     bindSeek(seek, invalidate) {
         const range = $("seek");
+        const request = (at) => {
+            // Native controls can announce the value before a worker has even received the seek.
+            showTime(range, at);
+            seek(at);
+        };
         // The native thumb leaves a platform-dependent inset at each end. Map pointer
         // coordinates to the same full span as the canvas, including when zoomed in.
         const move = (event) => {
@@ -64,8 +75,7 @@ export class Timeline {
             if (at === this.#pointer.at) return;
             this.#pointer.at = at;
             range.valueAsNumber = at;
-            range.setAttribute("aria-valuetext", format(at, true));
-            seek(at);
+            request(at);
         };
         const stop = (event) => {
             if (!this.dragging || (event.pointerId != null && event.pointerId !== this.#pointer.id)) return;
@@ -97,7 +107,7 @@ export class Timeline {
         range.addEventListener("input", () => {
             if (range.disabled) return;
             // Firefox can round Home or End just outside the window and trigger a spurious recenter.
-            if (!this.dragging) seek(Math.max(this.#start, Math.min(this.#end, range.valueAsNumber)));
+            if (!this.dragging) request(Math.max(this.#start, Math.min(this.#end, range.valueAsNumber)));
             else if (this.#pointer.at != null) range.valueAsNumber = this.#pointer.at;
         });
     }
@@ -138,16 +148,14 @@ export class Timeline {
     }
 
     #readout(seconds) {
-        const elapsed = format(seconds, true);
         const range = $("seek");
         if (!this.dragging) {
             if (seconds < this.#start || seconds > this.#end) this.#center(seconds);
             if (Number(range.min) !== this.#start) range.min = this.#start;
             if (Number(range.max) !== this.#end) range.max = this.#end;
             range.value = seconds;
-            if (range.getAttribute("aria-valuetext") !== elapsed) range.setAttribute("aria-valuetext", elapsed);
+            showTime(range, seconds);
         }
-        updateText($("elapsed"), elapsed);
         updateText($("duration"), format(this.info.end, true));
     }
 
