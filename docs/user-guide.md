@@ -466,6 +466,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 例如，想看清一条 Slide，可以先在圆环式下暂停，拖到滑条中段，再切到下落式观察同一时刻的手法。遇到近似映射时，查看差异提示。切换视图不会改写原谱。
 
+在圆环式预览中，连接 Slide 的每一段按谱面指定的时长移动。时长为零的段会在接点处瞬间走完，星星、路径箭头和模拟手指同时更新。
+
 ## 用外部制谱器实时预览
 
 支持 URG 预览接口的制谱器可以把 URG 当作预览窗口：推送尚未保存的修改，从指定位置试播，控制播放、暂停、跳转和变速，切换玩法与皮肤预设。URG 只接受本机上的连接。
@@ -1374,6 +1376,8 @@ If your device needs to stay on a particular version, check whether it has long-
 Open the preview from the song details. You can switch views during playback or while paused. Ring arranges buttons and touch regions around a circle. Falling uses moving, rotating judgment lines. Switching views preserves both the current position and the playback state.
 
 To inspect a Slide, pause in Ring view, seek to the middle of the path, then switch to Falling to see how you would play it at the same instant. Check the mapping notice for any approximations. Switching views leaves the original chart intact.
+
+In Ring preview, each timed section of a connected Slide follows its own duration. A zero-duration section finishes instantly at the joint. The star, path arrows and simulated finger update together.
 
 ## Preview live from an external chart editor
 

@@ -44,6 +44,41 @@ fn connected_slides_follow_each_segment_clock() {
 }
 
 #[test]
+fn a_zero_duration_section_does_not_jump_before_its_song_time() {
+    let document = urg_format_simai::Simai
+        .import(b"&first=-0.9\n&inote_5=(120){4}1-5[4:1]-1[4:0]-5[4:1],E\n")
+        .unwrap()
+        .document;
+    let scene = RingScene::new(&document.charts[0], RingSettings::default()).unwrap();
+    // The slide starts at -0.4 s. Subtracting that from the time just before 0.1 s rounds to 0.5.
+    for (at, expected) in [(0.1_f64.next_down(), 1.0 / 3.0), (0.1, 2.0 / 3.0)] {
+        let frame = scene.auto_frame(at);
+        let RingPart::SlidePath { progress, .. } = frame.notes[0].part else {
+            panic!("expected a slide path");
+        };
+        assert!(close(progress, expected), "{at}: {progress}");
+    }
+}
+
+#[test]
+fn instantaneous_first_and_last_sections_leave_the_full_interval_for_the_middle() {
+    let scene = scene("(120){4}1-5[4:0]-1[4:1]-5[4:0],E");
+    for (at, expected) in [
+        (0.5_f64.next_down(), 0.0),
+        (0.5, 1.0 / 3.0),
+        (0.75, 0.5),
+        (1.0_f64.next_down(), 2.0 / 3.0),
+    ] {
+        let frame = scene.auto_frame(at);
+        let RingPart::SlidePath { progress, .. } = frame.notes[0].part else {
+            panic!("expected a slide path");
+        };
+        assert!(close(progress, expected), "{at}: {progress}");
+    }
+    assert!(scene.auto_frame(1.0).notes.is_empty());
+}
+
+#[test]
 fn faster_approach_moves_the_next_head_without_accelerating_the_active_star() {
     let scene = scene("(120){4}1-5[4:2],,3,E");
     let fast = crate::Preview {

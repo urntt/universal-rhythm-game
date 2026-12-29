@@ -49,6 +49,63 @@ fn a_slide_release_and_the_next_head_share_one_instant() -> Result {
 }
 
 #[test]
+fn an_instant_slide_section_and_a_hold_release_share_their_song_time() -> Result {
+    use urg_renderer::ring::RingPart;
+    use urg_urc::geometry::key_position;
+    use urg_urc::ring::Key;
+
+    let source = b"&first=0.15\n&inote_1=(120){4}1-5[4:1]-1[4:0]-5[4:1]/3h[4:2],,7,E\n";
+    let mut player = Player::read(source, None, None)?;
+    let joint = 1.15_f64;
+    // At the instant of the Hold release and Tap, the star jumps from key 5 back to key 1.
+    for (at, key, distance, combo, earned) in [
+        (joint.next_down(), 5, 1.0 / 3.0, 1, 500.0),
+        (joint, 1, 2.0 / 3.0, 3, 2000.0),
+        (joint.next_up(), 1, 2.0 / 3.0, 3, 2000.0),
+    ] {
+        let frame = player.frame_at(at);
+        let demo = frame.demo.ok_or("demo")?;
+        assert_eq!(demo.combo, combo);
+        assert_eq!(demo.score, Value::Achievement(earned / 3500.0 * 100.0));
+        let Picture::Ring { notes, fingers } = frame.picture else {
+            return Err("expected ring".into());
+        };
+        let expected = key_position(Key::new(key)?);
+        let finger = fingers.iter().find(|f| f.track == Some(0)).ok_or("path finger")?;
+        assert!((finger.point.x - expected.x).hypot(finger.point.y - expected.y) < 1e-9);
+        let star = notes
+            .notes
+            .iter()
+            .find(|note| matches!(note.part, RingPart::SlideStar { .. }))
+            .ok_or("star")?;
+        assert!(
+            (star.x - expected.x).hypot(star.y - expected.y) < 1e-9,
+            "star at {at} should be on key {key}"
+        );
+        let (progress, passed) = notes
+            .notes
+            .iter()
+            .find_map(|note| match note.part {
+                RingPart::SlidePath { progress, passed, .. } => Some((progress, passed)),
+                _ => None,
+            })
+            .ok_or("path")?;
+        assert!((progress - distance).abs() < 1e-9 && passed == progress);
+    }
+    player.play(0.0);
+    let expected = player.frame(joint);
+    player.seek(2.0, joint)?;
+    assert_eq!(player.frame(2.0), expected);
+    player.switch(Lines)?;
+    player.begin_loop(2.0, joint, 1.65)?;
+    assert_eq!(player.transport().position(2.5).laps, 1);
+    assert_eq!(player.frame(2.5), player.frame_at(joint));
+    player.switch(Ring)?;
+    assert_eq!(player.frame(2.5), expected);
+    Ok(())
+}
+
+#[test]
 fn holds_crossing_zero_last_until_the_exact_release() -> Result {
     let player = Player::read(b"&first=-0.25\n&inote_1=(120){4}1h[#0.35]/Ch[#0.35],,E\n", None, None)?;
     for (at, visible, combo) in [(0.1_f64.next_down(), 2, 0), (0.1, 0, 2)] {

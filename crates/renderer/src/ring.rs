@@ -34,10 +34,10 @@ use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::ObjectId;
-use urg_urc::geometry::{Path, Point, SlideTiming, key_angle, key_position, slide_path};
+use urg_urc::geometry::{Path, Point, key_angle, key_position, slide_path};
 use urg_urc::ring::{
-    Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideHead, SlideShape, SpeedTarget, TapStyle, TouchArea,
-    TouchGroup,
+    Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideShape, SlideTrack, SpeedTarget,
+    TapStyle, TouchArea, TouchGroup,
 };
 
 use crate::{Played, Visuals};
@@ -164,18 +164,61 @@ enum SceneShape {
     Path {
         track: usize,
         path: Path,
-        timing: SlideTiming,
+        timing: PathTiming,
         modifiers: NoteModifiers,
         is_each: bool,
         speed: f64,
         has_star: bool,
         fades_in: bool,
-        start: f64,
-        end: f64,
         /// For a fan, the lines from the start key to the neighbors of the end key that its two outer stars follow:
         /// counterclockwise, then clockwise.
         fan: Option<[Path; 2]>,
     },
+}
+
+/// Keep the same absolute section boundaries as the simulated finger. Normalizing a song time
+/// before choosing the section can put an instantaneous jump on the wrong side of a joint.
+#[derive(Debug, Clone)]
+struct PathTiming {
+    start: f64,
+    end: f64,
+    /// Section ends in song seconds and fractions of the whole path length.
+    joints: Vec<(f64, f64)>,
+}
+
+impl PathTiming {
+    fn new(timeline: &Timeline, head: Rational, key: Key, track: &SlideTrack) -> Self {
+        let (start, end) = timeline.slide_times(head, track);
+        let mut joints = Vec::new();
+        if matches!(track.duration, SlideDuration::PerSegment(_)) && track.segments.len() > 1 && end > start {
+            let mut distance = 0.0;
+            for (until, path) in timeline.slide_paths(key, &track.segments, track, head) {
+                distance += path.length();
+                joints.push((until, distance));
+            }
+            if distance > 0.0 {
+                for (_, length) in &mut joints {
+                    *length /= distance;
+                }
+            } else {
+                joints.clear();
+            }
+        }
+        Self { start, end, joints }
+    }
+
+    fn progress(&self, at: f64) -> Option<f64> {
+        if at < self.start {
+            return Some(0.0);
+        }
+        if at >= self.end {
+            return None;
+        }
+        let next = self.joints.partition_point(|&(until, _)| until <= at);
+        let (start, from) = next.checked_sub(1).map_or((self.start, 0.0), |i| self.joints[i]);
+        let (end, to) = self.joints.get(next).copied().unwrap_or((self.end, 1.0));
+        Some(from + (to - from) * ((at - start) / (end - start)))
+    }
 }
 
 /// What is drawn at one moment.
@@ -334,10 +377,10 @@ impl RingScene {
                     end: Some(seconds(duration.end_beat(note.beat, tempo).ok())),
                 }),
                 RingNoteKind::Slide { key, head, tracks } => {
-                    let times: Vec<(f64, f64)> = tracks
+                    let mut paths = tracks
                         .iter()
-                        .map(|track| timeline.slide_times(note.beat, track))
-                        .collect();
+                        .map(|track| (track, PathTiming::new(&timeline, note.beat, *key, track)))
+                        .peekable();
                     let (has_star, fades_in) = match head {
                         SlideHead::Star | SlideHead::Tap => (true, true),
                         SlideHead::Hidden { fade_in } => (false, *fade_in),
@@ -348,8 +391,8 @@ impl RingScene {
                         } else {
                             TapStyle::Star
                         };
-                        let spin = match times.first() {
-                            Some(&(start, end)) if end > start => 180.0 / (end - start),
+                        let spin = match paths.peek() {
+                            Some((_, timing)) if timing.end > timing.start => 180.0 / (timing.end - timing.start),
                             _ => 0.0,
                         };
                         push(SceneShape::Tap {
@@ -360,7 +403,7 @@ impl RingScene {
                             is_head: true,
                         });
                     }
-                    for (index, (track, (start, end))) in tracks.iter().zip(times).enumerate() {
+                    for (index, (track, timing)) in paths.enumerate() {
                         let fan = match track.segments.as_slice() {
                             [segment] if segment.shape == SlideShape::Fan => Some([-1, 1].map(|side| Path {
                                 points: vec![key_position(*key), key_position(segment.end.rotate(side))],
@@ -371,15 +414,12 @@ impl RingScene {
                         push(SceneShape::Path {
                             track: index,
                             path: slide_path(*key, &track.segments),
-                            timing: SlideTiming::new(*key, &track.segments, track, note.beat, tempo)
-                                .unwrap_or_default(),
+                            timing,
                             modifiers: track.modifiers,
                             is_each: false,
                             speed: speed.abs(),
                             has_star,
                             fades_in,
-                            start,
-                            end,
                             fan,
                         });
                     }
@@ -670,23 +710,14 @@ impl RingScene {
                     speed,
                     has_star,
                     fades_in,
-                    start,
-                    end,
                     fan,
                 } => {
-                    if at >= *end {
+                    let Some(progress) = timing.progress(at) else {
                         continue;
-                    }
+                    };
                     let fade_in = note.time - 3.926_913 / (speed * scroll) + self.settings.slide_fade_in_offset;
                     let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
                         continue;
-                    };
-                    let progress = if at < *start {
-                        0.0
-                    } else if end > start {
-                        timing.distance_at((at - start) / (end - start))
-                    } else {
-                        1.0
                     };
                     let first = path.point_at(0.0);
                     let passed = passed(note.id, *track)
@@ -699,10 +730,10 @@ impl RingScene {
                     };
                     push(0, part, first, 0.0, 1.0, opacity, *modifiers, *is_each);
                     if *has_star && at > note.time {
-                        let (alpha, scale) = if at <= *start {
-                            let wait = start - note.time;
+                        let (alpha, scale) = if at <= timing.start {
+                            let wait = timing.start - note.time;
                             let alpha = if wait > 0.0 {
-                                (1.0 - (start - at) / wait).clamp(0.0, 1.0)
+                                (1.0 - (timing.start - at) / wait).clamp(0.0, 1.0)
                             } else {
                                 1.0
                             };
