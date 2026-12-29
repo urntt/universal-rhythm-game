@@ -175,6 +175,7 @@
 - 按 [D781](decisions/701-800.md#d781) 保留 [PEC 相邻时刻、偏移和 BPM](development/m3-review.md#pec-时间数值的回读)。对无法准确表示的时序，独立 PEC 与 PEZ 内谱都遵守严格转换策略。
 - 按 [D782](decisions/701-800.md#d782) 只核对 [PEC 实际写出的时间键](development/m3-review.md#pec-时间数值的回读)。不同拍位在 Phira 中合并时提示发生冲突的两个数值，严格模式停止导出。
 - 按 [D783](decisions/701-800.md#d783) 保持 [PEZ 扩展字段顺序](development/m3-review.md#pez-信息文件的重复写出)。复核《Unary》四种内谱的信息文件与媒体。
+- 按 [D784](decisions/701-800.md#d784) 复测 [30 fps 高倍率视频](development/m3-review.md#高倍率播放和循环末尾)。顺播与循环按需预读两到四格，回绕前保留本圈仍要显示的画面。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。

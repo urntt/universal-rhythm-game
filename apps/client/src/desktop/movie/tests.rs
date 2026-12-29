@@ -767,6 +767,190 @@ fn sample(index: u64) -> Sample {
     }
 }
 
+// Finish each pending read between draws, without an actual process or scheduler.
+// Use distinct 720p images so a full loop prefix cannot absorb the test window.
+fn finish_reads(session: &Session) {
+    let mut slot = session.shared.lock();
+    for _ in 0..=MAX_LOOKAHEAD {
+        if !slot.pending() {
+            return;
+        }
+        let index = slot.read_index(None).expect("pending read");
+        let frame = sample(index);
+        slot.cache.insert(&frame);
+        assert!(slot.publish(frame));
+    }
+    assert!(!slot.pending(), "unbounded prefetch");
+}
+
+fn draw_steps(session: &Session, range: Option<LoopRange>, indices: &[u64]) -> anyhow::Result<()> {
+    for (draw, &index) in indices.iter().enumerate() {
+        let exact = session.shared.lock().visible(index, false);
+        let image = session
+            .request(index, true, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        if draw >= 3 {
+            let frame =
+                exact.ok_or_else(|| anyhow::anyhow!("missed exact frame {index} after {:?}", &indices[..draw]))?;
+            assert!(image.is_some_and(|shown| Arc::ptr_eq(&shown, &frame.image)));
+        }
+        finish_reads(session);
+    }
+    Ok(())
+}
+
+#[test]
+fn fast_linear_draws_receive_exact_images_even_with_alternating_steps() -> anyhow::Result<()> {
+    for indices in [
+        [20, 23, 26, 29, 32, 35, 38, 41],
+        [20, 24, 28, 32, 36, 40, 44, 48],
+        [20, 22, 25, 27, 30, 32, 35, 37],
+    ] {
+        let session = Session {
+            shared: Arc::new(Shared::default()),
+            worker: None,
+        };
+        draw_steps(&session, None, &indices)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn extra_video_slots_survive_duplicate_draws_and_retire_at_normal_speed() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let draw = |index, playing| {
+        session
+            .request(index, playing, false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    draw_steps(&session, None, &[12, 16, 16, 20, 20])?;
+    {
+        let slot = session.shared.lock();
+        assert_eq!(slot.target, Some(24));
+        for index in 20..=24 {
+            assert!(slot.visible(index, false).is_some());
+        }
+        assert!(slot.visible(19, false).is_none());
+        assert!(slot.visible(25, false).is_none());
+    }
+    // A pause can inspect the entire prepared window without moving the decoder.
+    for index in [20, 23, 24, 20] {
+        let frame = session.shared.lock().visible(index, false).expect("prepared image");
+        assert!(draw(index, false)?.is_some_and(|image| Arc::ptr_eq(&frame.image, &image)));
+        assert!(!session.shared.lock().pending());
+    }
+    draw_steps(&session, None, &[20, 21, 22, 23])?;
+    {
+        let slot = session.shared.lock();
+        assert_eq!(slot.target, Some(25));
+        assert_eq!(slot.recent.iter().flatten().count(), LOOKAHEAD);
+        assert!(slot.visible(22, false).is_none());
+        assert!(slot.visible(23, false).is_some());
+    }
+    assert!(draw(26, false)?.is_none(), "a paused draw may not hold an older image");
+    finish_reads(&session);
+    assert_eq!(session.shared.lock().target, Some(26));
+    // Slowing down without pausing also releases the extra images.
+    draw_steps(&session, None, &[26, 30, 34, 35, 36, 37, 38])?;
+    assert_eq!(session.shared.lock().target, Some(40));
+    assert_eq!(session.shared.lock().recent.iter().flatten().count(), LOOKAHEAD);
+    for seek in [84, 24] {
+        let _ = draw(seek, true)?;
+        finish_reads(&session);
+        assert_eq!(session.shared.lock().target, Some(seek + LOOKAHEAD as u64));
+    }
+    Ok(())
+}
+
+#[test]
+fn fast_loop_draws_read_beyond_the_cached_prefix_before_crossing_it() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    draw_steps(&session, range, &[15, 19, 23, 27, 31, 35, 39, 43, 15, 19, 23, 27])?;
+    let slot = session.shared.lock();
+    assert_eq!(slot.cache.first_needed(15), Some(24));
+    assert!(slot.visible(27, false).is_some());
+    assert!(slot.visible(31, false).is_some());
+    assert!(slot.visible(32, false).is_none());
+    Ok(())
+}
+
+#[test]
+fn a_complete_fast_tail_can_start_the_next_lap_before_another_draw() -> anyhow::Result<()> {
+    for (previous, current) in [(37, 41), (39, 42)] {
+        let (session, range) = partial_loop()?;
+        draw_steps(&session, range, &[previous, current])?;
+        let slot = session.shared.lock();
+        assert_eq!(slot.target, Some(24), "waited for a second draw at {current}");
+        assert_eq!(slot.sample.as_ref().map(|s| s.index), Some(24));
+        assert!(!slot.pending(), "the restart should only load the first gap");
+        let tail: Vec<_> = (current..=44)
+            .map(|index| slot.visible(index, false).expect("retained image"))
+            .collect();
+        drop(slot);
+        for frame in tail {
+            let shown = session
+                .request(frame.index, true, false, range)
+                .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+            assert!(shown.is_some_and(|image| Arc::ptr_eq(&frame.image, &image)));
+            let slot = session.shared.lock();
+            assert_eq!(slot.target, Some(24));
+            assert!(!slot.pending());
+        }
+        draw_steps(&session, range, &[15, 19, 23, 27])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn restarting_a_fast_loop_must_not_drop_an_intermediate_or_visible_image() -> anyhow::Result<()> {
+    let (session, _) = partial_loop()?;
+    let mut slot = session.shared.lock();
+    slot.observe(Some(37));
+    slot.observe(Some(41));
+    slot.sample = Some(sample(44));
+    slot.recent = [43, 42, 41, 40].map(|i| Some(sample(i)));
+    assert!(
+        slot.request_index(40) >= 40,
+        "five tail images cannot survive the restart"
+    );
+    for indices in [[43, 41, 40, 39], [43, 42, 40, 41]] {
+        // First 42 is missing. Then 41 would be evicted by publishing 24.
+        slot.recent = indices.map(|i| Some(sample(i)));
+        assert!(slot.request_index(41) >= 41, "unsafe restart with {indices:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn frames_before_the_first_gap_cannot_displace_the_tail_during_a_restart() -> anyhow::Result<()> {
+    for terminal in [false, true] {
+        let (session, _) = partial_loop()?;
+        let mut slot = session.shared.lock();
+        slot.observe(Some(37));
+        slot.observe(Some(41));
+        slot.sample = Some(sample(44));
+        slot.recent = [43, 42, 41, 40].map(|i| Some(sample(i)));
+        slot.target = Some(slot.request_index(41));
+        assert_eq!(slot.target, Some(24));
+        // A retained stream can first deliver an earlier image. Only the
+        // requested frame or an EOF image covering it may take a slot.
+        let mut earlier = sample(23);
+        earlier.last = terminal;
+        assert_eq!(slot.publish(earlier), terminal);
+        if !terminal {
+            assert!(slot.publish(sample(24)));
+        }
+        assert!(!slot.pending());
+        for index in 41..=44 {
+            assert_eq!(slot.visible(index, false).map(|s| s.index), Some(index));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn the_worker_can_restart_before_the_last_loop_frame_leaves_the_screen() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;

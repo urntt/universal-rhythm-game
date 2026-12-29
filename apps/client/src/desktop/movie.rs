@@ -21,6 +21,8 @@ const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(14);
 const MAX_LAG: f64 = 0.1;
 const PREROLL_SECONDS: f64 = 0.5;
 const LOOKAHEAD: usize = 2;
+// A 30 fps draw at 4x can advance four positions on the 30 Hz grid.
+const MAX_LOOKAHEAD: usize = 4;
 const CATCH_UP_SECONDS: u64 = 3;
 
 fn can_follow(from: u64, to: u64) -> bool {
@@ -100,11 +102,12 @@ struct Slot {
     target: Option<u64>,
     // The requested playhead can be behind a prefetch or ahead of a loop restart.
     playing_index: Option<u64>,
+    advances: [usize; 2],
     // Earliest request since playback started or last jumped.
     follow_from: Option<u64>,
     sample: Option<Sample>,
     // Keep drawable frames here instead of queuing them in the pipe.
-    recent: [Option<Sample>; LOOKAHEAD],
+    recent: [Option<Sample>; MAX_LOOKAHEAD],
     cache: cache::LoopFrames,
     displayed_in_loop: Option<u64>,
     stopped: bool,
@@ -113,6 +116,26 @@ struct Slot {
 }
 
 impl Slot {
+    fn observe(&mut self, index: Option<u64>) {
+        // Decoder notifications can redraw the same position. Only count distinct
+        // draws, keeping both strides when 2.5x alternates between two and three.
+        if index == self.playing_index {
+            return;
+        }
+        self.advances = match index
+            .zip(self.playing_index)
+            .and_then(|(now, old)| now.checked_sub(old))
+        {
+            Some(step) if step <= MAX_LOOKAHEAD as u64 => [step as usize, self.advances[0]],
+            _ => [0; 2],
+        };
+        self.playing_index = index;
+    }
+
+    fn lookahead(&self) -> usize {
+        LOOKAHEAD.max(self.advances[0]).max(self.advances[1])
+    }
+
     fn select_loop(&mut self, range: Option<LoopRange>) {
         let was_linear = self.cache.end_frame().is_none();
         if self.cache.select(range) {
@@ -124,6 +147,7 @@ impl Slot {
                 }
             }
             self.recent.fill(None);
+            self.observe(None);
             self.displayed_in_loop = None;
             self.follow_from = None;
         }
@@ -158,7 +182,7 @@ impl Slot {
     // the frame immediately before a whole-second boundary.
     fn linear_target(&self, index: u64) -> u64 {
         let Some(sample) = &self.sample else { return index };
-        let limit = index.saturating_add(LOOKAHEAD as u64);
+        let limit = index.saturating_add(self.lookahead() as u64);
         if !(index..=limit).contains(&sample.index) || self.visible(index, false).is_none() {
             return index;
         }
@@ -168,27 +192,44 @@ impl Slot {
         sample.index + 1
     }
 
+    fn tail_ready(&self, index: u64, end: u64, next: u64) -> bool {
+        let keep = self.lookahead();
+        if end.saturating_sub(index) >= keep as u64 {
+            return false;
+        }
+        if keep == LOOKAHEAD {
+            // The normal two-frame window still waits for an explicit draw near B.
+            return self.visible(end, false).is_some();
+        }
+        // Publishing the first gap pushes the newest sample into recent and may
+        // evict a cached image. Require every remaining slot to survive that push.
+        if self.sample.as_ref().is_some_and(|s| s.matches(next)) {
+            return (index..=end).all(|i| self.visible(i, false).is_some());
+        }
+        let retained = self.sample.iter().chain(self.recent[..keep - 1].iter().flatten());
+        (index..=end).all(|i| retained.clone().any(|s| s.matches(i)))
+    }
+
     fn request_index(&self, index: u64) -> u64 {
         let Some(next) = self.cache.first_needed(index) else {
             return index;
         };
-        if next > index {
-            return next;
-        }
         let Some(end) = self.cache.end_frame() else {
             return index;
         };
-        // Wait for an exact frame after a seek, even when the old decoder
-        // position is only one or two frames ahead of the new target.
+        let ahead = index.saturating_add(self.lookahead() as u64).min(end);
+        // Approach the first uncached frame while playing the prefix. Once it
+        // arrives, the next draw can already be several frames beyond it.
+        if next > index && (next >= ahead || self.visible(next, false).is_none()) {
+            return next;
+        }
+        // Wait for an exact frame after a seek even when the decoder is slightly ahead.
         if self.visible(index, false).is_none() {
             return index;
         }
-        // Both final images can remain on screen while FFmpeg gets a head
-        // start on the next lap. Do not rewind until the tail is available.
-        if index + 1 >= end && next < index && self.visible(end, false).is_some() {
+        if next < index && self.tail_ready(index, end, next) {
             return next;
         }
-        let ahead = (index + LOOKAHEAD as u64).min(end);
         if self
             .sample
             .as_ref()
@@ -201,29 +242,37 @@ impl Slot {
 
     fn publish(&mut self, sample: Sample) -> bool {
         // A scrub back to an existing image can supersede an in-flight read.
-        if !self.pending() || self.target.is_none_or(|target| sample.index > target) {
+        let Some(target) = self.target else { return false };
+        if !self.pending() || sample.index > target {
+            return false;
+        }
+        // Restarting while the tail is visible reserves just one slot. Earlier
+        // images may enter the loop cache but must not displace a remaining frame.
+        if self.playing_index.is_some_and(|display| target < display) && !sample.matches(target) {
             return false;
         }
         if (self.playing_index.is_some() || self.cache.end_frame().is_some())
             && self.sample.as_ref().is_some_and(|s| s.index != sample.index)
         {
-            self.recent.rotate_right(1);
+            let keep = self.lookahead();
+            self.recent[..keep].rotate_right(1);
+            self.recent[keep..].fill(None);
             self.recent[0] = self.sample.take();
         }
         let index = sample.index;
         self.sample = Some(sample);
         // Complete the bounded lookahead even when the next draw isn't due yet.
         if let Some(display) = self.playing_index
-            && self.target == Some(index)
+            && target == index
         {
             if self.cache.end_frame().is_none() {
                 self.target = Some(self.linear_target(display));
-            } else if (display..display + LOOKAHEAD as u64).contains(&index) {
-                // At high speed there may be no second draw of this grid slot.
-                // Resume forward prefetch after a miss, but leave a new lap or
-                // a distant cache hole to the next explicit playback request.
+            } else if (display..display + self.lookahead() as u64).contains(&index) {
+                // At high speed the next draw may already be in the next lap.
+                // Only the complete tail can trigger a single read of its first gap.
                 let ahead = self.request_index(display);
-                if ahead > index && ahead <= display + LOOKAHEAD as u64 {
+                let restart = self.lookahead() > LOOKAHEAD && ahead < display && self.cache.end_frame() == Some(index);
+                if restart || (ahead > index && ahead <= display + self.lookahead() as u64) {
                     self.target = Some(ahead);
                 }
             }
@@ -248,7 +297,7 @@ impl Slot {
         if let Some(display) = self.playing_index
             && self.cache.end_frame().is_some()
             && display < target
-            && target - display <= LOOKAHEAD as u64
+            && target - display <= self.lookahead() as u64
             && let Some(missing) = (display + 1..target).find(|&i| self.visible(i, false).is_none())
         {
             return Some(missing);
@@ -271,7 +320,7 @@ impl Slot {
         if self.stopped || self.issue.is_some() || self.sample.as_ref().is_some_and(|s| s.matches(target)) {
             return false;
         }
-        // A pause needs the exact displayed frame, even when the decoder is two
+        // A pause needs the exact displayed frame, even when the decoder is several
         // frames ahead. Loop requests can also be filling a hole in the cache.
         self.cache.end_frame().is_some() || !self.recent.iter().flatten().any(|s| s.matches(target))
     }
@@ -369,7 +418,7 @@ impl Session {
         slot.changed = false;
         slot.select_loop(range);
         let playing = playing && !sync;
-        slot.playing_index = playing.then_some(target);
+        slot.observe(playing.then_some(target));
         let requested = if !playing {
             target
         } else if range.is_some() {
@@ -485,7 +534,7 @@ impl Movie {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
-                slot.playing_index = None;
+                slot.observe(None);
                 slot.displayed_in_loop = None;
                 slot.follow_from = None;
                 slot.select_loop(range);
