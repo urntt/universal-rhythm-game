@@ -322,11 +322,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 单独复测[网页连续播放与独立定位](development/m3-review.md#网页单独播放复测)。** 让离线 Chromium 连播 61 分钟，检查音源参数、输出顺序、时钟与画面。桌面用同一段 Re:Master 加测私有空输出实际音乐。跟进分支 CI 的 Linux 构建占用和 Chrome 离线转换。
+**继续在 `feat/player` 完成[网页单独播放复测](development/m3-review.md#网页单独播放复测)。** 核对离线 Chromium 61 分钟的音源、输出顺序、时钟和画面。桌面用同一段 Re:Master 加测独立空输出中的音乐。随后对照两端同步自检的时钟进度，复查切页过程中的输入与设备设置页试音。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `3e9918f` 的[网页离线转换与 CLI 下载对照](https://github.com/urntt/universal-rhythm-game/actions/runs/52429677723)四项通过，Linux 构建空间不足，网页对照时面板意外收起。两项都已调整，待复验。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `cf16c04` 的[桌面转换与播放同步复测](https://github.com/urntt/universal-rhythm-game/actions/runs/52432212417)六项均通过。Linux 完成后构建目录占 6.7 GiB，运行器余 5.0 GiB。Chrome 四组离线下载和 CLI 对照均通过。
 
 ### 其他跟进事项
 
