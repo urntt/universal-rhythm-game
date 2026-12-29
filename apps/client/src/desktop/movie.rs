@@ -92,8 +92,8 @@ impl Sample {
 #[derive(Default)]
 struct Slot {
     target: Option<u64>,
-    // The playhead during ordinary playback. Loops have their own restart policy.
-    linear_index: Option<u64>,
+    // The requested playhead can be behind a prefetch or ahead of a loop restart.
+    playing_index: Option<u64>,
     // Earliest request since playback started or last jumped.
     follow_from: Option<u64>,
     sample: Option<Sample>,
@@ -198,7 +198,7 @@ impl Slot {
         if !self.pending() || self.target.is_none_or(|target| sample.index > target) {
             return false;
         }
-        if (self.linear_index.is_some() || self.cache.end_frame().is_some())
+        if (self.playing_index.is_some() || self.cache.end_frame().is_some())
             && self.sample.as_ref().is_some_and(|s| s.index != sample.index)
         {
             self.recent.rotate_right(1);
@@ -207,7 +207,8 @@ impl Slot {
         let index = sample.index;
         self.sample = Some(sample);
         // Complete the bounded lookahead even when the next draw isn't due yet.
-        if let Some(display) = self.linear_index
+        if self.cache.end_frame().is_none()
+            && let Some(display) = self.playing_index
             && self.target == Some(index)
         {
             self.target = Some(self.linear_target(display));
@@ -218,6 +219,18 @@ impl Slot {
 
     fn read_index(&self, next: Option<u64>) -> Option<u64> {
         let target = self.target?;
+        // A loop can restart while the previous lap is still on screen. Read
+        // the prefetch in order, even without a usable pipe cursor. Otherwise
+        // the next draw can cancel the open, or a whole-second seek can skip
+        // the last frame of the preceding second.
+        if let Some(display) = self.playing_index
+            && self.cache.end_frame().is_some()
+            && display < target
+            && target - display <= LOOKAHEAD as u64
+            && let Some(missing) = (display + 1..target).find(|&i| self.visible(i, false).is_none())
+        {
+            return Some(missing);
+        }
         // While FFmpeg opens, many small advances can add up to more than
         // the seek threshold. Keep reading an open stream in the same run.
         // A deliberate seek still goes directly to the latest target.
@@ -334,7 +347,7 @@ impl Session {
         slot.changed = false;
         slot.select_loop(range);
         let playing = playing && !sync;
-        slot.linear_index = (playing && range.is_none()).then_some(target);
+        slot.playing_index = playing.then_some(target);
         let requested = if !playing {
             target
         } else if range.is_some() {
@@ -437,7 +450,7 @@ impl Movie {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
-                slot.linear_index = None;
+                slot.playing_index = None;
                 slot.displayed_in_loop = None;
                 slot.follow_from = None;
                 slot.select_loop(range);

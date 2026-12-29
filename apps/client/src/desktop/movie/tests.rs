@@ -746,6 +746,109 @@ fn a_cached_hold_never_replaces_a_newer_frame_or_survives_a_loop_change() -> any
 }
 
 #[test]
+fn a_loop_prefetch_cannot_skip_the_next_display_or_cancel_on_its_arrival() -> anyhow::Result<()> {
+    for index in [27, 28, 29, 42] {
+        let (session, range) = partial_loop()?;
+        let draw = |at| {
+            session
+                .request(at, true, false, range)
+                .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+        };
+        session.shared.lock().sample = Some(sample(index));
+        assert!(draw(index)?.is_some());
+        let read = {
+            let slot = session.shared.lock();
+            assert_eq!(slot.target, Some(index + 2));
+            assert_eq!(slot.read_index(None), Some(index + 1), "opening at {index}");
+            assert_eq!(slot.read_index(Some(45)), Some(index + 1), "rewind at {index}");
+            slot.read_index(Some(index + 1)).expect("forward read")
+        };
+        // A draw while opening the pipe asks for the first prefetch slot.
+        let _ = draw(index + 1)?;
+        let next = sample(index + 1);
+        {
+            let mut slot = session.shared.lock();
+            assert!(can_follow(read, slot.target.expect("pending")));
+            assert!(slot.publish(next.clone()));
+        }
+        assert!(draw(index + 1)?.is_some_and(|image| Arc::ptr_eq(&image, &next.image)));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_single_draw_orders_both_loop_prefetch_slots_across_a_second() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    let first = sample(28);
+    session.shared.lock().sample = Some(first.clone());
+    let _ = session
+        .request(28, true, false, range)
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut slot = session.shared.lock();
+    for index in [29, 30] {
+        assert_eq!(slot.read_index(None), Some(index));
+        assert!(slot.publish(sample(index)));
+    }
+    assert!(!slot.pending());
+    assert!(
+        slot.visible(28, false)
+            .is_some_and(|s| Arc::ptr_eq(&s.image, &first.image))
+    );
+    assert!(slot.visible(29, false).is_some());
+    assert!(slot.visible(30, false).is_some());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Result<()> {
+    use std::cell::Cell;
+
+    let source = ffmpeg::Source::new(&numbered_clip(false)?, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut decoder = decoder::Decoder::new(source, false);
+    let (session, range) = partial_loop()?;
+    let draw = |index| {
+        session
+            .request(index, true, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    for index in [27, 28] {
+        let ready = decoder
+            .read(index, None, || false, |_| {})
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        session.shared.lock().sample = Some(ready);
+        // Simulate a read at the other end of the lap that did not reach the presentation slot.
+        decoder
+            .read(44, None, || false, |_| {})
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        assert!(draw(index)?.is_some());
+        let (read, first) = {
+            let slot = session.shared.lock();
+            let read = slot.read_index(decoder.next_index()).expect("prefetch");
+            (read, slot.cache.first_needed(read))
+        };
+        let opened = Cell::new(false);
+        let cancel = || {
+            // Decoder::decode polls before opening the stream, then again before taking a frame.
+            if opened.replace(true) && session.shared.lock().target == Some(index + 2) {
+                let _ = draw(index + 1).expect("advance one display slot");
+            }
+            !can_follow(read, session.shared.lock().target.expect("pending request"))
+        };
+        let frame = decoder
+            .read(read, first, cancel, |_| {})
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        assert_eq!(frame.index, index + 1);
+        let expected = ((index + 1) * 24 / u64::from(Grid::default().fps())) as u8;
+        assert_eq!(frame.image.get_pixel(0, 0).0, numbered_pixel(expected));
+        assert!(session.shared.lock().publish(frame.clone()));
+        assert!(draw(index + 1)?.is_some_and(|image| Arc::ptr_eq(&image, &frame.image)));
+        assert_eq!(decoder.next_index(), Some(index + 2));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_small_backward_seek_needs_an_exact_frame_before_looking_ahead() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;
     session.shared.lock().sample = Some(sample(28));
