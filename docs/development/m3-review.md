@@ -3982,6 +3982,10 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 
 `706eaa27` 的[双视图、数据恢复和多端检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52621149912)六项通过。Windows 2,645 项、macOS 2,650 项、Linux 2,656 项常规测试通过。Linux 另通过两项隔离音频与 41 项隔离桌面测试。网页逻辑 456 项，三种引擎分别完成离线读取、备份互导与编号视频检查。
 
+`40cda5fc` 的[视频时间戳、多窗口更新和格式回读检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52624870394)六项通过。Windows 2,670 项、macOS 2,675 项、Linux 2,681 项常规测试通过。Linux 另通过两项隔离音频与 43 项隔离桌面测试。网页客户端逻辑 454 项，另在三种引擎验证离线升级、跨端备份与视频定位。
+
+`31549585` 在 Windows x64 和 Mac mini 上使用同一份通过 SHA-256 核对的 Git 归档。Windows 离线运行格式、Clippy、2,681 项常规测试和 167 项文档测试，均通过。macOS ARM64 通过 2,853 项测试（含文档），另用 FFmpeg 8.1.1 通过 60 项桌面视频测试并运行内置样例自检。Windows 本地工作副本用 FFmpeg 7.1 和 9.1 分别通过 83 项桌面视频及容器时间戳检查。
+
 `dc2c42d5` 使用同一份源码归档在 Windows x64 和 macOS ARM64 离线构建。Windows 通过 2,656 项常规测试与 167 项文档测试。Mac mini 通过 2,828 项测试（含文档），另用 FFmpeg 8.1.1 通过 52 项桌面视频测试，含默认跳过的外部解码器检查。
 
 [网页任务](https://github.com/urntt/universal-rhythm-game/actions/runs/52450859911/job/162256350187)的事件记录中，音乐和视频已就绪，发出 0.5 秒定位时滑块仍禁用。写入曲库期间歌曲名已更新，整个播放器仍隐藏，加载遮罩也会被判断为隐藏。滑块按预期忽略输入，随后恢复到 0。临时将打开记录的写入推迟 1.75 秒，在 Chromium 中复现了相同的 45 秒超时。[浏览器检查](../../apps/client/tests/browser_check.py)改为等待滑块可见且启用，再核对遮罩消失。Chromium、Firefox 与 WebKit 在延迟和普通两轮中均通过 21 项视频检查、迟到的时长、连续 32 次定位后的第 52 帧、立体声采样及两次循环返回。没有提高超时时间，也没有改动播放器或在 CI 中加入固定等待。
