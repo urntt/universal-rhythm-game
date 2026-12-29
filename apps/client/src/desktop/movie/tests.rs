@@ -524,3 +524,92 @@ fn a_small_backward_seek_needs_an_exact_frame_before_looking_ahead() -> anyhow::
     assert!(slot.visible(28, false).is_none());
     Ok(())
 }
+
+#[test]
+fn forward_playback_reads_ahead_after_the_requested_image_arrives() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let draw = |index, playing| {
+        session
+            .request(index, playing, false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    let start = sample(29);
+    let second = sample(30);
+    assert!(draw(29, true)?.is_none());
+    {
+        let mut slot = session.shared.lock();
+        assert_eq!(slot.target, Some(29));
+        assert!(slot.publish(start.clone()));
+        assert_eq!(slot.target, Some(30), "start reading ahead before the next draw");
+        assert!(slot.publish(second.clone()));
+        assert_eq!(slot.target, Some(31));
+        assert!(slot.publish(sample(31)));
+        assert!(!slot.pending());
+    }
+    assert!(draw(29, true)?.is_some_and(|im| Arc::ptr_eq(&im, &start.image)));
+    assert!(draw(30, true)?.is_some_and(|im| Arc::ptr_eq(&im, &second.image)));
+    assert_eq!(session.shared.lock().target, Some(32));
+    assert!(draw(30, false)?.is_some_and(|im| Arc::ptr_eq(&im, &second.image)));
+    assert!(!session.shared.lock().publish(sample(32)));
+    assert!(draw(28, true)?.is_none());
+    assert_eq!(session.shared.lock().target, Some(28));
+    assert!(draw(12, false)?.is_none());
+    {
+        let mut slot = session.shared.lock();
+        assert!(slot.publish(sample(12)));
+        assert_eq!(slot.target, Some(12), "paused requests may not run ahead");
+    }
+    assert!(draw(88, true)?.is_none());
+    let mut end = sample(88);
+    end.last = true;
+    assert!(session.shared.lock().publish(end.clone()));
+    assert!(draw(93, true)?.is_some_and(|im| Arc::ptr_eq(&im, &end.image)));
+    assert!(!session.shared.lock().pending());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks() -> anyhow::Result<()> {
+    let mut movie = Movie::new(numbered_clip(false)?, false);
+    let grid = Grid::default();
+    for first in [28, 59, 29, 111, 28] {
+        let _ = movie
+            .frame(grid.time(first), true, true, None)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        // Do not drive the worker with extra draws. The entire window should
+        // arrive even if the UI is busy or displaying at a lower frame rate.
+        let shared = &movie
+            .session
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("no video session"))?
+            .shared;
+        let (slot, _) = shared
+            .wake
+            .wait_timeout_while(shared.lock(), SNAPSHOT_TIMEOUT, |s| s.pending())
+            .map_err(|_| anyhow::anyhow!("worker stopped"))?;
+        assert!(!slot.pending());
+        assert_eq!(slot.issue, None);
+        for index in first..=first + LOOKAHEAD as u64 {
+            let sample = slot
+                .visible(index, false)
+                .ok_or_else(|| anyhow::anyhow!("missing frame {index} after {first}"))?;
+            let expected = (index * 24 / u64::from(grid.fps())).min(89) as u8;
+            assert_eq!(
+                sample.image.get_pixel(0, 0).0,
+                numbered_pixel(expected),
+                "frame {index}"
+            );
+        }
+        drop(slot);
+        let paused = movie
+            .frame(grid.time(first), false, true, None)
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        assert!(paused.is_some());
+        assert!(!movie.pending());
+    }
+    Ok(())
+}

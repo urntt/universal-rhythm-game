@@ -1,4 +1,4 @@
-//! Compare the nonblocking background layer with the live output clock across short loops.
+//! Compare the nonblocking background layer with the live output clock in linear playback and short loops.
 
 use std::path::Path;
 use std::time::Instant;
@@ -55,11 +55,15 @@ fn draw(model: &mut Model, ui: &mut Ui) -> Result<(u64, u64, Option<u8>)> {
 }
 
 fn source(frame: u64) -> u8 {
-    (frame * 24 / u64::from(Grid::default().fps())) as u8
+    (frame * 24 / u64::from(Grid::default().fps())).min(89) as u8
 }
 
-fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
+fn observe(model: &mut Model, ui: &mut Ui, seconds: f64, looping: bool) -> Result<()> {
+    let range = model.song.as_ref().context("song")?.player.transport().loop_range();
+    ensure!(range.is_some() == looping, "unexpected loop setting");
+    let mode = if looping { "loop" } else { "linear" };
     let mut frames = Frames::default();
+    let mut first = None;
     let mut previous = None;
     let mut misses = vec![0_u32];
     let start = Instant::now();
@@ -76,6 +80,7 @@ fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
         frames.submitted += 1;
         frames.wraps += usize::from(wrapped);
         if let Some(number) = shown {
+            first.get_or_insert_with(|| start.elapsed());
             let earliest = target.saturating_sub(3);
             ensure!(
                 (source(earliest)..=source(target)).contains(&number),
@@ -93,8 +98,10 @@ fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
         }
         thread::sleep(Duration::from_millis(16).saturating_sub(now.elapsed()));
     }
+    let first_ms = first.context("video never appeared")?.as_secs_f64() * 1000.0;
     println!(
-        "Interactive video at {}x: draws={} exact={} late={} missing={} wraps={} empty_wraps={}",
+        "Interactive video at {}x: draws={} exact={} late={} missing={} wraps={} empty_wraps={} \
+         mode={mode} first_ms={first_ms:.2}",
         model.settings.rate,
         frames.submitted,
         frames.exact,
@@ -104,19 +111,16 @@ fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
         frames.empty_wraps,
     );
     println!("Draws without video per lap (including partial laps): {misses:?}");
-    ensure!(frames.wraps > 0 && frames.exact > 0, "missing loop evidence");
+    ensure!(
+        (frames.wraps > 0) == looping && frames.exact > 0,
+        "missing {mode} playback evidence"
+    );
     Ok(())
 }
 
 fn exercise(_root: &Path) -> Result<()> {
     let _server = private::Server::start()?;
     let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--software", "--language", "en"])?;
-    let mut model = Model::new(&options)?;
-    model.settings.rate = 1.5;
-    model.settings.brightness = 100.0;
-    model.settings.video = true;
-    let song = model.song.as_mut().context("missing sample")?;
-    ensure!(song.audio.is_some(), "missing demo track");
     let size = match std::env::var("URG_LOOP_VIDEO_SIZE") {
         Err(std::env::VarError::NotPresent) => (64, 36),
         Ok(name) if name == "360p" => (640, 360),
@@ -124,19 +128,41 @@ fn exercise(_root: &Path) -> Result<()> {
         _ => anyhow::bail!("URG_LOOP_VIDEO_SIZE must be 360p or 720p"),
     };
     println!("Numbered movie: {} x {}", size.0, size.1);
-    song.movie = Some(Movie::new(encode_numbers(false, size, 90)?, false));
+    let clip = encode_numbers(false, size, 90)?;
+    preview(&options, clip.clone(), true)?;
+    preview(&options, clip, false)
+}
+
+fn preview(options: &Options, clip: Arc<[u8]>, looping: bool) -> Result<()> {
+    let mut model = Model::new(options)?;
+    model.settings.rate = 1.5;
+    model.settings.brightness = 100.0;
+    model.settings.video = true;
+    let song = model.song.as_mut().context("missing sample")?;
+    ensure!(song.audio.is_some(), "missing demo track");
+    song.movie = Some(Movie::new(clip, false));
     song.player.set_rate(0.0, model.settings.rate)?;
-    song.player.begin_loop(0.0, START, STOP)?;
+    if looping {
+        song.player.begin_loop(0.0, START, STOP)?;
+    } else {
+        song.player.seek(0.0, 0.0)?;
+    }
     let mut ui = Ui::default();
     model.apply(Action::Toggle, false, None)?;
-    observe(&mut model, &mut ui, 4.0)?;
+    if !looping {
+        // Stay inside the numbered source, including the time spent opening it.
+        observe(&mut model, &mut ui, 2.3, false)?;
+        model.pause();
+        return wait_for_image(&mut model, &mut ui);
+    }
+    observe(&mut model, &mut ui, 4.0, true)?;
     model.apply(Action::Speed, false, None)?;
     ensure!(model.settings.rate != 1.5, "speed unchanged");
     let [a, b] = model.timeline;
     for target in [1.25, 0.625, 1.375, 0.75] {
         model.apply(Action::Seek, false, Some((target - a) / (b - a)))?;
     }
-    observe(&mut model, &mut ui, 4.0)?;
+    observe(&mut model, &mut ui, 4.0, true)?;
     model.pause();
     wait_for_image(&mut model, &mut ui)?;
     // Force two exact observations independently of the wall time of the last lap.

@@ -85,6 +85,8 @@ impl Sample {
 #[derive(Default)]
 struct Slot {
     target: Option<u64>,
+    // The playhead during ordinary playback. Loops have their own restart policy.
+    linear_index: Option<u64>,
     sample: Option<Sample>,
     // Keep drawable frames here instead of queuing them in the pipe.
     recent: [Option<Sample>; LOOKAHEAD],
@@ -115,6 +117,21 @@ impl Slot {
                 .max_by_key(|s| s.index)
                 .cloned()
         })
+    }
+
+    // Read one frame at a time even when a previous scrub moved the decoder
+    // past the playhead. Seeking directly to the last prefetch slot can omit
+    // the frame immediately before a whole-second boundary.
+    fn linear_target(&self, index: u64) -> u64 {
+        let Some(sample) = &self.sample else { return index };
+        let limit = index.saturating_add(LOOKAHEAD as u64);
+        if !(index..=limit).contains(&sample.index) || self.visible(index, false).is_none() {
+            return index;
+        }
+        if sample.last || sample.index == limit {
+            return sample.index;
+        }
+        sample.index + 1
     }
 
     fn request_index(&self, index: u64) -> u64 {
@@ -153,11 +170,20 @@ impl Slot {
         if !self.pending() || self.target.is_none_or(|target| sample.index > target) {
             return false;
         }
-        if self.cache.end_frame().is_some() && self.sample.as_ref().is_some_and(|s| s.index != sample.index) {
+        if (self.linear_index.is_some() || self.cache.end_frame().is_some())
+            && self.sample.as_ref().is_some_and(|s| s.index != sample.index)
+        {
             self.recent.rotate_right(1);
             self.recent[0] = self.sample.take();
         }
+        let index = sample.index;
         self.sample = Some(sample);
+        // Complete the bounded lookahead even when the next draw isn't due yet.
+        if let Some(display) = self.linear_index
+            && self.target == Some(index)
+        {
+            self.target = Some(self.linear_target(display));
+        }
         self.changed = true;
         true
     }
@@ -266,7 +292,14 @@ impl Session {
         slot.changed = false;
         slot.select_loop(range);
         let playing = playing && !sync;
-        let requested = if playing { slot.request_index(target) } else { target };
+        slot.linear_index = (playing && range.is_none()).then_some(target);
+        let requested = if !playing {
+            target
+        } else if range.is_some() {
+            slot.request_index(target)
+        } else {
+            slot.linear_target(target)
+        };
         if requested == target
             && let Some(hit) = slot.visible(target, false)
         {
@@ -341,6 +374,7 @@ impl Movie {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
+                slot.linear_index = None;
                 slot.select_loop(range);
                 slot.changed = false;
             }

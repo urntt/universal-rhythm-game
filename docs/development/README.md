@@ -295,7 +295,7 @@ URG_PLAYBACK_DEVICE='{"sample_rate":48000,"buffer_frames":256}' URG_PLAYBACK_OUT
     --bin urg-player --run-ignored only --success-output immediate -E 'test(live_loops_keep_their_view_clock)'
 ```
 
-复查[交互播放的循环视频](m3-review.md#桌面交互播放的循环视频)时，在上述 Linux 环境中另装带 `libx264rgb` 的 FFmpeg。测试以私有空输出驱动播放，直接核对绘制场景，无需显示器和录音。默认生成 64 × 36 的编号片，可用 `URG_LOOP_VIDEO_SIZE=360p` 或 `720p` 比较不同画幅。
+复查[交互播放的循环视频](m3-review.md#桌面交互播放的循环视频)时，在上述 Linux 环境中另装带 `libx264rgb` 的 FFmpeg。测试以私有空输出驱动播放，直接核对绘制场景，无需显示器和录音。先验证循环，再用新实例验证[顺播预读](m3-review.md#桌面视频的顺播预读)。输出中的 `mode` 区分循环和顺播，`first_ms` 是每段观测开始到首次取得视频画面的时间，不含屏幕呈现延迟。默认生成 64 × 36 的编号片，可用 `URG_LOOP_VIDEO_SIZE=360p` 或 `720p` 比较不同画幅。
 
 ```bash
 URG_LOOP_VIDEO_SIZE=720p cargo nextest run --locked -p urg-client --features desktop --bin urg-player \
