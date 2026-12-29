@@ -5,6 +5,7 @@ import init, {
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
 import options from "./options.mjs";
+import { webmTiming } from "./webm.mjs";
 
 const archives = new Archives();
 const downloads = new ArchiveDownloads();
@@ -26,7 +27,13 @@ function describe(includeMedia, current = player, reusable) {
             else media[key] = current.resource(name);
         }
     }
-    return [{ info, media, retained }, buffers(media)];
+    const transfer = buffers(media);
+    const timing = webmTiming(media.video);
+    if (timing) {
+        info.videoTiming = timing;
+        transfer.push(timing.frames.buffer);
+    }
+    return [{ info, media, retained }, transfer];
 }
 
 function read({ files, format, level, restore = false }, catalog = false) {

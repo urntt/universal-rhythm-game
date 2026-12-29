@@ -13,7 +13,7 @@ const SEEK_THRESHOLD = 0.25;
 const MAX_SONG_DRIFT = 0.5;
 export const LAST_FRAME_INSET = 0.001;
 const PRESENT_TIMEOUT_MS = 250;
-const MEDIA_TICK = 0.000001; // HTML media times can round to microseconds.
+export const MEDIA_TICK = 0.000001; // HTML media times can round to microseconds.
 
 // Keep the browser's autonomous video clock inside Rust's sampled interval.
 // Seek slightly inside an exclusive end because media clocks round to whole
@@ -29,6 +29,25 @@ export function videoWindow(state, elapsed) {
     if (progress >= end || limit <= visual) return { visual: limit, playing: false };
     if (progress < begin) return { visual, playing: false, after: (begin - progress) / rate };
     return { visual: visual + progress - visualWait, playing: true, after: (end - progress) / rate };
+}
+
+// Hold the most recent presentation timestamp, including when a muted
+// soundtrack outlasts the pictures. Stay inside both the block's nominal
+// duration and the next timestamp. Rounded adjacent blocks can overlap by
+// nearly a millisecond. Allow for that overlap on each side of a seek.
+export function pausedVideoTime(timing, position) {
+    if (!timing || position <= 0) return position;
+    const { frames, period } = timing;
+    let left = 0, right = frames.length;
+    while (left + 1 < right) {
+        const mid = (left + right) >> 1;
+        if (frames[mid] <= position) left = mid;
+        else right = mid;
+    }
+    const start = frames[left];
+    const span = Math.min(period, (frames[right] ?? Infinity) - start);
+    const inset = Math.min(SEEK_TOLERANCE, span / 4);
+    return Math.max(start + inset, Math.min(position, start + span - inset));
 }
 
 export class VideoSync {

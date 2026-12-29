@@ -290,6 +290,27 @@ function selectablePlayer(test) {
     return { player, calls };
 }
 
+test("selecting a preferred difficulty before first load keeps timing with its own video bytes", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    test.mock.method(player, "control", () => {});
+    player.preferred = () => "hard";
+    const easy = { video: new Uint8Array([1]) };
+    const timing = { period: 0.02, frames: new Float64Array([0, 1, 3]) };
+    for (const reuse of [true, false]) {
+        const open = player.open(player.source);
+        await new Promise(setImmediate);
+        const info = { id: "easy", record: {}, media: { video: "pv.webm" }, videoTiming: timing };
+        calls.shift().resolve({ info, media: easy });
+        await new Promise(setImmediate);
+        const hard = { video: new Uint8Array([2]) };
+        calls.shift().resolve({ info: { id: "hard" }, retained: reuse ? ["video"] : [], media: reuse ? {} : hard });
+        await open;
+        const [selected, media] = player.mixer.load.mock.calls.at(-1).arguments;
+        assert.equal(selected.videoTiming, reuse ? timing : undefined);
+        assert.equal(media.video, (reuse ? easy : hard).video);
+    }
+});
+
 test("a rejected chart or layout keeps the old frame but an accepted one retires it immediately", async (test) => {
     const { player, calls } = selectablePlayer(test);
     test.mock.method(player, "control", () => {});

@@ -16,6 +16,35 @@ test("video deadlines account for pre-roll, rate and sub-millisecond loops", () 
     assert.deepEqual(videoWindow(atEnd, 0), { visual: 12, playing: false });
 });
 
+test("WebM seek precision, media reuse and a held video tail leave the song clock alone", async (test) => {
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    const media = { video: "clip.webm" };
+    const videoTiming = { frames: Float64Array.of(0, 0.001, 0.002, 1, 2), period: 0.02 };
+    await mixer.load({ media, videoTiming }, { video: new Uint8Array(8) });
+    movie.duration = 9;
+    const seek = (visual, playing = false) => mixer.sync({ ...frame, position: visual, visual, playing }, true);
+    seek(0.001);
+    assert.equal(movie.currentTime, 0.00125);
+    seek(1.8);
+    assert.ok(movie.currentTime > 1 && movie.currentTime < 1.02);
+    seek(1.8, true);
+    assert.equal(movie.currentTime, 1.8);
+    assert.equal(movie.paused, false);
+    seek(8, true);
+    assert.equal(movie.paused, true);
+    assert.ok(movie.currentTime > 2 && movie.currentTime < 2.02);
+    await mixer.load({ media }, {}, undefined, undefined, ["video"]);
+    seek(1.8);
+    assert.ok(movie.currentTime > 1 && movie.currentTime < 1.02);
+    seek(-0.5);
+    assert.equal(movie.hidden, true);
+    await mixer.load({ media: { video: "other.webm" } }, { video: new Uint8Array(8) });
+    movie.duration = 9;
+    seek(1.8);
+    assert.equal(movie.currentTime, 1.8);
+});
+
 test("late metadata and a disabled decoder cannot resurrect a superseded release", async (test) => {
     let now = 0;
     test.mock.method(performance, "now", () => now);

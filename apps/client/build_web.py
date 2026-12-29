@@ -57,7 +57,7 @@ def assemble(bindings):
     converter["messages.mjs"] = f"export const explanations = {encoded};\n".encode()
     converter["model.mjs"] = read(ROOT / "crates" / "wasm" / "examples" / "worker" / "model.mjs")
     player = {"pkg/" + name: bindings.files[name] for name in WASM}
-    for name in ("worker.mjs", "archives.mjs"):
+    for name in ("worker.mjs", "archives.mjs", "webm.mjs"):
         player[name] = read(HERE / "web" / name)
     for name in ("cover.png", "README.md"):
         shell["samples/" + name] = read(SAMPLES / name)

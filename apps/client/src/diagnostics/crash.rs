@@ -45,6 +45,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "ui.mjs",
     "video-sync.mjs",
     "vorbis.mjs",
+    "webm.mjs",
     "worker.mjs",
 ];
 

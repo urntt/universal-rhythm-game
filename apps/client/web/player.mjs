@@ -245,6 +245,7 @@ export class Player {
                     const { media, info } = result;
                     result = await candidate.call("select", { id, reusable: info.media });
                     for (const key of result.retained) result.media[key] = media[key];
+                    if (result.retained.includes("video")) result.info.videoTiming = info.videoTiming;
                     result.retained = [];
                     result.info.record = record;
                 }

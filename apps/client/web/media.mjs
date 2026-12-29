@@ -5,7 +5,7 @@ import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, previewLayout, temporaryPcm, verifiedLayout } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
-import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
+import { LAST_FRAME_INSET, MEDIA_TICK, pausedVideoTime, VideoSync, videoWindow } from "./video-sync.mjs";
 
 const music = $("music");
 const movie = $("movie");
@@ -778,6 +778,7 @@ export class Mixer extends EventTarget {
                     if (generation !== this.#generation) return;
                     asset = { name, url: URL.createObjectURL(blob) };
                     if (key === "music") Object.assign(asset, { limit, blob });
+                    if (key === "video") asset.timing = info.videoTiming;
                     this.#assets.set(key, asset);
                 } catch {
                     if (generation !== this.#generation) return;
@@ -1345,12 +1346,14 @@ export class Mixer extends EventTarget {
         // The end timestamp lies outside the final frame. WebKit can report a
         // completed seek there while still presenting the previous image.
         const duration = track === music ? Math.min(track.duration, this.musicEnd) : track.duration;
+        const timing = track === movie ? this.#assets.get("video")?.timing : undefined;
+        const playing = state.playing && position >= 0 && position < duration &&
+            (track !== movie || (!this.starting && position < (timing?.frames.at(-1) ?? Infinity)));
         const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
         const start = track === music ? this.#musicStart : 0;
-        const where = Math.min(Math.max(0, position), last) + start;
+        const target = playing ? position : pausedVideoTime(timing, position);
+        const where = Math.min(Math.max(0, target), last) + start;
         const finished = track.ended || (track.paused && track.currentTime >= duration + start);
-        const playing = state.playing && position >= 0 && position < duration &&
-            (track !== movie || !this.starting);
         // A worker reply can arrive after the decoder reached its natural
         // end. Replaying from that stale position repeats the tail (or
         // restarts at zero). A seek, resync or loop can still start a new pass.
@@ -1396,8 +1399,11 @@ export class Mixer extends EventTarget {
                 track.playbackRate = state.rate;
             }
             const beyond = track === movie && !playing && track.currentTime > state.visualEnd;
+            // Adjacent pictures can be closer than the tolerance for a running
+            // clock. An explicit paused seek must be able to reach either one.
+            const tolerance = timing && !playing && jumped ? MEDIA_TICK : SEEK_TOLERANCE;
             // Even a sub-tolerance seek must leave the ended state before play().
-            seek = verifyPause || (seek && (beyond || drift > SEEK_TOLERANCE || (finished && position < duration)));
+            seek = verifyPause || (seek && (beyond || drift > tolerance || (finished && position < duration)));
             if (seek) {
                 if (track === movie && !playing && position >= 0) {
                     this.#video.seekPaused(movie, where, clock(), () => {

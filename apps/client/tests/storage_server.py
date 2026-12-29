@@ -41,23 +41,35 @@ def storage_case(output: Path) -> None:
         shutil.copyfile(Path(__file__).with_name(name), output / name)
 
 
-def video_case(output: Path) -> None:
+def video_case(output: Path, *, sparse: bool = False) -> None:
     """Encode a local test stream with the same numbered frames as the native seek test."""
     program = Path(os.environ.get("URG_FFMPEG") or shutil.which("ffmpeg") or "")
     if not program.is_absolute() or not program.is_file() or (os.name == "nt" and program.suffix.lower() != ".exe"):
         raise ValueError("Provide an absolute URG_FFMPEG path for the video test.")
-    # Separate adjacent frames by more than the YUV rounding tolerance in video.mjs.
-    data = b"".join(bytes((frame, 250 - frame, 65 + 16 * (frame % 4))) * 64 * 36 for frame in range(90))
-    subprocess.run(
-        [
-            str(program), "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", "24", "-pix_fmt", "rgb24",
-            "-i", "pipe:0", "-an", "-threads", "1", "-g", "30", "-c:v", "libvpx-vp9", "-lossless", "1",
-            "-pix_fmt", "gbrp", str(output / "numbered.webm"),
-        ],
-        input=data, check=True, timeout=30,
-        env={key: value for key, value in os.environ.items() if key != "FFREPORT"},
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-    )
+
+    def encode(filename, rate, frames, *options):
+        # Separate adjacent frames by more than the YUV rounding tolerance in the browser.
+        data = b"".join(bytes((frame, 250 - frame, 65 + 16 * (frame % 4))) * 64 * 36 for frame in range(frames))
+        subprocess.run(
+            [
+                str(program), "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", str(rate), "-pix_fmt", "rgb24",
+                "-i", "pipe:0", *options, "-threads", "1", "-g", "30", "-c:v", "libvpx-vp9", "-lossless", "1",
+                "-pix_fmt", "gbrp", str(output / filename),
+            ],
+            input=data, check=True, timeout=30,
+            env={key: value for key, value in os.environ.items() if key != "FFREPORT"},
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+
+    encode("numbered.webm", 24, 90, "-an")
+    if sparse:
+        # Use the irregular source frames from desktop/movie/tests.rs with an audio-only tail.
+        keep = (0, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179)
+        select = "+".join(f"eq(n,{frame})" for frame in keep)
+        encode(
+            "sparse.webm", 60, 180, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", "libopus",
+            "-vf", f"select='{select}'", "-fps_mode", "passthrough",
+        )
     for name in ("video.html", "video.mjs"):
         shutil.copyfile(Path(__file__).with_name(name), output / name)
 

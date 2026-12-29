@@ -201,10 +201,11 @@ async function diagnostics(call) {
     assert.equal(rules.defaults.level, "info");
     assert.equal(rules.defaults.days, 14);
     assert.ok(rules.events.some((e) => e.name === "mediaSkipped" && e.level === "warn"));
-    const audio = [
-        "aac.mjs", "loop-audio.mjs", "media-clock.mjs", "mp3.mjs", "pcm.mjs", "video-sync.mjs", "vorbis.mjs",
+    const sources = [
+        "aac.mjs", "loop-audio.mjs", "media-clock.mjs", "mp3.mjs", "pcm.mjs", "vorbis.mjs",
+        "video-sync.mjs", "webm.mjs",
     ];
-    for (const source of audio) {
+    for (const source of sources) {
         assert.ok(rules.sources.includes(source), source);
     }
     assert.ok(rules.events.some((e) => e.name === "musicRecovered" && e.level === "warn"));

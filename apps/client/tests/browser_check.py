@@ -2979,7 +2979,7 @@ def video_startup(page: Page):
             page.remove_listener(event, callback)
 
 
-def video_seeks(page: Page, url: str, clip: Path):
+def open_video(page: Page, url: str, clip: Path):
     # Exercise the actual player and worker with the same numbered frames as the mixer test.
     track = BytesIO()
     with wave.open(track, "wb") as sound:
@@ -3000,6 +3000,36 @@ def video_seeks(page: Page, url: str, clip: Path):
         mark("title")
         wait_for_player(page)
         mark("ready")
+
+
+def sparse_video_seeks(page: Page, url: str, clip: Path):
+    open_video(page, url, clip)
+    # The silent WAV ends at 4 s, the pictures at 3 s and the muted Opus track at 9 s.
+    # Start in the tail so a decoder retaining the *previous* picture cannot pass.
+    for seconds, expected in [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]:
+        page.locator("#seek").evaluate("""(node, target) => {
+            node.valueAsNumber = target;
+            node.dispatchEvent(new Event("input", { bubbles: true }));
+        }""", seconds)
+        wait_for_paused_seek(page, seconds, music_only=True)
+        page.wait_for_function("""() => {
+            const movie = document.getElementById("movie");
+            return !movie.hidden && movie.readyState >= 2 && movie.paused && !movie.seeking;
+        }""")
+        pixel = page.locator("#movie").evaluate("""async movie => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const context = document.createElement("canvas").getContext("2d");
+            context.drawImage(movie, 0, 0);
+            return Array.from(context.getImageData(32, 18, 1, 1).data);
+        }""")
+        color = [expected, 250 - expected, 65 + 16 * (expected % 4), 255]
+        assert all(abs(a - b) <= 1 for a, b in zip(pixel, color, strict=True)), (seconds, expected, pixel)
+    page.evaluate("() => window.stopSeekWatch()")
+    print("Verified six paused seeks in variable-rate WebM, including the embedded audio tail.")
+
+
+def video_seeks(page: Page, url: str, clip: Path):
+    open_video(page, url, clip)
     seek = page.locator("#seek")
     seek.evaluate("""node => {
         node.valueAsNumber = 0.5;
@@ -3580,12 +3610,13 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             assert not errors, errors
             return
         if video_only:
-            video_case(www / "player")
+            video_case(www / "player", sparse=True)
             with virtual_output(root, engine) as env, loopback(www, NoStore) as origin, launch(env=env) as context:
                 video(context.pages[0], origin)
                 video_seeks(context.pages[0], origin, www / "player" / "numbered.webm")
                 original_wave_loop(context.pages[0])
                 video_loop(context.pages[0])
+                sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.webm")
             assert not errors, errors
             return
 
