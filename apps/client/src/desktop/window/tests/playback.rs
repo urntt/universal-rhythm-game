@@ -142,6 +142,14 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
     );
     ensure!(app.paint()?, "paused presentation failed");
     app.model.apply(Action::Page(Page::Sync), false, None)?;
+    let paired = app
+        .model
+        .sync_audio
+        .context("missing output readings for the last pair")?;
+    ensure!(
+        paired.rate == 44_100 && paired.queued_ms.is_some() && paired.lead_ms.is_some(),
+        "wrong output readings retained after pause"
+    );
     let summary = app.model.sync_report.context("no post-seek sync readings")?;
     ensure!(
         summary.rate == case.rate && summary.offset_ms == case.offset_ms,

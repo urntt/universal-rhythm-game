@@ -9,9 +9,21 @@ use urg_urc::PlayfieldKind;
 use super::*;
 use crate::Field;
 use crate::gpu::GraphicsMemory;
-use crate::model::StageTime;
+use crate::model::{FrameAudio, StageTime};
 use crate::outputs::latency_text;
 use crate::song::Song;
+
+pub(super) fn buffer_rows(model: &Model, audio: FrameAudio) -> [(&'static str, String); 2] {
+    let period = audio.callback.map_or_else(
+        || model.t("— 帧", "— frames").to_owned(),
+        |n| model.count(n, "帧", "frame", "frames"),
+    );
+    let queued = audio.queued_ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
+    [
+        (model.t("回调", "Callback"), period),
+        (model.t("预混队列", "Mix queue"), queued),
+    ]
+}
 
 pub(super) fn storage(bytes: u64) -> String {
     const KIB: u64 = 1024;
@@ -358,20 +370,15 @@ impl Ui {
         }
         let mut labels = Vec::with_capacity(10);
         if let Some(audio) = model.audio_reading {
-            let value = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
-            let period = audio.callback.map_or_else(
-                || model.t("— 帧", "— frames").to_owned(),
-                |n| model.count(n, "帧", "frame", "frames"),
-            );
-            let queued = value(audio.queued_ms);
+            let [callback, queued] = buffer_rows(model, audio);
             let latency = latency_text(audio.latency);
             let lead = audio
                 .lead_ms
                 .map_or_else(|| "—".to_owned(), |ms| format!("{ms:+.1} ms"));
             labels.extend([
                 (model.t("输出", "Output"), format!("{} Hz   {latency}", audio.rate)),
-                (model.t("回调", "Callback"), period),
-                (model.t("预混队列", "Mix queue"), queued),
+                callback,
+                queued,
                 (model.t("混音欠载", "Mix underruns"), audio.underruns.mixer.to_string()),
                 (
                     model.t("设备欠载", "Device underruns"),

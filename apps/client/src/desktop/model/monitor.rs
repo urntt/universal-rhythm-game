@@ -52,7 +52,9 @@ impl Model {
             .and_then(|reading| reading.lead_ms)
             .filter(|_| image.is_some_and(|sample| !sample.clipped));
         let at = (submitted - self.origin).as_secs_f64() * 1_000.0;
-        self.sync_history.observe(at, rate, offset, lead);
+        if self.sync_history.observe(at, rate, offset, lead) {
+            self.sync_audio = frame;
+        }
     }
 
     pub fn frame_audio(&self, image: Option<StageTime>, submitted: Instant) -> Option<FrameAudio> {

@@ -436,6 +436,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [播放同步自检](../../apps/client/src/performance/sync.rs)按 [D617](../decisions/601-700.md#d617) 在桌面端复用性能监视器的抽样帧。`SyncHistory` 只留最近一段中有效的单调时刻和画面提前量。`finish` 允许在下一次采样前查阅上一段，`clear` 丢弃全部读数。打开校准内的自检页时才用 `Summary` 和 `Drift` 汇总，正负号从播放库的延后量换为界面使用的提前量。桌面复制和另存为共用同一份只含统计量与采样条件的 `SyncReport` 快照。
 
+按 [D653](../decisions/601-700.md#d653)，桌面端 [SyncHistory::observe](../../apps/client/src/performance/sync.rs)返回本次配对是否加入历史。窗口模型在成功时才更新留给[自检页](../../apps/client/src/desktop/ui/sync.rs)的最后一份音频读数。实时监视和回看共用回调、预混队列和预计延迟的格式，原有的同步报告仅序列化统计数据。
+
 [输出时钟](../../apps/client/src/audio/device/clock.rs)按 [D620](../decisions/601-700.md#d620) 从同一份回调记录取得播放位置和能否配对的标记。每段使用提交时自己的延迟，区间左闭右开。播放器用 `audible_time` 在空档期间保持末尾位置，监视器用 `delivered_time` 跳过这段时间。预混队列长度和欠载计数继续独立显示。
 
 网页按 [D618](../decisions/601-700.md#d618) 在主线程把提交时刻与同帧的音乐读数写入 [SyncReadings](../../apps/client/web/sync-readings.mjs)，复用播放核心的边界标记。进入[自检页](../../apps/client/web/sync-view.mjs)时按时间顺序导出浮点数对，转交校准 Worker。Wasm 入口 `summarizeSync` 核对输入长度与有效样本数后返回同一份摘要。关闭或切换面板后旧回复不能替换新内容。

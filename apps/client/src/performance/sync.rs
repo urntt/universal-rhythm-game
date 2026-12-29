@@ -41,10 +41,11 @@ impl SyncHistory {
     /// for silence, unpaired observations and frames clamped to a loop or song boundary.
     /// Ignore invalid host times, unknown speed settings and repeated timestamps.
     /// Clock reversals and changes to speed or offset start over.
-    pub fn observe(&mut self, at_ms: f64, rate: f64, offset_ms: i32, lead_ms: Option<f64>) {
+    /// Returns true if this pair was retained so the host can keep matching audio readings.
+    pub fn observe(&mut self, at_ms: f64, rate: f64, offset_ms: i32, lead_ms: Option<f64>) -> bool {
         let valid = |ms: f64| Duration::try_from_secs_f64(ms.abs() / 1_000.0).is_ok();
         if at_ms < 0.0 || !valid(at_ms) || !CHOICES.rates.contains(&rate) {
-            return;
+            return false;
         }
         if !self.active
             || self.rate != rate
@@ -57,15 +58,16 @@ impl SyncHistory {
             self.active = true;
         }
         let Some(lead) = lead_ms.filter(|&ms| valid(ms)) else {
-            return;
+            return false;
         };
         if self.readings.back().is_some_and(|&(last, _)| at_ms == last) {
-            return;
+            return false;
         }
         if self.readings.len() == CHOICES.sync_samples {
             self.readings.pop_front();
         }
         self.readings.push_back((at_ms, lead));
+        true
     }
 
     /// Summarize the retained segment on request, outside the rendering and audio loops.

@@ -54,6 +54,20 @@ fn missing_pairs_and_invalid_clocks_do_not_distort_an_existing_run() {
 }
 
 #[test]
+fn audio_context_only_changes_on_accepted_pairs() {
+    let mut history = SyncHistory::default();
+    assert!(!history.observe(-1.0, 1.0, 0, Some(1.0)));
+    assert!(!history.observe(10.0, 1.0, 0, None));
+    assert!(history.observe(20.0, 1.0, 0, Some(0.0)));
+    assert!(!history.observe(20.0, 1.0, 0, Some(1.0)));
+    assert!(!history.observe(30.0, 1.0, 0, Some(f64::NAN)));
+    assert_eq!(history.report().unwrap().count, 1);
+    history.finish();
+    assert!(history.observe(20.0, 1.0, 0, Some(1.0)));
+    near(history.report().unwrap().median_lead_ms, 1.0);
+}
+
+#[test]
 fn timing_changes_and_new_attempts_do_not_reuse_the_previous_music() {
     let mut history = SyncHistory::default();
     for (at, rate, offset) in [(21.0, 1.0, 0), (30.0, 1.5, 0), (35.0, 1.5, 20), (0.0, 1.5, 20)] {

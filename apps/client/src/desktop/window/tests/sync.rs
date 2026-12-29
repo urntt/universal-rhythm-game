@@ -47,6 +47,14 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
             .sync_history
             .observe(f64::from(n) * 500.0, 1.5, 30, Some(2.0 - f64::from(n)));
     }
+    app.model.sync_audio = Some(crate::model::FrameAudio {
+        rate: 44_100,
+        latency: Some(std::time::Duration::from_micros(8_300)),
+        callback: Some(682),
+        queued_ms: Some(52.2),
+        underruns: Default::default(),
+        lead_ms: Some(-18.0),
+    });
     app.key(KeyCode::KeyK, false);
     app.model.calibration.attempted = [true, false];
     app.ui.render(&mut app.model, SMALL)?;
@@ -58,11 +66,21 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
     assert_eq!(json["count"], 21);
     assert_eq!(json["medianLeadMs"], -8.0);
     assert!(json.get("readings").is_none());
+    assert_eq!(json.as_object().context("sync report")?.len(), 15);
+    assert!(json.get("audio").is_none());
     assert!(!app.model.animating());
 
     for (language, light) in [(Language::English, false), (Language::Chinese, true)] {
         app.model.settings.language = language;
         app.model.settings.light = light;
+        app.model.settings_scroll = 0.0;
+        app.ui.render(&mut app.model, [1_180.0, 960.0])?;
+        let words = &app.ui.scene.words;
+        for value in ["-18.0 ms", "+2.0 ms", "44100 Hz", "≈8.3 ms", "52.2 ms"] {
+            assert!(words.iter().any(|word| word.value == value), "{value}");
+        }
+        let callback = app.model.t("682 帧", "682 frames");
+        assert!(words.iter().any(|word| word.value == callback));
         for size in [SMALL, [390.0, 844.0], [1_180.0, 720.0]] {
             app.ui.render(&mut app.model, size)?;
             for action in [Action::ClearSync, Action::CopySync, Action::ExportSync] {
@@ -91,6 +109,7 @@ fn review_is_scrollable_preserves_the_calibration_rounds_and_can_be_cleared() ->
     app.ui.render(&mut app.model, SMALL)?;
     assert!(app.model.sync_history.report().is_none());
     assert!(app.model.sync_export().is_err());
+    assert!(app.model.sync_audio.is_none());
     assert!(control(&app, Action::ClearSync).is_err());
     assert_ne!(app.ui.focus, Some(Action::ClearSync));
     Ok(())

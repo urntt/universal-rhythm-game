@@ -266,6 +266,7 @@ pub struct Model {
     frame_meter: FrameMeter,
     pub sync_history: SyncHistory,
     pub sync_report: Option<SyncReport>,
+    pub sync_audio: Option<FrameAudio>,
     pub sample_draw: bool,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
@@ -333,6 +334,7 @@ impl Model {
             frame_meter: FrameMeter::default(),
             sync_history: SyncHistory::default(),
             sync_report: None,
+            sync_audio: None,
             sample_draw: false,
             stage_draw: None,
             audio_reading: None,
@@ -517,6 +519,7 @@ impl Model {
     fn clear_sync(&mut self) {
         self.sync_history.clear();
         self.sync_report = None;
+        self.sync_audio = None;
     }
 
     pub fn clear_monitor(&mut self) {

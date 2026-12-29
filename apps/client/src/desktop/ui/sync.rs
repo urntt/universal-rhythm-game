@@ -46,6 +46,14 @@ impl Ui {
                     .map_or_else(|| "—".into(), |value| format!("{value:+.2} ms")),
             ));
             rows.push((
+                model.t("最小提前量", "Minimum lead"),
+                format!("{:+.1} ms", report.min_lead_ms),
+            ));
+            rows.push((
+                model.t("最大提前量", "Maximum lead"),
+                format!("{:+.1} ms", report.max_lead_ms),
+            ));
+            rows.push((
                 model.t("标准差", "Std. deviation"),
                 format!("{:.1} ms", report.jitter_ms),
             ));
@@ -57,6 +65,22 @@ impl Ui {
                 model.t("倍速与画面偏移", "Speed / offset"),
                 format!("{}×   ·   {:+} ms", report.rate, report.offset_ms),
             ));
+            if let Some(audio) = model.sync_audio {
+                rows.push((model.t("采样率", "Sample rate"), format!("{} Hz", audio.rate)));
+                rows.extend(player::buffer_rows(model, audio));
+                rows.push((
+                    model.t("预计输出延迟", "Output latency"),
+                    crate::outputs::latency_text(audio.latency),
+                ));
+                hints.push(
+                    model
+                        .t(
+                            "音频读数来自最后一对有效样本，仅在本机显示。",
+                            "Audio readings are from the last valid sample and stay out of the export.",
+                        )
+                        .to_owned(),
+                );
+            }
             hints.push(
                 model
                     .t(
