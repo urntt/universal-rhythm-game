@@ -361,11 +361,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 检查小窗口下谱面、难度与收藏按钮的布局。** 同时跟进 `c1b1867` 的 CI，记录 `caab911` 长测。
+**继续在 `feat/player` 检查小窗口下谱面、难度与收藏按钮的布局。** 跟进含 `6132e35` 的 CI 和 macOS 调度，记录 `caab911` 长测。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `8843689` 的[判定线修复与数字输出检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52472180448)六项全部通过。Linux 常规和覆盖率任务均通过了[上轮未过的判定线属性测试](development/m3-review.md#连续拆分弹跳曲线)。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `c1b1867` 的[媒体提示和音频重试检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52475065473)五项通过。macOS 首次和单独重试均在排队期间取消，未执行步骤。下轮随 `6132e35` 和后续变更复测。
 
 ### 其他跟进事项
 
