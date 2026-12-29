@@ -916,6 +916,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D723](../decisions/701-800.md#d723)，[官方谱面读取](../../crates/formats/pgr/src/lib.rs)逐属性识别末尾恒值事件的开放终点。URC 在事件之后保持末值，后续导出无须为占位终点另建时间点。
 
+按 [D726](../decisions/701-800.md#d726)，[整曲离屏核对](../../tests/player-checks/unary.py)使用内置 ADX，调用本地 CLI 生成独立的 PEZ 和从官方 JSON 转出的 PBC。额外绘制 PBC 起点时检查 Phira 读出的长按记录。测试皮肤和参考实现独立于分发包。
+
 按 [D560](../decisions/501-600.md#d560)，PEZ 和 ADX 适配器只在选中目录列出 `urg-source.json` 且请求恢复时调用 `source::restore_listed`。取不到原谱字节时报告 `urc.source.invalid`，给出相对于所选目录的文件名。无效原谱不会替换成品的资源声明，也不阻止打包可读取的成品。
 
 按 [D556](../decisions/501-600.md#d556)，`urg-wasm` 以文档相对路径记录缺失与读取失败，附加文件后只清除匹配路径的相应诊断。播放器可使用其余文件。`exchange::Inspection` 避免将已有读取错误的资源再计为缺失，`Request::write` 输出带资源的谱包时，先检查输入的读取错误，再创建用于换玩法的文档。独立网页转换器在同一阶段检查。单独导出谱面时保留诊断。

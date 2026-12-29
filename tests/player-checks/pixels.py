@@ -104,17 +104,22 @@ def footprints(notes):
     return cells
 
 
-def compare_frame(frame, rgb):
-    """Require the right sprite color at interior points and no stray sprite colors outside."""
+def sampled_pixels(frame, rgb):
+    """Yield each unambiguous grid cell and its expected and rendered sprite colors."""
     require(len(rgb) == COLUMNS * ROWS * 3, "wrong pixel buffer size")
     expected = footprints(frame["notes"])
-    counts = Counter()
     for cell in range(COLUMNS * ROWS):
         wanted = expected.get(cell, "empty")
         if wanted is None:
             continue
         offset = cell * 3
-        actual = KINDS.get(rgb[offset:offset + 3], "empty")
+        yield cell, wanted, KINDS.get(rgb[offset:offset + 3], "empty")
+
+
+def compare_frame(frame, rgb):
+    """Require the right sprite color at interior points and no stray sprite colors outside."""
+    counts = Counter()
+    for cell, wanted, actual in sampled_pixels(frame, rgb):
         if wanted != actual:
             x = (cell % COLUMNS + 0.5) * STRIDE
             y = (cell // COLUMNS + 0.5) * STRIDE
@@ -138,12 +143,12 @@ def check_pixels(track, path, work, line_samples, renderer, font):
     return {"frames": len(frames), "pixels": counts, "excluded": len(frames) * COLUMNS * ROWS - sum(counts.values())}
 
 
-def capture(path, work, renderer, font, stride, times):
+def capture(path, work, renderer, font, stride, times, *, options=()):
     prepare_skin(work)
     # Only the rendering process uses the null sound device. Do not connect to the user's desktop.
     env = dict(os.environ, ALSA_CONFIG_PATH=str(work / "alsa.conf"), LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="3")
     server = f"-screen 0 {WIDTH}x{HEIGHT}x24 -nolisten tcp +extension GLX"
-    command = ["xvfb-run", "-a", "-s", server, renderer, path, font, str(stride), *map(str, times)]
+    command = ["xvfb-run", "-a", "-s", server, renderer, path, font, str(stride), *options, *map(str, times)]
     with subprocess.Popen(
         command, cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True
     ) as process:

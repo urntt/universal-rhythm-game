@@ -18,6 +18,7 @@ import grid
 import motion
 import pixels
 import probe
+import unary
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
 
@@ -54,6 +55,35 @@ class PixelTests(unittest.TestCase):
         self.assertEqual(len(pixels.render_times("simai")), 56)
         self.assertIn(9000, pixels.render_times("simai"))
         self.assertIn(12820, pixels.render_times("simai"))
+
+    def test_unary_grid_includes_both_sides_of_the_last_hold_and_the_external_height_limit(self):
+        self.assertEqual(list(unary.TIMES), sorted(set(unary.TIMES)))
+        for anchor in (unary.ONSET, unary.ONSET + 1000, unary.RELEASE, unary.RELEASE + 1000):
+            self.assertIn(anchor - 1, unary.TIMES)
+            self.assertIn(anchor, unary.TIMES)
+        self.assertIn(unary.ONSET + 1, unary.TIMES)
+        self.assertIn(unary.RELEASE + 1, unary.TIMES)
+        unary.check_hold(unary.ONSET, {"hold": 1})
+        unary.check_hold(unary.RELEASE, {"hold": 0})
+        with self.assertRaisesRegex(ValueError, "missing final"):
+            unary.check_hold(unary.RELEASE - 1, {"hold": 0})
+        with self.assertRaisesRegex(ValueError, "unreleased"):
+            unary.check_hold(unary.RELEASE, {"hold": 1})
+
+    def test_the_stored_pbc_onset_does_not_excuse_a_wrong_frame_on_either_side(self):
+        previous = {"ms": unary.ONSET - 1, "notes": [self.tap]}
+        current = {"ms": unary.ONSET, "notes": []}
+        empty = bytes(pixels.COLUMNS * pixels.ROWS * 3)
+        exact = bytearray(empty)
+        for i in range(self.center - 2, self.center + 3):
+            exact[i * 3:i * 3 + 3] = bytes(pixels.COLORS["tap"])
+        exact = bytes(exact)
+        hits, differences = unary.compare_onset(previous, current, exact, empty)
+        self.assertEqual(hits["empty"], pixels.COLUMNS * pixels.ROWS)
+        self.assertEqual(differences, 5)
+        for before, after in ((empty, empty), (exact, exact), (empty, exact), (exact, b"")):
+            with self.subTest(missing=len(after) == 0), self.assertRaises(ValueError):
+                unary.compare_onset(previous, current, before, after)
 
     def test_rotation_and_hold_caps_follow_the_pose(self):
         vertical = dict(self.tap, rotation=90)

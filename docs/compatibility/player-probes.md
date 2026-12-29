@@ -95,6 +95,28 @@ python3 -B tests/player-checks/probe.py target/player-checks \
 
 新增的 `frames` 为取帧数，`pixels` 按类型列出已检查的样本数，`excluded` 为排除的样本数。`empty` 表示不应出现任何一种测试音符色块。偏差会显示成品名、谱面毫秒数、从画布左下角量起的坐标和音符类型。
 
+### 整曲和曲末长按
+
+按 [D726](../decisions/701-800.md#d726) 用项目曲《Unary》ADX Re:Master 生成 RPE、PEC、PBC、Phigros JSON 四份 PEZ 和一份从官方 JSON 直接转出的 PBC。前四份保留原谱。第五份用 `--as-written` 读取实际写出的内谱。使用上一节的 Linux 离屏环境，若只检查 Phira，可在新目录单独构建两个参考程序。
+
+```bash
+PROBE_RENDER=1 bash tests/player-checks/probes/build.sh --phira-only "$PHIRA_DEBUG/deps" "$PROBES"
+cargo build --locked -p urg-cli
+cargo build --locked -p urg-tests --example line_samples
+python3 -B tests/player-checks/unary.py --urg target/debug/urg \
+    --line-samples target/debug/examples/line_samples --render-pez "$PROBES/render-pez" \
+    --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+```
+
+[脚本](../../tests/player-checks/unary.py)每份包检查 183 帧。采样点间隔 5 个画布单位，排除色块边缘、重叠和半透明区域。每个文件输出一行 JSON，`pixels` 列出命中的采样点，`excluded` 为排除数。各次构建和绘制只用临时目录。固定版本 Phira 的音频解码结果为 163.388 秒，核对时允许半毫秒误差。原 16 秒短样仍按原来的时长和容差验证。
+
+在 157,647 毫秒，URG 已进入最后一个长按。Phira 将 PBC 起点存成单精度的 157.647003173828125 秒，精确取到整毫秒时仍在长按前。对这两份 PBC 分别检查两张图。
+
+- 整毫秒图与起点前一毫秒的姿态核对，并在 `pbc_onset.different_at_exact_ms` 另列它与 URG 整毫秒画面不同的采样点数。
+- 核对程序另查 Phira 是否读出了对应的真实长按，在实际起点重新绘制并与 URG 的整毫秒图核对。这一张计入 `pixels`，任一侧不符都会报错。其他时刻均直接取整毫秒。
+
+具体差异和设备范围见[验收记录](../development/m3-review.md#整曲和曲末长按的离屏对照)。
+
 ### 单独核对烟花
 
 另有一个临时生成的 Simai 小谱（D444）。第 2 拍是带烟花的中心 Touch，第 3 拍从 120 BPM 切到 150 BPM。脚本借用自制音轨测试解码，不能用其提示音评价这份小谱的节奏。它不改变上述 11 份成品、时间和误差统计。

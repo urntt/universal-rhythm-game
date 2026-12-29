@@ -1,8 +1,8 @@
-//! Samples the public PEZ fixtures through URG's real scene and scroll calculations.
+//! Samples PEZ fixtures through URG's real scene and scroll calculations.
 //!
-//! Pass a kit PEZ path followed by chart-relative times in milliseconds.
+//! Pass a PEZ path followed by chart-relative times in milliseconds.
 //! Prefix with `--sprites` to sample unjudged notes instead of judgment lines. Used by the optional
-//! external player checks. Only the small self-authored packages from the kit are expected here.
+//! external player checks. Use only the trusted kit packages and the built-in Unary exports.
 
 use std::fs::File;
 use std::{env, error::Error};

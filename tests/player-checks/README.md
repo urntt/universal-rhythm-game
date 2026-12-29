@@ -14,6 +14,8 @@
 
 `probe.py` 和 `probes/` 提供外部解析器对照。`motion.py` 配合 [`line_samples`](../examples/line_samples.rs) 比较 URG 与 Phira 的判定线位置、旋转、透明度和滚动距离。参见[参考版本、实测结果和复测步骤](../../docs/compatibility/player-probes.md)。`pixels.py` 和 `probes/render_pez.rs` 可另用纯色测试皮肤在虚拟显示器上核对音符画面。`burst.py` 另行生成[跨 BPM 的烟花小谱](../../docs/compatibility/player-probes.md#单独核对烟花)，按手算的角度和透明度复查帧缓冲。还可用 `--phira-only` 单独构建 Phira 核对程序，供[《Unary》网页下载检查](../../docs/compatibility/player-probes.md#独立回读网页成品)使用。这套工具只处理本地生成的样例，不纳入离线核对包。`test_build.py` 对比对逻辑的测试不需要外部播放器或 .NET。
 
+`unary.py` 用内置 ADX 生成五份 PEZ，分别核对全曲抽帧和曲末长按。PBC 另核对单精度起点两侧的色块，见[整曲复测命令](../../docs/compatibility/player-probes.md#整曲和曲末长按)。
+
 ## 写出前后的时间
 
 `before/` 存放以相同策略生成的 11 份 URC 文档，只包含谱面数据。比较用的目标玩法和导出一致。`checks.json` 中各项的 `readback` 记录写出前文件、生成与核对命令、`urg diff --timing` 的判定时序结果和是否另测含原谱的副本。命令以核对包根目录为工作目录。
