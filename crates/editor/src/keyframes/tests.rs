@@ -92,6 +92,45 @@ fn a_bounce_touching_down_at_the_cut_cannot_be_split() {
 }
 
 #[test]
+fn a_touchdown_after_an_earlier_split_is_still_a_level_piece() {
+    for (curve, first, landing) in [
+        (EasingCurve::BounceIn, 18, 14),
+        (EasingCurve::BounceOut, 4, 8),
+        (EasingCurve::BounceInOut, 9, 7),
+        (EasingCurve::BounceInOut, 13, 15),
+    ] {
+        let mut events = vec![event(0, 22, -3.0, -20.0, curve)];
+        split(&mut events, beat(first)).expect("first split");
+        let before = events.clone();
+        let cut = beat(landing);
+        assert_eq!(
+            split(&mut events, cut),
+            Err(KeyframeError::LevelPiece(cut)),
+            "{curve:?}"
+        );
+        assert_eq!(events, before);
+    }
+}
+
+#[test]
+fn a_cut_on_either_side_of_a_touchdown_still_preserves_the_bounce() {
+    let original = vec![event(0, 11, -3.0, -20.0, EasingCurve::BounceIn)];
+    for numerator in [699_999, 700_001] {
+        let mut events = original.clone();
+        split(&mut events, beat(9)).expect("first split");
+        let cut = Rational::new(numerator, 100_000).expect("cut next to touchdown");
+        split(&mut events, cut).expect("distinct endpoints");
+        assert_eq!(events.len(), 3);
+        for (actual, expected) in samples(&events).iter().zip(samples(&original)) {
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "at cut {cut}: {actual} versus {expected}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_expression_cannot_be_split() {
     let mut events = vec![event(0, 4, 0.0, 1.0, EasingCurve::Linear)];
     events[0].easing.expression = Some(urg_urc::expression::Expression::parse("p * p"));

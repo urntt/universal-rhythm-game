@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc a4781a5c86aecb1616391e4429891676de20726ffd5467838d2620769869de49 # shrinks to a speed elastic in from beat 1/4 to 13/4, 0 to 1, and beat 3
+cc 95e650c4539d1d795be5211bed85e00f559f7b3b9300aa5f904dfa63e4c6bf28 # BounceIn from beat 6 to 35/4 cut at 33/4 then 31/4

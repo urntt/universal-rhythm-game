@@ -64,8 +64,8 @@ pub enum KeyframeError {
         /// Where it ends.
         end: Rational,
     },
-    /// Cutting the event at `beat` leaves a piece whose curve starts and ends at the same height, as a bounce curve
-    /// does where it touches down, and an easing range cannot hold such a piece.
+    /// The end heights of one piece coincide within rounding error, as when a bounce touches down.
+    /// An easing range cannot reliably represent that piece.
     #[error("cutting at beat {0} leaves a piece of the curve that starts and ends level")]
     LevelPiece(Rational),
     /// The event to split does not hold numbers.
@@ -221,14 +221,18 @@ pub fn split_value(events: &mut Vec<Event>, beat: Rational) -> Result<EventValue
     let cut = low + (high - low) * share;
     let exact = event.easing.curve != EasingCurve::Linear || event.easing.bezier.is_some();
     if exact {
-        // An easing range scales the curve between its ends, which needs the ends at different heights, the same
-        // test `Easing::apply_with` makes.
+        // A range rescales by the difference between its end heights. Before storing a new range,
+        // allow for rounding in both the mapped cut and the curve evaluation.
         let curve = Easing {
             range: None,
             ..event.easing.clone()
         };
         let (low_at, cut_at, high_at) = (curve.apply(low), curve.apply(cut), curve.apply(high));
-        if (cut_at - low_at).abs() <= f64::EPSILON || (high_at - cut_at).abs() <= f64::EPSILON {
+        // For example, (9/11) * (7/9) can miss a bounce landing by one representable step.
+        // A slope of 5.5 amplifies that error before the two heights are subtracted.
+        const HEIGHT_TOLERANCE: f64 = 16.0 * f64::EPSILON;
+        let is_level = |a: f64, b: f64| (a - b).abs() <= HEIGHT_TOLERANCE * a.abs().max(b.abs()).max(1.0);
+        if is_level(low_at, cut_at) || is_level(cut_at, high_at) {
             return Err(KeyframeError::LevelPiece(beat));
         }
     }
