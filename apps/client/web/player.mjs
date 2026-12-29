@@ -18,6 +18,7 @@ export class Player {
     #client = new Client();
     #revision = 0;
     #confirmed = 0;
+    #gridRevision = 0;
     #motion;
     #intent;
     #switchingViews;
@@ -246,10 +247,17 @@ export class Player {
 
     async layout(field, strategy = this.prefs.strategy) {
         if (!this.info || this.#busy) return;
-        ++this.#revision;
+        const revision = ++this.#revision;
         try {
             this.#switchingViews = this.#client.call("layout", { field, settings: { strategy } });
             const { info } = await this.#switchingViews;
+            // A longer track may already have supplied an updated grid for this same chart.
+            if (revision < this.#gridRevision) {
+                const { end, bars, tempo } = this.info;
+                Object.assign(info, { end, bars, tempo });
+            } else {
+                this.#gridRevision = revision;
+            }
             this.info = info;
             this.timeline.info = info;
             logEvent("layout");
@@ -436,7 +444,20 @@ export class Player {
                 }
             }
         }
-        if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
+        if (generation !== this.#song) return;
+        if (state.grid) {
+            // A seek or pause supersedes the returned position but still uses the
+            // duration accepted by the worker. Order grid updates independently.
+            const { grid, ...transport } = state;
+            state = transport;
+            if (revision > this.#gridRevision) {
+                this.#gridRevision = revision;
+                Object.assign(this.info, { bars: grid.bars, tempo: grid.tempo, end: state.end });
+                this.timeline.info = this.info;
+                this.invalidate();
+            }
+        }
+        if (intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
         if ((intent?.pending === false && state.playing) || revision < this.#confirmed) return;
         this.#confirmed = revision;
         this.state = { ...state, at: state.position };

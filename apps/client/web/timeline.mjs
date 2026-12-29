@@ -69,10 +69,23 @@ export class Timeline {
     marks = [];
     audio;
     pending;
-    info;
+    #info;
+    #songEnd;
 
     constructor(prefs) {
         this.prefs = prefs;
+    }
+
+    get info() {
+        return this.#info;
+    }
+
+    set info(info) {
+        this.#info = info;
+        // The first BPM sets the readout but does not change the tempo.
+        this.#changes = (info.tempo ?? [])
+            .filter(([, bpm], i, values) => i > 0 && values[i - 1][1] !== bpm)
+            .map(([at]) => at);
     }
 
     get dragging() {
@@ -149,16 +162,13 @@ export class Timeline {
     set(info, marks = []) {
         this.#release();
         this.info = info;
-        // The first BPM sets the readout but does not change the tempo.
-        this.#changes = (info.tempo ?? [])
-            .filter(([, bpm], i, values) => i > 0 && values[i - 1][1] !== bpm)
-            .map(([at]) => at);
         this.marks = marks;
         this.audio = undefined;
         this.pending = undefined;
         this.#zoom = 1;
         this.#start = info.start;
         this.#end = info.end;
+        this.#songEnd = info.end;
         // Native keyboard input is clamped by the browser before the input
         // event reaches us. The previous viewport must not survive until draw.
         this.#readout(info.start);
@@ -204,7 +214,9 @@ export class Timeline {
         const canvas = this.#canvas;
         const width = visible ? canvas.clientWidth : 0;
         const height = visible ? canvas.clientHeight : 0;
-        if (state.end !== info.end) {
+        // A layout or metadata reply can replace info before the next draw.
+        if (state.end !== this.#songEnd || state.end !== info.end) {
+            this.#songEnd = state.end;
             info.end = state.end;
             this.#center(seconds);
         }

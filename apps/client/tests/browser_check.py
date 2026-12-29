@@ -1267,7 +1267,21 @@ def timeline_markers(page: Page):
                 const [r, g, b, a] = pixel(902, 39);
                 return pixel(900.5, 8)[3] > 16 && a > 128 && r > g && g > b;
             };
-            return { tempo: info.tempo, bars: info.bars, dark: read(false), light: read(true) };
+            const themes = { dark: read(false), light: read(true) };
+            const duration = a => client.call("control", { command: "audio", now: 0, a, b: 0 });
+            const longer = await duration(16);
+            view.info = { ...info, ...longer.grid, end: longer.end };
+            view.render({ at: 14, end: longer.end });
+            // At 2x the viewport now ends at 16 seconds. Sample the last new measure.
+            const range = document.getElementById("seek");
+            const x = (15.35 - range.min) * 1800 / (range.max - range.min);
+            const s = canvas.width / 1800;
+            const pixel = canvas.getContext("2d").getImageData(Math.floor((x + 0.5) * s), Math.floor(8 * s), 1, 1);
+            const shorter = await duration(4);
+            return {
+                ...themes, tempo: info.tempo, bars: info.bars, tail: pixel.data[3], end: +range.max,
+                extra: longer.grid.bars.slice(-2), restored: shorter.grid.bars,
+            };
         } finally {
             document.documentElement.classList.toggle("light", light);
             client.dispose();
@@ -1276,7 +1290,9 @@ def timeline_markers(page: Page):
     assert result["bars"] == [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95, 10.55, 12.15], result
     assert result["tempo"] == [[-0.25, 120], [5.75, 150]], result
     assert result["dark"] and result["light"], result
-    print("Verified a BPM change and measure line at 5.75 seconds with both themes.")
+    assert result["extra"] == [13.75, 15.35] and result["end"] == 16 and result["tail"] > 16, result
+    assert result["restored"] == result["bars"], result
+    print("Verified BPM and measure marks in both themes and a late change of music duration.")
 
 
 def scheduled_tone_levels(page: Page):

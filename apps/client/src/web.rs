@@ -203,12 +203,7 @@ impl WebPlayer {
         let field = player.view().field();
         let start = player.start();
         let end = player.end();
-        let tempo: Vec<_> = player
-            .timeline()
-            .tempo_marks(f64::MIN, end)
-            .iter()
-            .map(|mark| [mark.at, mark.bpm.to_f64()])
-            .collect();
+        let (tempo, bars) = self.grid();
         let preview = player.view();
         let bucket = (end / 1024.0).max(0.01);
         let sounds: Vec<_> = preview
@@ -239,7 +234,7 @@ impl WebPlayer {
             "aacEdit": music.aac,
             "problems": problems,
             "start": start, "end": end, "tempo": tempo,
-            "bars": player.timeline().measure_lines(start, end),
+            "bars": bars,
             "bucket": bucket, "density": preview.notes().density(bucket),
             "sounds": sounds,
         })
@@ -253,6 +248,7 @@ impl WebPlayer {
             return Err(JsError::new("invalid clock"));
         }
         let player = &mut self.player;
+        let previous_end = player.end();
         match command {
             "play" => player.play(now),
             "pause" => {
@@ -285,7 +281,14 @@ impl WebPlayer {
             _ => return Err(JsError::new("unknown transport command")),
         }
         let sample = self.player.sample(now, None, offset.unwrap_or_default());
-        Ok(self.status(now, sample).to_string())
+        let mut status = self.status(now, sample);
+        // Metadata can extend the timeline long after the initial description. Only
+        // send the potentially large grid when the playable extent actually changes.
+        if command == "audio" && self.player.end() != previous_end {
+            let (tempo, bars) = self.grid();
+            status["grid"] = json!({ "bars": bars, "tempo": tempo });
+        }
+        Ok(status.to_string())
     }
 
     /// Record a frame already submitted by the browser and return a JSON snapshot when due.
@@ -367,6 +370,18 @@ impl WebPlayer {
 }
 
 impl WebPlayer {
+    fn grid(&self) -> (Vec<[f64; 2]>, Vec<f64>) {
+        let player = &self.player;
+        let end = player.end();
+        let timeline = player.timeline();
+        let tempo = timeline
+            .tempo_marks(f64::MIN, end)
+            .into_iter()
+            .map(|mark| [mark.at, mark.bpm.to_f64()])
+            .collect();
+        (tempo, timeline.measure_lines(player.start(), end))
+    }
+
     fn status(&self, now: f64, sample: Sample) -> Value {
         let player = &self.player;
         let transport = player.transport();

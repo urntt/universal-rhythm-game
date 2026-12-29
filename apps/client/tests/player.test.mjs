@@ -1042,6 +1042,45 @@ test("a seek replaces the next scheduled note even before its worker reply", asy
     assert.equal(tones.length, 1);
 });
 
+test("late music timing survives a newer seek without rewinding the playhead", async (test) => {
+    const { player, calls } = pendingPlayer(test);
+    player.timeline.info = player.info;
+    const paused = { ...frame, playing: false, end: 16 };
+    const grid = { tempo: [[0, 120], [14, 150]], bars: [0, 2, 4, 6, 8, 10, 12, 14] };
+    const audio = player.control("audio", 16);
+    const seek = player.control("seek", 7);
+    calls[1].resolve({ ...paused, position: 7 });
+    await seek;
+    calls[0].resolve({ ...paused, grid, position: 0 });
+    await audio;
+    assert.equal(player.state.position, 7);
+    assert.equal(player.info.end, 16);
+    assert.deepEqual(player.timeline.info.bars, grid.bars);
+    assert.deepEqual(player.info.tempo, grid.tempo);
+});
+
+test("a delayed layout or duration cannot replace a newer music grid", async (test) => {
+    const { player, calls } = pendingPlayer(test);
+    test.mock.method(player, "details", () => {});
+    player.timeline.info = player.info;
+    const previous = { tempo: [[0, 120]], bars: [0, 2, 4] };
+    const current = { tempo: [[0, 120], [6, 150]], bars: [0, 2, 4, 6] };
+    const change = player.layout("lines");
+    const first = player.control("audio", 6);
+    const second = player.control("audio", 7);
+    calls[2].resolve({ ...frame, playing: false, end: 7, grid: current });
+    await second;
+    calls[1].resolve({ ...frame, playing: false, end: 6, grid: previous });
+    await first;
+    calls[0].resolve({ info: { sounds: [[1.5]], end: 6, ...previous } });
+    await change;
+    assert.deepEqual(player.info.sounds, [[1.5]]);
+    assert.equal(player.info.end, 7);
+    assert.deepEqual(player.timeline.info.bars, current.bars);
+    assert.deepEqual(player.info.tempo, current.tempo);
+    assert.equal(player.state.grid, undefined);
+});
+
 test("switching fields supplies new hits without a drawing or a music restart", async (test) => {
     const { player, calls, tick } = timedPlayer(test);
     test.mock.method(player, "details", () => {});

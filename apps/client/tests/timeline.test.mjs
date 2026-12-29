@@ -155,6 +155,23 @@ test("measure lines follow the meter and only actual BPM changes get a foot at t
     assert.deepEqual(ticks, []);
 });
 
+test("replacing timing data recenters the active zoom and refreshes tempo ticks without a chart reset", () => {
+    const { timeline, ticks } = timelineBars(160, 0, 4);
+    timeline.zoom(2, 2);
+    const wave = timeline.audio = { duration: 8, peaks: Float32Array.of(0.5) };
+    timeline.marks = [5];
+    timeline.info = { ...timeline.info, end: 8, bars: [0, 2, 4, 6], tempo: [[0, 120], [6, 150]] };
+    timeline.render({ at: 2, end: 8 });
+    const seek = document.getElementById("seek");
+    assert.deepEqual([seek.min, seek.max], [0, 4]);
+    timeline.render({ at: 5.5, end: 8 });
+    assert.deepEqual([seek.min, seek.max], [3.5, 7.5]);
+    assert.deepEqual(ticks.filter(tick => tick[2] === 6 && tick[1] === 38).map(tick => tick[0]), [97]);
+    assert.deepEqual(timeline.marks, [5]);
+    assert.equal(timeline.audio, wave);
+    assert.equal(timeline.scale, 2);
+});
+
 test("dense measure and tempo marks leave room for the waveform and reappear after zooming", () => {
     const { timeline, draw, ticks } = timelineBars(172, 0, 10);
     const bars = Array.from({ length: 100_000 }, (_, i) => i / 10_000);

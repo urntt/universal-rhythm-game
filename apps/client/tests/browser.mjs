@@ -334,6 +334,16 @@ const paths = JSON.parse(meter.describe());
 assert.equal(paths.start, -0.25);
 assert.deepEqual(paths.tempo, [[-0.25, 120], [5.75, 150]]);
 assert.deepEqual(paths.bars, [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95, 10.55, 12.15]);
+// A longer track can arrive after describe(). A shorter replacement must remove its extra measures.
+assert.equal(paths.end, 12.55);
+const longer = JSON.parse(meter.control("audio", 0, 16, 0));
+assert.equal(longer.end, 16);
+assert.deepEqual(longer.grid, { bars: [...paths.bars, 13.75, 15.35], tempo: paths.tempo });
+assert.equal(JSON.parse(meter.control("state", 0, 0, 0)).grid, undefined);
+assert.equal(JSON.parse(meter.control("audio", 0, 16, 0)).grid, undefined);
+const shorter = JSON.parse(meter.control("audio", 0, 4, 0));
+assert.equal(shorter.end, paths.end);
+assert.deepEqual(shorter.grid, { bars: paths.bars, tempo: paths.tempo });
 assert.equal(paths.sounds.length, 23);
 assert.equal(paths.sounds.filter((cue) => cue[2] === 1).length, 7);
 assert.deepEqual(paths.sounds.at(-1), [9.35, 10.55, 1]);
