@@ -37,8 +37,17 @@ test("only applicable settings reach the worker", () => {
         assert.equal(result.keepSource, ["pez", "adx"].includes(to) || undefined);
         assert.equal(result.pezFormat, to === "pez" ? "pbc" : undefined);
     }
-    for (const lane_width of ["0", "-1", "Infinity", "not a number"]) {
-        assert.throws(() => conversion({ ...settings, to: "adx", lane_width }), /lane_width/);
+});
+
+test("only an empty width selects automatic mapping, and only ring outputs read the field", () => {
+    const options = (lane_width, to = "adx") => conversion({ ...settings, to, lane_width }).options;
+    for (const value of ["", undefined]) assert.ok(!("lane_width" in options(value)));
+    for (const value of ["0", "-1", "1e309", "Infinity", "NaN", "1e", " ", "0x80", "0b11", "0o72", 0]) {
+        assert.throws(() => options(value), /lane_width/, String(value));
+        assert.ok(!("lane_width" in options(value, "pez")));
+    }
+    for (const value of ["1e-4", "+.5", "150.", "100.25", "125E+1", 125]) {
+        assert.equal(options(value).lane_width, Number(value));
     }
 });
 

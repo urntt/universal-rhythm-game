@@ -1662,6 +1662,39 @@ def reopen_dialogs(page: Page):
     print("Verified immediate reopening of diagnostics, backup and offline dialogs before the old close event.")
 
 
+def lane_width(page: Page):
+    form = page.locator("#convert")
+    details = form.get_by_text("Mapping details", exact=True)
+    details.tap()
+    field = form.get_by_label("Lane width", exact=True)
+    field.press_sequentially("1e")
+    # A redraw must not replace an incomplete number with the automatic setting.
+    keep = form.get_by_role("checkbox", name="Keep original chart")
+    keep.check()
+    expect(field).to_have_value("1e")
+    details.tap()
+    expect(field).to_be_hidden()
+    submit = button(page, "Convert and check")
+    submit.press("Enter")
+    alert = form.get_by_role("alert")
+    expect(alert).to_have_text("Enter a positive lane width or leave it blank for Auto.")
+    expect(field).to_be_focused()
+    expect(field).to_have_attribute("aria-invalid", "true")
+    expect(field).to_have_accessible_description(alert.inner_text())
+    expect(page.locator("#converted")).to_have_count(0)
+    field.fill("1e-4")
+    expect(alert).to_have_count(0)
+    field.fill("0")
+    submit.tap()
+    expect(field).to_be_focused()
+    expect(alert).to_be_visible()
+    field.fill("")
+    expect(alert).to_have_count(0)
+    expect(keep).to_be_checked()
+    details.tap()
+    print("Verified incomplete lane widths survive redraw, get focus on error and can be cleared for Auto.")
+
+
 def convert(page: Page, local: Path):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -1675,7 +1708,7 @@ def convert(page: Page, local: Path):
     }""")
     expect(page.locator("#checked")).to_contain_text("1 difficulty · 0 errors · 0 missing resources")
     expect(page.locator("#settings")).to_be_focused()
-    page.get_by_role("checkbox", name="Keep original chart").check()
+    lane_width(page)
     button(page, "Convert and check").tap()
     page.locator("#converted").wait_for()
     expect(page.locator("#converted h2")).to_contain_text("Unary.adx")

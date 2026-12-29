@@ -26,6 +26,12 @@ export function checkFor(readback, field) {
     return timing ? { ...readback, field, timing } : readback;
 }
 
+// Number() also accepts hexadecimal, binary and octal strings. The CLI expects decimal floats.
+export function validLaneWidth(value) {
+    const width = Number(value);
+    return Number.isFinite(width) && width > 0 && /^[0-9.eE+-]+$/.test(value);
+}
+
 export function conversion(settings) {
     const { to, name } = settings;
     const format = describe(to, settings.field);
@@ -42,10 +48,10 @@ export function conversion(settings) {
         for (const key of rules) {
             if (settings[key]) plan.options[key] = settings[key];
         }
-        if (format.target === "ring" && settings.lane_width) {
-            const width = Number(settings.lane_width);
-            if (!Number.isFinite(width) || width <= 0) throw new RangeError("lane_width");
-            plan.options.lane_width = width;
+        const width = settings.lane_width;
+        if (format.target === "ring" && width != null && width !== "") {
+            if (!validLaneWidth(width)) throw new RangeError("lane_width");
+            plan.options.lane_width = Number(width);
         }
     }
     return plan;

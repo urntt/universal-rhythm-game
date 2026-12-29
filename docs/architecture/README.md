@@ -776,6 +776,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 转换页按 [D508](../decisions/501-600.md#d508) 分开记录恢复请求和实际读取结果。两端共用 `exchange::Inspection`，从源格式诊断取得恢复成功、记录不匹配或无效。普通读取和所选目录没有原谱时均省略 `restoration`，界面只在主动恢复且读取完成后解释缺项。转换始终使用已核对的文档。
 
+按 [D648](../decisions/601-700.md#d648)，[网页转换页](../../apps/client/web/convert.mjs)保留轨道宽度文本，用 `inputmode="decimal"` 提示移动键盘。提交时与[转换选项](../../crates/wasm/examples/worker/model.mjs)共用 `validLaneWidth`。仅圆环式目标读取该项。无效输入在调用 Worker 前返回表单，修改后清除失效的成品和错误状态。
+
 按 [D560](../decisions/501-600.md#d560)，PEZ 和 ADX 适配器只在选中目录列出 `urg-source.json` 且请求恢复时调用 `source::restore_listed`。取不到原谱字节时报告 `urc.source.invalid`，给出相对于所选目录的文件名。无效原谱不会替换成品的资源声明，也不阻止打包可读取的成品。
 
 按 [D556](../decisions/501-600.md#d556)，`urg-wasm` 以文档相对路径记录缺失与读取失败，附加文件后只清除匹配路径的相应诊断。播放器可使用其余文件。`exchange::Inspection` 避免将已有读取错误的资源再计为缺失，`Request::write` 输出带资源的谱包时，先检查输入的读取错误，再创建用于换玩法的文档。独立网页转换器在同一阶段检查。单独导出谱面时保留诊断。

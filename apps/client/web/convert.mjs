@@ -3,7 +3,7 @@ import { logEvent } from "./journal.mjs";
 import { Client, cancelSelection, selectChart } from "./client.mjs";
 import { example } from "./library.mjs";
 import { explanations } from "./messages.mjs";
-import { blockingResource, conversion, describe, fileSize, safeTitle } from "./model.mjs";
+import { blockingResource, conversion, describe, fileSize, safeTitle, validLaneWidth } from "./model.mjs";
 import { diagnostics, outcome, unpacked } from "./results.mjs";
 import { $, button, choice, download, el, notice, report, row, t, toggle } from "./ui.mjs";
 
@@ -139,6 +139,16 @@ function select(key, label, choices) {
     return choice(label, choices, options[key] ?? "", (v) => change(key, v));
 }
 
+function checkWidth(input) {
+    const valid = !input.value || validLaneWidth(input.value);
+    const error = $("laneWidthError");
+    error.hidden = valid;
+    input.setAttribute("aria-invalid", String(!valid));
+    if (valid) input.removeAttribute("aria-describedby");
+    else input.setAttribute("aria-describedby", error.id);
+    return valid;
+}
+
 function extra(field) {
     const box = el("details");
     box.open = options.expanded ?? false;
@@ -150,18 +160,29 @@ function extra(field) {
         add("lanes", t("按键位置", "Lane source"), ["screen", t("画面", "Screen")], ["line", t("判定线", "Line")]);
         add("drags", "Drag", ["slide", "Slide"], ["tap", "Tap"]);
         add("flicks", "Flick", ["break_ex", "Break EX"], ["break", "Break"], ["ex", "EX"], ["tap", "Tap"]);
+        // Number inputs expose an incomplete exponent as "", indistinguishable from Auto after a redraw.
         const width = el("input");
-        width.type = "number";
-        width.min = "0.001";
-        width.step = "any";
+        width.id = "laneWidth";
+        width.type = "text";
+        width.inputMode = "decimal";
+        width.autocomplete = "off";
+        width.spellcheck = false;
         width.placeholder = t("自动", "Auto");
         width.value = options.lane_width ?? "";
+        const error = el("p", t(
+            "轨道宽度必须大于零。留空时自动设置。",
+            "Enter a positive lane width or leave it blank for Auto.",
+        ), "job-state");
+        error.id = "laneWidthError";
+        error.setAttribute("role", "alert");
+        error.hidden = true;
         width.oninput = () => {
             cancelSelection();
             options.lane_width = width.value;
             invalidate();
+            if (!error.hidden) checkWidth(width);
         };
-        box.append(row(t("轨道宽度", "Lane width"), width));
+        box.append(row(t("轨道宽度", "Lane width"), width), error);
     } else {
         add("touches", "Touch", ["hover", t("悬停", "Hover")], ["line", t("落到判定线", "On the line")],
             ["converge", t("汇聚", "Converge")]);
@@ -177,9 +198,13 @@ function extra(field) {
 function execute() {
     cancelSelection();
     invalidate();
+    const width = $("laneWidth");
+    if (width && !checkWidth(width)) {
+        width.closest("details").open = true;
+        width.focus();
+        return;
+    }
     return run(t("正在写出并回读…", "Writing and checking…"), async () => {
-        if (options.lane_width && describe(options.to, options.field).target === "ring"
-            && !(Number(options.lane_width) > 0)) throw Error(t("轨道宽度必须大于零", "Lane width must be positive"));
         const { to, chart, target, options: rules, keepSource, pezFormat } = conversion(options);
         const settings = { to, chart, field: target, options: rules, keep_source: keepSource, pez_format: pezFormat };
         logEvent("conversionStarted");

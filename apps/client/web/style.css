@@ -779,7 +779,7 @@ dialog #notice {
 .job .row { min-height: 42px; flex-wrap: wrap; gap: 10px; }
 .job label { justify-content: space-between; }
 .job select { max-width: 70%; text-overflow: ellipsis; }
-.job input[type=number] { max-width: 130px; }
+.job #laneWidth { max-width: 130px; }
 .job input[type=checkbox] { width: 19px; height: 19px; }
 .job details { min-width: 0; border-block-start: 1px solid var(--line); }
 .job summary { cursor: pointer; padding: 10px 0; font-weight: 650; }
