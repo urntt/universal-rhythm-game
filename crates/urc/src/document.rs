@@ -312,6 +312,21 @@ impl Document {
         }
     }
 
+    /// Builds a single-chart document with the same song metadata, resources and extension data.
+    /// Writers can supply an adjusted chart without also copying the other difficulties.
+    #[must_use]
+    pub fn with_chart(&self, chart: Chart) -> Self {
+        Self {
+            format: (),
+            version: self.version,
+            metadata: self.metadata.clone(),
+            resources: self.resources.clone(),
+            charts: vec![chart],
+            extensions: self.extensions.clone(),
+            unknown_fields: self.unknown_fields.clone(),
+        }
+    }
+
     /// Returns the chart with the given ID.
     pub fn chart(&self, id: &str) -> Option<&Chart> {
         self.charts.iter().find(|chart| chart.id == id)

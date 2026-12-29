@@ -566,3 +566,131 @@ fn writers_say_when_time_signatures_are_left_out() {
         );
     }
 }
+
+fn opening_star() -> Document {
+    // One beat of rest at 120 BPM puts the star at 1.5 s in the music. Its approach starts
+    // before beat zero at 1 s. Requiring a note on beat zero would miss this intro.
+    let simai = b"&first=1\n&inote_5=(120){4},1$,E\n";
+    let read = Simai.import(simai).expect("the star reads");
+    convert(&read.document, Target::Lines, Conversion::Presentation)
+        .expect("the star converts")
+        .0
+}
+
+fn check_opening_star(document: &Document, format: &str) {
+    let chart = &document.charts[0];
+    let time = &chart.timing;
+    let lines = &chart.lines.as_ref().unwrap().lines;
+    let star = lines.iter().find(|line| !line.notes.is_empty()).expect("star");
+    let hit = time.audio_seconds_at(star.notes[0].beat).unwrap();
+    assert!((hit.to_f64() - 1.5).abs() < 1e-6, "{format} at {hit}");
+    let sample = Rational::new(9, 10).unwrap();
+    let beat = time.tempo.beat_at(sample.checked_sub(time.offset).unwrap()).unwrap();
+    let y = number_at(&star.layers[0].move_y, beat).unwrap();
+    let expected = urg_converter::LINE_Y + 6.0 * urg_urc::scroll::SPEED_UNIT;
+    // PBC's ms grid can move a 10x falling note by up to 0.6012 canvas units.
+    assert!((y - expected).abs() < 0.61, "{format}: {y} instead of {expected}");
+}
+
+#[test]
+fn an_opening_star_survives_standalone_writers_with_unsigned_clocks() {
+    let document = opening_star();
+    let before = document.clone();
+    let writers: [&dyn ChartFormat; 4] = [&Pbc, &Pgr, &Pec, &Rpe];
+    for format in writers {
+        let written = format.export(&document, &ExportOptions::default()).unwrap();
+        assert!(!written.diagnostics.iter().any(|d| d.code == "pbc.export.time_range"));
+        let read = format.import(&written.bytes).unwrap();
+        check_opening_star(&read.document, format.id());
+        let shifted = matches!(format.id(), "pbc" | "pgr");
+        assert_eq!(
+            read.document.charts[0].timing.offset.is_zero(),
+            shifted,
+            "{}",
+            format.id()
+        );
+        assert_eq!(
+            written.diagnostics.iter().any(|d| d.code.ends_with(".lead_in")),
+            shifted
+        );
+        assert_eq!(document, before);
+    }
+}
+
+#[test]
+fn an_opening_star_in_a_package_can_move_during_a_rest() {
+    use urg_format_pez::{ChartEncoding, INFO_FILE, export_with_encoding, import};
+    let document = opening_star();
+    let before = document.clone();
+    for encoding in ChartEncoding::ALL {
+        let written = export_with_encoding(&document, &ExportOptions::default(), encoding).unwrap();
+        let files = [INFO_FILE.to_owned(), encoding.chart_file().to_owned()];
+        let read = import(&files, &mut |name| {
+            if name == INFO_FILE {
+                Some(written.info.clone())
+            } else if name == encoding.chart_file() {
+                Some(written.chart.clone())
+            } else {
+                None
+            }
+        })
+        .unwrap();
+        check_opening_star(&read.output.document, encoding.id());
+        assert_eq!(read.output.document.charts[0].timing.offset, Rational::ZERO);
+        assert_eq!(
+            written
+                .diagnostics
+                .iter()
+                .filter(|d| d.code.ends_with(".lead_in"))
+                .count(),
+            1
+        );
+        assert!(written.diagnostics.iter().any(|d| d.code == "pez.export.lead_in"));
+        assert_eq!(document, before);
+    }
+}
+
+#[test]
+fn line_intro_is_checked_for_each_writer_and_never_mutates_unsafe_inputs() {
+    use std::borrow::Cow;
+    use urg_urc::animation::{IntroPolicy, line_intro};
+
+    let mut document = opening_star();
+    let chart = &mut document.charts[0];
+    let no_effects = Chart::new("empty", Rational::from(120));
+    let (copy, notice) = line_intro(&no_effects, "pbc", IntroPolicy::NonnegativeEvents).unwrap();
+    assert!(matches!(copy, Cow::Borrowed(_)) && notice.is_none());
+
+    let source = chart.clone();
+    chart.ring = None;
+    let (copy, notice) = line_intro(chart, "pbc", IntroPolicy::NonnegativeEvents).unwrap();
+    assert!(matches!(copy, Cow::Borrowed(_)) && notice.is_none());
+
+    *chart = source.clone();
+    chart.lines.as_mut().unwrap().lines[0].bpm_factor = 2.0;
+    for target in ["pgr", "pbc"] {
+        let (copy, warning) = line_intro(chart, target, IntroPolicy::NonnegativeEvents).unwrap();
+        assert!(matches!(copy, Cow::Borrowed(_)));
+        assert_eq!(warning.unwrap().code, format!("{target}.export.early_start"));
+    }
+
+    *chart = source;
+    chart.timing.offset = i128::MAX.to_string().parse().unwrap();
+    let before = chart.clone();
+    let error = line_intro(chart, "pbc", IntroPolicy::NonnegativeEvents).unwrap_err();
+    assert!(matches!(error, urg_urc::FormatError::Overflow(_)));
+    assert_eq!(*chart, before);
+}
+
+#[test]
+fn standalone_writers_do_not_retime_a_plain_beat_zero_note() {
+    let read = Simai.import(b"&first=1\n&inote_5=(120){4}1,E\n").unwrap();
+    let (document, _) = convert(&read.document, Target::Lines, Conversion::Presentation).unwrap();
+    let writers: [&dyn ChartFormat; 2] = [&Pbc, &Pgr];
+    for format in writers {
+        let written = format.export(&document, &ExportOptions::default()).unwrap();
+        assert!(!written.diagnostics.iter().any(|d| d.code.ends_with(".lead_in")));
+        let restored = format.import(&written.bytes).unwrap();
+        assert_eq!(restored.document.charts[0].timing.offset, Rational::ONE);
+    }
+}

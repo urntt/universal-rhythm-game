@@ -950,6 +950,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D743](../decisions/701-800.md#d743)，`urg-format-pez` 仅在写入所选难度时计算[成品的时间原点](../compatibility/pez.md#正偏移与零拍首音)。内谱写入器和 RPE 包偏移使用同一份临时数据。CLI、图形界面和 WebAssembly 不各自修改节奏图，嵌入的原稿继续取自原文档。
 
+按 [D744](../decisions/701-800.md#d744)，`urg-converter` 按歌曲可用的时长向前生成星星和 Touch 的准备动作。`urg-urc` 的 `animation::line_intro` 由写入器按目标时钟选用。PEZ 防止零拍判定提前，PBC 和官方 JSON 防止动画被截在零拍。只复制需要调整的难度。原谱、预览和保留原谱的载荷不用导出副本。
+
 按 [D560](../decisions/501-600.md#d560)，PEZ 和 ADX 适配器只在选中目录列出 `urg-source.json` 且请求恢复时调用 `source::restore_listed`。取不到原谱字节时报告 `urc.source.invalid`，给出相对于所选目录的文件名。无效原谱不会替换成品的资源声明，也不阻止打包可读取的成品。
 
 按 [D556](../decisions/501-600.md#d556)，`urg-wasm` 以文档相对路径记录缺失与读取失败，附加文件后只清除匹配路径的相应诊断。播放器可使用其余文件。`exchange::Inspection` 避免将已有读取错误的资源再计为缺失，`Request::write` 输出带资源的谱包时，先检查输入的读取错误，再创建用于换玩法的文档。独立网页转换器在同一阶段检查。单独导出谱面时保留诊断。

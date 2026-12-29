@@ -631,8 +631,8 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
 /// Writes a Phira package's information file and chart in the chosen encoding.
 ///
 /// Use [`ChartEncoding::chart_file`] for the chart path and [`INFO_FILE`] for the information file.
-/// An opening note at beat zero in a converted ring chart may require an earlier beat origin
-/// for Phira's autoplay. The original document is never retimed.
+/// Pre-beat animations and beat-zero notes on converted ring charts may need an earlier origin
+/// for Phira's frozen intro clock. The original document is never retimed.
 /// The caller adds the resources. The offsets and the displayed judgment line length, including any original
 /// package scaling, are each applied once. Diagnostics from the chart writer are kept for other differences.
 ///

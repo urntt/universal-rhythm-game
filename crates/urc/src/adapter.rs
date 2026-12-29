@@ -85,15 +85,7 @@ impl ExportOptions {
         let chart = document
             .chart(id)
             .ok_or_else(|| FormatError::UnknownChart(id.clone()))?;
-        Ok(Cow::Owned(Document {
-            format: (),
-            version: document.version,
-            metadata: document.metadata.clone(),
-            resources: document.resources.clone(),
-            charts: vec![chart.clone()],
-            extensions: document.extensions.clone(),
-            unknown_fields: document.unknown_fields.clone(),
-        }))
+        Ok(Cow::Owned(document.with_chart(chart.clone())))
     }
 }
 

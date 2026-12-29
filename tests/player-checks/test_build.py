@@ -129,6 +129,37 @@ class PixelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreleased"):
             unary.check_hold(unary.RELEASE, {"hold": 1})
 
+    def test_opening_checks_the_original_touch_even_if_two_renderers_agree(self):
+        self.assertTrue(set(unary.INTRO) <= set(unary.TIMES))
+        self.assertIn(1555, unary.INTRO)
+        self.assertIn(1563, unary.INTRO)
+
+        def square(ms, radius):
+            offsets = [(0, radius), (0, -radius), (-radius, 0), (radius, 0)]
+            return {"ms": ms, "notes": [
+                {**self.tap, "kind": "drag", "x": x, "y": 37.5 + y} for x, y in offsets
+            ]}
+
+        for name in ("rpe.pez", "pbc.pez"):
+            unary.check_opening(name, {"ms": 1555, "notes": []})
+            unary.check_opening(name, square(1563, 52.65))
+            unary.check_opening(name, square(1961, 50.56))
+            unary.check_opening(name, square(2360, 36.51))
+            with self.assertRaisesRegex(ValueError, "too early"):
+                unary.check_opening(name, square(1555, 52.65))
+            doubled = square(1961, 50.56)
+            doubled["notes"] *= 2
+            with self.assertRaisesRegex(ValueError, "extra"):
+                unary.check_opening(name, doubled)
+        for name in ("rpe.pez", "pec.pez", "pbc.pez", "pgr.pez", "via-pgr.pez"):
+            with self.assertRaisesRegex(ValueError, "wrong C touch"):
+                unary.check_opening(name, square(2360, 52.65))
+        one = square(1961, 50.56)
+        one["notes"] = one["notes"][:1]
+        unary.check_opening("pgr.pez", one)
+        with self.assertRaisesRegex(ValueError, "wrong C touch"):
+            unary.check_opening("pec.pez", one)
+
     def test_the_stored_pbc_onset_does_not_excuse_a_wrong_frame_on_either_side(self):
         previous = {"ms": unary.LATE_ONSET, "notes": [self.tap]}
         current = {"ms": unary.LATE_ONSET, "notes": []}

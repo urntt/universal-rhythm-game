@@ -567,8 +567,11 @@ impl ChartFormat for Pgr {
         };
         let reactive = urg_urc::animation::reactive_events(chart);
         let judge_motion = urg_urc::animation::judge_motion_lines(chart);
-        let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
+        let (prepared, intro) =
+            urg_urc::animation::line_intro(chart, FORMAT_ID, urg_urc::animation::IntroPolicy::NonnegativeEvents)?;
+        let (chart, baked) = urg_urc::animation::bake_expressions(&prepared, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let (bytes, mut diagnostics) = write::write_chart(&chart)?;
+        diagnostics.extend(intro);
         if baked > 0 {
             diagnostics.push(urg_urc::animation::expression_loss(
                 "pgr",

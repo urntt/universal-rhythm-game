@@ -709,9 +709,13 @@ pub fn ring_to_lines(
     let overflow = ConversionError::Overflow {
         chart: chart.id.clone(),
     };
-    let mut helpers = presentation::spin_lines(context.stars, context.tempo)
+    let mut helpers = presentation::spin_lines(context.stars, context.tempo, chart.timing.offset)
         .and_then(|mut lines| {
-            lines.extend(presentation::converge_lines(context.touches, context.tempo)?);
+            lines.extend(presentation::converge_lines(
+                context.touches,
+                context.tempo,
+                chart.timing.offset,
+            )?);
             lines.extend(presentation::burst_lines(context.bursts, context.tempo)?);
             Ok(lines)
         })

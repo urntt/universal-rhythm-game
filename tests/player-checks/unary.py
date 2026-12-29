@@ -18,8 +18,9 @@ FIRST = 2361
 LATE_ONSET = 152949
 ONSET = 160008
 RELEASE = 161773
+INTRO = (1555, 1563, 1961, 2161)
 TIMES = tuple(sorted({
-    0, FIRST - 1, FIRST, FIRST + 1, *range(612, 159961, 1000),
+    0, *INTRO, FIRST - 1, FIRST, FIRST + 1, *range(612, 159961, 1000),
     LATE_ONSET - 1, LATE_ONSET, LATE_ONSET + 1,
     159961, ONSET - 1, ONSET, ONSET + 1, 160061, 160361, 160861,
     ONSET + 999, ONSET + 1000, ONSET + 1001, 161061, 161361, 161561, 161761, 161771,
@@ -61,6 +62,35 @@ def compare_onset(previous, current, exact, stored, delta):
     return counts, differences
 
 
+def check_opening(name, frame):
+    """Check the first C touch against the ring gesture, even if both readers agree on a bad conversion."""
+    ms = frame["ms"]
+    if ms not in INTRO and ms not in (0, 1612, FIRST - 1):
+        return
+    direct = name in ("rpe.pez", "pbc.pez")
+    # The C touch is centered at (0, 37.5). An official JSON chart drops all three fake pieces.
+    pieces = [(note["x"], note["y"] - 37.5) for note in frame["notes"]
+              if note["kind"] == "drag" and note["opacity"] > 0.9
+              and abs(note["x"]) < 60 and abs(note["y"] - 37.5) < 60]
+    if ms < FIRST - 800:
+        if direct:
+            require(not pieces, f"{name}: C touch visible too early at {ms} ms")
+        return
+    # An 81-unit piece lands 45% of its width from the center and travels another 20%.
+    # Constant jerk gives cubic displacement. Allow the 1/192 beat grid, eight straight
+    # speed segments, and writer rounding. A frozen square cannot pass the late samples.
+    elapsed = (ms - (FIRST - 800)) / 800
+    radius = 81 * (0.45 + 0.2 * (1 - elapsed ** 3))
+    expected = [(0, radius)]
+    if direct or name == "pec.pez":
+        expected += [(0, -radius), (-radius, 0), (radius, 0)]
+    for x, y in expected:
+        require(any(abs(px - x) < 0.15 and abs(py - y) < 0.15 for px, py in pieces),
+                f"{name}: wrong C touch approach at {ms} ms")
+    if direct:
+        require(len(pieces) == len(expected), f"{name}: extra C touch piece at {ms} ms")
+
+
 def check_hold(ms, counts):
     if ONSET <= ms < RELEASE:
         require(counts["hold"] > 0, f"missing final Hold at {ms} ms")
@@ -96,6 +126,7 @@ def check(path, codec, line_samples, renderer, font):
                 })
             else:
                 hits = compare_frame(frame, rgb)
+            check_opening(path.name, frame)
             check_hold(ms, hits)
             counts.update(hits)
         for kind in ("empty", "tap", "hold", "drag"):

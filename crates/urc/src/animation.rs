@@ -24,9 +24,11 @@ use crate::id::ObjectId;
 use crate::line::{Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LinePlayfield, OffsetAxes};
 
 mod bake;
+mod intro;
 mod look;
 
 pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss, reactive_events, reactive_loss};
+pub use intro::{IntroPolicy, line_intro};
 pub use look::{ColorTrack, LineLook, TextTrack, look, look_with, tween_text};
 
 /// Returns how many of `chart`'s lines follow a parent along the screen's axes ([`OffsetAxes::Screen`]). Formats

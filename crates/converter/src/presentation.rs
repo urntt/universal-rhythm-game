@@ -116,10 +116,27 @@ impl Clock<'_> {
     fn shifted(&self, beat: Rational, offset: f64) -> Result<Rational, Overflow> {
         let offset = Rational::new((offset * 1e6).round() as i128, 1_000_000)?;
         let seconds = self.tempo.seconds_at(beat)?.checked_add(offset)?;
-        if seconds.is_negative() {
+        Ok(self.tempo.beat_at(seconds)?)
+    }
+
+    /// A helper may move before beat zero when that time exists in the music. Keep the usual
+    /// outward grid rounding, but round the song boundary inwards so a PBC lead-in never
+    /// needs a negative timestamp after the PEZ time origin has moved (D743, D744).
+    fn approach(&self, beat: Rational, lead: f64, offset: Rational) -> Result<Rational, Overflow> {
+        let desired = self.shifted(beat, -lead)?;
+        let steps = desired.checked_mul(Rational::from_integer(GRID as i64))?.floor();
+        let start = Rational::new(steps, GRID)?;
+        if !start.is_negative() {
+            return Ok(start);
+        }
+        if !offset.is_positive() {
             return Ok(Rational::ZERO);
         }
-        Ok(self.tempo.beat_at(seconds)?)
+        let song_start = offset.checked_neg()?;
+        if self.tempo.seconds_at(start)? < song_start {
+            return Self::ceil(self.tempo.beat_at(song_start)?);
+        }
+        Ok(start)
     }
 
     /// Writes motion measured in seconds as beat-based events. The two progress fractions agree
@@ -134,7 +151,8 @@ impl Clock<'_> {
         to: f64,
         curve: EasingCurve,
     ) -> Result<(), Overflow> {
-        let changes = self.tempo.changes();
+        // Beat zero extends the first BPM backwards. It is not a change for a lead-in.
+        let changes = &self.tempo.changes()[1..];
         let first = changes.partition_point(|change| change.beat <= start);
         let last = changes.partition_point(|change| change.beat < end);
         if first >= last {
@@ -164,11 +182,6 @@ impl Clock<'_> {
             (previous, previous_value, left) = (beat, value, right);
         }
         Ok(())
-    }
-
-    fn floor(beat: Rational) -> Result<Rational, Overflow> {
-        let steps = beat.checked_mul(Rational::from_integer(GRID as i64))?.floor();
-        Ok(Rational::new(steps, GRID)?.max(Rational::ZERO))
     }
 
     fn ceil(beat: Rational) -> Result<Rational, Overflow> {
@@ -266,7 +279,7 @@ fn layer(line: &mut JudgeLine) -> &mut EventLayer {
 /// Puts every star on a line of its own that falls from above the canvas in step with the judgment line's notes and
 /// turns clockwise as it goes, then lies level before the star can be judged. The line does not scroll, so the star
 /// sits on it.
-pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<JudgeLine>, Overflow> {
+pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap, offset: Rational) -> Result<Vec<JudgeLine>, Overflow> {
     let clock = Clock { tempo };
     let fall = BASE_SPEED * PHIRA_SPEED_UNIT;
     stars.sort_by_key(|star| star.beat);
@@ -274,10 +287,12 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<J
     for star in stars {
         let t = star.beat;
         let t_seconds = clock.seconds(t)?;
-        let start = Clock::floor(clock.shifted(t, -(CANVAS_TOP + SPIN_ABOVE - LINE_Y) / fall)?)?.min(t);
+        let start = clock
+            .approach(t, (CANVAS_TOP + SPIN_ABOVE - LINE_Y) / fall, offset)?
+            .min(t);
         let start_seconds = clock.seconds(start)?;
         let run_up = t_seconds - start_seconds;
-        let stop = Clock::floor(clock.shifted(t, -SPIN_SETTLE)?)?.max(start);
+        let stop = clock.approach(t, SPIN_SETTLE, offset)?.max(start).min(t);
         let turn = SPIN_RATE * (clock.seconds(stop)? - start_seconds);
         let line = pool.take(start_seconds, t_seconds + SETTLE, |n| {
             helper_line(format!("star spin {n}"))
@@ -306,7 +321,11 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<J
 /// still, just outside their sides, then fall onto them faster and faster: the acceleration grows linearly from zero
 /// over the run-up, so the speed grows with the square of the time. The top piece is the judged note; the others are
 /// fake.
-pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Result<Vec<JudgeLine>, Overflow> {
+pub(crate) fn converge_lines(
+    mut touches: Vec<Touch>,
+    tempo: &TempoMap,
+    offset: Rational,
+) -> Result<Vec<JudgeLine>, Overflow> {
     let clock = Clock { tempo };
     let piece = TOUCH_SIZE * PHIRA_NOTE_WIDTH;
     let half = SQUARE_SIDE * piece / 2.0;
@@ -325,7 +344,7 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
         let t = touch.beat;
         let t_seconds = clock.seconds(t)?;
         let end_seconds = clock.seconds(touch.end_beat)?;
-        let start = Clock::floor(clock.shifted(t, -TOUCH_LEAD)?)?.min(t);
+        let start = clock.approach(t, TOUCH_LEAD, offset)?.min(t);
         let start_seconds = clock.seconds(start)?;
         let run_up = (t_seconds - start_seconds).max(0.05);
         let peak = distance / (run_up * area * PHIRA_SPEED_UNIT);
@@ -357,7 +376,7 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
                 line.is_cover = side != "top";
                 if side == "left" || side == "right" {
                     // A quarter turn counter-clockwise, so that the line's "above" points left.
-                    layer(&mut line).rotate = vec![hold(Rational::ZERO, -90.0)];
+                    layer(&mut line).rotate = vec![hold(start.min(Rational::ZERO), -90.0)];
                 }
                 line
             })
@@ -405,7 +424,7 @@ pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Ve
         let t = burst.beat;
         let t_seconds = clock.seconds(t)?;
         let later = |seconds: f64, after: Rational| -> Result<Rational, Overflow> {
-            let beat = Clock::ceil(clock.shifted(t, seconds)?)?;
+            let beat = Clock::ceil(clock.shifted(t, seconds)?.max(Rational::ZERO))?;
             Ok(if beat > after { beat } else { after.checked_add(step())? })
         };
         let fade_in = later(BURST_IN, t)?;

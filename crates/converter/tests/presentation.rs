@@ -338,3 +338,96 @@ fn fireworks_keep_the_same_easing_across_a_tempo_change() {
         assert!((alpha - 128.0 * (1.0 - progress)).abs() < 1e-6);
     }
 }
+
+fn opening_effects(offset: &str, rest: &str) -> urg_urc::Chart {
+    let simai = format!("&first={offset}\n&inote_5=(120){{4}}{rest}1$/C,E\n");
+    let imported = Simai.import(simai.as_bytes()).expect("star and touch read");
+    let (mut converted, _) =
+        convert(&imported.document, Target::Lines, Strategy::Presentation).expect("opening effects convert");
+    converted.charts.remove(0)
+}
+
+#[test]
+fn a_star_and_touch_on_beat_zero_approach_during_the_song_intro() {
+    let chart = opening_effects("1", "");
+    let field = chart.lines.as_ref().expect("lines");
+    let time = &chart.timing;
+    let star = named(field, "star spin")[0];
+    assert_eq!(star.notes[0].beat, Rational::ZERO);
+    assert_eq!(time.offset, Rational::from(1));
+    assert_eq!(judged_notes(field), 2);
+    let y = &star.layers[0].move_y;
+    let angle = &star.layers[0].rotate;
+    assert!(star.notes[0].visible_time > 0.65);
+    assert_eq!(y.len(), 1);
+    assert!(y[0].start.is_negative());
+    assert_eq!(y[0].end, Rational::ZERO);
+    assert_eq!(angle[0].start, y[0].start);
+    assert!(angle[0].end.is_negative());
+    assert_eq!(
+        time.audio_seconds_at(angle[0].end).unwrap(),
+        Rational::new(3, 4).unwrap()
+    );
+    let halfway = Rational::from(-1);
+    let position = urg_urc::animation::number_at(y, halfway).unwrap();
+    assert!((position - LINE_Y - 5.0 * PHIRA_SPEED_UNIT).abs() < 1e-6);
+    assert!((urg_urc::animation::number_at(angle, halfway).unwrap() + 90.0).abs() < 1e-6);
+
+    let pieces = named(field, "touch ");
+    assert_eq!(pieces.len(), 4);
+    for line in pieces {
+        let note = &line.notes[0];
+        assert_eq!(note.beat, Rational::ZERO);
+        assert!((note.visible_time - 0.8).abs() < 0.003);
+        let speed = &line.layers[0].speed;
+        let start = speed[0].start;
+        assert!(time.audio_seconds_at(start).unwrap().is_positive());
+        assert_eq!(
+            speed
+                .iter()
+                .filter(|key| key.start < key.end && key.end <= note.beat)
+                .count(),
+            8
+        );
+        let scroll = urg_urc::scroll::Scroll::new(&line.layers, &time.tempo);
+        assert!((scroll.distance(start) + 0.2 * 0.6 * 135.0).abs() < 1e-6);
+        assert!(scroll.distance(start) < scroll.distance(halfway));
+        assert!(scroll.distance(halfway) < 0.0);
+    }
+}
+
+#[test]
+fn an_opening_effect_uses_only_available_music_and_does_not_split_at_beat_zero() {
+    for (offset, rest) in [("0.103", ""), ("0.5", ","), ("0", ","), ("-0.5", ",")] {
+        let chart = opening_effects(offset, rest);
+        let field = chart.lines.as_ref().expect("lines");
+        let time = &chart.timing;
+        let star = named(field, "star spin")[0];
+        let touch = named(field, "touch ")[0];
+        let fall = &star.layers[0].move_y;
+        assert_eq!(fall.len(), 1);
+        assert_eq!(
+            touch.layers[0]
+                .speed
+                .iter()
+                .filter(|key| key.start < key.end && key.end <= touch.notes[0].beat)
+                .count(),
+            8
+        );
+        for start in [fall[0].start, touch.layers[0].speed[0].start] {
+            if time.offset.is_positive() {
+                let first = time.audio_seconds_at(start).unwrap();
+                assert!(start.is_negative(), "offset {offset}");
+                assert!(!first.is_negative());
+                if rest.is_empty() {
+                    assert!(first.to_f64() < 1.0 / 384.0);
+                }
+            } else {
+                assert_eq!(start, Rational::ZERO);
+            }
+        }
+        if rest.is_empty() {
+            assert_eq!(star.layers[0].rotate[0].start, star.layers[0].rotate[0].end);
+        }
+    }
+}
