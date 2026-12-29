@@ -143,6 +143,86 @@ fn preview() -> Result<Player> {
 }
 
 #[test]
+fn a_fractional_loop_start_holds_the_first_in_range_sample_until_its_timestamp() -> Result<()> {
+    use urg_audio::speed::Pitch;
+
+    let mut bytes = wave(8000);
+    let first = 1001;
+    let span = 128;
+    // Leave the ramp on both sides. Padding or mixing either neighbour breaks the constant signal.
+    for sample in bytes[44 + 2 * first..44 + 2 * (first + span)].chunks_exact_mut(2) {
+        sample.copy_from_slice(&16384_i16.to_le_bytes());
+    }
+    let bytes: Arc<[u8]> = bytes.into();
+    let start = (first as f64 - 0.75) / 8000.0;
+    let stop = start + span as f64 / 8000.0;
+    for (rate, output, pitch) in [
+        (0.25, 48_000, Pitch::Keep),
+        (1.0, 8000, Pitch::FollowSpeed),
+        (1.5, 44_100, Pitch::Keep),
+        (2.0, 48_000, Pitch::FollowSpeed),
+    ] {
+        let mut player = preview()?;
+        player.begin_loop(0.0, start, stop)?;
+        player.set_rate(0.0, rate)?;
+        player.play(0.0);
+        let controls = Controls {
+            music: 1.0,
+            hits: 0.0,
+            pitch,
+            ..Default::default()
+        };
+        let plan = Plan::new(&player, controls);
+        for track in [
+            Track::open(bytes.clone())?,
+            Track::cached(bytes.clone(), 0)?,
+            Track::cached(bytes.clone(), 1024 * 1024)?,
+        ] {
+            let strategy = track.strategy();
+            let mut mixer = Mixer::new(Some(track), output)?;
+            mixer.apply(plan.clone(), 0.0)?;
+            let count = (3.0 * (stop - start) * f64::from(output) / rate).round() as usize;
+            let mut data = vec![[0.0; 2]; count];
+            for block in data.chunks_mut(127) {
+                mixer.render(block)?;
+            }
+            let silent = data.iter().filter(|s| **s == [0.0; 2]).count();
+            let wrong = data.iter().position(|s| *s != [0.5; 2]);
+            assert_eq!(wrong, None, "{strategy:?} {output} Hz at {rate}x, {silent} silent");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn fractional_loop_edges_preserve_the_sample_grid_and_empty_ranges_stay_silent() -> Result<()> {
+    let mut player = preview()?;
+    let mut mixer = Mixer::new(Some(Track::open(wave(8000).into())?), 32_000)?;
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        ..Default::default()
+    };
+    let mut render = |a: f64, b: f64| -> Result<_> {
+        player.begin_loop(0.0, a / 8000.0, b / 8000.0)?;
+        player.play(0.0);
+        mixer.apply(Plan::new(&player, controls), 0.0)?;
+        let mut data = [[0.0; 2]; 24];
+        mixer.render(&mut data)?;
+        Ok(data)
+    };
+    // The first and last partial frame periods must not move the intervening samples.
+    for (i, frame) in render(1000.25, 1003.25)?.into_iter().enumerate() {
+        let at = 1000.25 + (i % 12) as f32 / 4.0;
+        assert_eq!(frame, [at.clamp(1001.0, 1003.0) / 32768.0; 2], "frame {i}");
+    }
+    for a in [1000.25, 7999.25, 8000.25] {
+        assert_eq!(render(a, a + 0.5)?, [[0.0; 2]; 24]);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_loop_in_the_middle_of_an_output_buffer_has_no_samples_beyond_b() -> Result<()> {
     let mut player = preview()?;
     player.seek(0.0, 0.5)?;

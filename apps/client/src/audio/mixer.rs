@@ -498,8 +498,21 @@ impl Mixer {
                     }
                     bounds.end = range.end();
                 }
+                let clipped = bounds.start > 0.0;
+                let input = f64::from(track.rate().get());
                 let window = track.window(position, bounds)?;
-                layers.music = state.sampler.window(window.frames, window.first, position);
+                // A can fall between source samples. Extend the first in-range sample back
+                // to A just as interpolation holds the last one up to B. Do not advance the
+                // stretch grains during this fractional interval or move the sample grid.
+                layers.music = if clipped
+                    && position < window.first as f64 / input
+                    && let Some(&first) = window.frames.first()
+                {
+                    state.sampler.reset();
+                    first
+                } else {
+                    state.sampler.window(window.frames, window.first, position)
+                };
             }
             self.tones.add_to(&mut layers, state, position, output);
             *frame = finish(layers, controls);
