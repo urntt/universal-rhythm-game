@@ -221,6 +221,46 @@ fn only_in_range_onsets_can_sound_and_boundary_notes_are_not_lost() -> Result<()
 }
 
 #[test]
+fn enabling_auto_or_guide_on_a_shared_plan_does_not_join_a_missed_tone() -> Result<()> {
+    let both = Controls {
+        music: 0.0,
+        hits: 1.0,
+        guide: 1.0,
+        ..Controls::default()
+    };
+    for shift in [-250, 0, 250] {
+        let delay = f64::from(shift) / f64::from(HZ);
+        let mut player = dual_view()?;
+        let reference = render(plan(&player, (1.0, 1.0), delay)?, 8000, 97)?;
+        for (enable_auto, onset) in [(true, (2000 - shift) as usize), (false, 2000)] {
+            player.set_auto(!enable_auto);
+            let before = plan(&player, (1.0, if enable_auto { 1.0 } else { 0.0 }), delay)?;
+            let original = render(before.clone(), 4000, 127)?;
+            player.set_auto(true);
+            for at in [onset, onset + 48] {
+                let mut mixer = Mixer::new(None, HZ)?;
+                let mut shared = before.clone();
+                mixer.apply(shared.clone(), 0.0)?;
+                let mut actual = vec![[0.0; 2]; reference.len()];
+                mixer.render(&mut actual[..at])?;
+                // The desktop reuses the same cue list for both controls.
+                shared.update(&player, both);
+                mixer.update_mix(shared)?;
+                mixer.render(&mut actual[at..])?;
+                let mut expected = reference.clone();
+                if at > onset {
+                    expected[..4000].copy_from_slice(&original);
+                }
+                let wrong = actual.iter().zip(expected).position(|(a, b)| *a != b);
+                assert_eq!(wrong, None, "enable auto {enable_auto}, shift {shift}, at {at}");
+                assert_eq!(mixer.next_time(), Some(1.0));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_settings_and_live_gain_changes_do_not_retime_the_transport() -> Result<()> {
     let mut player = preview()?;
     player.seek(0.0, 0.125)?;

@@ -150,9 +150,10 @@ fn a_fractional_loop_start_holds_the_first_in_range_sample_until_its_timestamp()
     let first = 1001;
     let span = 128;
     // Leave the ramp on both sides. Padding or mixing either neighbour breaks the constant signal.
-    for sample in bytes[44 + 2 * first..44 + 2 * (first + span)].chunks_exact_mut(2) {
-        sample.copy_from_slice(&16384_i16.to_le_bytes());
-    }
+    bytes[44 + 2 * first..44 + 2 * (first + span)]
+        .as_chunks_mut::<2>()
+        .0
+        .fill(16384_i16.to_le_bytes());
     let bytes: Arc<[u8]> = bytes.into();
     let start = (first as f64 - 0.75) / 8000.0;
     let stop = start + span as f64 / 8000.0;

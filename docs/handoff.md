@@ -147,6 +147,7 @@
 - 按 [D753](decisions/701-800.md#d753) 修复[PEC 渐变流速跨越变速拍](development/m3-review.md#pec-渐变流速跨越变速拍)时的位移偏差，回读后在分段终点核对累计距离。
 - 按 [D754](decisions/701-800.md#d754) 修复[浏览器自行恢复音乐](development/m3-review.md#浏览器自行恢复音乐)时谱面仍暂停的问题。已检查旧事件晚于新定位到达的情况。
 - 按 [D755](decisions/701-800.md#d755) 拦截超过[判定线数量上限](development/m3-review.md#判定线数量上限)的 PEC 与官方 JSON 输出，避免回读丢音符。
+- 按 [D756](decisions/701-800.md#d756) 修复[重新启用提示音](development/m3-review.md#切换视图时的打击音)时从声音中间开始播放的问题，保留其他声部的余音。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。

@@ -276,7 +276,7 @@ impl Tones {
 struct Playing {
     plan: Plan,
     schedule: Arc<[Trigger]>,
-    view_start: f64,
+    schedule_start: f64,
     ringing: Vec<Trigger>,
     sampler: Stretch,
     since: f64,
@@ -286,7 +286,7 @@ struct Playing {
 }
 
 impl Playing {
-    /// Newest first, across all layout changes since the current seek or lap.
+    /// Newest first, across all layout and mute changes since the current seek or lap.
     fn voices(&self, position: f64, include_now: bool) -> impl Iterator<Item = &Trigger> {
         let earliest = self.first.max(position - TONE_SECONDS * self.plan.transport.rate());
         let end = self.schedule.partition_point(|cue| {
@@ -299,20 +299,20 @@ impl Playing {
         self.schedule[..end]
             .iter()
             .rev()
-            .take_while(|cue| cue.start >= self.view_start)
+            .take_while(|cue| cue.start >= self.schedule_start)
             .chain(self.ringing.iter())
             .take(usize::from(self.plan.max_voices))
             .take_while(move |cue| cue.start >= earliest)
     }
 
-    fn change_view(&mut self, output: f64) {
+    fn carry_voices(&mut self, output: f64) {
         let head = self.sample_head(output);
         if head.has_ended || head.laps != self.laps {
             // The next render will discard all previous voices at the boundary.
             return;
         }
         // Voices that have started belong to the previous mix. Keep only their remaining
-        // samples, even across rapid switches. The exact next onset belongs to the new view.
+        // samples, even across rapid switches. The exact next onset belongs to the new mix.
         let old = self.plan.controls;
         self.ringing = self
             .voices(head.position, false)
@@ -326,7 +326,7 @@ impl Playing {
                 (cue.hit.is_some() || cue.guide).then_some(cue)
             })
             .collect();
-        self.view_start = head.position;
+        self.schedule_start = head.position;
     }
 
     fn sample_head(&self, output: f64) -> Playhead {
@@ -395,7 +395,7 @@ impl Mixer {
         let head = plan.transport.position(now);
         self.playing = plan.active(now).then(|| Playing {
             schedule: plan.schedule(head.position),
-            view_start: head.position,
+            schedule_start: head.position,
             ringing: Vec::new(),
             plan,
             sampler,
@@ -424,17 +424,18 @@ impl Mixer {
             let input = self.track.as_ref().map_or(self.output, Track::rate);
             state.sampler = Stretch::new(input, self.output, speed)?;
         }
-        // Muted layers do not occupy voices. Rebuild on enabling/disabling them, not on every fader step.
+        // Enabling a layer must not start a tone halfway through, even when the
+        // view and cue list are unchanged. Ordinary fader steps keep all voices.
         let old = state.plan.controls;
-        let gains_changed = state.plan.hitsound_offset != 0.0
-            && ((old.hits == 0.0) != (plan.controls.hits == 0.0) || (old.guide == 0.0) != (plan.controls.guide == 0.0));
-        let view_changed = !Arc::ptr_eq(&state.plan.cues, &plan.cues);
-        if view_changed {
-            state.change_view(f64::from(self.output.get()));
+        let cues_changed = !Arc::ptr_eq(&state.plan.cues, &plan.cues)
+            || (old.hits == 0.0) != (plan.controls.hits == 0.0)
+            || (old.guide == 0.0) != (plan.controls.guide == 0.0);
+        if cues_changed {
+            state.carry_voices(f64::from(self.output.get()));
         }
         state.plan.controls = plan.controls;
         state.plan.max_voices = plan.max_voices;
-        if gains_changed || view_changed {
+        if cues_changed {
             state.plan.cues = plan.cues;
             state.schedule = state.plan.schedule(state.first);
         }
@@ -476,7 +477,7 @@ impl Mixer {
             if state.laps != head.laps {
                 state.laps = head.laps;
                 let first = range.map_or(head.position, |r| r.start());
-                state.view_start = first;
+                state.schedule_start = first;
                 state.ringing.clear();
                 if state.first != first {
                     state.first = first;
