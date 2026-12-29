@@ -398,7 +398,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `3937ac3` 的[切换谱面时旧画面和成绩的清理及跨平台检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52533011832)六项首次通过，macOS 已执行测试。三种网页引擎均通过切换谱面和视频检查。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `fdf275c` 的[桌面视频末帧与跨平台检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52536112687)六项首次通过，macOS 已执行测试。Chrome 定位后第一窗未达到整窗匹配阈值，起始短窗的跳转量与计划一致。
 
 ### 其他跟进事项
 
