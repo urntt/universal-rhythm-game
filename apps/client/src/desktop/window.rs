@@ -541,6 +541,11 @@ impl App {
         }
         if page != self.model.page {
             self.changed_page(page);
+        } else if matches!(action, Action::Browse(Browse::Filter | Browse::Order | Browse::Reset))
+            || self.ui.library_results_changed(&self.model)
+        {
+            // Changing the toolbar still invalidates its buttons when both result sets are empty.
+            self.retire_results();
         } else if mode != self.model.logs.mode || confirming != self.model.backups.confirming {
             if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
                 self.ui.focus = None;
@@ -559,6 +564,18 @@ impl App {
                 .get_or_insert_with(|| Instant::now() + LOADING_FRAME_DELAY);
         } else {
             self.redraw();
+        }
+    }
+
+    fn retire_results(&mut self) {
+        // A card index belongs to the old query. Preserve search input and the stable toolbar
+        // controls so further text, sort and filter keys work before the next redraw.
+        if matches!(self.ui.focus, Some(Action::Browse(Browse::Pick(..) | Browse::Reset))) {
+            self.ui.focus = None;
+        }
+        self.ui.retire_controls();
+        if self.finger.is_some() || self.drag.is_some() {
+            self.cancel_input();
         }
     }
 
@@ -650,6 +667,8 @@ impl App {
             }
             if page != self.model.page {
                 self.changed_page(page);
+            } else if self.ui.library_results_changed(&self.model) {
+                self.retire_results();
             } else {
                 self.continue_selection(writing);
             }

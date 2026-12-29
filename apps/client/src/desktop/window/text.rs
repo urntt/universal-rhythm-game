@@ -93,7 +93,12 @@ impl App {
         let change = if fields.active.is_some() {
             fields.edit(edit)
         } else if library.browser.editing {
-            library.browser.edit(edit, &library.entries)
+            let change = library.browser.edit(edit, &library.entries);
+            if change == Change::Modified {
+                // Even whitespace can reset scroll or add a reset button without changing the results.
+                self.retire_results();
+            }
+            change
         } else {
             return;
         };

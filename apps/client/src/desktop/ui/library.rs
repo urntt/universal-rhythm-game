@@ -178,6 +178,19 @@ impl Rows {
 }
 
 impl Ui {
+    // A worker can update the catalog between two input events, even when the old
+    // page had no matches and therefore no cached rows.
+    pub fn library_results_changed(&self, model: &Model) -> bool {
+        if model.page != Page::Library || self.stops.is_empty() {
+            return false;
+        }
+        let hits = &model.library.browser.hits;
+        match &self.library_rows {
+            Some(rows) => !Arc::ptr_eq(&rows.hits, hits),
+            None => !hits.is_empty(),
+        }
+    }
+
     pub(super) fn library(&mut self, model: &mut Model, area: Rect) {
         let c = self.colors;
         let wide = area.w >= 820.0;

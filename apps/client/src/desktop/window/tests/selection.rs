@@ -130,3 +130,127 @@ fn a_drop_waits_for_the_last_attachment_and_only_opens_once() -> Result<()> {
     assert_eq!(app.model.page, Page::Library);
     Ok(())
 }
+
+fn first_difficulty(app: &App) -> Result<[f32; 2]> {
+    let hit = app
+        .ui
+        .hits
+        .iter()
+        .find(|hit| matches!(hit.action, Action::Browse(Browse::Pick(..))))
+        .context("visible difficulty")?;
+    Ok([hit.area.cx(), hit.area.cy()])
+}
+
+#[test]
+fn a_search_commit_cannot_open_an_old_difficulty_before_redraw() -> Result<()> {
+    for touch in [false, true] {
+        let mut app = library()?;
+        app.dispatch(Action::Browse(Browse::Search), false, None);
+        app.ui.render(&mut app.model, SMALL)?;
+        let point = first_difficulty(&app)?;
+        app.ime(Ime::Commit("no such title".into()));
+        assert!(app.model.library.browser.hits.is_empty());
+        if touch {
+            app.touch(3, Started, point);
+            app.touch(3, Ended, point);
+        } else {
+            app.ui.mouse = Some(point);
+            app.press(false);
+        }
+        assert!(!app.model.library.opening());
+        assert!(app.model.library.browser.editing);
+        app.keyboard(KeyCode::KeyX, Some("x"), false);
+        assert_eq!(app.model.library.browser.text, "no such titlex");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_finger_held_across_a_query_change_cannot_select_even_the_same_level() -> Result<()> {
+    let mut app = library()?;
+    app.dispatch(Action::Browse(Browse::Search), false, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    let point = first_difficulty(&app)?;
+    app.touch(2, Started, point);
+    // A trailing space keeps the same ordered results but resets the viewport.
+    app.ime(Ime::Commit(" ".into()));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(first_difficulty(&app)?, point);
+    app.touch(2, Ended, point);
+    assert!(!app.model.library.opening());
+    app.touch(4, Started, point);
+    app.touch(4, Ended, point);
+    assert!(app.model.library.opening());
+    app.key(KeyCode::Escape, false);
+    Ok(())
+}
+
+#[test]
+fn tab_after_a_query_or_filter_change_uses_the_current_matches_before_redraw() -> Result<()> {
+    let mut app = library()?;
+    app.ui.render(&mut app.model, SMALL)?;
+    app.dispatch(Action::Browse(Browse::Search), false, None);
+    app.ime(Ime::Commit("unary".into()));
+    app.keyboard(KeyCode::Tab, None, false);
+    assert_eq!(app.ui.focus, Some(Action::Browse(Browse::Reset)));
+    app.key(KeyCode::Tab, false);
+    assert_eq!(app.ui.focus, Some(Action::Browse(Browse::Filter)));
+    app.ui.render(&mut app.model, SMALL)?;
+    app.key(KeyCode::ArrowRight, false);
+    assert!(app.model.library.browser.hits.is_empty());
+    for _ in 0..14 {
+        app.key(KeyCode::Tab, false);
+        assert!(!matches!(app.ui.focus, Some(Action::Browse(Browse::Pick(..)))));
+    }
+    Ok(())
+}
+
+#[test]
+fn saving_a_favorite_updates_tab_order_even_if_the_empty_list_has_not_redrawn() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut options = Options::try_parse_from(["urg-player", "--language", "en"])?;
+    options.data_dir = Some(dir.path().join("profile"));
+    let mut app = App::new(Model::load(&options)?, [320, 280]);
+    app.selected(&[chart(dir.path(), "Orbit")?]);
+    drain(&mut app);
+    app.dispatch(Action::Favorite, false, None);
+    assert!(app.model.library.writing());
+    app.dispatch(Action::Page(Page::Library), false, None);
+    app.dispatch(Action::Browse(Browse::Filter), false, None);
+    assert!(app.model.library.browser.hits.is_empty());
+    app.ui.render(&mut app.model, SMALL)?;
+    app.ui.focus = Some(Action::Browse(Browse::Clear));
+    drain(&mut app);
+    let result = app.model.library.browser.hits.first().context("saved chart")?;
+    let pick = Action::Browse(Browse::Pick(result.card, result.levels[0]));
+    app.key(KeyCode::Tab, false);
+    assert_eq!(app.ui.focus, Some(pick));
+    assert!(app.ui.hits.is_empty());
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, pick)?;
+    Ok(())
+}
+
+#[test]
+fn sorting_an_empty_list_retires_the_previous_reset_button() -> Result<()> {
+    let mut app = library()?;
+    app.dispatch(Action::Browse(Browse::Filter), false, None);
+    assert!(app.model.library.browser.hits.is_empty());
+    app.ui.render(&mut app.model, SMALL)?;
+    let reset = control(&app, Action::Browse(Browse::Reset))?.area;
+    let old = app.model.library.browser.order;
+    app.ui.focus = Some(Action::Browse(Browse::Order));
+    app.key(KeyCode::ArrowRight, false);
+    let sorted = app.model.library.browser.order;
+    assert_ne!(old, sorted);
+    assert!(app.model.library.browser.hits.is_empty());
+    app.ui.mouse = Some([reset.cx(), reset.cy()]);
+    app.press(false);
+    assert_eq!(app.model.library.browser.order, sorted);
+    app.ui.render(&mut app.model, SMALL)?;
+    let reset = control(&app, Action::Browse(Browse::Reset))?.area;
+    app.ui.mouse = Some([reset.cx(), reset.cy()]);
+    app.press(false);
+    assert_eq!(app.model.library.browser.order, old);
+    Ok(())
+}
