@@ -57,14 +57,14 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 - [Phira 读取 PEC](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/pec.rs#L104-L165)需要每条线都有初始值。没有对应事件时在第 0 拍写入 URC 默认值，位置为 PEC 中心 (1024, 700)，角度、线的不透明度和流速为 0。空线也保留。缺少这些命令的旧谱写出后做结构比较会看到新增事件，判定音符的时间不变（D437）。
 - URC 的每个属性可能有多个事件层，PEC 只有一层，写出时把各层的值相加。x 和 y 的事件在 PEC 中写在同一条命令里：两者的事件起止不一致时，在所有起止拍处切开，每段各写一条。
 - 一段动画只由一个事件覆盖、且使用普通缓动时保留缓动编号；切开的动画、截取了一部分的缓动和贝塞尔缓动改为线性，并报告 `pec.export.easing`。`cf` 只能线性，带缓动的淡入淡出报告 `pec.export.fade_curve`。
-- PEC 的流速变化是瞬间的。渐变的流速改为在这一段保持平均值，走过的距离与线性渐变相同，并报告 `pec.export.speed_tween`。同一拍上的多个流速只写最后一个，因为后写的会立即替换前面的（D384）。
+- PEC 的流速变化是瞬间的。渐变跨越 BPM 变化时，在变速拍切开，每段使用两端流速的平均值，报告 `pec.export.speed_tween`。这样在线性渐变的每个分段终点保留累计滚动距离，仍受数值取整影响。段内位置和非线性渐变仍是近似值。同一拍上的多个流速只写最后一个，因为后写的会立即替换前面的（D384）。
 - 写出时从第零拍或更早给出初始流速。晚开始的流速渐变仅在原渐变区间使用平均值。原先静止到第一条 `cv` 的谱面会多一条零速指令，再次写出不重复添加。
 - 拍位和数值最多写 6 位小数。无法用 6 位小数准确表示的拍位（如三连音）四舍五入，并报告 `pec.export.beat_rounded`。
 - 一首曲子有多张判定线谱面时只写一张，用 `--chart` 选择，默认为第一张判定线谱面。没有判定线谱面时报错，先用 `--playfield lines` 转换。
 
 ### 写出时的诊断代码
 
-以下代码都是警告。每种只报告一次，指向第一个受影响的对象，并给出数量。
+除 `pec.export.appearance` 是信息提示外，其余代码都是警告。每种只报告一次，指向第一个受影响的对象，并给出数量。
 
 | 代码 | 含义 |
 | --- | --- |
@@ -72,7 +72,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 | `pec.export.layers` | 判定线有多个事件层，已把值相加 |
 | `pec.export.easing` | 缓动无法保留，改为线性 |
 | `pec.export.fade_curve` | 淡入淡出带缓动，PEC 只能线性 |
-| `pec.export.speed_tween` | 渐变流速改为平均值 |
+| `pec.export.speed_tween` | 渐变流速分段改为平均值，计数按改写的区间统计 |
 | `pec.export.parent` | 判定线有父线，写出后不再跟随父线 |
 | `pec.export.extended` | 丢失缩放、颜色、文字、倾斜或 GIF 贴图进度事件 |
 | `pec.export.controls` | 丢失按位置变化的音符控制曲线 |

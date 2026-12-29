@@ -144,6 +144,7 @@
 - 按 [D750](decisions/701-800.md#d750) 缩短[FFmpeg 的输出队列](development/m3-review.md#桌面视频的输出队列)。普通读取只让封装器排队一个图像包，较旧的 FFmpeg 可沿用默认值。已分开核对四版选帧和 720p 内存。
 - 按 [D751](decisions/701-800.md#d751) 限定[桌面循环的最后一帧](development/m3-review.md#桌面循环的最后一帧)。新开的 FFmpeg 管道按剩余帧数输出。实测中途开启、缩短、延长和关闭循环，已区分循环终点与真正片尾。
 - 按 [D752](decisions/701-800.md#d752) 修复[桌面循环的采样边界](development/m3-review.md#桌面循环的采样边界)。A 落在两个采样之间时，慢放不再每圈补一段静音。
+- 按 [D753](decisions/701-800.md#d753) 修复[PEC 渐变流速跨越变速拍](development/m3-review.md#pec-渐变流速跨越变速拍)时的位移偏差，回读后在分段终点核对累计距离。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。

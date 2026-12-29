@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use urg_core::{Diagnostic, Location, Rational};
+use urg_core::{Diagnostic, Location, Rational, TempoChange};
 use urg_format_rpe::curve_to_id;
 use urg_urc::animation::{ExportLine, Track, appearance_lines};
 use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, LineNote, LineNoteKind, LineSide};
@@ -50,8 +50,8 @@ fn plain(easing: &Easing) -> Option<EasingCurve> {
 /// `properties[i]` holds the event lists, one per layer, whose values add up to property `i`; `defaults[i]` is the
 /// property's value where it has no events. A stretch between two breakpoints keeps the curve of the events that
 /// cover exactly that stretch when they share a plain curve; otherwise it is linear, which is exact when the
-/// covering events are linear too.
-fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
+/// covering events are linear too. Only speed tracks need extra cuts at tempo changes.
+fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[TempoChange]) -> Steps {
     let tracks: Vec<Vec<Track<'_>>> = properties
         .iter()
         .map(|layers| layers.iter().map(|events| Track::new(events)).collect())
@@ -120,8 +120,6 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
         if covering.is_empty() {
             continue;
         }
-        // The values just before `next`: an event starting there jumps, which the next breakpoint writes.
-        let end = values(next, true);
         let shared = covering
             .iter()
             .all(|event| event.start == beat && event.end == next)
@@ -143,13 +141,26 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
             }
             EasingCurve::Linear
         });
-        steps.push(Step::Tween {
-            start: beat,
-            end: next,
-            values: end.clone(),
-            curve,
-        });
-        current = Some(end);
+        // Speed ramps interpolate in beats but scroll distance integrates over seconds. Only
+        // average each constant-tempo stretch. Skip unrelated changes on short helper lines.
+        let first = tempo_changes.partition_point(|change| change.beat <= beat);
+        let cuts = tempo_changes[first..]
+            .iter()
+            .take_while(|change| change.beat < next)
+            .map(|change| change.beat);
+        let mut start = beat;
+        for end in cuts.chain(std::iter::once(next)) {
+            // An event starting at the endpoint may jump. The next breakpoint writes that jump.
+            let before = values(end, true);
+            steps.push(Step::Tween {
+                start,
+                end,
+                values: before.clone(),
+                curve,
+            });
+            current = Some(before);
+            start = end;
+        }
     }
     Steps { steps, approximated }
 }
@@ -256,6 +267,7 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
     let mut beats = Beats {
         losses: &mut losses,
         object: 0,
+        changes: &chart.timing.tempo.changes()[1..],
     };
     let _ = writeln!(text, "{}", number(offset.to_f64()));
     for change in chart.timing.tempo.changes() {
@@ -294,6 +306,8 @@ struct Beats<'a> {
     losses: &'a mut Losses,
     /// The object the beats belong to, for the report.
     object: u64,
+    /// Tempo changes after the initial BPM, which extends into negative beats.
+    changes: &'a [TempoChange],
 }
 
 impl Beats<'_> {
@@ -344,7 +358,11 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats:
         prepared.layers.iter().map(|layer| get(layer).as_slice()).collect()
     };
 
-    let position = sample(&[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)], &[0.0, 0.0]);
+    let position = sample(
+        &[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)],
+        &[0.0, 0.0],
+        &[],
+    );
     if position.approximated {
         beats.losses.add("pec.export.easing", id);
     }
@@ -375,7 +393,12 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats:
         (Property::Speed, pick(|layer| &layer.speed), "cv", "cv"),
     ];
     for (property, layers, set, tween) in single {
-        let sampled = sample(&[layers], &[0.0]);
+        let changes = if property == Property::Speed {
+            beats.changes
+        } else {
+            &[]
+        };
+        let sampled = sample(&[layers], &[0.0], changes);
         if sampled.approximated && property == Property::Rotate {
             beats.losses.add("pec.export.easing", id);
         }
@@ -425,7 +448,7 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats:
                         // PEC speed changes are instant: hold the average over the stretch, which covers the same
                         // distance as a linear change. The next breakpoint sets the end value.
                         beats.losses.add("pec.export.speed_tween", id);
-                        let average = (last.unwrap_or(values[0]) + values[0]) / 2.0;
+                        let average = f64::midpoint(last.unwrap_or(values[0]), values[0]);
                         speeds.extend([(start, average), (end, values[0])]);
                         last = Some(values[0]);
                     }
@@ -716,6 +739,49 @@ mod tests {
         assert!(codes.iter().any(|code| code == "pec.export.speed_tween"));
         let read = Pec.import(text.as_bytes()).unwrap().document;
         assert_eq!(write_chart(&read.charts[0]).unwrap().0, text);
+    }
+
+    #[test]
+    fn a_delayed_speed_ramp_keeps_its_scroll_distance_across_tempo_changes() {
+        use urg_urc::scroll::Scroll;
+
+        let input = b"650\nbp 0 120\nbp 4 240\nbp 6 180\nbp 8 60\nn2 0 2 7 0 1 0\n";
+        let scroll = |chart: &Chart| {
+            let line = &chart.lines.as_ref().unwrap().lines[0];
+            Scroll::new(&line.layers, &chart.timing.tempo)
+        };
+        for (from, to) in [(5.85, 17.55), (17.55, 5.85), (-11.7, 11.7)] {
+            let mut document = Pec.import(input).unwrap().document;
+            let chart = &mut document.charts[0];
+            let layer = &mut chart.lines.as_mut().unwrap().lines[0].layers[0];
+            let speed = |value| Property::Speed.to_rpe(value);
+            layer.speed = vec![
+                event(2, 6, speed(from), speed(to), EasingCurve::Linear),
+                event(6, 6, 0.0, 0.0, EasingCurve::Linear),
+            ];
+            let source = scroll(chart);
+            let (written, diagnostics) = write_chart(chart).unwrap();
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].code, "pec.export.speed_tween");
+            let restored = Pec.import(written.as_bytes()).unwrap().document;
+            let target = &restored.charts[0];
+            assert_eq!(target.timing, chart.timing);
+            assert_eq!(
+                target.lines.as_ref().unwrap().lines[0].notes,
+                chart.lines.as_ref().unwrap().lines[0].notes
+            );
+            let actual = scroll(target);
+            // The two halves of the ramp take one second and half a second respectively.
+            for at in [1, 2, 4, 6, 7, 8] {
+                let distance = actual.distance(beat(at));
+                let expected = source.distance(beat(at));
+                assert!(
+                    (distance - expected).abs() < 1e-8,
+                    "beat {at}: {distance} vs {expected}"
+                );
+            }
+            assert_eq!(write_chart(target).unwrap().0, written);
+        }
     }
 
     #[test]
