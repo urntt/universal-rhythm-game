@@ -128,6 +128,118 @@ fn wait_for_devices(model: &mut Model) -> Result<()> {
     Ok(())
 }
 
+fn resume_after_route_change(root: &Path) -> Result<()> {
+    let _server = private::Server::start()?;
+    let devices = available_outputs()?;
+    let route = |default| {
+        devices
+            .iter()
+            .find(|output| output.is_default == default)
+            .and_then(|output| output.key)
+            .context("missing private route")
+    };
+    let (primary, headphones) = (route(true)?, route(false)?);
+    let mut model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--at",
+        "68.25",
+        "--language",
+        "en",
+    ])?)?;
+    let settings = |headset| Tuning {
+        audio_ms: if headset { 35 } else { -15 },
+        sample_rate: Some(if headset { 44_100 } else { 48_000 }),
+        ..Tuning::default()
+    };
+    for (key, headset) in [(primary, false), (headphones, true)] {
+        model
+            .profile
+            .set_tuning(key, settings(headset), Instant::now())
+            .map_err(|_| anyhow::anyhow!("temporary device settings"))?;
+    }
+    let bounds = 68.25..72.25;
+    let song = model.song.as_mut().context("missing demo")?;
+    song.player.set_loop(0.0, Some((bounds.start, bounds.end)))?;
+    let mut track = song.track()?.context("missing cursor")?;
+    for i in 0..96 {
+        track.window(bounds.start + f64::from(i) / 32.0, bounds.clone())?;
+    }
+    let warmed = track.window(bounds.start, bounds.clone())?.frames.len();
+    assert!(warmed > track.rate().get() as usize * 2);
+    model.device_track = Some(track);
+    model.settings.preferred_output = Some(headphones);
+    model.apply(Action::Toggle, false, None)?;
+    live(&model, headphones, settings(true))?;
+    let position = |model: &Model| -> Result<f64> {
+        Ok(model
+            .song
+            .as_ref()
+            .context("missing demo")?
+            .player
+            .transport()
+            .position(0.0)
+            .position)
+    };
+    // Toggle leaves the old stream alive in silence. The private service still accepts
+    // callbacks for that stream even after the named device leaves the host list.
+    for connected in [false, false, true, true] {
+        model.apply(Action::Toggle, false, None)?;
+        let paused = position(&model)?;
+        assert!(bounds.contains(&paused));
+        assert!(model.output.is_some() && !model.is_playing());
+        private::configure(root, connected)?;
+        let expected = if connected { headphones } else { primary };
+        assert_eq!(urg_client::audio::resolve_output_key(Some(headphones))?, Some(expected));
+        let unchanged = model.live_output().is_some_and(|output| output.key == Some(expected));
+        let reading = model.outputs.reading(expected);
+        let start = Instant::now();
+        model.apply(Action::Toggle, false, None)?;
+        let elapsed = start.elapsed();
+        assert_eq!(position(&model)?, paused);
+        assert!(model.is_playing());
+        let route = model.live_output().context("missing resumed output")?;
+        assert_eq!(
+            route.key,
+            Some(expected),
+            "connected={connected}, default={}",
+            route.is_default
+        );
+        live(&model, expected, settings(connected))?;
+        if unchanged {
+            // A matching endpoint and format must not be retired and reopened.
+            assert_eq!(model.outputs.reading(expected), reading);
+        }
+        assert_eq!(model.settings.preferred_output, Some(headphones));
+        assert_eq!(model.visual_offset_ms(), -settings(connected).audio_ms);
+        assert_eq!(
+            model
+                .notice
+                .as_ref()
+                .is_some_and(|(message, _)| message.contains("offline")),
+            !connected
+        );
+        println!("Explicit resume connected={connected} at {paused:.6}s in {elapsed:?}");
+    }
+    model.apply(Action::Page(Page::Outputs), false, None)?;
+    let cursor = model.device_track.as_mut().context("missing final cursor")?;
+    let retained = cursor.window(bounds.start, bounds)?.frames.len();
+    println!("Retained {retained} of {warmed} predecoded frames");
+    assert!(retained >= warmed);
+    wait_for_devices(&mut model)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pulseaudio and libasound2-plugins, uses private ALSA endpoints"]
+fn explicit_resume_rechecks_a_live_route_and_carries_the_decoded_loop_across_fallback() -> Result<()> {
+    private::isolated(
+        "model::recovery::explicit_resume_rechecks_a_live_route_and_carries_the_decoded_loop_across_fallback",
+        resume_after_route_change,
+    )
+}
+
 fn switch_output(root: &Path) -> Result<()> {
     let _server = private::Server::launch(Some(root))?;
     let devices = available_outputs()?;

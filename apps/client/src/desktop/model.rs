@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
-use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan, Track};
+use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, OutputRoute, Plan, Track};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
@@ -1081,28 +1081,39 @@ impl Model {
         )
     }
 
+    fn prepare_output(&mut self) -> Result<()> {
+        // Toggle pauses the mixer but leaves the old stream open. A backend
+        // can keep delivering silence even after its endpoint disappears.
+        // A fresh selection is only for explicit play, never automatic recovery.
+        let route = OutputRoute::resolve(self.settings.preferred_output)?;
+        let key = route.endpoint().key;
+        let profile = self.profile.tuning(key).profile();
+        if let Some(output) = &self.output
+            && key.is_some()
+            && output.endpoint().key == key
+            && !output.format().differs_from(profile)
+        {
+            return Ok(());
+        }
+        // Transfer only the source cursor, including warmed practice loops.
+        // The new stream gets its own queue, clock and actual device settings.
+        let track = if let Some(previous) = self.take_output() {
+            previous.into_track()?
+        } else if let Some(track) = self.device_track.take() {
+            Some(track)
+        } else {
+            self.song.as_ref().context("no active song")?.track()?
+        };
+        self.output = Some(route.open(self.origin, track, profile)?);
+        Ok(())
+    }
+
     fn sync(&mut self, at: f64, start: bool, mix_only: bool) -> Result<()> {
         let preferred = self.settings.preferred_output;
-        // A missing pin or rejected format is temporary. Retry on explicit play, never in a callback.
-        if start
-            && self.output.as_ref().is_some_and(|output| {
-                let actual = output.endpoint().key;
-                (preferred.is_some() && actual != preferred)
-                    || output.format().differs_from(self.profile.tuning(actual).profile())
-            })
-        {
-            self.close_output();
+        if start && self.song.is_some() {
+            self.prepare_output()?;
         }
         let Some(song) = &mut self.song else { return Ok(()) };
-        if start && self.output.is_none() {
-            let track = match self.device_track.take() {
-                Some(track) => Some(track),
-                None => song.track()?,
-            };
-            self.output = Some(Output::open_with_profile(self.origin, track, preferred, |endpoint| {
-                Ok(self.profile.tuning(endpoint.key).profile())
-            })?);
-        }
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
         if !mix_only {

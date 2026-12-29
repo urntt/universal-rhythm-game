@@ -508,6 +508,71 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
     Ok(mixer.into_track())
 }
 
+/// One host selection, shared by the resume decision and any resulting stream open.
+/// Resolve anew for each explicit play. Holding this value does not track later host changes.
+pub struct OutputRoute {
+    endpoint: Endpoint,
+    device: cpal::Device,
+}
+
+impl OutputRoute {
+    /// Select a pinned device, the system default or the first available fallback.
+    /// May block on host enumeration. Does not open an audio stream.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no output is available or host enumeration fails without a default.
+    pub fn resolve(preferred: Option<OutputKey>) -> Result<Self> {
+        let (endpoint, device) = routes::resolve(preferred)?;
+        Ok(Self { endpoint, device })
+    }
+
+    /// Actual selection, including any fallback. An unidentified output cannot be matched for reuse.
+    pub fn endpoint(&self) -> &Endpoint {
+        &self.endpoint
+    }
+
+    /// Start the selected endpoint in silence and negotiate a supported format.
+    ///
+    /// # Errors
+    ///
+    /// Returns a profile, format, stream or worker error if playback cannot be prepared.
+    pub fn open(self, origin: Instant, track: Option<Track>, profile: Profile) -> Result<Output> {
+        let Self { endpoint, device } = self;
+        let profile = profile.check()?;
+        let formats = OutputFormats::for_playback(&device, profile)?;
+        let ((stream, shared), format) = formats.open(profile, |config, sample_format| {
+            start_stream(&device, config, sample_format, origin)
+        })?;
+        let mixer = Mixer::new(track, format.sample_rate)?;
+        let (fail, errors) = channel();
+        let (sender, changes) = channel();
+        let queue = shared.clone();
+        let worker =
+            thread::Builder::new()
+                .name("urg-mixer".into())
+                .spawn(move || match produce(mixer, changes, queue) {
+                    Ok(track) => track,
+                    Err(error) => {
+                        let _ = fail.send(error);
+                        None
+                    }
+                })?;
+        Ok(Output {
+            _stream: stream,
+            endpoint,
+            origin,
+            sender: Some(sender),
+            worker: Some(worker),
+            errors,
+            shared,
+            clock: Clock::default(),
+            format,
+            short_preset: profile.is_low_latency && profile.buffer_frames.is_none() && format.buffer_frames.is_some(),
+        })
+    }
+}
+
 /// The audio output for one song. Use the same monotonic origin as the player's transport.
 pub struct Output {
     _stream: cpal::Stream,
@@ -556,38 +621,9 @@ impl Output {
         preferred: Option<OutputKey>,
         profile_for: impl FnOnce(&Endpoint) -> Result<Profile>,
     ) -> Result<Self> {
-        let (endpoint, device) = routes::resolve(preferred)?;
-        let profile = profile_for(&endpoint)?.check()?;
-        let formats = OutputFormats::for_playback(&device, profile)?;
-        let ((stream, shared), format) = formats.open(profile, |config, sample_format| {
-            start_stream(&device, config, sample_format, origin)
-        })?;
-        let mixer = Mixer::new(track, format.sample_rate)?;
-        let (fail, errors) = channel();
-        let (sender, changes) = channel();
-        let queue = shared.clone();
-        let worker =
-            thread::Builder::new()
-                .name("urg-mixer".into())
-                .spawn(move || match produce(mixer, changes, queue) {
-                    Ok(track) => track,
-                    Err(error) => {
-                        let _ = fail.send(error);
-                        None
-                    }
-                })?;
-        Ok(Self {
-            _stream: stream,
-            endpoint,
-            origin,
-            sender: Some(sender),
-            worker: Some(worker),
-            errors,
-            shared,
-            clock: Clock::default(),
-            format,
-            short_preset: profile.is_low_latency && profile.buffer_frames.is_none() && format.buffer_frames.is_some(),
-        })
+        let route = OutputRoute::resolve(preferred)?;
+        let profile = profile_for(route.endpoint())?;
+        route.open(origin, track, profile)
     }
 
     /// Actual output selected at stream creation. Its key may differ from an unplugged preference.

@@ -6,7 +6,7 @@ mod mixer;
 mod routes;
 mod track;
 
-pub use device::{FRAMES as MIX_BLOCK_FRAMES, Output, OutputInterrupted, UnderrunCounts};
+pub use device::{FRAMES as MIX_BLOCK_FRAMES, Output, OutputInterrupted, OutputRoute, UnderrunCounts};
 pub use formats::{OutputFormats, StreamFormat, low_latency_buffer};
 pub use mixer::{Controls, Mixer, Plan};
 pub use routes::{Endpoint, OutputKey, available_outputs, resolve_output_key};

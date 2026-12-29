@@ -79,10 +79,17 @@ fn configure_outputs(root: &Path, headphones: Option<&str>) -> Result<()> {
 "#
         )
     });
-    // Give ALSA a new inode even if both configurations are written during one clock tick.
+    // ALSA can cache the configuration used by the last stream independently
+    // of device enumeration. A skipped open allows that old inode to be
+    // reused in the same second. Give each private revision a distinct mtime.
+    let current = root.join("asound.conf");
     let next = root.join("next.conf");
     fs::write(&next, [primary, &headphones].concat())?;
-    fs::rename(next, root.join("asound.conf"))?;
+    if current.try_exists()? {
+        let modified = current.metadata()?.modified()? + Duration::from_secs(1);
+        fs::File::options().write(true).open(&next)?.set_modified(modified)?;
+    }
+    fs::rename(next, current)?;
     Ok(())
 }
 
