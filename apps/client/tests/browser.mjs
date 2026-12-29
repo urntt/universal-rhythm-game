@@ -299,6 +299,32 @@ try {
 }
 console.log("Browser playback, conversion and package checks passed for Unary");
 
+// The URG readback can be exact even when the destination player merges two tempo keys.
+const closeKeys = new TextEncoder().encode("150\nbp 0 120\nbp 64 0.00012\nbp 64.000001 120\nn1 0 65 0 1 0\n");
+const precise = new WebDocument(closeKeys, "pec");
+try {
+    for (const settings of [{ to: "pec" }, { to: "pez", pez_format: "pec", keep_source: true }]) {
+        const strict = { ...settings, options: { strategy: "strict" } };
+        assert.throws(() => precise.write(JSON.stringify(strict)), /pec\.export\.phira_beat_collision/);
+        const output = precise.write(JSON.stringify(settings));
+        const { report, check } = JSON.parse(output.details());
+        assert.ok(report.diagnostics.some(item => item.code === "pec.export.phira_beat_collision"));
+        const { after, starts } = check.charts[0].timing;
+        assert.equal(starts.delta_seconds, 0);
+        assert.equal(after.first_start_seconds, 32.9999995);
+        const bytes = output.take();
+        const archive = settings.to === "pez" ? new WebArchive(bytes) : undefined;
+        try {
+            const text = new TextDecoder().decode(archive ? archive.read("chart.pec") : bytes);
+            assert.ok(text.includes("bp 64 0.00012\nbp 64.000001 120\n"));
+        } finally {
+            archive?.free();
+        }
+    }
+} finally {
+    precise.free();
+}
+
 const inputs = [
     ["simai", "maidata.txt"], ["ma2", "chart.ma2"], ["rpe", "chart.json"],
     ["pec", "chart.pec"], ["pgr", "chart.json"], ["pbc", "chart.pbc"],
