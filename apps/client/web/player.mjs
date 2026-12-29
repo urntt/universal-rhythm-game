@@ -669,8 +669,21 @@ export class Player {
             updateText($("combo"), hud.combo);
             updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
             updateText($("scoreUnit"), ring ? "%" : "");
-            updateText($("grade"), ring ? "CRITICAL PERFECT" : "PERFECT");
-            $("grade").style.opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
+            const grade = $("grade");
+            updateText(grade, ring ? "CRITICAL PERFECT" : "PERFECT");
+            const opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
+            // Opacity alone leaves a faded judgment in the accessibility tree.
+            if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
+            if (opacity > 0) grade.style.opacity = opacity;
+        }
+        // A paused stage can describe the last drawn score on focus. Never reference hidden
+        // values: aria-describedby follows its targets even when CSS hides their ancestors.
+        const stage = $("stage");
+        const score = !hud.playing && this.prefs.hud && hud.score != null;
+        const description = score ? "scoreLabel scoreValue scoreUnit" + (hud.combo ? " combo comboLabel" : "") : null;
+        if (stage.getAttribute("aria-describedby") !== description) {
+            if (description) stage.setAttribute("aria-describedby", description);
+            else stage.removeAttribute("aria-describedby");
         }
         const tempo = tempoAt(this.info.tempo, hud.at);
         updateText($("tempo"), tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "");

@@ -85,11 +85,12 @@
             </output>
             <div id="result" class="hud">
                 <small id="scoreLabel" data-en="Achievement">达成率</small>
-                <output id="score"><span id="scoreValue"></span><span id="scoreUnit"></span></output>
+                <output id="score" aria-live="off"
+                        aria-labelledby="scoreLabel"><span id="scoreValue"></span><span id="scoreUnit"></span></output>
             </div>
             <div id="streak" class="hud">
                 <b id="combo"></b>
-                <span>COMBO</span>
+                <span id="comboLabel">COMBO</span>
                 <em id="grade"></em>
             </div>
             <div class="stage-foot">

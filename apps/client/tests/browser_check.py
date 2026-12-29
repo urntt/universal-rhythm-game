@@ -388,6 +388,36 @@ def fixed_stage(page: Page):
     print("Verified fixed layer reuse, moving notes and resized pixels against full WebGL draws.")
 
 
+def paused_score(page: Page, label: str):
+    score = page.locator("#score")
+    expect(score).to_have_accessible_name(label)
+    expect(score).to_have_attribute("aria-live", "off")
+    value = page.locator("#scoreValue").text_content()
+    unit = page.locator("#scoreUnit").text_content()
+    combo = page.locator("#combo").text_content()
+    assert value and combo
+    parts = [label, value, unit, combo, "COMBO"] if unit else [label, value, combo, "COMBO"]
+    expect(page.locator("#stage")).to_have_accessible_description(" ".join(parts))
+
+
+def hidden_score(page: Page):
+    display = page.locator("#display")
+    stage = page.locator("#stage")
+    for label in ["Judgment and score", "Auto play"]:
+        for enabled in [False, True]:
+            display.press("Enter")
+            page.locator("#panel").get_by_role("checkbox", name=label, exact=True).set_checked(enabled)
+            page.keyboard.press("Escape")
+            expect(page.locator("#panel")).to_be_hidden()
+            if enabled:
+                expect(page.locator("#score")).to_be_visible()
+                paused_score(page, "Achievement")
+            else:
+                expect(page.locator("#score")).to_be_hidden()
+                expect(stage).to_have_accessible_description("")
+    print("Verified the paused stage exposes only the current visible score and combo.")
+
+
 def touch(page: Page, chromium: bool):
     preview(page, "ring")
     expect(page.locator("#chart")).to_have_value("remaster")
@@ -447,15 +477,19 @@ def touch(page: Page, chromium: bool):
     score = page.locator("#score")
     page.wait_for_function("() => document.getElementById('score').textContent.endsWith('%')")
     original = score.text_content()
+    paused_score(page, "Achievement")
     page.locator("#lines").tap()
     page.locator("#mapped").wait_for()
     position(current)
     page.wait_for_function(r"() => /^\d{7}$/.test(document.getElementById('score').textContent)")
+    paused_score(page, "Score")
     page.locator("#ring").tap()
     preview(page, "ring")
     position(current)
     expect(location).to_contain_text("Bar 26 ·")
     expect(score).to_have_text(original)
+    paused_score(page, "Achievement")
+    hidden_score(page)
     # A resize or a zoom redraw must not repeatedly announce an unchanged score via the output element.
     score.evaluate("""node => {
         window.scoreChanges = 0;
@@ -547,8 +581,10 @@ def timeline_shortcuts(page: Page):
     }""", arg=at)
     page.keyboard.press("Space")
     expect(play).to_have_accessible_name("Pause Space")
+    expect(page.locator("#stage")).to_have_accessible_description("")
     page.keyboard.press("Space")
     expect(play).to_have_accessible_name("Play Space")
+    expect(page.locator("#stage")).to_have_accessible_description(re.compile(r"Achievement .+ COMBO"))
     expect(seek).to_be_focused()
     print("Verified shortcuts on the focused waveform after a pointer seek.")
 
@@ -2235,6 +2271,43 @@ def media_notice_layout(page: Page):
     print("Verified media warnings leave the center of the playfield and controls clear in four viewports.")
 
 
+def quiet_grade(page: Page):
+    page.locator("#files").set_input_files({
+        "name": "maidata.txt", "mimeType": "text/plain",
+        "buffer": b"&title=Quiet passage\n&inote_5=(120){4},,1,,,,,,,,2,E\n",
+    })
+    expect(page.locator("#song")).to_have_text("Quiet passage")
+    wait_for_player(page)
+    grade = page.locator("#grade")
+    stage = page.locator("#stage")
+
+    def seek(at):
+        page.locator("#seek").evaluate("""(range, at) => {
+            range.value = at;
+            range.dispatchEvent(new Event("input"));
+        }""", at)
+
+    seek(1.1)
+    expect(grade).to_be_visible()
+    expect(page.locator("#combo")).to_have_text("1")
+    paused_score(page, "Achievement")
+    seek(2.5)
+    expect(grade).to_be_hidden()
+    paused_score(page, "Achievement")
+    seek(0)
+    expect(page.locator("#streak")).to_be_hidden()
+    expect(stage).to_have_accessible_description("Achievement 0.0000 %")
+    seek(1.1)
+    expect(grade).to_be_visible()
+    for lang, label in [("zh-CN", "达成率"), ("en", "Achievement")]:
+        page.locator("#settings").press("Enter")
+        page.locator("#panelContent select").first.select_option(lang)
+        page.keyboard.press("Escape")
+        expect(page.locator("#panel")).to_be_hidden()
+        paused_score(page, label)
+    print("Verified expired judgments, localized scores and the paused score before the first note.")
+
+
 def damaged_media(page: Page):
     files = page.locator("#files")
     files.set_input_files(SAMPLES / "rpe" / "features" / "chart.json")
@@ -3368,6 +3441,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             archive_downloads(page)
             missing_media(page)
             line_labels(page)
+            quiet_grade(page)
             damaged_media(page)
             damaged_package(page)
             missing_pez_media(page)
