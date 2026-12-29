@@ -4,6 +4,14 @@ import { gpuTimer } from "./gpu-timer.mjs";
 // Each instance has the exact three vec4s documented on urg_renderer::batch::Batch.
 const STRIDE = 12;
 const QUAD_VERTICES = 4;
+const GLOW_POWER = 2.2;
+const MIN_GLOW_SIZE = 0.01;
+const MAX_GLOW_LAYERS = 24;
+const GRADIENT_INTERVALS = 8;
+const CIRCLE_GLOW = Array.from({ length: GRADIENT_INTERVALS + 1 }, (_, i) => {
+    const t = i / GRADIENT_INTERVALS;
+    return [t, (1 - t) ** GLOW_POWER];
+});
 const VERTEX = `#version 300 es
 layout(location = 0) in vec4 pose;
 layout(location = 1) in vec4 style;
@@ -34,7 +42,10 @@ void main() {
     float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - shape.z;
     if (shape.w > 0.0) d = max(d, -d - shape.w);
     float alpha = 1.0 - smoothstep(-0.75, 0.75, d);
-    if (shape.w < 0.0) alpha = pow(clamp(-d / max(0.01, min(shape.x, shape.y)), 0.0, 1.0), 2.2);
+    if (shape.w < 0.0) {
+        float size = max(${MIN_GLOW_SIZE}, min(shape.x, shape.y));
+        alpha = pow(clamp(-d / size, 0.0, 1.0), ${GLOW_POWER});
+    }
     float a = alpha * color.a;
     outputColor = vec4(color.rgb * a, a);
 }`;
@@ -167,6 +178,27 @@ function webgl(gl) {
     };
 }
 
+// For a rounded box each contour of equal distance from the edge is a smaller
+// rounded box. After the inset reaches the corner radius, its corners are square.
+// Choose contours halfway between consecutive opacity levels to bound banding.
+function boxGlow(ctx, w, h, radius, rgb, alpha) {
+    const steps = Math.ceil(alpha * MAX_GLOW_LAYERS);
+    const size = Math.min(w, h);
+    ctx.fillStyle = `rgb(${rgb})`;
+    let i = 0;
+    for (; i < steps; i++) {
+        const inset = Math.max(MIN_GLOW_SIZE, size) * ((i + 0.5) / steps) ** (1 / GLOW_POWER);
+        if (inset >= size) break;
+        // Source-over adds (1 - previous) * coverage. Each layer adds alpha / steps.
+        ctx.globalAlpha = alpha / (steps - i * alpha);
+        ctx.beginPath();
+        ctx.roundRect(inset - w, inset - h, 2 * (w - inset), 2 * (h - inset), Math.max(0, radius - inset));
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    return i;
+}
+
 function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
     return {
@@ -176,10 +208,16 @@ function fallback(ctx) {
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
             const scaleX = ctx.canvas.width / width;
             const scaleY = ctx.canvas.height / height;
+            let paths = 0;
             for (let i = 0; i < data.length; i += STRIDE) {
                 const [x, y, c, s, w, h, radius, stroke, r, g, b, a] = data.subarray(i, i + STRIDE);
                 const rgb = [r, g, b].map((n) => Math.round(n * 255)).join(",");
                 ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX, c * scaleY, x * scaleX, y * scaleY);
+                if (stroke < 0 && (w !== h || radius !== w)) {
+                    paths += boxGlow(ctx, w, h, radius, rgb, Math.min(1, a));
+                    continue;
+                }
+                paths++;
                 const line = stroke > 0 && stroke < Math.min(w, h);
                 const gap = line ? stroke / 2 : 0;
                 ctx.beginPath();
@@ -190,10 +228,10 @@ function fallback(ctx) {
                     ctx.stroke();
                 } else {
                     if (stroke < 0) {
-                        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h));
-                        glow.addColorStop(0, `rgba(${rgb},${a})`);
-                        glow.addColorStop(0.5, `rgba(${rgb},${a * 0.21})`);
-                        glow.addColorStop(1, `rgba(${rgb},0)`);
+                        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, w);
+                        for (const [offset, opacity] of CIRCLE_GLOW) {
+                            glow.addColorStop(offset, `rgba(${rgb},${a * opacity})`);
+                        }
                         ctx.fillStyle = glow;
                     } else {
                         ctx.fillStyle = `rgba(${rgb},${a})`;
@@ -201,7 +239,7 @@ function fallback(ctx) {
                     ctx.fill();
                 }
             }
-            if (measure) return { paths: data.length / STRIDE };
+            if (measure) return { paths };
         },
         dispose() {},
     };

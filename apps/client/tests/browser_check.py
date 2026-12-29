@@ -210,6 +210,70 @@ def preview(page: Page, field: str):
     page.wait_for_function("() => document.getElementById('music').readyState >= 1")
 
 
+def stage_glow(page: Page, chromium: bool):
+    # Check the same point in the rounded box on Canvas 2D and in the fragment shader.
+    # The second, solid marker catches any opacity left over from the glow.
+    errors = page.evaluate("""async chromium => {
+        const { createPainter } = await import("./draw.mjs");
+        const size = 201, mid = 100;
+        const errors = {};
+        for (const fallback of chromium ? [true, false] : [true]) {
+            const box = document.createElement("div");
+            const painter = createPainter(box, fallback, () => { throw Error("Lost graphics context"); });
+            const ctx = box.firstChild.getContext(fallback ? "2d" : "webgl2");
+            let fills = 0;
+            if (fallback) {
+                const fill = ctx.fill.bind(ctx);
+                ctx.fill = (...args) => { fills++; fill(...args); };
+            }
+            try {
+                for (const [label, w, h, r, a, c, s] of [
+                    ["line", 80, 20, 8, 0.16, 1, 0],
+                    ["hold", 80, 20, 14, 1, 0.6, 0.8],
+                    ["vertical", 20, 80, 14, 0.7, 1, 0],
+                    ["circle", 32, 32, 32, 0.7, 1, 0],
+                ]) {
+                    const data = new Float32Array([
+                        mid + 0.5, mid + 0.5, c, s, w, h, r, -1, 1, 0.3, 0.2, a,
+                        8.5, 8.5, 1, 0, 3, 3, 0, 0, 1, 1, 1, 1,
+                    ]);
+                    fills = 0;
+                    const stats = painter.draw(data, size, size, 0, true);
+                    let bytes;
+                    if (fallback) {
+                        if (stats.paths !== fills) throw Error("Canvas path count differs for " + label);
+                        bytes = ctx.getImageData(0, 0, size, size).data;
+                    } else {
+                        bytes = new Uint8Array(size * size * 4);
+                        ctx.readPixels(0, 0, size, size, ctx.RGBA, ctx.UNSIGNED_BYTE, bytes);
+                    }
+                    const alpha = (x, y) => bytes[((fallback ? y : size - y - 1) * size + x) * 4 + 3] / 255;
+                    if (alpha(8, 8) !== 1) throw Error("Faded marker after " + label);
+                    let worst = 0;
+                    for (let y = -84; y <= 84; y += 3) {
+                        for (let x = -84; x <= 84; x += 3) {
+                            const dx = Math.abs(c * x + s * y) - w + r;
+                            const dy = Math.abs(c * y - s * x) - h + r;
+                            const d = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(0, Math.max(dx, dy)) - r;
+                            const expected = a * (Math.max(0, -d) / Math.min(w, h)) ** 2.2;
+                            worst = Math.max(worst, Math.abs(expected - alpha(mid + x, mid + y)));
+                        }
+                    }
+                    errors[painter.name + " " + label] = worst;
+                }
+            } finally {
+                painter.dispose();
+            }
+        }
+        return errors;
+    }""", chromium)
+    print("Maximum stage glow alpha errors", errors)
+    for key, error in errors.items():
+        # Allow for antialiasing, 8-bit blending and the stepped approximation on Canvas.
+        limit = 0.004 if key.startswith("WebGL") else 0.025 if key.endswith("circle") else 0.08
+        assert error < limit, (key, error)
+
+
 def fixed_stage(page: Page):
     # Use a detached canvas in the offline app. Compare complete, transparent
     # buffers before presentation. The second frame moves just the last note.
@@ -330,6 +394,7 @@ def touch(page: Page, chromium: bool):
     if chromium:
         assert page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))")
         fixed_stage(page)
+    stage_glow(page, chromium)
     seek = page.locator("#seek")
     page.wait_for_function("() => Number(document.getElementById('seek').max) > 120")
     box = seek.bounding_box()
