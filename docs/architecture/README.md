@@ -614,6 +614,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D712](../decisions/701-800.md#d712)，[桌面音频输出](../../apps/client/src/audio/device.rs)每次收到非空回调就原子保存相对于播放时钟起点的时刻。收到 `Xrun` 时保存与该时刻的差值，读取时才转为 `Duration`。缺失或倒序的时间无读数。定位不清空同一流的最近记录，重新开流独立计时。
 
+按 [D713](../decisions/701-800.md#d713)，[设备详情](../../apps/client/src/desktop/ui/tuning.rs)按两次输出中可用的间隔确定摘要行数，均用毫秒显示。小窗口有八到九行读数时收窄提示周围的留白，保留缓冲选择器、键盘焦点和底部读数。
+
 按 [D609](../decisions/601-700.md#d609)，[播放](../../apps/client/src/desktop/model.rs)和[校准](../../apps/client/src/desktop/calibrate.rs)共用[回退提示](../../apps/client/src/desktop/outputs.rs)。用实际端点的 `Tuning` 对照开流返回的 `StreamFormat`。提示记录到期时间和是否随输出更改而失效，重试成功时无需匹配界面语言或提示文字。
 
 按 [D526](../decisions/501-600.md#d526)，[桌面小窗布局](../../apps/client/src/desktop/ui/player/compact.rs)先分配演示成绩、曲目信息和操作区域，只把中间的可用宽高交给盘面绘制。背景仍铺满预览区。两种玩法沿用同一组坐标，按钮的点击位置与键盘顺序仍由播放器页面登记。

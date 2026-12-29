@@ -13,7 +13,19 @@ impl Ui {
         let c = self.colors;
         let width = (area.w - 32.0).min(620.0);
         let left = area.cx() - width * 0.5;
-        let top = area.y + ((area.h - 525.0) * 0.28).clamp(5.0, 100.0);
+        let recent = model.outputs.reading(key);
+        let before = model.outputs.before_retry(key);
+        let lines = recent.map_or(0, |stream| {
+            3 + 2 * u8::from(before.is_some())
+                + u8::from(before.is_some_and(|s| s.last_underrun_callback_gap.is_some()))
+                + u8::from(stream.last_underrun_callback_gap.is_some())
+                + u8::from(stream.last_underrun_queue.is_some())
+                + u8::from(stream.mixer_padding_frames > 0)
+        });
+        // Keep the focused picker and up to nine lines together at 320 x 280.
+        // Reclaim the whitespace around the hint before shrinking the readout.
+        let compact = lines > 7 && area.h < 260.0;
+        let top = area.y + ((area.h - 525.0) * 0.28).clamp(if compact { 3.0 } else { 5.0 }, 100.0);
         let back = Rect::new(left, top, 40.0, 40.0);
         self.scene.panel(back, 10.0, Paint::hex(c.raised));
         self.symbol(back, Icon::Left, c.text, Action::Page(Page::Outputs));
@@ -77,16 +89,15 @@ impl Ui {
         } else {
             model.t("仅此设备，下次播放时生效", "For this device on the next play.")
         };
-        self.scene.label(
-            Rect::new(left, top + 41.0, width, 24.0),
-            intro,
-            13.0,
-            c.muted,
-            500,
-            Align::Left,
-        );
-        let start = top + 67.0;
-        let recent = model.outputs.reading(key);
+        let hint = if compact {
+            Rect::new(left, top + 40.0, width, 16.0)
+        } else {
+            Rect::new(left, top + 41.0, width, 24.0)
+        };
+        self.scene.label(hint, intro, 13.0, c.muted, 500, Align::Left);
+        let start = hint.bottom() + if compact { 3.0 } else { 2.0 };
+        let gap = if compact { 4.0 } else { 7.0 };
+        let min_row = 41.0 + gap;
         let controls = [
             Control::Audio,
             Control::Hits,
@@ -95,19 +106,15 @@ impl Ui {
             Control::Buffer,
         ];
         let available = area.bottom() - start;
-        let before = model.outputs.before_retry(key);
-        // Leave enough room for the focused buffer picker, even with both
-        // attempts, a queue reading and a mix shortfall in a 320 x 280 window.
-        let (line_height, footer) = recent.map_or((0.0, 0.0), |stream| {
-            let lines = 3
-                + 2 * u8::from(before.is_some())
-                + u8::from(stream.last_underrun_queue.is_some())
-                + u8::from(stream.mixer_padding_frames > 0);
+        let (line_height, footer) = if lines == 0 {
+            (0.0, 0.0)
+        } else {
+            let padding = if compact { 1.0 } else { 7.0 };
             let lines = f32::from(lines);
-            let line = ((available - 48.0 - 7.0) / lines).clamp(15.0, 19.0);
-            (line, lines * line + 7.0)
-        });
-        let row = ((available - footer) / controls.len() as f32).clamp(48.0, 88.0);
+            let line = ((available - min_row - padding) / lines).clamp(14.0, 19.0);
+            (line, lines * line + padding)
+        };
+        let row = ((available - footer) / controls.len() as f32).clamp(min_row, 88.0);
         let height = row * controls.len() as f32 + footer;
         self.scroll_limit = (height - available).max(0.0);
         // Even if the picker itself already fits, reveal its readback when tabbing to it.
@@ -119,7 +126,7 @@ impl Ui {
         let origin = start - model.settings_scroll;
         let limit = CHOICES.offset_limit_ms;
         for (index, control) in controls.into_iter().enumerate() {
-            let r = Rect::new(left, origin + row * index as f32, width, row - 7.0);
+            let r = Rect::new(left, origin + row * index as f32, width, row - gap);
             let enabled = control.adjustable(value, &model.outputs, key);
             if r.y < start - 0.1 || r.bottom() > area.bottom() - 3.0 {
                 if enabled {
@@ -196,11 +203,18 @@ impl Ui {
                 format!("{buffer}  ·  {observed} {frames}")
             };
             let count = |stream: RecentStream| model.count(stream.underruns, "次欠载", "underrun", "underruns");
+            let interval = |gap| {
+                let title = model.t("回调至上次欠载通知", "Callback to last underrun report");
+                format!("{title} {}", latency_text(Some(gap)))
+            };
             let line = if let Some(first) = before {
                 let title = model.t("重试前", "Before retry");
                 let rate = first.format.sample_rate;
                 label(format!("{title}  ·  {rate} Hz  ·  {}", count(first)), 600);
                 label(period(first), 500);
+                if let Some(gap) = first.last_underrun_callback_gap {
+                    label(interval(gap), 500);
+                }
                 model.t("重试后", "After retry")
             } else if recent.is_test {
                 model.t("上次试音", "Last test")
@@ -222,6 +236,9 @@ impl Ui {
                 let title = model.t("上次设备欠载", "Last device underrun");
                 let waiting = model.count(queued, "帧排队", "queued frame", "queued frames");
                 label(format!("{title}  ·  {waiting}"), 500);
+            }
+            if let Some(gap) = recent.last_underrun_callback_gap {
+                label(interval(gap), 500);
             }
             let missing = recent.mixer_padding_frames;
             if missing > 0 {

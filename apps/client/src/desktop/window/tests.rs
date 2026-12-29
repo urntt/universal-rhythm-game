@@ -1757,6 +1757,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     assert!(control(&app, rate)?.area.bottom() < control(&app, buffer)?.area.y);
 
     recent.last_underrun_queue = None;
+    recent.last_underrun_callback_gap = Some(std::time::Duration::ZERO);
     app.model.outputs.record(recent);
     app.ui.render(&mut app.model, SMALL)?;
     assert!(
@@ -1764,7 +1765,24 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .scene
             .words
             .iter()
-            .all(|item| !item.value.contains("Last device underrun"))
+            .any(|item| item.value == "Callback to last underrun report <0.1 ms")
+    );
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .all(|item| !item.value.contains("queued frames"))
+    );
+    recent.last_underrun_callback_gap = None;
+    app.model.outputs.record(recent);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .all(|item| !item.value.contains("Last device underrun") && !item.value.contains("underrun report"))
     );
     assert!(
         app.ui
@@ -1811,7 +1829,7 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
         underruns: 3,
         mixer_padding_frames: 0,
         last_underrun_queue: None,
-        last_underrun_callback_gap: None,
+        last_underrun_callback_gap: Some(std::time::Duration::from_micros(70_110)),
         recovered: false,
         is_test: false,
     };
@@ -1826,6 +1844,7 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
         underruns: 2,
         mixer_padding_frames: 682,
         last_underrun_queue: Some(2560),
+        last_underrun_callback_gap: Some(std::time::Duration::from_millis(2_970)),
         recovered: true,
         ..first
     };
@@ -1844,6 +1863,10 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
                 "Buffer request 128  ·  Last callback 85",
             ),
             t(
+                "回调至上次欠载通知 ≈70.1 ms",
+                "Callback to last underrun report ≈70.1 ms",
+            ),
+            t(
                 "重试后  ·  48000 Hz  ·  启动已恢复",
                 "After retry  ·  48000 Hz  ·  Startup recovered",
             ),
@@ -1857,6 +1880,10 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
                 "Last device underrun  ·  2560 queued frames",
             ),
             t(
+                "回调至上次欠载通知 ≈2970.0 ms",
+                "Callback to last underrun report ≈2970.0 ms",
+            ),
+            t(
                 "混音缺口  ·  682 帧  ·  14.2 ms",
                 "Mix shortfall  ·  682 frames  ·  14.2 ms",
             ),
@@ -1865,7 +1892,15 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
             "低延迟播放多次欠载，暂用自动缓冲",
             "Repeated underruns. Using Auto buffer for this playback.",
         ));
-        for size in [SMALL, [321.0, 281.0], [480.0, 360.0], [640.0, 540.0], [1180.0, 795.0]] {
+        for size in [
+            SMALL,
+            [321.0, 281.0],
+            [320.0, 305.0],
+            [320.0, 306.0],
+            [480.0, 360.0],
+            [640.0, 540.0],
+            [1180.0, 795.0],
+        ] {
             for focus in [None, Some(buffer)] {
                 app.ui.focus = focus;
                 app.model.settings_scroll = if focus.is_some() { 0.0 } else { f32::MAX };
@@ -1892,6 +1927,28 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
                 }
             }
         }
+        // A notice may cover the hint. Once dismissed its text must also
+        // clear the two-pixel focus outline around the buffer picker.
+        app.model.notice = None;
+        app.ui.focus = Some(buffer);
+        app.ui.render(&mut app.model, SMALL)?;
+        let picker = control(&app, buffer)?.area;
+        let hints = [
+            app.model
+                .t("仅本次有效，下次播放时生效", "Session only. Applies on next play."),
+            app.model
+                .t("更改音频参数可能影响其他应用", "Format changes may affect other apps."),
+            app.model
+                .t("仅此设备，下次播放时生效", "For this device on the next play."),
+        ];
+        let hint = app
+            .ui
+            .scene
+            .words
+            .iter()
+            .find(|word| hints.contains(&word.value.as_str()))
+            .context("device hint")?;
+        assert!(hint.bounds.bottom() + 2.0 <= picker.y);
     }
     Ok(())
 }
