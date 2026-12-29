@@ -9,6 +9,8 @@ const { Player } = await import("../web/player.mjs");
 function pendingPlayer(test) {
     globalThis.ResizeObserver = class { observe() {} };
     elements.wave = { querySelector() {} };
+    elements.stage = { classList: new Set(), removeAttribute(key) { delete this[key]; } };
+    test.after(() => { delete elements.stage; });
     for (const method of ["controls", "createPainter", "appearance", "invalidate", "reveal"]) {
         test.mock.method(Player.prototype, method, () => {});
     }
@@ -287,6 +289,27 @@ function selectablePlayer(test) {
     test.mock.method(player.timeline, "set", () => {});
     return { player, calls };
 }
+
+test("a rejected chart or layout keeps the old frame but an accepted one retires it immediately", async (test) => {
+    const { player, calls } = selectablePlayer(test);
+    test.mock.method(player, "control", () => {});
+    for (const command of [() => player.select("hard"), () => player.layout("lines")]) {
+        elements.stage["aria-describedby"] = "scoreLabel scoreValue scoreUnit";
+        elements.stage.classList.clear();
+        const before = command();
+        await new Promise(setImmediate);
+        calls.shift().reject(Error("unsupported"));
+        await assert.rejects(before, /unsupported/);
+        assert.equal(elements.stage.classList.size, 0);
+        assert.equal(elements.stage["aria-describedby"], "scoreLabel scoreValue scoreUnit");
+        const after = command();
+        await new Promise(setImmediate);
+        calls.shift().resolve({ info: { id: "hard", field: "lines" }, media: {} });
+        await after;
+        assert.ok(elements.stage.classList.has("awaiting-frame"));
+        assert.equal(elements.stage["aria-describedby"], undefined);
+    }
+});
 
 test("changing views preserves the chart session but selecting or reopening starts a new one", async (test) => {
     const { player, calls } = selectablePlayer(test);

@@ -186,10 +186,19 @@ export class Player {
         }
     }
 
+    #acceptView(info) {
+        this.info = info;
+        // The new title and score label can appear before the worker returns its first draw.
+        // Discard the old frame only after a successful switch. Keep the canvas measurable.
+        const stage = $("stage");
+        stage.classList.add("awaiting-frame");
+        stage.removeAttribute("aria-describedby");
+    }
+
     async #present({ info, media, retained }, source, at) {
         this.#song = {};
         const generation = this.#song;
-        this.info = info;
+        this.#acceptView(info);
         this.source = source;
         this.chartOffsetMs = undefined;
         this.#hasTruncated = false;
@@ -265,7 +274,7 @@ export class Player {
             } else {
                 this.#gridRevision = revision;
             }
-            this.info = info;
+            this.#acceptView(info);
             this.timeline.info = info;
             logEvent("layout");
             if (info.mapping) logEvent("approximation");
@@ -722,5 +731,6 @@ export class Player {
                 transform: "translate(-50%, -50%) rotate(" + label.angle + "deg) scale(" + label.scale + ")",
             });
         }
+        if (stage.classList.contains("awaiting-frame")) stage.classList.remove("awaiting-frame");
     }
 }

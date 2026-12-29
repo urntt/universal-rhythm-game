@@ -588,6 +588,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D696](../decisions/601-700.md#d696)，网页 [播放器](../../apps/client/web/player.mjs)在绘制成绩时同步谱面区域的 `aria-describedby`。仅在暂停且成绩可见时引用现有 DOM 元素，连击为零时省去 Combo。给 `output` 关联本地化名称并设置 `aria-live="off"`。判定渐隐结束后用 `hidden` 隐藏文字。
 
+按 [D725](../decisions/701-800.md#d725)，网页 `Player` 接受新场景后撤下预览区的 `aria-describedby`，通过 `visibility` 隐藏盘面、文字、成绩和小节信息。保留画布尺寸用于布局和绘制。沿用原有请求版本检查，仅在当前场景对应的图形与文字均更新后恢复可见。
+
 按 [D697](../decisions/601-700.md#d697)，网页 [圆环布局](../../apps/client/web/ring-layout.mjs)根据未调整的预览区和独立控件矩形，按[判定圈](../../apps/client/src/stage/ring.rs)的外缘半径计算圆心可用的纵向范围。若全尺寸放不下，二分查找可用短边。`ResizeObserver` 只观测未调整的容器和控件，调整子层的上下留白，连击随圆心移动。切换到下落式时恢复原有绘制和文字坐标。
 
 按 [D699](../decisions/601-700.md#d699)，网页 [播放器](../../apps/client/web/player.mjs)在绘图区域尺寸或视图变化时，把同一个判定元素移到达成率或连击区域。只读 `ResizeObserver` 提供的尺寸。判定出现、消失均不参与成绩排版。竖屏用[样式表](../../apps/client/web/style.css)为右侧第二行和近似映射按钮留出间隔。

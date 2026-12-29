@@ -388,6 +388,44 @@ def fixed_stage(page: Page):
     print("Verified fixed layer reuse, moving notes and resized pixels against full WebGL draws.")
 
 
+@contextmanager
+def pending_frame(page: Page, command: str):
+    # Hold a real draw after the worker accepts the replacement. An older frame can still finish first.
+    page.evaluate("""async command => {
+        const { Client } = await import("./client.mjs");
+        const call = Client.prototype.call;
+        let accepted, release;
+        const gate = new Promise(resolve => { release = resolve; });
+        window.pendingFrame = { restore() {
+            Client.prototype.call = call;
+            release();
+        } };
+        Client.prototype.call = async function(type, ...args) {
+            const pending = type === "draw" && accepted === this;
+            const reply = await call.call(this, type, ...args);
+            if (type === command) accepted = this;
+            if (pending) {
+                window.pendingFrame.ready = true;
+                await gate;
+            }
+            return reply;
+        };
+    }""", command)
+    try:
+        yield
+        page.wait_for_function("() => pendingFrame.ready")
+        # Keep the canvas measurable so that a first frame can actually be drawn.
+        size = page.locator("#graphics").evaluate("node => [node.clientWidth, node.clientHeight]")
+        assert min(size) > 0, size
+        visible = [key for key in ["playfield", "labels", "result", "streak", "tempo", "location"]
+                   if page.locator("#" + key).is_visible()]
+        description = page.locator("#stage").get_attribute("aria-describedby")
+        assert not visible and not description, (command, visible, description)
+    finally:
+        page.evaluate("() => { pendingFrame.restore(); delete window.pendingFrame; }")
+    expect(page.locator("#playfield")).to_be_visible()
+
+
 def paused_score(page: Page, label: str):
     score = page.locator("#score")
     expect(score).to_have_accessible_name(label)
@@ -541,9 +579,10 @@ def touch(page: Page, chromium: bool):
     page.wait_for_function("() => document.getElementById('score').textContent.endsWith('%')")
     original = score.text_content()
     paused_score(page, "Achievement")
-    page.locator("#lines").tap()
-    page.locator("#mapped").wait_for()
-    position(current)
+    with pending_frame(page, "layout"):
+        page.locator("#lines").tap()
+        page.locator("#mapped").wait_for()
+        position(current)
     page.wait_for_function(r"() => /^\d{7}$/.test(document.getElementById('score').textContent)")
     paused_score(page, "Score")
     page.locator("#ring").tap()
@@ -2391,12 +2430,13 @@ def grade_clearance(page: Page, beside: bool):
 
 
 def quiet_grade(page: Page):
-    page.locator("#files").set_input_files({
-        "name": "maidata.txt", "mimeType": "text/plain",
-        "buffer": b"&title=Quiet passage\n&inote_5=(120){4},,1,,,,,,,,2,E\n",
-    })
-    expect(page.locator("#song")).to_have_text("Quiet passage")
-    wait_for_player(page)
+    with pending_frame(page, "open"):
+        page.locator("#files").set_input_files({
+            "name": "maidata.txt", "mimeType": "text/plain",
+            "buffer": b"&title=Quiet passage\n&inote_5=(120){4},,1,,,,,,,,2,E\n",
+        })
+        expect(page.locator("#song")).to_have_text("Quiet passage")
+        wait_for_player(page)
     grade = page.locator("#grade")
     stage = page.locator("#stage")
 
@@ -2409,6 +2449,7 @@ def quiet_grade(page: Page):
     seek(1.1)
     expect(grade).to_be_visible()
     expect(page.locator("#combo")).to_have_text("1")
+    expect(page.locator("#score")).to_have_text("50.0000%")
     paused_score(page, "Achievement")
     original = page.viewport_size
     for width, height in [(320, 280), (390, 390), (568, 320)]:

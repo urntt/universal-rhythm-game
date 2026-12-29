@@ -146,6 +146,7 @@ nav a[aria-current] svg { color: var(--action); }
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
+#stage.awaiting-frame :is(#playfield, .hud, #tempo, #location) { visibility: hidden; }
 .now, .difficulty, .fields, .stage-foot, #result, #streak { position: absolute; }
 .now {
     display: flex;
