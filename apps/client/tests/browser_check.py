@@ -2989,9 +2989,13 @@ def open_video(page: Page, url: str, clip: Path):
     page.locator("#library").wait_for()
     watch_paused_seeks(page)
     chart = SAMPLES / "simai" / "features" / "maidata.txt"
+    data = chart.read_bytes()
+    if clip.suffix == ".mp4":
+        # Give the second difficulty the same delayed video and music.
+        data += b"\n&lv_5=8\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n"
     with video_startup(page) as mark:
         page.locator("#files").set_input_files([
-            {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
+            {"name": chart.name, "buffer": data, "mimeType": "text/plain"},
             {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},
             {"name": "pv" + clip.suffix, "buffer": clip.read_bytes(), "mimeType": "video/" + clip.suffix[1:]},
         ])
@@ -3005,11 +3009,28 @@ def open_video(page: Page, url: str, clip: Path):
 def sparse_video_seeks(page: Page, url: str, clip: Path):
     open_video(page, url, clip)
     mp4 = clip.suffix == ".mp4"
+    page.evaluate("""mp4 => {
+        const movie = document.getElementById("movie");
+        const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        window.sparsePicture = () => {
+            if (movie.hidden || movie.seeking || movie.readyState < 2) return;
+            context.clearRect(0, 0, 64, 36);
+            context.drawImage(movie, 0, 0);
+            if (!mp4) return Array.from(context.getImageData(32, 18, 1, 1).data);
+            const row = context.getImageData(0, 18, 64, 1).data;
+            if (!row[3]) return;
+            let frame = 0;
+            for (let bit = 0; bit < 8; bit++) if (row[4 * (bit * 8 + 4)] > 127) frame |= 1 << bit;
+            return frame;
+        };
+    }""", mp4)
     # Three seconds of pictures with a four-second WAV and nine seconds of muted Opus or AAC.
     # Start in the tail so a decoder retaining the *previous* picture cannot pass.
     samples = [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]
     if mp4:
         samples = [(seconds + 0.25, frame) for seconds, frame in samples] + [(0.125, None), (0.28, 1)]
+        original = page.locator("#movie").get_attribute("src")
+        assert original
     for seconds, expected in samples:
         page.locator("#seek").evaluate("""(node, target) => {
             node.valueAsNumber = target;
@@ -3018,23 +3039,22 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
         wait_for_paused_seek(page, seconds, music_only=True)
         if expected is None:
             expect(page.locator("#movie")).to_be_hidden()
+            chart = page.locator("#chart")
+            target = "master" if chart.input_value() == "expert" else "expert"
+            chart.select_option(value=target)
+            wait_for_player(page)
+            expect(chart).to_have_value(target)
+            assert page.locator("#movie").get_attribute("src") == original
             continue
         page.wait_for_function("""() => {
             const movie = document.getElementById("movie");
             return !movie.hidden && movie.readyState >= 2 && movie.paused && !movie.seeking;
         }""")
-        pixel = page.locator("#movie").evaluate("""async (movie, mp4) => {
+        pixel = page.evaluate("""async () => {
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const context = document.createElement("canvas").getContext("2d");
-            context.drawImage(movie, 0, 0);
-            if (mp4) {
-                const row = context.getImageData(0, 18, 64, 1).data;
-                let frame = 0;
-                for (let bit = 0; bit < 8; bit++) if (row[4 * (bit * 8 + 4)] > 127) frame |= 1 << bit;
-                return frame;
-            }
-            return Array.from(context.getImageData(32, 18, 1, 1).data);
-        }""", mp4)
+            return sparsePicture();
+        }""")
+        assert pixel is not None, (seconds, expected)
         if mp4:
             assert pixel == expected, (seconds, expected, pixel)
         else:
@@ -3045,13 +3065,13 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
     print(f"Verified {len(samples)} paused seeks in variable-rate {kind}, including the embedded audio tail.")
 
 
-def sparse_video_loop(page: Page):
-    # The entire loop belongs to frame 67. Starting the decoder at A can
-    # present frame 87 even though that picture is outside the loop.
+def sparse_video_loop(page: Page, *, delayed: bool = False):
+    # WebM stays on frame 67. The delayed MP4 crosses 67, 87 and 91, but
+    # frame 115 starts beyond B and must never appear in the playing loop.
     page.locator("#rate").select_option(value="1")
-    page.evaluate("""async () => {
+    page.evaluate("""async delayed => {
         const { Client } = await import("./client.mjs");
-        const probe = window.stillLoop = { laps: 0, starts: 0 };
+        const probe = window.stillLoop = { laps: 0, starts: 0, seeks: 0, pictures: [] };
         const call = Client.prototype.call;
         Client.prototype.call = async function(type, data, transfer) {
             const value = await call.call(this, type, data, transfer);
@@ -3059,37 +3079,44 @@ def sparse_video_loop(page: Page):
             return value;
         };
         const slider = document.getElementById("seek");
-        for (const at of [1.16, 1.41]) {
+        for (const at of delayed ? [1.41, 2.1] : [1.16, 1.41]) {
             slider.valueAsNumber = at;
             slider.dispatchEvent(new Event("input", { bubbles: true }));
             document.getElementById("loop").click();
         }
-    }""")
+    }""", delayed)
     expect(page.locator("#notice")).to_have_text("Loop enabled")
     movie = page.locator("#movie")
-    page.wait_for_function("""() => {
-        const movie = document.getElementById("movie");
-        if (movie.hidden || movie.seeking || movie.readyState < 2) return false;
-        const context = document.createElement("canvas").getContext("2d");
-        context.drawImage(movie, 0, 0);
-        const [r, g, b] = context.getImageData(32, 18, 1, 1).data;
+    page.wait_for_function("""delayed => {
+        const picture = sparsePicture();
+        if (delayed) return picture === 67;
+        const [r, g, b] = picture ?? [];
         return Math.abs(r - 67) <= 1 && Math.abs(g - 183) <= 1 && Math.abs(b - 113) <= 1;
-    }""")
+    }""", arg=delayed)
     movie.evaluate("""node => {
         node.addEventListener("play", () => ++stillLoop.starts);
         node.addEventListener("seeking", () => ++stillLoop.seeks);
-        stillLoop.seeks = 0;
     }""")
     play = page.locator("#play")
     play.focus()
     page.keyboard.press("Space")
-    page.wait_for_function("() => stillLoop.laps >= 2")
+    page.wait_for_function("""delayed => {
+        if (delayed) {
+            const frame = sparsePicture();
+            if (frame != null && frame !== stillLoop.pictures.at(-1)) stillLoop.pictures.push(frame);
+        }
+        return stillLoop.laps >= 2 && (!delayed || stillLoop.pictures.includes(91) || stillLoop.laps >= 5);
+    }""", arg=delayed)
     result = page.evaluate("() => stillLoop")
     page.keyboard.press("Space")
     expect(play).to_have_attribute("data-icon", "play")
-    assert result["starts"] == 0 and result["seeks"] == 0, result
-    expect(movie).to_be_visible()
-    print("Verified two returns inside a single WebM picture without restarting or seeking the decoder.")
+    if delayed:
+        assert 91 in result["pictures"] and set(result["pictures"]) <= {67, 87, 91}, result
+        print("Verified the delayed MP4 after changing difficulty and looping before frame 115.")
+    else:
+        assert result["starts"] == 0 and result["seeks"] == 0, result
+        expect(movie).to_be_visible()
+        print("Verified two returns inside a single WebM picture without restarting or seeking the decoder.")
 
 
 def video_seeks(page: Page, url: str, clip: Path):
@@ -3683,6 +3710,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.webm")
                 sparse_video_loop(context.pages[0])
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.mp4")
+                sparse_video_loop(context.pages[0], delayed=True)
             assert not errors, errors
             return
 

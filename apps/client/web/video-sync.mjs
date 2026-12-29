@@ -30,7 +30,10 @@ export function videoWindow(state, elapsed, timing, entering = true) {
     const first = timing?.frames[0] ?? 0;
     const begin = visualWait + Math.max(0, first - visual);
     const end = visualWait + Math.max(0, limit - visual);
-    if (progress >= end || limit <= visual) return { visual: limit, playing: false };
+    if (progress >= end || limit <= visual) {
+        if (timing && limit >= first) return { visual: limit, playing: false, held: true };
+        return { visual: limit, playing: false };
+    }
     if (progress < begin) {
         const hold = { visual, playing: false, after: (Math.min(begin, end) - progress) / rate };
         // An MP4 edit can start the picture track after the song has begun.
@@ -39,11 +42,23 @@ export function videoWindow(state, elapsed, timing, entering = true) {
         return hold;
     }
     const at = visual + progress - visualWait;
+    let after = (end - progress) / rate;
+    if (timing) {
+        // A decoder can present the picture after a long hold early. When B
+        // is inside that hold, stop as soon as its final picture is due,
+        // even if the worker is still busy drawing the preceding frame.
+        const { frames, period } = timing;
+        const last = frames[videoFrame(frames, limit)];
+        if (limit - last > period + SEEK_TOLERANCE) {
+            if (at >= last) return { visual: at, playing: false, held: true };
+            after = (last - at) / rate;
+        }
+    }
     if (timing && entering) {
+        const { frames, period } = timing;
         // Seeking into the gap after a block can show the next picture
         // immediately. Hold the current one and wake on the song clock.
         // Rust already excludes B from visualEnd, even at a frame boundary.
-        const { frames, period } = timing;
         const index = videoFrame(frames, at);
         const next = frames[index + 1];
         if (next === undefined || next > visualEnd) return { visual: at, playing: false, held: true };
@@ -52,7 +67,7 @@ export function videoWindow(state, elapsed, timing, entering = true) {
             return { visual: at, playing: false, held: true, after: (next - at) / rate };
         }
     }
-    return { visual: at, playing: true, after: (end - progress) / rate };
+    return { visual: at, playing: true, after };
 }
 
 function videoFrame(frames, position) {

@@ -1293,14 +1293,14 @@ export class Mixer extends EventTarget {
         let current = state;
         let after = Infinity;
         if (state.playing && Number.isFinite(state.visualEnd)) {
-            // Let a running decoder advance across long pictures normally.
-            // Only a new position needs an explicit hold until the next block.
+            // Let a running decoder cross ordinary holds. The last long
+            // picture in the loop still needs its own stop deadline.
             const frame = videoWindow(state, this.elapsed, timing, jumped || movie.paused);
             if (frame.playing && this.#movieState?.held) jumped = true;
             // Compare a running decoder to the position at observation time. When
             // it starts or stops here, place it at the current projected position.
             if (!frame.playing || jumped || timed || movie.paused) current = { ...state, ...frame };
-            if (!this.starting && frame.after > 0 && (!frame.playing || state.visualEnd < movie.duration)) {
+            if (!this.starting && frame.after > 0 && (timing || !frame.playing || state.visualEnd < movie.duration)) {
                 after = frame.after;
             }
         }

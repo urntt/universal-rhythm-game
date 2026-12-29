@@ -55,7 +55,7 @@ test("an MP4 empty edit leaves the cover visible, including during a loop before
     const state = { ...frame, position: 0, visual: -0.25, visualEnd: 1.75, visualWait: 0.125 };
     assert.deepEqual(videoWindow(state, 0, timing), { visual: -0.25, playing: false, held: true, after: 0.1875 });
     assert.equal(videoWindow({ ...state, visualEnd: -0.125 }, 0, timing).after, 0.125);
-    assert.deepEqual(videoWindow(state, 0.1875, timing), { visual: 0, playing: true, after: 0.875 });
+    assert.deepEqual(videoWindow(state, 0.1875, timing), { visual: 0, playing: true, after: 0.25 });
     for (const visual of [0.1, 0.25, 0.249]) {
         mixer.sync({ ...state, visual, playing: false }, true);
         assert.equal(movie.hidden, visual < 0.25);
@@ -216,6 +216,58 @@ test("a loop starting inside a long WebM picture holds it until the next timesta
     mixer.sync({ ...at(1.25, 2, 3), playing: false }, true);
     advance(200);
     held();
+});
+
+test("a running MP4 stops on the last long picture even if drawing stalls before B", async (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    const timing = {
+        frames: Float64Array.of(0, 67 / 60, 87 / 60, 91 / 60, 115 / 60),
+        period: 1 / 60, delay: 0.25, offset: 1 / 15,
+    };
+    await mixer.load({ media: { video: "clip.mp4" }, videoTiming: timing }, { video: new Uint8Array(8) });
+    movie.duration = 9;
+    const state = {
+        ...frame, position: 1.41, visual: 1.41, visualEnd: 2.10, loop: [1.41, 2.10], rate: 1,
+    };
+    const advance = (ms) => {
+        now += ms;
+        test.mock.timers.tick(ms);
+    };
+    mixer.sync(state, true);
+    assert.equal(movie.paused, true);
+    assert.ok(movie.currentTime > 67 / 60 && movie.currentTime < 68 / 60);
+    advance(300);
+    assert.equal(movie.paused, false);
+    advance(80);
+    assert.equal(movie.paused, true);
+    assert.ok(movie.currentTime > 91 / 60 && movie.currentTime < 92 / 60);
+    const held = movie.currentTime;
+    mixer.sync({ ...state, position: 1.9, visual: 1.9 });
+    advance(120);
+    assert.equal(movie.currentTime, held);
+    assert.equal(movie.paused, true);
+    mixer.sync({ ...state, laps: 1 });
+    assert.ok(movie.currentTime > 67 / 60 && movie.currentTime < 68 / 60);
+});
+
+test("only a long final hold interrupts a running decoder", () => {
+    const timing = { frames: Float64Array.of(0, 0.1, 0.2, 0.3, 1), period: 0.1 };
+    const state = { ...frame, visual: 0.1, visualWait: 0.05, visualEnd: 0.92, rate: 2 };
+    const before = videoWindow(state, 0.025, timing, false);
+    assert.equal(before.playing, true);
+    assert.ok(Math.abs(before.after - 0.1) < Number.EPSILON);
+    const held = videoWindow(state, 0.16, timing, false);
+    assert.equal(held.playing, false);
+    assert.equal(held.held, true);
+    assert.equal(held.after, undefined);
+    assert.equal(videoWindow(state, 0.6, timing, false).held, true);
+    assert.equal(videoWindow({ ...state, visualEnd: 0.39 }, 0.16, timing, false).playing, true);
+    const ordinary = videoWindow({ ...state, visualEnd: 0.299 }, 0.025, timing, false);
+    assert.ok(ordinary.after > 0.099 && ordinary.after < 0.1);
 });
 
 test("late metadata and a disabled decoder cannot resurrect a superseded release", async (test) => {
