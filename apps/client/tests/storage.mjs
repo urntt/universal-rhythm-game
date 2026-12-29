@@ -272,6 +272,79 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
 }
 
+async function blockRecord(method, reason, test) {
+    const original = IDBObjectStore.prototype[method];
+    try {
+        IDBObjectStore.prototype[method] = function() {
+            if (this.name === "records") throw new DOMException("Synthetic storage failure", reason);
+            return original.apply(this, arguments);
+        };
+        await test(reason);
+    } finally {
+        IDBObjectStore.prototype[method] = original;
+    }
+}
+
+async function failedMigration(library, bookmarkTolerance) {
+    const record = official.find(entry => entry.card.format === "adx");
+    const info = { record, id: "remaster", bookmarkTolerance };
+    const player = { source: {}, info, timeline: { marks: [] }, invalidate() {} };
+    const before = await db.snapshot();
+    await blockRecord("put", "QuotaExceededError", reason =>
+        rejects(() => library.opened(player), "A failed v1 migration reaches the player", reason));
+    await rejects(() => library.mark(player, 1), "An unfinished migration cannot report a successful bookmark");
+    check(!player.timeline.marks.length && JSON.stringify(await db.snapshot()) === JSON.stringify(before),
+        "A failed migration preserves the v1 records without showing uncommitted changes");
+}
+
+async function failedVisit(bookmarkTolerance) {
+    const record = official.find(entry => entry.card.format === "pez");
+    const id = record.selected;
+    const library = new Library();
+    await library.load();
+    const player = { source: {}, info: { record, id, bookmarkTolerance }, timeline: { marks: [] }, invalidate() {} };
+    await blockRecord("put", "QuotaExceededError", async reason => {
+        await rejects(() => library.opened(player), "A failed visit reaches the player", reason);
+        await rejects(() => library.mark(player, 1), "A failed visit cannot hide a bookmark write failure", reason);
+        check(!library.temporary && !player.timeline.marks.length, "Failed bookmarks stay off the timeline");
+    });
+
+    await db.update(record, entry => {
+        entry.marks[id] = [{ position: 2, label: "Other tab" }];
+        return entry;
+    });
+    await library.mark(player, 1);
+    const { snapshot } = await library.prepareBackup();
+    const row = snapshot.entries.find(entry => entry.card.id === record.card.id);
+    check(row.marks[id].map(mark => mark.position).join() === "1,2" && row.marks[id][1].label === "Other tab" &&
+        !row.last_opened && player.timeline.marks.join() === "1,2",
+        "Retrying a bookmark after a failed visit preserves another tab's label and exports both marks");
+    await db.update(record, entry => {
+        entry.marks[id][1].label = "Updated";
+        entry.visual_offsets_ms = { [id]: -25 };
+        return entry;
+    });
+    await blockRecord("put", "QuotaExceededError", async reason => {
+        player.timeline.marks = [];
+        await rejects(() => library.opened(player), "A repeat visit can fail after reading an existing row", reason);
+        check(player.timeline.marks.join() === "1,2" && library.label(id, 2) === "Updated" &&
+            player.chartOffsetMs === -25,
+            "The latest bookmarks and chart offset remain visible when only saving the visit fails");
+    });
+    await library.setChartOffset(player, 0);
+    await blockRecord("get", "NotAllowedError", async reason => {
+        player.timeline.marks = [];
+        await rejects(() => library.opened(player), "An unreadable entry reaches the player", reason);
+        await rejects(() => library.mark(player, 3), "Unverified entries cannot report a successful bookmark");
+        check(!player.timeline.marks.length, "Unverified entries do not collect unsaved bookmarks");
+    });
+    await library.opened(player);
+    check(player.timeline.marks.join() === "1,2", "Reopening recovers both saved bookmarks after a read failure");
+    await library.mark(player, 1);
+    await library.mark(player, 2);
+    await db.clearRecent();
+}
+
 async function temporaryBackup() {
     const library = new Library();
     const empty = new Library();
@@ -762,6 +835,7 @@ async function run() {
     check(concurrent.music === 21 && concurrent.hits === 100, "Slider changes preserve other tabs' settings");
     const library = new Library();
     await library.load();
+    await failedMigration(library, tolerance);
     const migrated = await library.prepareBackup();
     check(!migrated.failed && migrated.snapshot.entries.length === 2 && migrated.snapshot.legacy.length === 1 &&
         migrated.snapshot.revision === (await db.snapshot()).revision,
@@ -825,6 +899,7 @@ async function run() {
     await backupReads(library, saved);
     await backupChecks(library, saved, id, player);
     await offsetChecks(adx, tolerance);
+    await failedVisit(tolerance);
     await blobChecks();
     await damagedChecks();
     await diagnosticChecks();

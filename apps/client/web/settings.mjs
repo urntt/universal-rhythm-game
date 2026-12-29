@@ -405,8 +405,11 @@ function bookmarkControls(player, library) {
         player.invalidate();
         // A save belongs to the chart. Only refresh the list visible when it finishes.
         if (dialog.open && !refresh?.()) return;
-        const label = added ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ");
-        const temporary = library.temporary ? t("（仅此标签页）", " (this tab only)") : "";
+        const preview = !player.source?.record;
+        const label = added ? t("已添加书签 ", preview ? "Bookmark added " : "Bookmark saved ") :
+            t("已删除书签 ", "Bookmark removed ");
+        const temporary = preview ? t("（仅本次预览）", " (this preview only)") :
+            library.temporary ? t("（仅此标签页）", " (this tab only)") : "";
         notice(label + format(at, true) + temporary);
     };
 

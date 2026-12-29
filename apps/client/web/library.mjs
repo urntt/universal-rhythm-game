@@ -159,7 +159,8 @@ export class Library {
     }
 
     // The transaction reads the current record and v1 row after writing any required original files.
-    async #visit(record, source, tolerance, opening) {
+    async #visit(record, source, tolerance, preview) {
+        const opening = Boolean(preview);
         const legacy = await this.#prior(record, source);
         const seed = structuredClone(record);
         if (samples.has(seed.card.id)) seed.card.source = "official";
@@ -173,6 +174,9 @@ export class Library {
             if (fresh) current.card.added_at = opening ? record.last_opened : old?.last ?? 0;
             const next = visit(current, record, old, tolerance, opening);
             if (old?.favorite) next.managed = true;
+            // Bookmarks and offsets read from a verified row are usable even if saving the visit fails.
+            // A v1 merge must commit before we can edit the replacement record.
+            if (!old) preview?.(next);
             return next;
         };
         const entry = this.#available ? await db.update(seed, apply, legacy?.key) :
@@ -198,8 +202,21 @@ export class Library {
         }
         const record = { ...source.record, selected: info.id, last_opened: Date.now() };
         source.key = record.card.id;
-        const entry = await this.#queue(() => this.#visit(record, source, info.bookmarkTolerance, true));
-        if (player.info === info) this.#sync(player, entry);
+        let entry;
+        const preview = row => { entry = row; };
+        try {
+            entry = await this.#queue(() => this.#visit(record, source, info.bookmarkTolerance, preview));
+        } finally {
+            if (entry && player.info === info) this.#sync(player, entry);
+        }
+    }
+
+    #editable(player, session = player.chartSession) {
+        const entry = this.#active;
+        if (!entry || session !== player.chartSession || entry.card.id !== player.source?.key) {
+            throw Error(t("请重新打开谱面", "Please reopen the chart."));
+        }
+        return entry;
     }
 
     // Decide a toggle from what this tab showed at input plus its own earlier successful edits.
@@ -229,8 +246,7 @@ export class Library {
 
     async favorite(player) {
         if (!this.#available) throw Error(t("本地存储不可用", "Local storage unavailable"));
-        const entry = this.#active;
-        if (!entry || entry.card.id !== player.source?.key) return;
+        const entry = this.#editable(player);
         const files = player.source.files;
         const next = await this.#edit(player, entry, async (view) => {
             const keep = !view.card.favorite;
@@ -248,9 +264,8 @@ export class Library {
     }
 
     async mark(player, at, { remove = false } = {}) {
-        const entry = this.#active;
         const { id, bookmarkTolerance } = player.info;
-        if (!entry || entry.card.id !== player.source?.key) {
+        if (!player.source?.record) {
             const { marks } = player.timeline;
             const index = nearestMark(marks, at, remove ? 0 : bookmarkTolerance);
             const add = !remove && index < 0;
@@ -259,6 +274,7 @@ export class Library {
             marks.sort((a, b) => a - b);
             return add;
         }
+        const entry = this.#editable(player);
         return this.#edit(player, entry, (view) => {
             // Resolve the target in this tab. A later transaction can find a different mark
             // within the same tolerance, even after the selected one has already been removed.
@@ -279,11 +295,8 @@ export class Library {
     }
 
     async setChartOffset(player, value, session = player.chartSession) {
-        const entry = this.#active;
+        const entry = this.#editable(player, session);
         const { info } = player;
-        if (!entry || session !== player.chartSession || entry.card.id !== player.source?.key) {
-            throw Error(t("请重新打开谱面", "Please reopen the chart."));
-        }
         await this.#queue(async () => {
             const update = (current) => changeOffset(current, info.id, value);
             const result = this.#available ? await db.update(entry, update) : update(entry);
@@ -404,7 +417,7 @@ export class Library {
                     const { record, tolerance } = await client.call("catalog", { files, id: old.id });
                     const source = { files, legacyKey: old.key, names: files?.map((file) => file.name) };
                     const seed = record ?? samples.get(sample.key);
-                    await this.#queue(() => this.#visit(seed, source, tolerance, false));
+                    await this.#queue(() => this.#visit(seed, source, tolerance));
                 } catch {
                     // Keep the original v1 row and files. The dialog reports incomplete migration before export.
                     ++failed;

@@ -2307,6 +2307,21 @@ def archive_downloads(page: Page):
     print("Verified paged downloads, duplicate basenames, empty files, long chart names and readback.")
 
 
+def unindexed_bookmarks(page: Page):
+    # A colon can appear in a selected filename but is not a portable library path.
+    page.locator("#files").set_input_files({
+        "name": "test:preview.txt", "mimeType": "text/plain",
+        "buffer": b"&title=Temporary marks\n&artist=Test\n&inote_5=(120){4}1,2,E\n",
+    })
+    expect(page.locator("#song")).to_have_text("Temporary marks")
+    wait_for_player(page)
+    notice = page.locator("#notice")
+    for action in ("added", "removed"):
+        page.locator("#stage").press("b")
+        expect(notice).to_have_text(re.compile(rf"^Bookmark {action} .* \(this preview only\)$"))
+    print("Verified both bookmark notices identify changes limited to the current preview.")
+
+
 def missing_media(page: Page):
     page.locator("#files").set_input_files(SAMPLES / "simai" / "features" / "maidata.txt")
     expect(page.locator("#song")).to_have_text("URG Sample Features")
@@ -3792,6 +3807,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             convert(page, site / "samples" / "Unary.pez")
             archive_downloads(page)
             missing_media(page)
+            unindexed_bookmarks(page)
             line_labels(page)
             quiet_grade(page)
             damaged_media(page)

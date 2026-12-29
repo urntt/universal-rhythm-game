@@ -204,6 +204,8 @@
 
 若启动时无法读取曲库，页面显示“临时曲库”。访问、书签和本谱校正只在这个标签页有效。已有临时记录时，请在关闭前打开“设置 → 离线备份”，依次点“导出临时曲库”和“下载 ZIP”。保存好未加密的 `urg-session.zip` 和谱面原件。文件只包含本页曲库记录，不含原件或偏好。此时清除最近记录也只影响本页。存储恢复后，保留这个标签页，另开页面按下面的步骤读取、核对和恢复。若尚无临时记录，打开离线备份会重试读取本机曲库。
 
+若只有最近访问记录写入失败，腾出空间后可直接重试添加书签。若提示“请重新打开谱面”，请先重开再编辑。无法建立索引的谱面仍能预览，标有“仅本次预览”的书签不会进入备份。
+
 1. 打开“设置 → 离线备份”。选择曲库、谱包原件、偏好设置中的一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。如果打不开备份选项，请检查站点的存储空间和权限，再点“重试”。重试也会保存之前没能写入的设置。打开备份页失败不会把曲库切换到临时模式。
 2. 点“读取备份”，一次选中可信的完整 ZIP 和截至目标时刻的全部增量，顺序不限。读取失败可直接重选。预览后要换一组文件，先点“返回新建备份”。要继续备份，勾选这次要更新的类别，点“保存增量”，下载并保留所有旧包。增量无法单独恢复。需要加入未包含的类别时，请新建完整备份。
 3. 恢复前核对新谱包、匹配项、新书签、本谱校正和原件数量。相同谱包合并收藏和书签，补齐空白标签，保留本机已有的标签、已选难度和访问记录。本谱校正随曲库恢复，只补入本机尚未设值的难度。偏好设置默认不勾选，勾选后会替换通用偏好和全局偏移，保留本机校正方案及各输出的独立值。选包后可用方向键滚动查看摘要，用 `Tab` 切换类别和操作。点“恢复”后，焦点先落在“取消”。按 `Shift+Tab` 移到“确认恢复”，按 `Enter` 执行。按 `Esc` 或选“取消”回到“恢复”。
@@ -1109,6 +1111,8 @@ The browser tries to save uncaught errors traced to player scripts and worker fa
 ### Browser offline backups
 
 If the app cannot read your library at startup, it shows Temporary library. Visits, bookmarks and chart offsets last only in this tab. Before closing a tab with temporary records, open Settings → Offline backups, choose Export temporary library, then Download ZIP. Keep the unencrypted `urg-session.zip` and your original files. The ZIP contains only library records from this tab. It excludes files and preferences. Clear recent also applies only to this tab. When storage works again, keep this tab open and use the steps below in another tab to inspect and restore the backup. If you have no temporary records yet, opening Offline backups retries the saved library.
+
+If only the recent visit failed to save, free up space and try adding the bookmark again. If prompted, reopen the chart before editing. You can still preview a chart that could not be indexed. Bookmarks marked “this preview only” are excluded from backups.
 
 1. Open Settings → Offline backups. Choose the library, original files, preferences or any combination. Choose Save backup and then Download ZIP. Desktop and browser players can use each other's unencrypted backups. Only retained originals are included. The panel counts skipped older records. They stay in this browser. If the backup options don’t appear, check site storage and permissions, then choose Retry. This also retries any unsaved preferences. A failed read in Backups leaves the library’s storage mode unchanged.
 2. Choose Inspect backup. Select a trusted full ZIP and all increments up to the desired point together, in any order. If inspection fails, select the files again. To change files after a preview, choose Back to new backup. To continue backing up, select the categories to update, choose Increment and download the result. Keep all earlier archives. An increment cannot restore on its own. Start a new full backup to add a category absent from the chain.
