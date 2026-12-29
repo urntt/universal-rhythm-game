@@ -264,17 +264,26 @@ impl Viewer {
         self.query().as_ref() != Some(&self.filter)
     }
 
-    pub fn export(&self, export: Export) -> Result<String> {
-        let text = match export {
+    pub fn can_export(&self, target: Export) -> bool {
+        if self.busy() {
+            return false;
+        }
+        match target {
+            Export::All => self.mode == Mode::Events && self.total() > 0 && !self.dirty(),
+            Export::Filtered => self.mode == Mode::Events && !self.selected.is_empty() && !self.dirty(),
+            Export::Report => self.mode == Mode::Preview && !self.preview.is_empty(),
+            Export::Crash => self.mode == Mode::Crash && !self.preview.is_empty(),
+            Export::Runtime => self.mode == Mode::Runtime && !self.preview.is_empty(),
+        }
+    }
+
+    pub fn export(&self, target: Export) -> Result<String> {
+        ensure!(self.can_export(target), "stale or empty selection");
+        Ok(match target {
             Export::All => log_text(&self.snapshot.records),
-            Export::Filtered if !self.dirty() => log_text(&self.selected),
-            Export::Report if self.mode == Mode::Preview => self.preview.clone(),
-            Export::Crash if self.mode == Mode::Crash => self.preview.clone(),
-            Export::Runtime if self.mode == Mode::Runtime => self.preview.clone(),
-            _ => bail!("stale selection"),
-        };
-        ensure!(!text.is_empty(), "empty selection");
-        Ok(text)
+            Export::Filtered => log_text(&self.selected),
+            Export::Report | Export::Crash | Export::Runtime => self.preview.clone(),
+        })
     }
 
     fn change(&mut self, command: Command, reverse: bool, backend: &str) -> Result<()> {

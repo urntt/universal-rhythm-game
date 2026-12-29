@@ -425,6 +425,13 @@ impl App {
         if self.model.backups.task() == Some(BackupTask::Restore) {
             return;
         }
+        // A queued click may refer to the previous log page or filter. Reject it before
+        // blurring an active draft, accessing the clipboard or opening a native file dialog.
+        if let Action::Log(Log::Copy(target) | Log::Export(target)) = action
+            && (self.model.page != Page::Diagnostics || !self.model.logs.can_export(target))
+        {
+            return;
+        }
         // A remembered keyboard selection is inactive while the form is
         // disabled. In particular, never open a second native file picker.
         if matches!(action, Action::Convert(_)) && self.model.studio.task().is_some() {
@@ -549,7 +556,10 @@ impl App {
         {
             // Changing the toolbar still invalidates its buttons when both result sets are empty.
             self.retire_results();
-        } else if mode != self.model.logs.mode || confirming != self.model.backups.confirming {
+        } else if mode != self.model.logs.mode
+            || (page == Page::Diagnostics && self.model.logs.busy())
+            || confirming != self.model.backups.confirming
+        {
             if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
                 self.ui.focus = None;
             }

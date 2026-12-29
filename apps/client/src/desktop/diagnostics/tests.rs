@@ -332,6 +332,56 @@ fn previews_require_applied_filters_and_export_exactly_the_reviewed_selection() 
     Ok(())
 }
 
+fn export_viewer() -> Result<Viewer> {
+    let mut logs = Viewer::default();
+    logs.enter()?;
+    logs.accept(Snapshot {
+        records: vec![record(0, Event::Loaded), record(1, Event::OutputLost)],
+        ..Snapshot::default()
+    });
+    Ok(logs)
+}
+
+#[test]
+fn a_pending_filter_hides_both_exports_until_applied() -> Result<()> {
+    let mut logs = export_viewer()?;
+    logs.change(Command::Edit(Field::Search), false, "Gl")?;
+    assert_eq!(logs.fields.edit(Edit::Insert("audio")), Change::Modified);
+    assert!(logs.export(Export::Filtered).is_err());
+    assert!(logs.export(Export::All).is_err());
+    logs.change(Command::Apply, false, "Gl")?;
+    let filtered = logs.export(Export::Filtered)?;
+    assert!(filtered.contains("Audio output unavailable.") && !filtered.contains("Preview loaded."));
+    assert!(logs.export(Export::All)?.contains("Preview loaded."));
+    Ok(())
+}
+
+#[test]
+fn withdrawn_log_buttons_cannot_export_from_settings_or_a_report() -> Result<()> {
+    let mut logs = export_viewer()?;
+    for mode in [Mode::Settings, Mode::Runtime, Mode::Draft, Mode::Preview] {
+        logs.change(Command::Show(mode), false, "Gl")?;
+        for target in [Export::All, Export::Filtered] {
+            assert!(logs.export(target).is_err(), "{target:?} in {mode:?}");
+        }
+    }
+    logs.change(Command::Show(Mode::Events), false, "Gl")?;
+    assert!(logs.export(Export::Filtered).is_ok());
+    Ok(())
+}
+
+#[test]
+fn refreshing_logs_retires_both_exports_before_the_reply_arrives() -> Result<()> {
+    let mut logs = export_viewer()?;
+    logs.start(&Profile::temporary())?;
+    logs.change(Command::Refresh, false, "Gl")?;
+    assert!(logs.busy());
+    for target in [Export::All, Export::Filtered] {
+        assert!(logs.export(target).is_err(), "{target:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn report_wrapping_never_elides_content_and_local_exports_never_replace_files() -> Result<()> {
     use crate::ui::diagnostics::review_lines;

@@ -96,6 +96,22 @@ fn cut_and_paste_only_committed_selections() -> Result<()> {
     let runtime = log.model.logs.export(Export::Runtime)?;
     log.dispatch(Action::Log(Log::Copy(Export::Runtime)), false, None);
     assert_eq!(external.get_text()?, runtime);
+    log.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    log.dispatch(Action::Log(Log::Edit(Field::Description)), false, None);
+    log.ime(Ime::Commit("sample player@example.com".into()));
+    log.dispatch(Action::Log(Log::Show(LogMode::Preview)), false, None);
+    let reviewed = log.model.logs.export(Export::Report)?;
+    assert!(reviewed.contains("sample") && !reviewed.contains("example.com"));
+    log.dispatch(Action::Log(Log::Copy(Export::Report)), false, None);
+    assert_eq!(external.get_text()?, reviewed);
+    log.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    log.dispatch(Action::Log(Log::Edit(Field::Description)), false, None);
+    log.model.notice = None;
+    external.set_text("not replaced")?;
+    log.dispatch(Action::Log(Log::Copy(Export::Report)), false, None);
+    assert_eq!(external.get_text()?, "not replaced");
+    assert_eq!(log.model.logs.fields.active, Some(Field::Description));
+    assert!(log.model.notice.is_none());
     log.model.settings.monitor = true;
     log.model.sync_history.observe(100.0, 1.5, -30, Some(2.5));
     log.dispatch(Action::Page(Page::Sync), false, None);
@@ -115,6 +131,13 @@ fn unavailable() -> Result<()> {
     app.ime(Ime::Commit("keep".into()));
     app.modifiers = ModifiersState::CONTROL;
     app.keyboard(KeyCode::KeyA, None, false);
+    let mut log = settings()?;
+    log.key(KeyCode::KeyL, false);
+    log.dispatch(Action::Log(Log::Show(LogMode::Runtime)), false, None);
+    log.dispatch(Action::Log(Log::Copy(Export::Runtime)), false, None);
+    let message = &log.model.notice.as_ref().context("missing copy notice")?.0;
+    assert_eq!(message, "Copy failed. Save a file instead.");
+    assert!(log.model.logs.export(Export::Runtime)?.contains("[environment]"));
     for (code, expected) in [
         (KeyCode::KeyC, "Copy failed."),
         (KeyCode::KeyX, "Copy failed."),
