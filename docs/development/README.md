@@ -317,7 +317,7 @@ URG_OUTPUT_ROUTES=1 cargo nextest run --locked -p urg-client --features desktop 
     --run-ignored only --success-output immediate -E 'test(testing_an_output_neither_pins_it)'
 ```
 
-沿用同一环境和 `URG_OUTPUT_ROUTES=1`，也可检查[桌面三路音量的数字输出](m3-review.md#桌面三路音量的数字输出)。这一项只使用临时 `urg.monitor`，读取 50 毫秒准备信号再取 5 秒。查看各阶段的音乐音量、提示音种类、开始窗口、峰值和单独统计的缺口。未启用时仍检查操作和播放时钟。
+沿用同一环境和 `URG_OUTPUT_ROUTES=1`，也可检查[桌面三路音量的数字输出](m3-review.md#桌面三路音量的数字输出)。这一项只使用临时 `urg.monitor`，读取 50 毫秒准备信号再取 5 秒。查看各阶段的音乐音量、提示音种类、开始窗口和峰值。在核对的非静音片段内，`gapFrames` 和 `gapMs` 分别表示两声道同时低电平至少 5 毫秒的总采样帧数与时长。它们仅统计完整落在片段内的区间，不能单独判断欠载原因。未启用时仍检查操作和播放时钟。
 
 ```bash
 URG_OUTPUT_ROUTES=1 cargo nextest run --locked -p urg-client --features desktop --bin urg-player \

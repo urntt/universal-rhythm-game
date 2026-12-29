@@ -135,6 +135,15 @@ def short_positions(ref, spectrum, signal, active, intervals, circular):
     }
 
 
+def quiet_intervals(stereo):
+    """Find runs between signals, even across windows. Silence alone cannot diagnose an underrun."""
+    import numpy as np
+
+    active = np.flatnonzero(np.any(np.abs(stereo) > QUIET_LEVEL, axis=1))
+    quiet = np.flatnonzero(np.diff(active) - 1 >= QUIET_FRAMES)
+    return active, [[int(active[i]) + 1, int(active[i + 1])] for i in quiet]
+
+
 def compare(reference, data: bytes, *, circular=True, pre_seek=None):
     import numpy as np
 
@@ -173,18 +182,13 @@ def compare(reference, data: bytes, *, circular=True, pre_seek=None):
                 advance = position - before - (index + 1) * WINDOW
                 shifts[index] = nearest_shift(advance, len(ref))
 
-    # Ignore silence outside the first and last signal. A quiet interval alone cannot diagnose an underrun.
-    active = np.flatnonzero(np.any(np.abs(stereo) > QUIET_LEVEL, axis=1))
-    gaps = np.diff(active) - 1
-    quiet = np.flatnonzero(gaps >= QUIET_FRAMES)
-    # Store only frame boundaries, not the recording. A run may span multiple comparison windows.
-    intervals = [[int(active[i]) + 1, int(active[i + 1])] for i in quiet]
+    active, intervals = quiet_intervals(stereo)
     result = {
         "matches": len(matches), "forwardWindows": forward_windows(matches, len(ref) if circular else None),
         "windows": len(scores), "best": round(max(scores), 4),
         "unmatchedWindows": [i for i, score in enumerate(scores) if score < MATCH_THRESHOLD],
         **short_positions(ref, spectrum, signal.ravel(), active, intervals, circular),
-        "quietRuns": len(quiet), "quietFrames": int(gaps[quiet].sum()), "quietIntervals": intervals,
+        "quietRuns": len(intervals), "quietFrames": sum(b - a for a, b in intervals), "quietIntervals": intervals,
     }
     if pre_seek is not None:
         result["preSeekPhase"] = before
@@ -316,6 +320,26 @@ class Output(Monitor):
         self.verify_samples(reference, seek_delta=clip["seekDeltaFrames"], pre_seek=self.pre_seek)
 
 
+def level_span(near, cut, cursor, volume):
+    """Require 420 ms of matching 10 ms windows within 550 ms, starting with three consecutive matches."""
+    import numpy as np
+
+    required = 42
+    limit = 55
+    candidates = np.flatnonzero(near[cursor:]) + cursor
+    for start, third, last in zip(candidates, candidates[2:], candidates[required - 1:]):
+        end = last + 1
+        if end - start > limit or third != start + 2:
+            continue
+        if np.count_nonzero(~near[start:end] & ~cut[start:end]) <= 2:
+            return start, end
+    counts = np.searchsorted(candidates, candidates + limit) - np.arange(len(candidates))
+    raise AssertionError(
+        f"Missing sustained music level {volume} after {cursor * 10} ms. "
+        f"Best {limit * 10} ms span had {counts.max(initial=0)} matches. Need {required} with stable edges."
+    )
+
+
 def check_levels(data: bytes):
     import numpy as np
 
@@ -328,23 +352,29 @@ def check_levels(data: bytes):
     side = (stereo[:, 0] - stereo[:, 1]).reshape(-1, window)
     music = np.sqrt(8 * np.mean(side ** 2, axis=1))
     center = stereo.mean(axis=1)
+    # A single missing period can straddle two windows without silencing either one.
+    # Count only measured quiet samples. Check the remaining tone against the requested
+    # gain, so a gap cannot excuse the wrong music level in the rest of a window.
+    silent = np.zeros(len(stereo), dtype=bool)
+    _, intervals = quiet_intervals(stereo)
+    for a, b in intervals:
+        silent[a:b] = True
+    gaps = silent.reshape(-1, window).sum(axis=1)
+    peaks = 2 * np.abs(side).max(axis=1)
+    cycle = RATE // 1000
+    tolerance = 0.035
     stages = []
     cursor = 0
     for volume, cue in [(1, "hit"), (0.25, "guide"), (0.5, None), (0, None), (0.75, "hit")]:
-        # Require 420 ms of matching 10 ms windows within 550 ms. Separate the
-        # fully silent part of a dropout and its two partial edges from a stale gain.
-        near = np.abs(music - volume) < 0.035
-        candidates = np.flatnonzero(near[cursor:]) + cursor
-        for start, third, last in zip(candidates, candidates[2:], candidates[41:]):
-            end = last + 1
-            if end - start > 55 or third != start + 2:
-                continue
-            quiet = ~near[start:end] & (music[start:end] < 0.005)
-            edge = np.convolve(quiet, np.ones(3), mode="same") > 0
-            if np.count_nonzero(~near[start:end] & ~edge) <= 2:
-                break
-        else:
-            raise AssertionError(f"Missing sustained music level {volume} after {cursor * 10} ms")
+        near = np.abs(music - volume) < tolerance
+        cut = (gaps > 0) & (volume > 0)
+        # A louder signal and a quiet stretch can have the desired RMS. Reject
+        # cuts from the matching count. At a transition from mute the sine can
+        # start at zero, so keep a sub-cycle edge only if its peak also matches.
+        near &= ~cut | ((gaps < cycle) & (np.abs(peaks - volume) < tolerance))
+        # A short fragment below one cycle need not have reached the expected peak.
+        cut &= (peaks < volume + tolerance) & ((peaks > volume - tolerance) | (window - gaps < cycle))
+        start, end = level_span(near, cut, cursor, volume)
         # A previously silent voice may still be absent from the first prepared blocks.
         segment = center[(start + 12) * window:end * window]
         peak = float(np.max(np.abs(segment)))
@@ -361,9 +391,11 @@ def check_levels(data: bytes):
             wanted, other = (hit, guide) if cue == "hit" else (guide, hit)
             if not 0.045 <= peak <= 0.095 or wanted <= 10 * other:
                 raise AssertionError(f"Wrong {cue} signal at music level {volume}: {peak}, {hit}, {guide}")
+        # Do not charge a neighboring mute to the first zero crossing of a new stage.
+        gap_frames = sum(b - a for a, b in intervals if start * window < a and b < end * window) if volume else 0
         stages.append({
             "music": volume, "cue": cue, "startMs": int(start) * 10, "peak": round(peak, 4),
-            "gapMs": int(np.count_nonzero(quiet)) * 10,
+            "gapFrames": gap_frames, "gapMs": round(gap_frames * 1000 / RATE, 1),
         })
         cursor = end
     return stages

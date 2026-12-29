@@ -216,6 +216,7 @@ class OutputLevels(unittest.TestCase):
         stages = output.check_levels(self.pcm.tobytes())
         self.assertEqual([stage["startMs"] for stage in stages], [100, 700, 1300, 1900, 2500])
         self.assertEqual([stage["cue"] for stage in stages], ["hit", "guide", None, None, "hit"])
+        self.assertEqual([stage["gapFrames"] for stage in stages], [0] * 5)
 
     def test_a_gap_in_the_middle_of_a_level_is_counted_separately(self):
         start = self.start + 2 * self.span + output.RATE // 4
@@ -224,6 +225,62 @@ class OutputLevels(unittest.TestCase):
         self.assertEqual([stage["gapMs"] for stage in stages], [0, 0, 50, 0, 0])
         # A different nonzero volume within the same stage cannot pass as an underrun.
         self.pcm[start:start + output.RATE // 20] = [8192, -8192]
+        with self.assertRaisesRegex(AssertionError, "music level"):
+            output.check_levels(self.pcm.tobytes())
+
+    def test_short_gaps_can_straddle_volume_windows_without_losing_the_stage(self):
+        # A 512-frame callback can cut two 480-frame windows without leaving either silent.
+        start = self.start + 2 * self.span
+        for ms in (215, 345):
+            at = start + output.RATE * ms // 1000 + 7
+            self.pcm[at:at + 512] = 0
+        stages = output.check_levels(self.pcm.tobytes())
+        self.assertEqual(stages[2]["startMs"], 1300)
+        self.assertEqual(stages[2]["gapFrames"], 1024)
+        self.assertAlmostEqual(stages[2]["gapMs"], 21.3)
+        self.assertEqual(stages[3]["gapFrames"], 0, "intentional mute")
+
+    def test_one_short_gap_is_measured_in_samples_at_different_window_offsets(self):
+        start = self.start + 2 * self.span + output.RATE // 4
+        for offset in (1, 7, 127, 238, 319, 447, 479):
+            with self.subTest(offset=offset):
+                self.stage(2, 0.5, 0)
+                self.pcm[start + offset:start + offset + 511] = 0
+                stages = output.check_levels(self.pcm.tobytes())
+                # A run can include a zero crossing immediately next to the cut.
+                self.assertIn(stages[2]["gapFrames"], (511, 512, 513))
+                self.assertAlmostEqual(stages[2]["gapMs"], 10.7, delta=0.1)
+
+    def test_short_music_gaps_use_the_monitor_quiet_threshold(self):
+        at = self.start + 2 * self.span + output.RATE // 4 + 7
+        for cut in (output.QUIET_FRAMES - 1, output.QUIET_FRAMES):
+            with self.subTest(cut=cut):
+                self.stage(2, 0.5, 0)
+                self.pcm[at:at + cut] = 0
+                stages = output.check_levels(self.pcm.tobytes())
+                self.assertEqual(stages[2]["gapFrames"], cut if cut >= output.QUIET_FRAMES else 0)
+
+    def test_multiple_cuts_cannot_hide_a_wrong_gain_on_their_edges(self):
+        start = self.start + 2 * self.span
+        for ms in (210, 270, 330):
+            at = start + output.RATE * ms // 1000
+            self.pcm[at:at + 960] //= 2
+            self.pcm[at + 224:at + 736] = 0
+        with self.assertRaisesRegex(AssertionError, "music level"):
+            output.check_levels(self.pcm.tobytes())
+
+    def test_quarter_duty_full_volume_is_not_sustained_half_volume(self):
+        # Each 10 ms window has the requested RMS, but 7.5 ms are silent.
+        self.stage(2, 1, 0)
+        start = self.start + 2 * self.span
+        windows = self.pcm[start:start + self.span].reshape(-1, output.RATE // 100, 2)
+        windows[:, output.RATE // 400:] = 0
+        with self.assertRaisesRegex(AssertionError, "music level"):
+            output.check_levels(self.pcm.tobytes())
+
+    def test_real_gaps_cannot_replace_the_required_matching_windows(self):
+        start = self.start + 2 * self.span + output.RATE // 5
+        self.pcm[start:start + output.RATE // 5] = 0
         with self.assertRaisesRegex(AssertionError, "music level"):
             output.check_levels(self.pcm.tobytes())
 
