@@ -20,8 +20,11 @@ function statistics(report, audio) {
     const details = audioDetails(audio);
     add(t("音乐时钟", "Music clock"), audio.loopAudio ? t("循环音乐", "Web Audio loop") : t("普通播放", "Media element"));
     if (audio.spanSeconds !== undefined) {
+        const counts = audio.underruns;
         add(t("音频时长", "Audio elapsed"), audio.spanSeconds.toFixed(3) + " s");
         add(t("时长差（音频 - 页面）", "Audio minus page"), signed((audio.spanSeconds - report.spanSeconds) * 1000));
+        add(t("浏览器报告的欠载", "Reported underruns"),
+            counts ? counts.events + " · " + (counts.seconds * 1000).toFixed(1) + " ms" : "—");
     }
     add(t("音乐已缓冲", "Music buffered"), details.buffer);
     add(details.baseLabel, details.base);
@@ -113,6 +116,10 @@ export async function playbackSync(player, client, set, minimum, active, back) {
     if (audio.spanSeconds !== undefined) {
         notes.push(hint(t("时长差小于 0 表示同一段内音频时钟记录的时间比页面少。差值不含画面偏移。",
             "A negative difference means the audio clock advanced less than the page clock. It excludes the offset.")));
+        notes.push(hint(audio.underruns
+            ? t("浏览器可能延迟更新欠载次数和总时长。零次也不能排除短暂中断。",
+                "The browser may update the count and duration late. A zero count cannot rule out gaps.")
+            : t("这段时间没有连续的欠载读数。", "No continuous underrun readings for this interval.")));
     }
     notes.push(hint(t("缓冲与延迟来自最后一对有效样本。音频读数仅在本机显示。",
         "Buffer and latency use the last valid sample. Audio readings stay out of the export.")));

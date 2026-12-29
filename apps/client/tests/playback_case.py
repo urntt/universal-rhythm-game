@@ -136,6 +136,17 @@ def sync_review(page: Page):
     assert abs(float(values["Audio elapsed"].removesuffix(" s")) - span) <= 0.000501
     assert abs(float(values["Audio minus page"].removesuffix(" ms")) - difference) <= 0.0501
     print(f"Paired loop time {span:.3f} s, audio minus page {difference:+.1f} ms.", flush=True)
+    counters = measured["counters"]
+    reported = values["Reported underruns"]
+    if all(pair and None not in pair for pair in counters) and all(
+        e0 <= e1 and s0 <= s1 for (e0, s0), (e1, s1) in zip(counters, counters[1:])
+    ):
+        events, duration = reported.removesuffix(" ms").split(" · ")
+        assert int(events) == counters[-1][0] - counters[0][0]
+        assert abs(float(duration) - (counters[-1][1] - counters[0][1]) * 1000) <= 0.0501
+    else:
+        assert reported == "—", reported
+    print(f"Reported underruns for the retained pairs: {reported}", flush=True)
     short = report["spanSeconds"] < report["minimumDriftSeconds"]
     assert (report["driftMsPerMinute"] is None) == short
     assert (report["residualMs"] is None) == short
@@ -181,6 +192,7 @@ def music_review(page: Page):
     expect(stats).not_to_contain_text("Web Audio loop")
     expect(stats).not_to_contain_text("Audio elapsed")
     expect(stats).not_to_contain_text("Audio minus page")
+    expect(stats).not_to_contain_text("Reported underruns")
     expect(button("Export")).to_be_enabled()
     page.locator("#close").tap()
     page.locator("#settings").tap()

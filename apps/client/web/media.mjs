@@ -127,6 +127,22 @@ function trialClock(audio, start, invalidated) {
     };
 }
 
+// PlaybackStats counters are live and cumulative for the context. Copy only
+// the two useful numbers, never the browser object or device information.
+function loopUnderruns(audio) {
+    try {
+        const stats = audio.playbackStats;
+        if (!stats) return;
+        const { underrunEvents: events, underrunDuration: seconds } = stats;
+        if (Number.isSafeInteger(events) && events >= 0 && Number.isFinite(seconds) &&
+            seconds >= 0 && Number.isFinite(seconds * 1000)) return { events, seconds };
+    } catch {
+        // Availability can change with browser permissions. The review displays
+        // missing readings separately so that playback and timing stay usable.
+        return undefined;
+    }
+}
+
 // Read a single TimeRanges snapshot. Never include a later range across a gap.
 function bufferedSeconds(ranges, at) {
     if (!ranges || !Number.isFinite(at)) return undefined;
@@ -1066,7 +1082,8 @@ export class Mixer extends EventTarget {
             const leadMs = same ? ((state.visual - state.position) / state.rate - elapsed) * 1000 : undefined;
             // Loop music itself uses Web Audio, even with both kinds of cue turned off.
             const buffered = end - state.loop[0];
-            return { buffered, leadMs, loopAudio: true, clockSeconds, ...this.#latency(running) };
+            const underruns = same ? loopUnderruns(this.#audio) : undefined;
+            return { buffered, leadMs, loopAudio: true, clockSeconds, underruns, ...this.#latency(running) };
         }
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
         const cursor = present ? music.currentTime : undefined;

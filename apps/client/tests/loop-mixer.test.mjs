@@ -857,3 +857,40 @@ test("queued loop cues follow independent volume changes without restarting the 
     assert.ok(!sources[0].stopped);
     assert.equal(tones.length, 2);
 });
+
+test("the loop reads a numeric copy of optional browser underruns only on an active music clock", async (test) => {
+    const { mixer, audio } = await mixerTest(test, undefined, { hits: 0, guide: 0 });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    const sample = mixer.sampleFrame();
+    const read = () => mixer.frameAudio(section, sample);
+    assert.equal(read().underruns, undefined);
+    const stats = { underrunEvents: 3, underrunDuration: 0.125 };
+    audio.playbackStats = stats;
+    const copy = read().underruns;
+    stats.underrunEvents = 4;
+    assert.deepEqual(copy, { events: 3, seconds: 0.125 });
+    assert.deepEqual(read().underruns, { events: 4, seconds: 0.125 });
+    stats.underrunEvents = stats.underrunDuration = 0;
+    assert.deepEqual(read().underruns, { events: 0, seconds: 0 });
+    for (const events of [undefined, null, NaN, Infinity, -1, 1.5, "2", 2 ** 53]) {
+        audio.playbackStats = { underrunEvents: events, underrunDuration: 0.125 };
+        assert.equal(read().underruns, undefined);
+    }
+    for (const seconds of [undefined, null, NaN, Infinity, -1, "0", Number.MAX_VALUE]) {
+        audio.playbackStats = { underrunEvents: 3, underrunDuration: seconds };
+        assert.equal(read().underruns, undefined);
+    }
+    let accesses = 0;
+    Object.defineProperty(audio, "playbackStats", { get() {
+        accesses++;
+        throw new DOMException("No counters", "NotAllowedError");
+    } });
+    assert.equal(read().underruns, undefined);
+    assert.equal(accesses, 1);
+    audio.state = "suspended";
+    assert.equal(read().underruns, undefined);
+    audio.state = "running";
+    assert.equal(mixer.frameAudio({ ...section, resync: true }, sample).underruns, undefined);
+    assert.equal(accesses, 1);
+});

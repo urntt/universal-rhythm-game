@@ -57,7 +57,15 @@ async (test) => {
         if (active && Number.isFinite(reading.leadMs) && !state.resync &&
             state.visual === state.at + state.rate * (test.offset_ms / 1000)) {
             if (pairs.length === options.syncSamples) pairs.shift();
-            pairs.push([reading.leadMs, reading.clockSeconds]);
+            // Read the context independently of the mixer's copy of the counters.
+            let counts;
+            try {
+                const stats = active.audio.playbackStats;
+                if (stats) counts = [stats.underrunEvents, stats.underrunDuration];
+            } catch {
+                counts = null;
+            }
+            pairs.push([reading.leadMs, reading.clockSeconds, counts]);
         }
         return reading;
     };
@@ -202,6 +210,7 @@ async (test) => {
         }),
         sync: () => ({
             leads: pairs.map(([lead]) => lead),
+            counters: pairs.map(([, , counts]) => counts ?? null),
             span: pairs.at(-1)?.[1] - pairs[0]?.[1],
         }),
         // Read the prepared samples only after pausing. Transfer one mono period, not the whole song.

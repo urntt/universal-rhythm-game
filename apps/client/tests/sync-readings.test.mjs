@@ -147,3 +147,57 @@ test("compare both clocks at exactly the first and last retained loop submission
     observe(8, Infinity);
     assert.equal(series.snapshot().audio.spanSeconds, undefined);
 });
+
+test("loop underruns are differences over exactly the same retained pairs as the clock span", () => {
+    const series = new SyncReadings();
+    const observe = (i, events = i + 11, seconds = 1 + i / 64) => series.observe(i * 100, frame, 0, {
+        loopAudio: true, leadMs: 25, clockSeconds: i / 10, underruns: { events, seconds },
+    });
+    const counts = () => series.snapshot().audio.underruns;
+    observe(0);
+    assert.equal(counts(), undefined);
+    observe(1, 11, 1);
+    assert.deepEqual(counts(), { events: 0, seconds: 0 });
+    observe(1, 100, 10);
+    series.observe(150, { ...frame, resync: true }, 0, { loopAudio: true, leadMs: 25 });
+    observe(2);
+    assert.deepEqual(counts(), { events: 2, seconds: 1 / 32 });
+    const limit = options.syncSamples;
+    for (let i = 3; i < 2 * limit + 11; ++i) {
+        observe(i);
+        if ([limit - 1, limit + 1, limit * 2 + 10].includes(i)) {
+            assert.deepEqual(counts(), { events: limit - 1, seconds: (limit - 1) / 64 });
+        }
+    }
+    series.finish();
+    assert.deepEqual(counts(), { events: limit - 1, seconds: (limit - 1) / 64 });
+    observe(0);
+    assert.equal(counts(), undefined);
+    observe(1);
+    assert.deepEqual(counts(), { events: 1, seconds: 1 / 64 });
+    series.observe(200, frame, 0, sample(20));
+    assert.deepEqual(series.snapshot().audio, media);
+    series.clear();
+    assert.equal(series.snapshot(), undefined);
+});
+
+test("missing and reset browser counters leave the timing pairs usable until the break ages out", () => {
+    const series = new SyncReadings();
+    const observe = (i, underruns) => series.observe(i, frame, 0, {
+        loopAudio: true, leadMs: 25, clockSeconds: i, underruns,
+    });
+    for (const invalid of [undefined, { events: 0, seconds: 1 }, { events: 1, seconds: 0 }]) {
+        series.finish();
+        observe(0, { events: 1, seconds: 1 });
+        observe(1, invalid);
+        observe(2, { events: 3, seconds: 2 });
+        assert.equal(series.snapshot().audio.spanSeconds, 2);
+        assert.equal(series.snapshot().audio.underruns, undefined);
+    }
+    for (let i = 3; i <= options.syncSamples; ++i) observe(i, { events: 4, seconds: 2.5 });
+    assert.deepEqual(series.snapshot().audio.underruns, { events: 3, seconds: 2.5 });
+    series.clear();
+    observe(0);
+    observe(1, { events: 120, seconds: 23 });
+    assert.equal(series.snapshot().audio.underruns, undefined);
+});

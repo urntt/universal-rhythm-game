@@ -390,6 +390,7 @@ test("a short sync review uses a dash and clears its snapshot before returning",
     assert.equal(reading("Loop output"), "—");
     assert.ok(!values.includes("Audio minus page"));
     assert.ok(!values.includes("Audio elapsed"));
+    assert.ok(!values.includes("Reported underruns"));
     assert.match(find("Minimum span").textContent, /10 s/);
     const actions = content.children.find((node) => node.className === "log-actions");
     // No clipboard permission in this harness. Fall back to a selected local, read-only copy.
@@ -412,8 +413,13 @@ test("a short sync review uses a dash and clears its snapshot before returning",
 test("loop time and its difference from the page stay local even with a constant lead", async (test) => {
     const { events, readings } = await open(test, { monitor: true, offset: 30 });
     const audio = { leadMs: 30, loopAudio: true, buffered: 4 };
-    readings.observe(4000, { rate: 1.5 }, 0.03, { ...audio, clockSeconds: 12 });
-    readings.observe(6000, { rate: 1.5 }, 0.03, { ...audio, clockSeconds: 13.875 });
+    const interval = (underruns) => {
+        readings.finish();
+        const start = { ...audio, clockSeconds: 12, underruns: { events: 12, seconds: 0.25 } };
+        readings.observe(4000, { rate: 1.5 }, 0.03, start);
+        readings.observe(6000, { rate: 1.5 }, 0.03, { ...audio, clockSeconds: 13.875, underruns });
+    };
+    interval({ events: 15, seconds: 0.375 });
     test.mock.method(Worker.prototype, "postMessage", function({ serial, type, requestLogOptions, ...params }) {
         assert.equal(type, "syncReport");
         assert.deepEqual(Object.keys(params).sort(), ["offsetMs", "rate", "samples"]);
@@ -431,9 +437,21 @@ test("loop time and its difference from the page stay local even with a constant
     assert.equal(reading("Median lead"), "+30.0 ms");
     assert.equal(reading("Audio elapsed"), "1.875 s");
     assert.equal(reading("Audio minus page"), "-125.0 ms");
+    assert.equal(reading("Reported underruns"), "3 · 125.0 ms");
+    assert.ok(find("The browser may update"));
     assert.ok(find("A negative difference"));
     const preview = content.children.find((node) => node.tagName === "TEXTAREA");
     assert.equal(JSON.parse(preview.value).spanSeconds, 2);
     assert.ok(!preview.value.includes("1.875"));
+    assert.ok(!preview.value.includes("underrun"));
+    for (const [counts, expected] of [[undefined, "—"], [{ events: 12, seconds: 0.25 }, "0 · 0.0 ms"]]) {
+        await find("Back to calibration").onclick();
+        interval(counts);
+        await find("Sync test").onclick();
+        const list = content.children.find((node) => node.tagName === "DL");
+        const cells = list.children.map((node) => node.textContent);
+        assert.equal(cells[cells.indexOf("Reported underruns") + 1], expected);
+        assert.ok(find(counts ? "The browser may update" : "No continuous underrun"));
+    }
     assert.deepEqual(events, ["pause"]);
 });
