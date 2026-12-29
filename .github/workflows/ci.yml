@@ -15,6 +15,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  OUTPUT_NUMPY: numpy==2.3.5
 
 jobs:
   check:
@@ -42,7 +43,7 @@ jobs:
         run: &desktop-dependencies |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev mesa-vulkan-drivers fonts-dejavu-core ffmpeg \
-            xvfb xauth libxkbcommon-x11-0 pulseaudio libasound2-plugins
+            xvfb xauth libxkbcommon-x11-0 pulseaudio pulseaudio-utils libasound2-plugins
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Clippy
@@ -54,7 +55,12 @@ jobs:
         run: cargo nextest run --locked --workspace --features urg-client/desktop --test audio --run-ignored only
       - name: Test output settings, live loops, software rendering, presentation and video
         if: runner.os == 'Linux'
-        run: xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
+        run: |
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: \
+            --target "$RUNNER_TEMP/urg-output" "$OUTPUT_NUMPY"
+          export PYTHONPATH="$RUNNER_TEMP/urg-output" URG_PLAYBACK_OUTPUT=1
+          xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player \
+            --run-ignored only --success-output immediate
       - name: Doc tests
         run: cargo test --workspace --doc --features urg-client/desktop --locked
       - name: Test CLI and desktop archive verification
@@ -189,7 +195,7 @@ jobs:
       - name: Check touch and offline startup, conversion and readback in Chrome
         run: |
           python3 -m pip install --disable-pip-version-check --only-binary=:all: \
-            --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0 numpy==2.3.5
+            --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0 "$OUTPUT_NUMPY"
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
             --browser "$(command -v google-chrome)"
       - name: Compare offline Chrome conversion downloads and reports with the CLI

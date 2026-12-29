@@ -278,6 +278,13 @@ python -B apps/client/tests/browser_check.py dist/player --playback-seconds 15 -
 
 此选项只监听脚本自己启动的空输出 `urg.monitor`。起播和中途定位后各读取 1.28 秒，在内存中按 128 毫秒分段，与准备好的循环音乐比对。两行结果中，`matches` 是匹配段数，`best` 是最高相关系数。`forwardWindows` 记录延伸到后半段、按时间间隔向前播放的最长匹配序列，至少要有三段。跳过未匹配的段时仍计入经过的时间，每次向前进度容许有半段的偏差。两声道在首末有效信号之间同时连续至少 5 毫秒低于或等于满幅的 0.5% 时，计入 `quietRuns` 和 `quietFrames`。帧数按 `monitorRate` 换算时长。这些数值只代表两次抽样，见[数字输出验收记录](m3-review.md#网页循环的数字输出)。不加此选项时，浏览器可能保持静音，仍可核对时钟和画面。
 
+桌面测试可用同一组工具对照[数字输出](m3-review.md#桌面循环的数字输出)。另需让 `python3` 能导入 NumPy。默认运行 15 秒。启用后只读本次测试创建的 `urg.monitor`。桌面参考音乐由第二个播放器以 44,100 Hz 保调混出，再换算到 48,000 Hz。两次抽样的各项读法与网页相同。省略 `URG_PLAYBACK_OUTPUT` 可单独检查时钟和画面。
+
+```bash
+URG_PLAYBACK_OUTPUT=1 xvfb-run -a cargo nextest run --locked -p urg-client --features desktop \
+    --bin urg-player --run-ignored only --success-output immediate -E 'test(live_loops_keep_their_view_clock)'
+```
+
 ## 更新网页安装图标
 
 网页安装图标沿用项目的 [SVG 源文件](../../apps/client/web/icon.svg)。更新图形后，在仓库根目录用 librsvg 的 `rsvg-convert`（已验证 2.60.0）重新导出下列三个 PNG，随源码提交。普通网页构建直接打包这些文件。可裁剪图标用源图的底色填满四角，主要图形应落在以图像中心为圆心、边长的 40% 为半径的安全区内。

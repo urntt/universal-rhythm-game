@@ -1,5 +1,7 @@
 //! Compare live Re:Master frames with direct draws while a private output loops.
 
+mod output;
+
 use std::thread;
 
 use anyhow::ensure;
@@ -8,10 +10,13 @@ use urg_client::audio::Controls;
 use urg_client::stage::Stage;
 use winit::platform::x11::EventLoopBuilderExtX11;
 
+use self::output::OutputCheck;
 use super::*;
 use crate::Field;
 use crate::private_audio;
 use crate::profile::devices::{Buffer, Tuning};
+
+const OUTPUT_RATE: u32 = 44_100;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,7 +90,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         .and_then(|endpoint| endpoint.key)
         .context("no private output")?;
     let tuning = Tuning {
-        sample_rate: Some(44_100),
+        sample_rate: Some(OUTPUT_RATE),
         buffer: Some(Buffer::Fixed(1_024)),
         ..Tuning::default()
     };
@@ -114,13 +119,15 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         .with_inner_size(LogicalSize::new(960, 640));
     app.attach(Arc::new(events.create_window(attrs)?))?;
     ensure!(app.paint()?, "initial presentation failed");
+    let mut check = OutputCheck::open()?;
     app.model.apply(Action::Toggle, false, None)?;
     ensure!(
         app.model.live_output().and_then(|e| e.key) == Some(output),
         "unexpected output"
     );
     println!("Playback on {} for {limit}s at {}x", app.model.backend, case.rate);
-    exercise(&mut app, &case, &mut paused, limit)?;
+    check.trigger("start")?;
+    exercise(&mut app, &case, &mut paused, limit, &mut check)?;
     ensure!(
         app.model.live_output().and_then(|e| e.key) == Some(output),
         "lost output"
@@ -147,7 +154,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         .sync_audio
         .context("missing output readings for the last pair")?;
     ensure!(
-        paired.rate == 44_100 && paired.queued_ms.is_some() && paired.lead_ms.is_some(),
+        paired.rate == OUTPUT_RATE && paired.queued_ms.is_some() && paired.lead_ms.is_some(),
         "wrong output readings retained after pause"
     );
     let summary = app.model.sync_report.context("no post-seek sync readings")?;
@@ -161,10 +168,10 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
     );
     ensure!(app.paint()?, "sync report presentation failed");
     println!("{}", app.model.sync_export()?);
-    Ok(())
+    check.verify(&app, &case)
 }
 
-fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64) -> Result<()> {
+fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: &mut OutputCheck) -> Result<()> {
     let start = Instant::now();
     let step = (limit / 4.0).min(case.switch_seconds);
     let mut switch = step;
@@ -194,6 +201,7 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64) -> Resu
             ensure!(app.model.audio_reading.is_none(), "stale audio sample after seek");
             previous = None;
             post_seek = Some(now);
+            check.trigger("seek")?;
         }
         ensure!(app.paint()?, "presentation failed at {secs}s");
         let audible = app.model.audible();
@@ -303,7 +311,7 @@ struct Measurements {
 impl Measurements {
     fn report(&mut self, app: &App, secs: f64) -> Result<()> {
         let audio = app.model.frame_audio(None, Instant::now()).context("no audio output")?;
-        ensure!(audio.rate == 44_100, "unexpected sample rate");
+        ensure!(audio.rate == OUTPUT_RATE, "unexpected sample rate");
         let resident = memory_stats::memory_stats().map(|s| s.physical_mem);
         let lead = (self.observed > 0).then(|| self.lead_sum / f64::from(self.observed));
         println!(

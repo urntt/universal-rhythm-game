@@ -1,6 +1,7 @@
 """Check the optional digital loop-output comparison without launching a browser or audio server."""
 
 from importlib.util import find_spec
+from io import BytesIO
 import json
 from pathlib import Path
 import unittest
@@ -27,6 +28,33 @@ class PrivateOutput(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "isolated null sink"):
                         output.Output(root, env)
 
+    def test_desktop_never_monitors_an_unrelated_runtime_or_a_default_server(self):
+        runtime = Path("/test")
+        env = {
+            "URG_PRIVATE_AUDIO_TEST": "playback",
+            "PULSE_RUNTIME_PATH": str(runtime),
+            "PULSE_SERVER": "unix:" + str(runtime / "native"),
+        }
+        with patch("playback_output.subprocess.check_output") as inspect:
+            for key in env:
+                with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "private"):
+                    output.desktop(runtime, dict(env, **{key: ""}), BytesIO(b"start\n"))
+            with self.assertRaisesRegex(RuntimeError, "private"):
+                output.desktop(Path("/other"), env, BytesIO(b"start\n"))
+            inspect.assert_not_called()
+
+    def test_desktop_requires_a_trigger_for_each_short_read(self):
+        runtime = Path("/test")
+        env = {"URG_PRIVATE_AUDIO_TEST": "playback", "PULSE_RUNTIME_PATH": str(runtime)}
+        with patch("playback_output.Monitor") as monitor, patch("playback_output.time.sleep"):
+            with self.assertRaisesRegex(ValueError, "start"):
+                output.desktop(runtime, env, BytesIO(b"seek\n"))
+            monitor.return_value.sample.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "seek"):
+                output.desktop(runtime, env, BytesIO(b"start\n"))
+            monitor.return_value.sample.assert_called_once_with()
+            monitor.return_value.verify_samples.assert_not_called()
+
 
 @unittest.skipUnless(find_spec("numpy"), "NumPy is needed only for the PulseAudio output check")
 class LoopOutput(unittest.TestCase):
@@ -42,6 +70,23 @@ class LoopOutput(unittest.TestCase):
 
     def stereo(self, signal):
         return (self.np.repeat(signal, 2) * 32767).astype("<i2").tobytes()
+
+    def test_desktop_keeps_the_loop_period_when_the_monitor_and_device_rates_differ(self):
+        # The live ALSA output is 44.1 kHz. Its PulseAudio sink runs at 48 kHz.
+        runtime = Path("/test")
+        env = {"URG_PRIVATE_AUDIO_TEST": "playback", "PULSE_RUNTIME_PATH": str(runtime)}
+        reference = {"rate": 44_100, "mono": [1.0, 0.0, -1.0, 0.0] * 29_400}
+        stream = BytesIO(b"start\nseek\n" + json.dumps(reference).encode())
+        with patch("playback_output.Monitor") as monitor, patch("playback_output.time.sleep"):
+            output.desktop(runtime, env, stream)
+            self.assertEqual(monitor.return_value.sample.call_count, 2)
+            verify = monitor.return_value.verify_samples
+            verify.assert_called_once()
+            clip = verify.call_args.args[0]
+            self.assertEqual(len(clip), 128_000)
+            self.assertEqual(clip[0], 1.0)
+            self.assertAlmostEqual(clip[160], 0.0)
+            self.assertAlmostEqual(clip[-1], 1.0 - 44_100 / 48_000)
 
     def test_mix_level_and_cues_do_not_hide_the_music_across_a_lap(self):
         actual = self.signal() * 0.4 + self.random.uniform(-0.02, 0.02, output.WINDOW * output.WINDOWS)
