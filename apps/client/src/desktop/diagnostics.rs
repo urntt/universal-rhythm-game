@@ -149,6 +149,10 @@ impl Viewer {
         self.recorder.as_ref().is_some_and(|r| r.pending)
     }
 
+    pub fn confirming(&self) -> bool {
+        matches!(self.mode, Mode::Clear | Mode::ClearHistory)
+    }
+
     pub fn unavailable(&self) -> bool {
         self.snapshot.unavailable
     }

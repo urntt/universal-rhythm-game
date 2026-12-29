@@ -74,7 +74,11 @@ impl Ui {
         let x = area.cx() - width / 2.0;
         let rect = Rect::new(x, top, 36.0, 36.0);
         self.scene.panel(rect, 10.0, Paint::hex(c.raised));
-        self.symbol(rect, Icon::Left, c.text, back(&model.logs));
+        let target = back(&model.logs);
+        let bind_back = |ui: &mut Self| ui.symbol(rect, Icon::Left, c.text, target);
+        if !model.logs.confirming() {
+            bind_back(self);
+        }
         let title = match model.logs.mode {
             Mode::Events => model.t("日志与诊断", "Logs & diagnostics"),
             Mode::Settings => model.t("日志设置", "Log settings"),
@@ -121,6 +125,10 @@ impl Ui {
         let scroll = model.logs.scroll.clamp(0.0, self.scroll_limit);
         model.logs.scroll = scroll;
         self.log_rows(model, content, viewport, scroll);
+        if model.logs.confirming() {
+            // The arrow and Cancel share an action. Bind the button first so it gets the focus outline.
+            bind_back(self);
+        }
         if self.scroll_limit > 0.0 {
             let h = (viewport.h * viewport.h / height).max(12.0);
             let top = viewport.y + scroll / self.scroll_limit * (viewport.h - h);
@@ -144,7 +152,12 @@ impl Ui {
             y += row.height();
             match row {
                 Row::Buttons(buttons) => {
-                    let w = (width + 8.0) / buttons.len() as f32;
+                    // Keep the initial Clear button in the Cancel column even if the form scrolls or reflows.
+                    let columns = match buttons.as_slice() {
+                        [button] if matches!(button.command, Command::Show(Mode::Clear | Mode::ClearHistory)) => 2,
+                        _ => buttons.len(),
+                    };
+                    let w = (width + 8.0) / columns as f32;
                     for (index, button) in buttons.into_iter().enumerate() {
                         let r = Rect::new(x + w * index as f32, start, w - 8.0, 41.0);
                         let active = button.primary && button.enabled;
@@ -313,8 +326,8 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
             );
             out.push(Buttons(vec![
                 Button::new(tr("取消", "Cancel"), Show(Mode::Settings)).primary(),
+                Button::new(tr("确认清除", "Confirm clear"), Clear),
             ]));
-            out.push(Buttons(vec![Button::new(tr("确认清除", "Confirm clear"), Clear)]));
         }
         Mode::History => history(&mut out, model, c, width),
         Mode::ClearHistory => {
@@ -329,11 +342,8 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
             );
             out.push(Buttons(vec![
                 Button::new(tr("取消", "Cancel"), Show(Mode::History)).primary(),
+                Button::new(tr("确认清除", "Confirm clear"), ClearHistory),
             ]));
-            out.push(Buttons(vec![Button::new(
-                tr("确认清除", "Confirm clear"),
-                ClearHistory,
-            )]));
         }
         Mode::Draft => {
             let draft = &logs.fields.draft;

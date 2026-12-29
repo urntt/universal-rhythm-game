@@ -561,7 +561,11 @@ impl App {
             || confirming != self.model.backups.confirming
         {
             if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
-                self.ui.focus = None;
+                self.ui.focus = self
+                    .model
+                    .logs
+                    .confirming()
+                    .then(|| crate::ui::diagnostics::back(&self.model.logs));
             }
             self.ui.retire_controls();
             self.cancel_input();
@@ -977,7 +981,7 @@ impl App {
             self.model.backups.confirming = false;
             self.ui.focus = None;
         }
-        if matches!(self.model.logs.mode, LogMode::Clear | LogMode::ClearHistory) {
+        if self.model.logs.confirming() {
             self.model.logs.mode = if self.model.logs.mode == LogMode::Clear {
                 LogMode::Settings
             } else {

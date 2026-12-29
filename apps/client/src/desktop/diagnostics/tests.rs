@@ -96,6 +96,11 @@ fn inspect_never_creates_or_prunes_and_clear_preserves_settings_and_other_data()
     store::transact(&root, 2, &records, None)?;
     assert!(store::inspect(&root, i64::MAX)?.records.is_empty());
     assert_eq!(store::inspect(&root, 2)?.records, records[1..]);
+    store::save_crash(&root, &crash(2)?)?;
+    let kept = store::transact(&root, 2, &[], Some(Request::ClearHistory))?.context("clear reports")?;
+    assert!(kept.history.rows.is_empty());
+    assert_eq!(kept.records, records[1..]);
+    assert_eq!(store::inspect(&root, 2)?.records, records[1..]);
     let unrelated = root.join("settings.json");
     fs::write(&unrelated, b"test")?;
     let reply = store::transact(&root, 2, &records, Some(Request::Clear))?.context("clear")?;
@@ -510,6 +515,56 @@ fn reject_mismatched_crash_times_and_invalid_or_excessive_rows() -> Result<()> {
     let seen = store::inspect(dir.path(), 2)?;
     assert_eq!(seen.history.rows, vec![crash(1)?]);
     assert_eq!(seen.history.skipped, 3);
+    Ok(())
+}
+
+#[test]
+fn clearing_local_history_requires_moving_off_the_original_button() -> Result<()> {
+    use crate::model::Action;
+    use crate::ui::Ui;
+    use crate::{Language, Options};
+    use clap::Parser;
+
+    let dir = tempdir()?;
+    store::save_crash(dir.path(), &crash(1)?)?;
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    model.apply(Action::Page(Page::Diagnostics), false, None)?;
+    model.logs.accept(store::inspect(dir.path(), 2)?);
+    let mut ui = Ui::default();
+    let area = |view: &Ui, cmd| {
+        view.hits
+            .iter()
+            .find(|h| h.action == Action::Log(cmd))
+            .map(|h| h.area)
+            .with_context(|| format!("visible button {cmd:?}"))
+    };
+    for (page, confirmation, erase) in [
+        (Mode::Settings, Mode::Clear, Command::Clear),
+        (Mode::History, Mode::ClearHistory, Command::ClearHistory),
+    ] {
+        for language in [Language::English, Language::Chinese] {
+            model.settings.language = language;
+            for size in [[320.0, 280.0], [540.0, 350.0], [1180.0, 960.0]] {
+                model.logs.change(Command::Show(page), false, "OpenGL")?;
+                model.logs.scroll = f32::MAX;
+                ui.render(&mut model, size)?;
+                let request = Command::Show(confirmation);
+                let original = area(&ui, request)?;
+                model.logs.change(request, false, "OpenGL")?;
+                ui.render(&mut model, size)?;
+                let confirm = area(&ui, erase)?;
+                let overlap = original.intersection(confirm);
+                assert!(
+                    overlap.w == 0.0 || overlap.h == 0.0,
+                    "{page:?} {size:?} {original:?} {confirm:?}"
+                );
+                let cancel = area(&ui, Command::Show(page))?;
+                assert!(cancel.right() < confirm.x);
+                assert!(original.right() < confirm.x);
+                assert_eq!(cancel.y, confirm.y);
+            }
+        }
+    }
     Ok(())
 }
 

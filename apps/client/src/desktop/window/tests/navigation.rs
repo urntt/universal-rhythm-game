@@ -80,6 +80,38 @@ fn changing_log_views_or_cancelling_confirmation_retires_their_controls_immediat
 }
 
 #[test]
+fn a_second_enter_cancels_log_deletion_and_tab_can_reach_confirm() -> Result<()> {
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    for (from, request, confirm) in [
+        (LogMode::Settings, LogMode::Clear, Log::Clear),
+        (LogMode::History, LogMode::ClearHistory, Log::ClearHistory),
+    ] {
+        let cancel = Action::Log(Log::Show(from));
+        app.dispatch(cancel, false, None);
+        app.dispatch(Action::Log(Log::Show(request)), false, None);
+        assert_eq!(app.ui.focus, Some(cancel));
+        app.key(KeyCode::Enter, true);
+        assert_eq!(app.model.logs.mode, request);
+        app.key(KeyCode::Enter, false);
+        assert_eq!(app.model.logs.mode, from);
+
+        app.dispatch(Action::Log(Log::Show(request)), false, None);
+        app.ui.render(&mut app.model, SMALL)?;
+        let button = control(&app, cancel)?.area;
+        let erase = control(&app, Action::Log(confirm))?.area;
+        assert_eq!(button.y, erase.y);
+        assert!(button.right() < erase.x);
+        app.key(KeyCode::Tab, false);
+        assert_eq!(app.ui.focus, Some(Action::Log(confirm)));
+        app.key(KeyCode::Escape, false);
+        assert_eq!(app.model.logs.mode, from);
+        assert_ne!(app.ui.focus, Some(Action::Log(confirm)));
+    }
+    Ok(())
+}
+
+#[test]
 fn resizing_invalidates_hit_regions_until_the_new_layout_is_drawn() -> Result<()> {
     let mut app = settings()?;
     let old = center(&app, Setting::Theme)?;
