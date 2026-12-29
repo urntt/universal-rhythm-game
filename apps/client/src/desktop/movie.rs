@@ -100,6 +100,7 @@ struct Slot {
     // Keep drawable frames here instead of queuing them in the pipe.
     recent: [Option<Sample>; LOOKAHEAD],
     cache: cache::LoopFrames,
+    displayed_in_loop: Option<u64>,
     stopped: bool,
     issue: Option<Issue>,
     changed: bool,
@@ -117,6 +118,7 @@ impl Slot {
                 }
             }
             self.recent.fill(None);
+            self.displayed_in_loop = None;
             self.follow_from = None;
         }
         // Setting A while paused can leave the current frame unchanged, so
@@ -128,8 +130,16 @@ impl Slot {
 
     fn visible(&self, index: u64, playing: bool) -> Option<Sample> {
         self.cache.get(index).or_else(|| {
+            // The decoder can still be at the end of the previous lap. Let a
+            // displayed cache hit take part in the usual short playback hold
+            // without turning it into an exact hit or replacing the cursor.
+            let held = self
+                .displayed_in_loop
+                .filter(|_| playing)
+                .and_then(|i| self.cache.get(i));
             self.sample
                 .iter()
+                .chain(held.iter())
                 .chain(self.recent.iter().flatten())
                 .filter(|s| s.visible(index, playing))
                 .max_by_key(|s| s.index)
@@ -364,7 +374,13 @@ impl Session {
         if let Some(issue) = slot.issue {
             return Err(issue);
         }
-        Ok(slot.visible(target, playing).map(|s| s.image))
+        let image = slot.visible(target, playing);
+        slot.displayed_in_loop = if playing && range.is_some() {
+            image.as_ref().map(|s| s.index)
+        } else {
+            None
+        };
+        Ok(image.map(|s| s.image))
     }
 }
 
@@ -422,6 +438,7 @@ impl Movie {
                 let mut slot = session.shared.lock();
                 slot.target = None;
                 slot.linear_index = None;
+                slot.displayed_in_loop = None;
                 slot.follow_from = None;
                 slot.select_loop(range);
                 slot.changed = false;

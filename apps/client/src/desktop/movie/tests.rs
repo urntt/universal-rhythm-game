@@ -695,6 +695,57 @@ fn the_worker_can_restart_before_the_last_loop_frame_leaves_the_screen() -> anyh
 }
 
 #[test]
+fn the_last_displayed_loop_hit_can_cover_a_brief_restart_delay() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    session.shared.lock().sample = Some(sample(44));
+    let draw = |index, playing| {
+        session
+            .request(index, playing, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    let hit = draw(23, true)?.expect("last cached frame");
+    for index in 24..=26 {
+        assert!(
+            draw(index, true)?.is_some_and(|image| Arc::ptr_eq(&image, &hit)),
+            "gap at {index}"
+        );
+        let slot = session.shared.lock();
+        assert_eq!(slot.target, Some(index));
+        assert!(slot.pending());
+        assert!(slot.visible(index, false).is_none());
+    }
+    assert!(draw(27, true)?.is_none(), "older than the playback allowance");
+    assert!(draw(23, true)?.is_some());
+    assert!(draw(24, false)?.is_none(), "do not hold a frame on pause");
+    assert!(draw(24, true)?.is_none(), "resuming after a seek needs a fresh image");
+    Ok(())
+}
+
+#[test]
+fn a_cached_hold_never_replaces_a_newer_frame_or_survives_a_loop_change() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    session.shared.lock().sample = Some(sample(44));
+    let draw = |index, range| {
+        session
+            .request(index, true, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    let hit = draw(22, range)?.expect("cached frame");
+    assert!(draw(24, range)?.is_some_and(|image| Arc::ptr_eq(&image, &hit)));
+    let next = sample(24);
+    assert!(session.shared.lock().publish(next.clone()));
+    for index in [24, 25] {
+        assert!(draw(index, range)?.is_some_and(|image| Arc::ptr_eq(&image, &next.image)));
+    }
+
+    // Another lap followed by a new selection must not keep a stale cached hit.
+    let _ = draw(23, range)?;
+    session.shared.lock().sample = Some(sample(44));
+    assert!(draw(24, Some(LoopRange::new(0.8, 1.5)?))?.is_none());
+    Ok(())
+}
+
+#[test]
 fn a_small_backward_seek_needs_an_exact_frame_before_looking_ahead() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;
     session.shared.lock().sample = Some(sample(28));

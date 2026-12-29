@@ -73,7 +73,7 @@
 
 同一数据目录中由最先打开的窗口记录启动情况。数据目录的 `launches.json` 保留最近 20 次的时间、版本、启动阶段、是否显示过首帧、是否正常结束和安全模式下试开的图形选项。它不含曲目与文件路径，也不在曲库备份里。截图和临时模式跳过这份记录。
 
-要预览背景视频，请安装带对应解码器的 FFmpeg，将程序放在 `PATH` 的绝对目录下，或将 `URG_FFMPEG` 设为可执行文件的绝对路径。用谱包中引用的视频，或同时打开 `maidata.txt` 和 `pv.mp4` 等配套文件。当前桌面后端尝试 MP4、MOV 和 WebM，视频从歌曲零秒开始，跟随画面校正。图像结束后保留最后一帧，即使视频文件自带的音轨更长也是如此。若谱面从负时间开始，播放到零秒前的最后半秒时可以提前准备视频，期间仍显示曲绘。只播放谱面的音乐。A–B 循环优先保留起点附近的视频帧。高分辨率或较长的循环仍可能短暂显示曲绘。视频会在系统临时目录暂存，正常关闭后清理。
+要预览背景视频，请安装带对应解码器的 FFmpeg，将程序放在 `PATH` 的绝对目录下，或将 `URG_FFMPEG` 设为可执行文件的绝对路径。用谱包中引用的视频，或同时打开 `maidata.txt` 和 `pv.mp4` 等配套文件。当前桌面后端尝试 MP4、MOV 和 WebM，视频从歌曲零秒开始，跟随画面校正。图像结束后保留最后一帧，即使视频文件自带的音轨更长也是如此。若谱面从负时间开始，播放到零秒前的最后半秒时可以提前准备视频，期间仍显示曲绘。只播放谱面的音乐。A–B 循环优先保留起点附近的视频帧。播放中若下一帧尚未就绪，可暂用落后不超过 100 毫秒的画面。暂停时只显示对应位置的视频帧。高分辨率或较长的循环仍可能短暂显示曲绘。视频会在系统临时目录暂存，正常关闭后清理。
 
 找不到解码器或视频不可用时会退回静态背景。可用 `--no-video` 在本次启动关闭视频。图形和视频均需软件处理时使用 `--software`。
 
@@ -979,7 +979,7 @@ If startup did not finish, the next desktop launch shows the last stage. Choose 
 
 The first window using a data folder tracks launches in `launches.json`. It keeps the time, version, stage, first frame and clean exit status, plus graphics options tested in safe mode, for up to 20 launches. The file contains no song titles or paths. Library backups omit it. Snapshots and temporary sessions skip it.
 
-For background video, install FFmpeg with a suitable decoder in an absolute directory on `PATH`, or set `URG_FFMPEG` to its absolute executable path. Use a video referenced in a package or open `maidata.txt` with a companion file such as `pv.mp4`. The current desktop backend tries MP4, MOV and WebM. Video starts at song time zero and follows the visual offset. The last frame stays on screen even if the file’s own audio track runs longer. If the chart starts at a negative time, the player can prepare the video during the last half-second before zero. The cover stays visible until zero. Only the chart music plays. During A–B loops, the player keeps decoded frames near the start of the loop. With longer loops or higher resolutions, the cover may still appear briefly. The player stages video in a system temporary folder and cleans it up on normal close.
+For background video, install FFmpeg with a suitable decoder in an absolute directory on `PATH`, or set `URG_FFMPEG` to its absolute executable path. Use a video referenced in a package or open `maidata.txt` with a companion file such as `pv.mp4`. The current desktop backend tries MP4, MOV and WebM. Video starts at song time zero and follows the visual offset. The last frame stays on screen even if the file’s own audio track runs longer. If the chart starts at a negative time, the player can prepare the video during the last half-second before zero. The cover stays visible until zero. Only the chart music plays. During A–B loops, the player keeps decoded frames near the start of the loop. If the next frame is still being decoded, playback can show a frame up to 100 ms behind. When paused, only the frame for the selected position is shown. With longer loops or higher resolutions, the cover may still appear briefly. The player stages video in a system temporary folder and cleans it up on normal close.
 
 A missing decoder or unusable video leaves a static background. Launch with `--no-video` to turn video off for the session. Use `--software` for software graphics and video decoding.
 
