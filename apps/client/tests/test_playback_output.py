@@ -154,18 +154,60 @@ class LoopOutput(unittest.TestCase):
         # The live ALSA output is 44.1 kHz. Its PulseAudio sink runs at 48 kHz.
         runtime = Path("/test")
         env = {"URG_PRIVATE_AUDIO_TEST": "playback", "PULSE_RUNTIME_PATH": str(runtime)}
-        reference = {"rate": 44_100, "mono": [1.0, 0.0, -1.0, 0.0] * 29_400}
+        reference = {"rate": 44_100, "start": [1.0, 0.0, -1.0, 0.0] * 29_400}
+        reference["seek"] = [0.25] * len(reference["start"])
         stream = BytesIO(b"start\nseek\n" + json.dumps(reference).encode())
         with patch("playback_output.Monitor") as monitor, patch("playback_output.time.sleep"):
             output.desktop(runtime, env, stream)
             self.assertEqual(monitor.return_value.sample.call_count, 2)
             verify = monitor.return_value.verify_samples
             verify.assert_called_once()
-            clip = verify.call_args.args[0]
+            clip, seek = verify.call_args.args
+            self.assertEqual(len(seek), 128_000)
+            self.assertTrue(self.np.all(seek == 0.25))
             self.assertEqual(len(clip), 128_000)
             self.assertEqual(clip[0], 1.0)
             self.assertAlmostEqual(clip[160], 0.0)
             self.assertAlmostEqual(clip[-1], 1.0 - 44_100 / 48_000)
+
+    def test_distinct_seek_grains_match_only_the_post_seek_sample(self):
+        # Seeking into stretched music starts a new overlap. The waveform before the first wrap can change.
+        start = self.signal()
+        seek = self.random.uniform(-0.5, 0.5, len(self.ref))
+        after = seek[output.RATE:output.RATE + len(start)]
+        runtime = Path("/test")
+        env = {"URG_PRIVATE_AUDIO_TEST": "playback", "PULSE_RUNTIME_PATH": str(runtime)}
+        reference = {"rate": output.RATE, "start": self.ref.tolist(), "seek": seek.tolist()}
+        message = b"start\nseek\n" + json.dumps(reference).encode()
+        samples = [self.stereo(start), self.stereo(after)]
+
+        class Replay(output.Monitor):
+            def __init__(self, runtime, env):
+                self.samples = []
+
+            def sample(self):
+                self.samples.append(samples[len(self.samples)])
+
+        wait = patch("playback_output.time.sleep")
+        with patch.object(output, "Monitor", Replay), wait, patch("builtins.print") as report:
+            output.desktop(runtime, env, BytesIO(message))
+            rows = [json.loads(call.args[0]) for call in report.call_args_list]
+            self.assertEqual([r["phase"] for r in rows], ["start", "seek"])
+            self.assertEqual([r["matches"] for r in rows], [output.WINDOWS] * 2)
+            samples[1] = samples[0]
+            with self.assertRaisesRegex(AssertionError, "identify loop music"):
+                output.desktop(runtime, env, BytesIO(message))
+
+    def test_the_seek_reference_does_not_loop_back_to_the_seek_point(self):
+        # Only two correct windows on either side of the artificial end-to-start splice.
+        signal = self.np.zeros((output.WINDOWS, output.WINDOW))
+        for index in range(3, 7):
+            phase = (index - 5) * output.WINDOW % len(self.ref)
+            signal[index] = self.ref[phase:phase + output.WINDOW]
+        actual = self.stereo(signal.ravel())
+        self.assertEqual(output.compare(self.ref, actual)["forwardWindows"], 4)
+        with self.assertRaisesRegex(AssertionError, "identify loop music"):
+            output.compare(self.ref, actual, circular=False)
 
     def test_mix_level_and_cues_do_not_hide_the_music_across_a_lap(self):
         actual = self.signal() * 0.4 + self.random.uniform(-0.02, 0.02, output.WINDOW * output.WINDOWS)

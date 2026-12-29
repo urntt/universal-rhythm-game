@@ -30,13 +30,15 @@ QUIET_FRAMES = RATE // 200  # 5 ms
 
 
 def forward_windows(matches, period):
-    # Capture less than one lap. A phase that decreases can then cross B at most once.
+    # A periodic reference may cross B once. A seek reference already contains the B-to-A transition.
     # Count missing windows as elapsed time but never skip a matching block in the wrong order.
     run = 1
     longest = 0
     for (before, start), (after, end) in zip(matches, matches[1:]):
         elapsed = (after - before) * WINDOW
-        advance = (end - start) % period
+        advance = end - start
+        if period is not None:
+            advance %= period
         if abs(advance - elapsed) <= PHASE_TOLERANCE:
             run += 1
             # A short tail queued before the seek must not pass as the new output.
@@ -47,7 +49,7 @@ def forward_windows(matches, period):
     return longest
 
 
-def compare(reference, data: bytes):
+def compare(reference, data: bytes, *, circular=True):
     import numpy as np
 
     samples = np.frombuffer(data, dtype="<i2")
@@ -59,9 +61,9 @@ def compare(reference, data: bytes):
     stereo = samples.reshape(-1, CHANNELS).astype(float) / 32768
     signal = stereo.mean(axis=1).reshape(WINDOWS, WINDOW)
 
-    # Sampling can start at any phase. Circular cross-correlation also covers windows spanning B to A.
+    # A fresh stretch at a seek point is not periodic. Exclude windows that splice its end onto the new attack.
     # Normalize by the energy of the *same* part of the reference, independent of the selected music volume.
-    squared = np.square(np.concatenate((ref, ref[:WINDOW - 1])))
+    squared = np.square(np.concatenate((ref, ref[:WINDOW - 1])) if circular else ref)
     sums = np.cumsum(np.insert(squared, 0, 0))
     norms = np.sqrt(np.maximum(0, sums[WINDOW:] - sums[:-WINDOW]))
     spectrum = np.fft.rfft(ref)
@@ -73,7 +75,7 @@ def compare(reference, data: bytes):
             continue
         cross = np.fft.irfft(spectrum * np.fft.rfft(block, n=len(ref)).conj(), n=len(ref))
         scale = norms * np.linalg.norm(block)
-        correlation = np.divide(cross, scale, out=np.zeros_like(cross), where=scale > 0)
+        correlation = np.divide(cross[:len(scale)], scale, out=np.zeros_like(scale), where=scale > 0)
         phase = int(correlation.argmax())
         scores.append(float(correlation[phase]))
         if scores[-1] >= MATCH_THRESHOLD:
@@ -84,7 +86,7 @@ def compare(reference, data: bytes):
     gaps = np.diff(active) - 1
     quiet = gaps[gaps >= QUIET_FRAMES]
     result = {
-        "matches": len(matches), "forwardWindows": forward_windows(matches, len(ref)),
+        "matches": len(matches), "forwardWindows": forward_windows(matches, len(ref) if circular else None),
         "windows": len(scores), "best": round(max(scores), 4),
         "quietRuns": len(quiet), "quietFrames": int(quiet.sum()),
     }
@@ -161,11 +163,13 @@ class Monitor:
             data, = read_frames([reader], WINDOWS * WINDOW, timeout=5)
         self.samples.append(data)
 
-    def verify_samples(self, reference):
+    def verify_samples(self, reference, seek=None):
         if len(self.samples) != 2:
             raise ValueError("Expected one monitor sample at startup and one after seeking")
         for phase, data in zip(("start", "seek"), self.samples):
-            print(json.dumps({"phase": phase, "monitorRate": RATE, **compare(reference, data)}), flush=True)
+            restart = phase == "seek" and seek is not None
+            result = compare(seek if restart else reference, data, circular=not restart)
+            print(json.dumps({"phase": phase, "monitorRate": RATE, **result}), flush=True)
 
 
 class Output(Monitor):
@@ -239,14 +243,20 @@ def desktop(runtime: Path, env: dict, stream):
         time.sleep(1)
         monitor.sample()
 
-    # Do the numeric work after playback. Resample one complete music-only lap to the monitor rate.
+    # Resample both music-only references after playback. Only the one from A wraps to its first frame.
     clip = json.load(stream)
     import numpy as np
 
-    mono, rate = clip["mono"], clip["rate"]
-    frames = round(len(mono) * RATE / rate)
+    start, seek, rate = clip["start"], clip["seek"], clip["rate"]
+    if not start or len(start) != len(seek) or rate <= 0:
+        raise ValueError("Invalid desktop music references")
+    frames = round(len(start) * RATE / rate)
     positions = np.arange(frames) * rate / RATE
-    monitor.verify_samples(np.interp(positions, np.arange(len(mono)), mono, period=len(mono)))
+    indices = np.arange(len(start))
+    monitor.verify_samples(
+        np.interp(positions, indices, start, period=len(start)),
+        np.interp(positions, indices, seek),
+    )
 
 
 if __name__ == "__main__":

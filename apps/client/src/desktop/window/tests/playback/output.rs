@@ -64,16 +64,25 @@ impl Drop for OutputCheck {
 #[derive(serde::Serialize)]
 struct Reference {
     rate: u32,
-    mono: Vec<f32>,
+    start: Vec<f32>,
+    seek: Vec<f32>,
 }
 
-// Render a fresh lap after pausing. No live cursor, callback queue, mapped view or hit sounds are reused.
+// Stretching starts new grains at each seek. Render from both anchors using fresh state after pausing.
 fn music(app: &App, case: &Case) -> Result<Reference> {
+    Ok(Reference {
+        rate: OUTPUT_RATE,
+        start: render(app, case, case.start)?,
+        seek: render(app, case, case.seek)?,
+    })
+}
+
+fn render(app: &App, case: &Case, position: f64) -> Result<Vec<f32>> {
     let song = app.model.song.as_ref().context("missing sample")?;
     let mut player = song.player.for_difficulty(&case.chart)?;
     player.set_rate(0.0, case.rate)?;
     player.set_loop(0.0, Some((case.start, case.stop)))?;
-    player.seek(0.0, case.start)?;
+    player.seek(0.0, position)?;
     player.play(0.0);
     let controls = Controls {
         hits: 0.0,
@@ -86,9 +95,5 @@ fn music(app: &App, case: &Case) -> Result<Reference> {
     let length = ((case.stop - case.start) * f64::from(OUTPUT_RATE) / case.rate).round() as usize;
     let mut frames = vec![[0.0; 2]; length];
     mixer.render(&mut frames)?;
-    let mono = frames.into_iter().map(|[left, right]| (left + right) * 0.5).collect();
-    Ok(Reference {
-        rate: OUTPUT_RATE,
-        mono,
-    })
+    Ok(frames.into_iter().map(|[left, right]| (left + right) * 0.5).collect())
 }
