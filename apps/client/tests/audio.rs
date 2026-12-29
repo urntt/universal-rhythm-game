@@ -315,6 +315,133 @@ fn a_loop_with_decimal_endpoints_repeats_the_exact_frame_sequence() -> Result<()
 }
 
 #[test]
+fn pitch_preserving_loops_repeat_the_same_signal_when_the_sample_phase_repeats() -> Result<()> {
+    // A sweep exposes different overlap choices that can sound identical on a steady tone.
+    let mut bytes = wave(8000);
+    for (i, sample) in bytes[44..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let t = i as f64 / 8000.0;
+        let phase = std::f64::consts::TAU * (260.0 + 500.0 * t) * t;
+        *sample = ((phase.sin() * 16384.0) as i16).to_le_bytes();
+    }
+    let bytes: Arc<[u8]> = bytes.into();
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        guide: 0.0,
+        ..Default::default()
+    };
+    // Each period is a whole number of output frames, spanning 1, 3, 2 and 1 laps respectively.
+    for (speed, output, period) in [
+        (0.5, 8000, 4000),
+        (1.5, 8000, 4000),
+        (0.5, 11025, 11025),
+        (0.75, 48000, 16000),
+    ] {
+        let mix = |track, since| -> Result<_> {
+            let mut player = preview()?;
+            player.begin_loop(since, 0.2, 0.45)?;
+            player.set_rate(since, speed)?;
+            player.play(since);
+            let mut mixer = Mixer::new(Some(track), output)?;
+            mixer.apply(Plan::new(&player, controls), since)?;
+            Ok(mixer)
+        };
+        let mut expected = vec![[0.0; 2]; period];
+        mix(Track::open(bytes.clone())?, 0.0)?.render(&mut expected)?;
+        assert!(expected.iter().any(|s| s[0] > 0.4));
+        for (since, block) in [(0.0, 127), (34_678.125, 512)] {
+            let mut mixer = mix(Track::cached(bytes.clone(), 0)?, since)?;
+            let mut music = vec![[0.0; 2]; period * 8];
+            for chunk in music.chunks_mut(block) {
+                mixer.render(chunk)?;
+            }
+            for (cycle, actual) in music.chunks_exact(period).enumerate() {
+                let wrong = actual.iter().zip(&expected).position(|(a, b)| a != b);
+                assert_eq!(wrong, None, "{speed}x at {output} Hz, {since}, cycle {cycle}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_paused_seek_and_a_muted_lap_keep_the_fractional_first_sample_on_resume() -> Result<()> {
+    let mut player = preview()?;
+    player.begin_loop(0.0, 1600.0 / 8000.0, 3601.0 / 8000.0)?;
+    player.set_rate(0.0, 0.5)?;
+    player.play(0.0);
+    let mut mixer = Mixer::new(Some(Track::cached(wave(8000).into(), 0)?), 11025)?;
+    let mut controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        ..Default::default()
+    };
+    mixer.apply(Plan::new(&player, controls), 0.0)?;
+    mixer.render(&mut [[0.0; 2]; 513])?;
+    player.pause(513.0 / 11025.0);
+    player.seek(1.0, 3563.0 / 8000.0)?;
+    player.set_rate(1.0, 1.5)?;
+    mixer.apply(Plan::new(&player, controls), 1.0)?;
+    let mut paused = [[1.0; 2]; 13];
+    mixer.render(&mut paused)?;
+    assert_eq!(paused, [[0.0; 2]; 13]);
+
+    player.play(12345.125);
+    for muted in [0, 2101] {
+        controls.music = if muted == 0 { 1.0 } else { 0.0 };
+        mixer.apply(Plan::new(&player, controls), 12345.125)?;
+        let mut data = vec![[0.0; 2]; 20000];
+        mixer.render(&mut data[..muted])?;
+        assert!(data[..muted].iter().all(|frame| *frame == [0.0; 2]));
+        controls.music = 1.0;
+        mixer.update_mix(Plan::new(&player, controls))?;
+        for chunk in data[muted..].chunks_mut(239) {
+            mixer.render(chunk)?;
+        }
+        // Each lap resets the grains at the true resampling phase. Calculate it
+        // independently in integer units, including the first partial lap.
+        let step = 12000;
+        let span = 2001_usize * 11025;
+        let elapsed = ((3563 - 1600) * 11025 + muted * step) % span;
+        let resumed = (1600.0 + elapsed as f64 / 11025.0) as f32 / 32768.0;
+        assert_eq!(data[muted], [resumed; 2]);
+        for lap in 0..10 {
+            let boundary = 38 * 11025 + lap * span;
+            let first = boundary.div_ceil(step);
+            if first >= muted {
+                let overshoot = (first * step - boundary) as f64 / 11025.0;
+                let expected = (1600.0 + overshoot) as f32 / 32768.0;
+                assert_eq!(data[first], [expected; 2], "muted {muted} frames, lap {lap}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_early_output_clock_cannot_move_music_ahead_of_the_transport() -> Result<()> {
+    let mut player = preview()?;
+    player.begin_loop(0.0, 0.2, 0.45)?;
+    player.play(1.0);
+    let mut mixer = Mixer::new(Some(Track::open(wave(8000).into())?), 8000)?;
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        ..Default::default()
+    };
+    for early in [8.0, 0.25] {
+        mixer.apply(Plan::new(&player, controls), 1.0 - early / 8000.0)?;
+        let mut data = [[0.0; 2]; 24];
+        mixer.render(&mut data)?;
+        for (i, frame) in data.iter().enumerate() {
+            let expected = (1600.0 + (i as f64 - early).max(0.0)) as f32 / 32768.0;
+            assert_eq!(*frame, [expected; 2], "early {early}, output frame {i}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn an_explicit_seek_just_before_b_still_plays_the_final_sample() -> Result<()> {
     let mut player = preview()?;
     let end = 2007.0_f64 / 8000.0;

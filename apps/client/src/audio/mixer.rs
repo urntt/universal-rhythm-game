@@ -289,6 +289,8 @@ struct Playing {
     written: u64,
     first: f64,
     laps: u64,
+    lap_frame: u64,
+    lap_remainder: f64,
 }
 
 impl Playing {
@@ -342,6 +344,60 @@ impl Playing {
 
     fn sample_head(&self, output: f64) -> Playhead {
         self.plan.transport.position(self.sample_time(output))
+    }
+
+    fn lap_progress(&self) -> f64 {
+        // Stay in output-frame units until the final division. Subtracting absolute
+        // timestamps can move the same grain across an integer source-frame boundary.
+        self.lap_remainder + (self.written - self.lap_frame) as f64 * self.plan.transport.rate()
+    }
+
+    fn music_position(&self, output: f64, position: f64) -> f64 {
+        let local = self.first + self.lap_progress() / output;
+        if local == position {
+            return position;
+        }
+        // A callback may precede the transport anchor by a real fraction of a frame.
+        // As in Transport::position, only correct roundoff in the host clock and
+        // repeated loop subtraction, never a displacement of half an output step.
+        let rate = self.plan.transport.rate();
+        let clock = (self.since.abs() + self.written as f64 / output) * rate + self.first.abs() + position.abs();
+        let repeated = self.plan.transport.loop_range().map_or(0.0, |range| {
+            self.laps as f64 * (range.start().abs() + range.end().abs())
+        });
+        let error = (local - position).abs();
+        if error <= f64::EPSILON * (4.0 * clock + repeated) && error * output < rate * 0.5 {
+            local
+        } else {
+            position
+        }
+    }
+
+    fn begin_lap(&mut self, head: Playhead, output: f64) {
+        let Some(range) = self.plan.transport.loop_range() else {
+            return;
+        };
+        let first = range.start();
+        // A non-integral lap leaves a fraction of the last output step after B.
+        // Carry it through the next lap, resynchronizing on exact returns to A.
+        // The transport remains authoritative even for several laps in one step.
+        let remainder = self.lap_progress() - (range.end() - self.first) * output;
+        self.lap_remainder = if head.position == first {
+            0.0
+        } else if head.laps.saturating_sub(self.laps) == 1 && (0.0..self.plan.transport.rate()).contains(&remainder) {
+            remainder
+        } else {
+            (head.position - first) * output
+        };
+        self.lap_frame = self.written;
+        self.laps = head.laps;
+        self.schedule_start = first;
+        self.ringing.clear();
+        if self.first != first {
+            self.first = first;
+            self.schedule = self.plan.schedule(first);
+        }
+        self.sampler.reset();
     }
 }
 
@@ -412,6 +468,8 @@ impl Mixer {
             written: 0,
             first: head.position,
             laps: head.laps,
+            lap_frame: 0,
+            lap_remainder: 0.0,
         });
         Ok(())
     }
@@ -485,15 +543,7 @@ impl Mixer {
         let mut head = state.sample_head(output);
         for (index, frame) in data.iter_mut().enumerate() {
             if state.laps != head.laps {
-                state.laps = head.laps;
-                let first = range.map_or(head.position, |r| r.start());
-                state.schedule_start = first;
-                state.ringing.clear();
-                if state.first != first {
-                    state.first = first;
-                    state.schedule = state.plan.schedule(first);
-                }
-                state.sampler.reset();
+                state.begin_lap(head, output);
             }
             let position = head.position;
             let mut layers = Layers::default();
@@ -522,7 +572,11 @@ impl Mixer {
                     state.sampler.reset();
                     first
                 } else {
-                    state.sampler.window(window.frames, window.first, position)
+                    // A valid last sample must not round past the decoded endpoint.
+                    let local = state.music_position(output, position);
+                    let available = window.first as f64 / input..(window.first + window.frames.len()) as f64 / input;
+                    let at = if available.contains(&local) { local } else { position };
+                    state.sampler.window(window.frames, window.first, at)
                 };
             }
             self.tones.add_to(&mut layers, state, position, output);
