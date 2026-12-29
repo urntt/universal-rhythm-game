@@ -418,6 +418,34 @@ def hidden_score(page: Page):
     print("Verified the paused stage exposes only the current visible score and combo.")
 
 
+def ring_layout(page: Page):
+    # Verify the actual paused canvas and combo, not just the CSS boxes in layout.html.
+    for width, height in [(320, 425), (681, 670), (320, 280)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function("""() => {
+            const view = document.getElementById("graphics");
+            const canvas = view.querySelector("canvas");
+            const ratio = Math.min(2, devicePixelRatio);
+            return canvas.width === Math.round(view.clientWidth * ratio) &&
+                canvas.height === Math.round(view.clientHeight * ratio);
+        }""")
+        page.evaluate("""() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const field = rect("#graphics");
+            const combo = rect("#streak");
+            const x = field.left + field.width / 2;
+            const y = field.top + field.height / 2;
+            if (!combo.width || Math.abs(combo.top + combo.height / 2 - y) > 1) throw Error("Off-center combo");
+            for (const selector of [".difficulty", "#favorite", ".fields", "#fullscreen"]) {
+                const r = rect(selector);
+                const dx = Math.max(0, r.left - x, x - r.right);
+                const dy = Math.max(0, r.top - y, y - r.bottom);
+                if (Math.hypot(dx, dy) < 0.44 * Math.min(field.width, field.height)) throw Error(selector + " on disc");
+            }
+        }""")
+    print("Verified the paused canvas, centered combo and clear ring controls after resizing.")
+
+
 def touch(page: Page, chromium: bool):
     preview(page, "ring")
     expect(page.locator("#chart")).to_have_value("remaster")
@@ -496,6 +524,7 @@ def touch(page: Page, chromium: bool):
         window.watchScore = new MutationObserver(() => window.scoreChanges++);
         watchScore.observe(node, { childList: true, subtree: true, characterData: true });
     }""")
+    ring_layout(page)
     page.set_viewport_size({"width": 844, "height": 390})
     page.locator("#zoom").tap()
     page.wait_for_function("() => Number(document.getElementById('seek').min) > 0")

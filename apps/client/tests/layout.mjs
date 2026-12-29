@@ -1,10 +1,11 @@
 // Exercise the distributed page, including its own navigation, fonts and renderer.
 const viewports = [
     [320, 480], [320, 568], [340, 610], [360, 640], [370, 645], [371, 645], [375, 667], [390, 844], [430, 932],
-    [320, 280], [320, 320], [320, 390], [350, 440], [360, 320], [400, 400], [401, 320], [431, 320], [479, 320],
-    [320, 455], [320, 456], [390, 680], [390, 681], [400, 280], [480, 280], [620, 280], [900, 280],
+    [320, 280], [320, 320], [320, 390], [320, 425], [350, 440], [360, 320], [400, 400], [401, 320], [431, 320],
+    [479, 320], [320, 455], [320, 456], [390, 680], [390, 681], [400, 280], [480, 280], [620, 280], [900, 280],
     [480, 320], [500, 350], [540, 320], [568, 320], [640, 360], [667, 375], [755, 420], [756, 420],
     [620, 320], [621, 320], [640, 540], [680, 620], [681, 670], [768, 1024], [780, 900], [781, 900], [800, 700],
+    [610, 605], [621, 497], [755, 610], [756, 610], [781, 781], [959, 1160], [960, 1160],
     [844, 390], [1024, 768], [1031, 680], [1079, 280], [1080, 280], [1080, 359], [1080, 360], [1080, 720],
     [959, 700], [960, 619], [960, 620], [960, 679], [960, 680], [960, 1200], [1000, 1200], [1280, 720],
     [960, 719], [960, 720], [1440, 620], [1440, 900], [1920, 620], [1920, 679], [1920, 680],
@@ -24,6 +25,18 @@ function verify(doc, width, height) {
     }
     const graphics = doc.getElementById("graphics").getBoundingClientRect();
     if (graphics.width < 100 || graphics.height < 100) issues.push("preview too small");
+    if (!doc.getElementById("stage").classList.contains("falling")) {
+        const x = graphics.left + graphics.width / 2;
+        const y = graphics.top + graphics.height / 2;
+        // Match the outside of the disc in stage/ring.rs, including mapped ring previews.
+        const rim = Math.min(graphics.width, graphics.height) * 0.402 * 1.095;
+        for (const control of doc.querySelectorAll("#stage button, #chart")) {
+            const r = control.getBoundingClientRect();
+            if (!r.width || !r.height) continue;
+            const distance = Math.hypot(Math.max(0, r.left - x, x - r.right), Math.max(0, r.top - y, y - r.bottom));
+            if (distance < rim) issues.push(control.id + "/ring rim");
+        }
+    }
     const notice = doc.getElementById("notice");
     const message = notice.getBoundingClientRect();
     const transport = doc.getElementById("controls").getBoundingClientRect();

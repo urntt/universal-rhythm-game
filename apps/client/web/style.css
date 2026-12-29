@@ -127,7 +127,7 @@ nav a[aria-current] svg { color: var(--action); }
     --play-bottom: 0px;
     user-select: none;
 }
-#backdrop, #graphics, #labels, #backdrop::after, #loading { position: absolute; inset: 0; }
+#backdrop, #playfield, #graphics, #labels, #backdrop::after, #loading { position: absolute; inset: 0; }
 #backdrop { z-index: -2; pointer-events: none; }
 /* Let the compositor reuse the filtered cover under changing notes. Release the extra layer hint on pause. */
 #backdrop.playing { will-change: opacity; }
@@ -139,11 +139,12 @@ nav a[aria-current] svg { color: var(--action); }
     background: radial-gradient(ellipse at 52% 48%, #27224748 3%, #12132730 55%, #090b1aaf),
         linear-gradient(130deg, #29183872 0%, #16162530 45%, #09273e5c 100%);
 }
-#graphics, #labels {
+#playfield {
     z-index: -1;
     pointer-events: none;
     inset-block: var(--play-top) var(--play-bottom);
 }
+#stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
 .now, .difficulty, .fields, .stage-foot, #result, #streak { position: absolute; }
 .now {
@@ -262,6 +263,9 @@ option { color: CanvasText; background: Canvas; }
     font: italic 900 clamp(11px, 1.25vw, 18px)/1 "Arial Black", sans-serif;
     color: #ffdf83;
     letter-spacing: .5px;
+}
+#stage:not(.falling) #streak {
+    top: calc((100% + var(--play-top) - var(--play-bottom) + var(--ring-top, 0px) - var(--ring-bottom, 0px)) / 2);
 }
 #stage.falling #streak { --position: .14; }
 .falling #combo { font-size: clamp(22px, 4vh, 38px); }
@@ -563,6 +567,10 @@ dialog #notice {
     .now { max-width: 40%; }
     .fields { top: calc(var(--pad) + 132px); }
 }
+/* Stack the switcher beside the disc only below the audio monitor's 960px breakpoint. */
+@media (min-width: 621px) and (max-width: 959px) and (max-aspect-ratio: 5/4) {
+    .fields { flex-direction: column; }
+}
 @media (max-width: 780px) and (orientation: portrait), (max-aspect-ratio: 9/11) {
     #stage { --pad: 16px; --play-top: 104px; --play-bottom: 101px; }
     #top { gap: 18px; }
@@ -571,7 +579,7 @@ dialog #notice {
     #cover { width: 43px; height: 43px; border-radius: 8px; }
     .track p { font-size: 13px; }
     .difficulty { top: 72px; max-width: 83%; gap: 6px; }
-    .fields { top: auto; left: 50%; transform: translateX(-50%); bottom: 55px; }
+    .fields { top: auto; left: 50%; transform: translateX(-50%); bottom: 55px; flex-direction: row; }
     .stage-foot { bottom: 8px; }
     .transport { grid-template-columns: minmax(0, 1fr) auto; margin-top: 0; }
     .transport .center { grid-row: 1; grid-column: 1/-1; gap: 16px; }

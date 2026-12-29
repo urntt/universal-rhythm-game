@@ -6,6 +6,7 @@ import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
 import { Player } from "./player.mjs";
 import { appearance, loadPreferences, panels, playbackControls } from "./settings.mjs";
+import { bindRingLayout } from "./ring-layout.mjs";
 import { $, act, bindNotices, button, el, icon, notice, report, t, tip } from "./ui.mjs";
 
 window.addEventListener("error", (event) => {
@@ -17,6 +18,7 @@ journal.onNotice = () => notice(t(
     "A previous session had an uncaught error. See Settings → Logs & diagnostics.",
 ), 7200);
 logEvent("started");
+bindRingLayout($("stage"));
 bindNotices();
 watchInstallation();
 const prefs = await loadPreferences();
