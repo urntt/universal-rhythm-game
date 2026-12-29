@@ -152,7 +152,13 @@ async function exercise(offline = false, compiled) {
         await assert.rejects(call("write", { settings }), /strict/);
         settings.options.strategy = "presentation";
         const output = await call("write", { settings });
-        assert.equal(output.check.charts[0].timing.after.fake, 234);
+        const timing = output.check.charts[0].timing;
+        assert.equal(timing.after.fake, 234);
+        assert.equal(timing.before.offset_seconds, 2.361);
+        assert.equal(timing.after.offset_seconds, 0);
+        assert.equal(timing.after.first_start_seconds, 2.361);
+        assert.equal(timing.starts.delta_seconds, 0);
+        assert.equal(timing.ends.delta_seconds, 0);
         const unpacked = await call("unpack", output);
         assert.ok(unpacked.files.some(({ name }) => name === "chart.json"));
         assert.ok(unpacked.files.every((file) => !("data" in file) && Number.isSafeInteger(file.size)));

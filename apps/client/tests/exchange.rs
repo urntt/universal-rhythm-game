@@ -489,7 +489,14 @@ fn strict_gui_export_checks_encoder_precision_and_cannot_reuse_the_last_success(
     let output = request.write(&input)?;
     let check = output.readback?;
     let timing = check.charts[0].timing;
-    assert_eq!(timing.before.offset_seconds, timing.after.offset_seconds);
+    // The exported grid starts 124 ms earlier, preserving the exact half-millisecond
+    // remainder as well as both attacks. The original stays on its own grid.
+    assert_eq!(timing.before.offset_seconds, 0.1235);
+    assert_eq!(timing.after.offset_seconds, -0.0005);
+    assert_eq!(timing.after.first_start_seconds, Some(0.1235));
+    assert_eq!(timing.after.last_end_seconds, Some(0.6235));
+    assert_eq!(timing.starts.expect("two attacks").delta_seconds, 0.0);
+    assert_eq!(timing.ends.expect("two releases").delta_seconds, 0.0);
     request.to = "rpe".to_owned();
     assert!(request.write(&input).is_err());
     request.to = "urc-archive".to_owned();

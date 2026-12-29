@@ -12,7 +12,8 @@ import tempfile
 import build
 from pixels import STRIDE, capture
 from probe import run
-from unary import exports
+from reference import TRACKS, at
+from unary import FIRST, exports
 from verify import require
 
 
@@ -98,7 +99,15 @@ def compare(expected, records, codec, rates=RATES):
     return {"hits": Counter(h[1] for h in expected["hits"]), "fake": expected["fake"], "checks": checks}
 
 
-def check(path, codec, long_song, line_samples, renderer, font):
+def check_opening(expected, result, first):
+    # Both readers could agree on a bad export. Anchor the first hit to the
+    # original song as well as checking autoplay against the written chart.
+    earliest = min(hit[2] for hit in expected["hits"])
+    require(abs(earliest - first) < 0.000001, "opening note moved in the song")
+    require(not any(item["early_onsets"] for item in result["checks"]), "judgment during the song intro")
+
+
+def check(path, codec, long_song, first, line_samples, renderer, font):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         expected = json.loads(run(line_samples, work, "--autoplay", path, *map(str, RATES)))
@@ -106,6 +115,7 @@ def check(path, codec, long_song, line_samples, renderer, font):
         capture(path, work, renderer, font, STRIDE, RATES, options=options)
         records = json.loads((work / "autoplay.json").read_bytes())
         result = compare(expected, records, codec)
+        check_opening(expected, result, first)
         if long_song:
             require(result["hits"] == Counter(tap=924, drag=802, hold=44), "wrong Re:Master notes")
             has_fakes = codec != "pgr" and path.name != "via-pgr.pez"
@@ -121,9 +131,11 @@ def packages(work, urg):
         build.build(urg, kit)
     for case in json.loads((kit / "checks.json").read_bytes())["cases"]:
         if case["name"].endswith(".pez"):
-            yield kit / "out" / case["name"], case["codec"], False
+            track = case["source"]
+            first = float(at(track, min(TRACKS[track][-1])))
+            yield kit / "out" / case["name"], case["codec"], False, first
     for codec, path in exports(work, urg):
-        yield path, codec, True
+        yield path, codec, True, FIRST / 1000
 
 
 def main():
@@ -136,11 +148,11 @@ def main():
         probes = [p.resolve(strict=True) for p in (args.line_samples, args.render_pez, args.font)]
         seen = set()
         with tempfile.TemporaryDirectory() as tmp:
-            for path, codec, long_song in packages(Path(tmp), args.urg.resolve(strict=True)):
+            for path, codec, long_song, first in packages(Path(tmp), args.urg.resolve(strict=True)):
                 name = ("unary/" if long_song else "kit/") + path.name
                 require(name not in seen, "duplicate case")
                 seen.add(name)
-                result = check(path, codec, long_song, *probes)
+                result = check(path, codec, long_song, first, *probes)
                 print(json.dumps({"name": name, **result}, sort_keys=True), flush=True)
             require(len(seen) == 12, "incomplete autoplay cases")
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:

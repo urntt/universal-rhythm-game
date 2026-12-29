@@ -1,6 +1,6 @@
 //! Render trusted kit or Unary charts on an isolated virtual display using only the synthetic test skin.
 //! Arguments: PEZ, local TrueType font, pixel stride, optional --unary, then either
-//! [--pbc-onset] and chart milliseconds, or --autoplay and one or more update rates in Hz.
+//! [--stored-onset] and chart milliseconds, or --autoplay and one or more update rates in Hz.
 
 use macroquad::prelude::*;
 use prpr::{
@@ -103,7 +103,7 @@ async fn draw(runtime: &tokio::runtime::Runtime) -> Result<(), Box<dyn Error>> {
     let unary = args.next_if(|arg| arg == "--unary").is_some();
     let (length, tolerance) = if unary { (163.388, 0.0005) } else { (16.0, 0.02) };
     let play = args.next_if(|arg| arg == "--autoplay").is_some();
-    let pbc_onset = unary && !play && args.next_if(|arg| arg == "--pbc-onset").is_some();
+    let stored_onset = unary && !play && args.next_if(|arg| arg == "--stored-onset").is_some();
     let mut archive = ZipFileSystem::new(fs::read(&path)?)?;
     let info = runtime.block_on(load_info(&mut archive))?;
     let (mut chart, _, _) = runtime.block_on(GameScene::load_chart(&mut archive, &info))?;
@@ -152,17 +152,30 @@ async fn draw(runtime: &tokio::runtime::Runtime) -> Result<(), Box<dyn Error>> {
     chart.reset();
     for time in args {
         let ms: u32 = time.parse()?;
-        // A separate render at the time Phira assigned to a PBC onset, in addition to the exact millisecond.
-        res.time = if pbc_onset {
-            let onset = f64::from(ms as f32 / 1000.0);
-            let hold = chart
+        // Read the independent parser's actual onset. Each requested millisecond
+        // has a single judged Drag or Hold in this fixture, possibly alongside a Tap or fakes.
+        let seconds = f64::from(ms) / 1000.0;
+        res.time = if stored_onset {
+            let mut hits = chart
                 .lines
                 .iter()
                 .flat_map(|line| &line.notes)
-                .find(|note| !note.fake && matches!(note.kind, NoteKind::Hold { .. }) && note.time == onset);
-            hold.ok_or("missing PBC Hold at the expected onset")?.time
+                .filter(|note| !note.fake && (note.time - seconds).abs() < 0.00001)
+                .filter(|note| matches!(note.kind, NoteKind::Drag | NoteKind::Hold { .. }));
+            let note = hits.next().ok_or("missing onset")?;
+            let kind = match note.kind {
+                NoteKind::Drag => "drag",
+                NoteKind::Hold { .. } => "hold",
+                _ => return Err("unexpected gesture at the requested onset".into()),
+            };
+            if hits.next().is_some() {
+                return Err("ambiguous onset".into());
+            }
+            let event = json!({"time": note.time, "kind": kind});
+            fs::write(format!("{ms}.json"), serde_json::to_vec(&event)?)?;
+            note.time
         } else {
-            f64::from(ms) / 1000.0
+            seconds
         };
         chart.update(&mut res);
         {

@@ -3,6 +3,7 @@
 //! Pass a PEZ path followed by chart-relative times in milliseconds.
 //! Prefix with `--sprites` to sample unjudged notes instead of judgment lines. Used by the optional
 //! external player checks. Use only the trusted kit packages and the built-in Unary exports.
+//! Use `--sprites --before` for the pose one nanosecond before each requested boundary.
 //! With `--autoplay`, pass a PEZ and update rates in Hz to sample scores in song time.
 
 use std::fs::File;
@@ -71,6 +72,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1).peekable();
     let play = args.next_if(|arg| arg == "--autoplay").is_some();
     let sprites = !play && args.next_if(|arg| arg == "--sprites").is_some();
+    let before = sprites && args.next_if(|arg| arg == "--before").is_some();
     let path = args.next().ok_or("expected a PEZ path")?;
     let mut archive = ArchiveFiles::open(File::open(path)?, UnpackLimits::default())?;
     let names = archive.names();
@@ -110,7 +112,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         let audio = chart.timing.offset.checked_add(seconds)?;
         if sprites {
             // The external renderer has no judge or input device, so do not auto-hit notes here.
-            let frame = scene.frame(audio.to_f64(), |_| Played::Waiting);
+            // One representable step can land exactly on a different edge after
+            // subtracting a visible duration. Clear that rounding noise while
+            // remaining well inside the same interval of the test chart.
+            let time = audio.to_f64() - if before { 1e-9 } else { 0.0 };
+            let frame = scene.frame(time, |_| Played::Waiting);
             let notes: Vec<_> = frame
                 .notes
                 .iter()

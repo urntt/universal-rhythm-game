@@ -110,7 +110,14 @@ test("strict mode checks the final encoding and accepts the preserved PEZ remain
     await assert.rejects(worker.run("convert", { ...plan, to: "rpe" }), /rpe.export.offset_rounded/);
     const result = await worker.run("convert", { ...plan, to: "pez", readback: true });
     assert.ok(result.readback.ok);
-    assert.equal(result.readback.timing.after.judged, 2);
+    const { before, after, starts, ends } = result.readback.timing;
+    assert.equal(before.offset_seconds, 0.1235);
+    assert.equal(after.offset_seconds, -0.0005);
+    assert.equal(after.judged, 2);
+    assert.equal(after.first_start_seconds, 0.1235);
+    assert.equal(after.last_end_seconds, 0.6235);
+    assert.equal(starts.delta_seconds, 0);
+    assert.equal(ends.delta_seconds, 0);
 });
 
 test("strict mode and reports follow the exported difficulties, not the readback choice", async (context) => {

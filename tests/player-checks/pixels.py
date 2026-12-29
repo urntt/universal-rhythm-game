@@ -27,7 +27,7 @@ ROWS = HEIGHT // STRIDE
 
 def render_times(track):
     """Sample throughout playback, with extra frames at a hold, a moving child and a tempo change."""
-    extra = (1000, 1500, 5800, 6360, 6420) if track == "rpe" else (8950, 9000, 9050, 12820)
+    extra = (1000, 1500, 5800, 6360, 6420) if track == "rpe" else (450, 500, 550, 9450, 9500, 9550, 13320)
     return sorted(set(range(120, sample_times(track)[-1], 250)).union(extra))
 
 

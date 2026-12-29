@@ -35,6 +35,7 @@
 //! ```
 
 pub mod info;
+mod preroll;
 
 use std::path::Path;
 
@@ -630,6 +631,8 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
 /// Writes a Phira package's information file and chart in the chosen encoding.
 ///
 /// Use [`ChartEncoding::chart_file`] for the chart path and [`INFO_FILE`] for the information file.
+/// An opening note at beat zero in a converted ring chart may require an earlier beat origin
+/// for Phira's autoplay. The original document is never retimed.
 /// The caller adds the resources. The offsets and the displayed judgment line length, including any original
 /// package scaling, are each applied once. Diagnostics from the chart writer are kept for other differences.
 ///
@@ -642,13 +645,20 @@ pub fn export_with_encoding(
     options: &ExportOptions,
     encoding: ChartEncoding,
 ) -> Result<Exported, FormatError> {
-    let exported = encoding.adapter().export(document, options)?;
-    let mut diagnostics = exported.diagnostics;
     let chart = match &options.chart {
-        Some(id) => document.chart(id),
-        None => document.charts.iter().find(|chart| chart.lines.is_some()),
-    }
-    .ok_or_else(|| FormatError::NothingToExport("no chart has a judgment line playfield".into()))?;
+        Some(id) => document
+            .chart(id)
+            .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+        None => document
+            .charts
+            .iter()
+            .find(|chart| chart.lines.is_some())
+            .ok_or_else(|| FormatError::NothingToExport("no chart has a judgment line playfield".into()))?,
+    };
+    let (projected, lead_in) = preroll::project(document, chart, encoding)?;
+    let exported = encoding.adapter().export(&projected, options)?;
+    let mut diagnostics = exported.diagnostics;
+    diagnostics.extend(lead_in);
     let setting = encoding.length_setting(document, chart);
     if !setting.is_finite() {
         return Err(FormatError::Overflow("package lineLength".into()));
@@ -705,7 +715,10 @@ pub fn export_with_encoding(
     info.insert("chart".into(), encoding.chart_file().into());
     info.insert("format".into(), encoding.id().into());
     if encoding == ChartEncoding::Rpe {
-        preserve_rpe_offset(chart.timing.offset, &mut info, &mut diagnostics)?;
+        let written = projected
+            .chart(&chart.id)
+            .ok_or_else(|| FormatError::UnknownChart(chart.id.clone()))?;
+        preserve_rpe_offset(written.timing.offset, &mut info, &mut diagnostics)?;
     }
     match path_of(chart.music.as_deref()) {
         Some(path) => {
@@ -1172,6 +1185,214 @@ mod tests {
         assert!((result.to_f64() - offset.to_f64()).abs() < 1e-12);
         let stable = export(&again.output.document, &ExportOptions::default()).unwrap();
         assert_eq!(stable.info, written.info);
+    }
+
+    #[test]
+    fn a_positive_offset_cannot_settle_beat_zero_during_the_song_intro() {
+        let mut document = package(&[(CHART_FILE, CHART.as_bytes())]).unwrap().output.document;
+        let mut chosen = document.charts[0].clone();
+        chosen.id = "chosen".into();
+        chosen.ring = Some(Default::default());
+        chosen.timing.offset = Rational::new(1, 2).unwrap();
+        let line = &mut chosen.lines.as_mut().unwrap().lines[0];
+        let mut first = line.notes[0].clone();
+        first.end_beat = Rational::ZERO;
+        first.beat = Rational::ZERO;
+        first.id = urg_urc::ObjectId(100);
+        line.notes.insert(0, first);
+        document.charts.push(chosen);
+        let options = ExportOptions {
+            chart: Some("chosen".into()),
+        };
+        let before = document.clone();
+        for encoding in ChartEncoding::ALL {
+            let output = export_with_encoding(&document, &options, encoding).unwrap();
+            let files = [
+                (INFO_FILE, output.info.as_slice()),
+                (encoding.chart_file(), output.chart.as_slice()),
+            ];
+            let restored = package(&files).unwrap().output.document;
+            let chart = &restored.charts[0];
+            let notes = &chart.lines.as_ref().unwrap().lines[0].notes;
+            assert_eq!(notes.len(), 2);
+            for (note, song_time) in notes.iter().zip([Rational::new(1, 2).unwrap(), Rational::ONE]) {
+                assert!(note.beat.is_positive(), "{encoding:?}: judged as soon as Phira starts");
+                assert_eq!(
+                    chart.timing.audio_seconds_at(note.beat).unwrap(),
+                    song_time,
+                    "{encoding:?}"
+                );
+            }
+            assert_eq!(chart.timing.offset, Rational::ZERO);
+            assert!(output.diagnostics.iter().any(|d| d.code == "pez.export.lead_in"));
+            let again = export_with_encoding(&restored, &ExportOptions::default(), encoding).unwrap();
+            assert!(!again.diagnostics.iter().any(|d| d.code == "pez.export.lead_in"));
+            assert_eq!(document, before);
+        }
+    }
+
+    fn opening_hold() -> Document {
+        let mut document = package(&[(CHART_FILE, CHART.as_bytes())]).unwrap().output.document;
+        let chart = &mut document.charts[0];
+        chart.ring = Some(Default::default());
+        chart.timing.offset = Rational::new(1001, 2000).unwrap();
+        let note = &mut chart.lines.as_mut().unwrap().lines[0].notes[0];
+        note.beat = Rational::ZERO;
+        note.end_beat = Rational::from(2);
+        note.kind = urg_urc::line::LineNoteKind::Hold;
+        document
+    }
+
+    #[test]
+    fn lead_in_keeps_the_fractional_offset_and_every_event_on_the_song_clock() {
+        use urg_core::{TempoChange, TempoMap};
+        use urg_urc::line::{Event, EventLayer};
+
+        let mut document = opening_hold();
+        let chart = &mut document.charts[0];
+        let mut changes = chart.timing.tempo.changes().to_vec();
+        changes.push(TempoChange {
+            beat: Rational::ONE,
+            bpm: Rational::from(60),
+        });
+        chart.timing.tempo = TempoMap::new(changes).unwrap();
+        let line = &mut chart.lines.as_mut().unwrap().lines[0];
+        let event: Event =
+            serde_json::from_str(r#"{"start":"1/2","end":2,"from":0.0,"to":1.0,"easing":{"curve":"linear"}}"#).unwrap();
+        let layer = EventLayer {
+            move_x: vec![event.clone()],
+            move_y: vec![event.clone()],
+            rotate: vec![event.clone()],
+            speed: vec![event.clone()],
+            alpha: vec![event.clone()],
+        };
+        line.layers = vec![layer.clone()];
+        line.judge_layers = Some(vec![layer]);
+        line.extended.incline = vec![event.clone()];
+        line.extended.scale_x = vec![event.clone()];
+        line.extended.scale_y = vec![event.clone()];
+        line.extended.color = vec![event.clone()];
+        line.extended.text = vec![event];
+
+        let source = &document.charts[0];
+        let (copy, _) = preroll::project(&document, source, ChartEncoding::Pbc).unwrap();
+        let written = &copy.charts[0];
+        let time = &written.timing;
+        let line = &written.lines.as_ref().unwrap().lines[0];
+        let offset = source.timing.offset;
+        let tail = source.timing.audio_seconds_at(Rational::from(2)).unwrap();
+        assert_eq!(time.offset, Rational::new(-1, 2000).unwrap());
+        assert_eq!(time.audio_seconds_at(line.notes[0].beat), Ok(offset));
+        assert_eq!(time.audio_seconds_at(line.notes[0].end_beat), Ok(tail));
+        assert_eq!(time.tempo.changes()[0].beat, Rational::ZERO);
+        let change = time.tempo.changes()[1];
+        assert_eq!(
+            time.audio_seconds_at(change.beat),
+            source.timing.audio_seconds_at(Rational::ONE)
+        );
+        assert_eq!(line.events().count(), 15);
+        for event in line.events() {
+            assert_eq!(
+                time.audio_seconds_at(event.start),
+                source.timing.audio_seconds_at(Rational::new(1, 2).unwrap())
+            );
+            assert_eq!(time.audio_seconds_at(event.end), Ok(tail));
+        }
+    }
+
+    #[test]
+    fn a_retimed_rpe_speed_ramp_stays_flat_through_the_intro() {
+        let mut document = opening_hold();
+        let chart = &mut document.charts[0];
+        chart.timing.offset = Rational::new(1, 2).unwrap();
+        let line = &mut chart.lines.as_mut().unwrap().lines[0];
+        line.layers = serde_json::from_str(
+            r#"[{"speed":[{"start":0,"end":1,"from":1.0,"to":3.0,"easing":{"curve":"linear"}}]}]"#,
+        )
+        .unwrap();
+        let output = export(&document, &ExportOptions::default()).unwrap();
+        let written = package(&[(INFO_FILE, &output.info), (CHART_FILE, &output.chart)])
+            .unwrap()
+            .output
+            .document;
+        let speed = &written.charts[0].lines.as_ref().unwrap().lines[0].layers[0].speed;
+        assert_eq!(speed.len(), 2);
+        assert_eq!((speed[0].start, speed[0].end), (Rational::ZERO, Rational::ONE));
+        assert_eq!(speed[0].from, speed[0].to);
+        assert_eq!(speed[0].to, speed[1].from);
+        assert_eq!((speed[1].start, speed[1].end), (Rational::ONE, Rational::from(2)));
+        assert_ne!(speed[1].from, speed[1].to);
+    }
+
+    #[test]
+    fn lead_in_and_package_offset_remainder_apply_once_across_multiple_exports() {
+        let mut document = opening_hold();
+        let original = document.charts[0].timing.clone();
+        for pass in 0..2 {
+            let output = export(&document, &ExportOptions::default()).unwrap();
+            assert_eq!(
+                output.diagnostics.iter().any(|d| d.code == "pez.export.lead_in"),
+                pass == 0
+            );
+            assert!(!output.diagnostics.iter().any(|d| d.code.ends_with(".offset_rounded")));
+            document = package(&[(INFO_FILE, &output.info), (CHART_FILE, &output.chart)])
+                .unwrap()
+                .output
+                .document;
+            let chart = &document.charts[0];
+            let note = &chart.lines.as_ref().unwrap().lines[0].notes[0];
+            assert_eq!(chart.timing.offset, Rational::new(-1, 2000).unwrap());
+            assert_eq!(chart.timing.audio_seconds_at(note.beat), Ok(original.offset));
+            assert_eq!(
+                chart.timing.audio_seconds_at(note.end_beat),
+                original.audio_seconds_at(Rational::from(2))
+            );
+        }
+    }
+
+    #[test]
+    fn a_native_or_independently_timed_chart_keeps_its_beats_with_a_warning() {
+        for case in ["native", "factor", "gif", "expression", "tempo"] {
+            let mut document = opening_hold();
+            let chart = &mut document.charts[0];
+            let line = &mut chart.lines.as_mut().unwrap().lines[0];
+            match case {
+                "native" => chart.ring = None,
+                "factor" => line.bpm_factor = 2.0,
+                "gif" => line.extended.gif = Some(Vec::new()),
+                "expression" => {
+                    line.extended.scale_x = serde_json::from_str(
+                        r#"[{"start":0,"end":1,"from":0.0,"to":1.0,"easing":{"curve":"linear","expression":"b"}}]"#,
+                    )
+                    .unwrap()
+                }
+                _ => chart
+                    .extensions
+                    .insert("rpe", 1, serde_json::json!({"tempo": {"1": {"label": "a"}}})),
+            }
+            let (checked, warning) = preroll::project(&document, &document.charts[0], ChartEncoding::Rpe).unwrap();
+            assert!(matches!(checked, std::borrow::Cow::Borrowed(_)));
+            assert_eq!(warning.unwrap().code, "pez.export.early_start", "{case}");
+        }
+    }
+
+    #[test]
+    fn fake_notes_and_offsets_without_an_intro_need_no_lead_in() {
+        for (fake, offset) in [(true, 1), (false, 0), (false, -1)] {
+            let mut document = opening_hold();
+            let chart = &mut document.charts[0];
+            chart.timing.offset = Rational::from(offset);
+            chart.lines.as_mut().unwrap().lines[0].notes[0].is_fake = fake;
+            let original = Rpe.export(&document, &ExportOptions::default()).unwrap();
+            let output = export(&document, &ExportOptions::default()).unwrap();
+            assert_eq!(output.chart, original.bytes);
+            assert!(
+                !output
+                    .diagnostics
+                    .iter()
+                    .any(|d| matches!(d.code.as_str(), "pez.export.early_start" | "pez.export.lead_in"))
+            );
+        }
     }
 
     #[test]

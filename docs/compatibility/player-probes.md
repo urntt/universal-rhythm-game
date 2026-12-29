@@ -44,6 +44,8 @@ D443 在上面的 7 个 PEZ 上另做了一次图形测试。使用 [Phira 的 `
 
 ## 在本地复测
 
+上面的表格和数量是当时版本的结果。按 D743，重新生成的三个 Simai 来源 PEZ 从歌曲零秒开始计算谱面时间，首音在 0.5 秒。每份取 61 帧和每线 537 个动作采样。RPE 来源的四份仍按各自的原点取帧。见[本次复测](../development/m3-review.md#pez-首音与歌曲前奏)。
+
 先[生成核对包](player-checks.md#生成核对包)。以下步骤在 Ubuntu 26.04 x86_64 的 URG 干净副本上验证过。参考库另行准备，使用可信的构建产物及其对应工具链。使用外部参考库的辅助程序独立于 Cargo 工作区，仅用于本地对照。请将输出目录放在临时位置，不随 URG 分发链接了参考库的程序或参考库本身。
 
 | 环境变量 | 本次验证使用的值 |
@@ -108,14 +110,15 @@ python3 -B tests/player-checks/unary.py --urg target/debug/urg \
     --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 ```
 
-[脚本](../../tests/player-checks/unary.py)每份包检查 183 帧。采样点间隔 5 个画布单位，排除色块边缘、重叠和半透明区域。每个文件输出一行 JSON，`pixels` 列出命中的采样点，`excluded` 为排除数。各次构建和绘制只用临时目录。固定版本 Phira 的音频解码结果为 163.388 秒，核对时允许半毫秒误差。原 16 秒短样仍按原来的时长和容差验证。
+[脚本](../../tests/player-checks/unary.py)每份包检查 192 帧。采样点间隔 5 个画布单位，排除色块边缘、重叠和半透明区域。每个文件输出一行 JSON，`pixels` 列出命中的采样点，`excluded` 为排除数。各次构建和绘制只用临时目录。固定版本 Phira 的音频解码结果为 163.388 秒，核对时允许半毫秒误差。原 16 秒短样仍按原来的时长和容差验证。
 
-在 157,647 毫秒，URG 已进入最后一个长按。Phira 将 PBC 起点存成单精度的 157.647003173828125 秒，精确取到整毫秒时仍在长按前。对这两份 PBC 分别检查两张图。
+按 [D743](../decisions/701-800.md#d743)，这五份成品的谱面原点都在歌曲零秒。原稿仍在 2.361 秒起拍。保留此前整曲采样的歌曲位置，增加前奏、首音前后和曲末另一处长按。另查七个时间边界。
 
-- 整毫秒图与起点前一毫秒的姿态核对，并在 `pbc_onset.different_at_exact_ms` 另列它与 URG 整毫秒画面不同的采样点数。
-- 核对程序另查 Phira 是否读出了对应的真实长按，在实际起点重新绘制并与 URG 的整毫秒图核对。这一张计入 `pixels`，任一侧不符都会报错。其他时刻均直接取整毫秒。
+- PEC 和两份 PBC 在 2,361 毫秒有一个 Drag，直接从圆环式转换的两份还带有假音符。两份 PBC 各在 152,949 和 160,008 毫秒有长按。前者同拍还有一个 Tap。
+- 独立测试程序按手势读取实际起点。PEC 用 102 BPM 下的单精度拍位、PBC 用单精度毫秒转秒独立验算。要求整毫秒处与实际起点处的画面都正确。实际起点稍晚时，用 URG 早一纳秒的姿态核对 Phira 在整毫秒处的画面，避开浮点减去可见时长产生的尾差。其余情况直接与整毫秒姿态核对。
+- 实际起点处再与 URG 的整毫秒姿态核对，结果计入 `pixels`。`onsets` 逐项给出毫秒位置、存储时刻偏差 `delta_ns` 和两端在整毫秒取样时的差异点数 `different_at_exact_ms`。
 
-具体差异和设备范围见[验收记录](../development/m3-review.md#整曲和曲末长按的离屏对照)。
+见[前奏修复复测](../development/m3-review.md#pez-首音与歌曲前奏)。[此前记录](../development/m3-review.md#整曲和曲末长按的离屏对照)中的 157,647 毫秒是旧谱面原点下的最后一个长按起点。
 
 ### 自动演示与结算
 
@@ -129,7 +132,7 @@ python3 -B tests/player-checks/autoplay.py --urg target/debug/urg \
 
 [核对脚本](../../tests/player-checks/autoplay.py)从歌曲零秒起，按 30、60 和 120 Hz 各走一遍。用 `--autoplay` 运行[本地测试程序](../../tests/player-checks/probes/render_pez.rs)，在隔离显示和空声音输出中调用 [Phira 0.8.3 的判定接口](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/judge.rs#L873-L945)。另一端用 [URG 的自动演示](../../crates/gameplay/src/demo.rs)直接读取写出的谱面。两端各自检查每次更新的累计分数和连击，按判定线、种类和时间配对长按起点与结算。整首曲子使用相同的原歌曲时钟，两端各自处理格式偏移。没有读取实际音频、模拟手指操作或上传成绩。
 
-每份 PEZ 输出一行 JSON。`kit/` 与 `unary/` 区分同名文件。`hits` 分开统计有效音符，`fake` 是跳过的假音符。`changes` 为 Phira 累计分数改变的次数，`peak_us` 为两端读到的音符时间最大差值（微秒）。本组样谱的容差为 PBC 50 微秒、PEC 12 微秒、其他内谱 1 微秒。帧落点另计。浮点边界使结算或长按起点相隔一次更新时，分别计入 `adjacent` 或 `adjacent_hold_heads`。有正偏移时，Phira 在前奏把谱面时钟保持为零，提前开始的零时刻音符另列为 `early_onsets`。详见[首次对照](../development/m3-review.md#phira-独立自动判定)。
+每份 PEZ 输出一行 JSON。`kit/` 与 `unary/` 区分同名文件。`hits` 分开统计有效音符，`fake` 是跳过的假音符。`changes` 为 Phira 累计分数改变的次数，`peak_us` 为两端读到的音符时间最大差值（微秒）。本组样谱的容差为 PBC 50 微秒、PEC 12 微秒、其他内谱 1 微秒。帧落点另计。浮点边界使结算或长按起点相隔一次更新时，分别计入 `adjacent` 或 `adjacent_hold_heads`。按 D743 同时检查每份成品首音与原曲首音相差小于一微秒。`early_onsets` 计入前奏提前开始的零时刻音符，本组样谱要求为零。详见[首次对照](../development/m3-review.md#phira-独立自动判定)。
 
 ### 单独核对烟花
 

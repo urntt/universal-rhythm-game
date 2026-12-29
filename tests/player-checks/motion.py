@@ -3,7 +3,7 @@
 import cmath
 import math
 
-from reference import HOLDS, TRACKS, at
+from reference import HOLDS, PEZ_ORIGIN, TRACKS, at
 from verify import require
 
 
@@ -14,9 +14,9 @@ LIMITS = {"x": 0.0001, "y": 0.0001, "rotation": 0.0001, "opacity": 0.00001, "dis
 
 def sample_times(track):
     """Use the hand-authored cues through the final onset or release, measured from beat zero."""
-    origin, _, _, _, _, onsets = TRACKS[track]
+    onsets = TRACKS[track][-1]
     last = max(at(track, max(onsets)), max(end for _, end in HOLDS[track]))
-    end = round((last - origin) * 1000)
+    end = round((last - PEZ_ORIGIN[track]) * 1000)
     return [*range(0, end, SAMPLE_MS), end]
 
 

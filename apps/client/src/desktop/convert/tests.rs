@@ -358,7 +358,13 @@ fn loose_charts_convert_unpack_and_reopen_without_inheriting_the_previous_previe
         };
         let timing = check.timing;
         assert_eq!((timing.after.judged, timing.after.fake), (judged, fake), "{file}");
-        assert_eq!(timing.before, timing.after, "{file}");
+        let mut expected = timing.before;
+        if file == "simai/features/maidata.txt" {
+            assert_eq!(expected.offset_seconds, 0.5);
+            assert_eq!(expected.first_start_seconds, Some(0.5));
+            expected.offset_seconds = 0.0;
+        }
+        assert_eq!(expected, timing.after, "{file}");
         assert_eq!(timing.starts.context("starts")?.delta_seconds, 0.0, "{file}");
         assert_eq!(timing.ends.context("ends")?.delta_seconds, 0.0, "{file}");
         studio.unpack(Side::Output, destination.path().join(file))?;

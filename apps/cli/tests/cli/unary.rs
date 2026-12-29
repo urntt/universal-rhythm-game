@@ -218,6 +218,7 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
         "remaster",
         "--line-sway",
         "7",
+        "--keep-source",
         "--to",
         "pez",
         "-o",
@@ -227,6 +228,7 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
     ]);
     let remaster_report: serde_json::Value = serde_json::from_slice(&fs::read(&report)?)?;
     assert_eq!(remaster_report["summary"]["source_objects"], 1022);
+    assert!(codes(&remaster_report).iter().any(|code| code == "pez.export.lead_in"));
     assert!(!codes(&remaster_report).iter().any(|code| code == "cli.mods.no_lines"));
     let sections = report_sections(&remaster_report);
     assert!(!sections.is_empty());
@@ -234,6 +236,25 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
         sections.iter().all(|section| section == "inote_6"),
         "remaster report mentioned {sections:?}"
     );
+    // Only the projection in the PEZ receives the new origin. Restore all five original
+    // difficulties, including the selected one, without depending on their order.
+    let hashes = |file: &Path| {
+        let data = json(&checked(&["info", path(file), "--json"]));
+        data["charts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|chart| {
+                (
+                    chart["id"].as_str().unwrap().to_owned(),
+                    chart["content_hash"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let original = hashes(&source);
+    assert_eq!(original.len(), 5);
+    assert_eq!(hashes(&remaster), original);
     let info = json(&checked(&["info", path(&remaster), "--as-written", "--json"]));
     assert_eq!(info["charts"][0]["level"], "Re:Master Lv.14");
     // A PEZ package holds one chart, which Phira reads as `chart`. Remaster converts to far more notes than Basic.

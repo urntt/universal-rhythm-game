@@ -51,6 +51,15 @@ class AutoplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "time difference"):
             self.compare()
 
+    def test_the_opening_note_keeps_its_original_song_time_and_waits_for_the_intro(self):
+        result = {"checks": [self.compare()]}
+        with self.assertRaisesRegex(ValueError, "during the song intro"):
+            autoplay.check_opening(self.expected, result, 0.25)
+        result["checks"][0]["early_onsets"] = 0
+        autoplay.check_opening(self.expected, result, 0.25)
+        with self.assertRaisesRegex(ValueError, "moved"):
+            autoplay.check_opening(self.expected, result, 0.24)
+
     def test_a_perfect_final_score_cannot_hide_a_wrong_hold_head_tail_or_intermediate_combo(self):
         for index in [4, 5]:
             self.actual["hits"][1][index] -= 1
@@ -101,13 +110,14 @@ class PixelTests(unittest.TestCase):
 
     def test_sampling_grid_covers_motion_and_the_end_of_the_chart(self):
         self.assertEqual(len(pixels.render_times("rpe")), 31)
-        self.assertEqual(len(pixels.render_times("simai")), 56)
-        self.assertIn(9000, pixels.render_times("simai"))
-        self.assertIn(12820, pixels.render_times("simai"))
+        self.assertEqual(len(pixels.render_times("simai")), 61)
+        for time in (450, 500, 550, 9500, 13320):
+            self.assertIn(time, pixels.render_times("simai"))
 
     def test_unary_grid_includes_both_sides_of_the_last_hold_and_the_external_height_limit(self):
         self.assertEqual(list(unary.TIMES), sorted(set(unary.TIMES)))
-        for anchor in (unary.ONSET, unary.ONSET + 1000, unary.RELEASE, unary.RELEASE + 1000):
+        for anchor in (unary.FIRST, unary.LATE_ONSET, unary.ONSET, unary.ONSET + 1000,
+                       unary.RELEASE, unary.RELEASE + 1000):
             self.assertIn(anchor - 1, unary.TIMES)
             self.assertIn(anchor, unary.TIMES)
         self.assertIn(unary.ONSET + 1, unary.TIMES)
@@ -120,19 +130,37 @@ class PixelTests(unittest.TestCase):
             unary.check_hold(unary.RELEASE, {"hold": 1})
 
     def test_the_stored_pbc_onset_does_not_excuse_a_wrong_frame_on_either_side(self):
-        previous = {"ms": unary.ONSET - 1, "notes": [self.tap]}
-        current = {"ms": unary.ONSET, "notes": []}
+        previous = {"ms": unary.LATE_ONSET, "notes": [self.tap]}
+        current = {"ms": unary.LATE_ONSET, "notes": []}
         empty = bytes(pixels.COLUMNS * pixels.ROWS * 3)
         exact = bytearray(empty)
         for i in range(self.center - 2, self.center + 3):
             exact[i * 3:i * 3 + 3] = bytes(pixels.COLORS["tap"])
         exact = bytes(exact)
-        hits, differences = unary.compare_onset(previous, current, exact, empty)
+        hits, differences = unary.compare_onset(previous, current, exact, empty, 1e-6)
         self.assertEqual(hits["empty"], pixels.COLUMNS * pixels.ROWS)
         self.assertEqual(differences, 5)
         for before, after in ((empty, empty), (exact, exact), (empty, exact), (exact, b"")):
             with self.subTest(missing=len(after) == 0), self.assertRaises(ValueError):
-                unary.compare_onset(previous, current, before, after)
+                unary.compare_onset(previous, current, before, after, 1e-6)
+        previous["ms"] = current["ms"] = unary.ONSET
+        self.assertEqual(unary.compare_onset(previous, current, empty, empty, -1e-6)[1], 0)
+        for before, after in ((exact, empty), (empty, exact)):
+            with self.assertRaises(ValueError):
+                unary.compare_onset(previous, current, before, after, -1e-6)
+
+    def test_a_wrong_gesture_or_timestamp_cannot_shift_the_reference_frame(self):
+        for codec, ms, kind, time, sign in (
+            ("pec", unary.FIRST, "drag", 2.3610000049366673, 1),
+            ("pbc", unary.FIRST, "drag", 2.3610000610351562, 1),
+            ("pbc", unary.LATE_ONSET, "hold", 152.94900512695312, 1),
+            ("pbc", unary.ONSET, "hold", 160.00799560546875, -1),
+        ):
+            event = {"kind": kind, "time": time}
+            self.assertGreater(sign * unary.onset_delta(codec, ms, event), 0)
+            for change in ({"kind": "tap"}, {"time": ms / 1000}):
+                with self.assertRaises(ValueError):
+                    unary.onset_delta(codec, ms, {**event, **change})
 
     def test_rotation_and_hold_caps_follow_the_pose(self):
         vertical = dict(self.tap, rotation=90)
@@ -180,7 +208,7 @@ class PixelTests(unittest.TestCase):
 
 class MotionTests(unittest.TestCase):
     def test_grid_ends_at_last_note_or_hold_release_in_chart_time(self):
-        for name, end in (("rpe", 6500), ("simai", 12900)):
+        for name, end in (("rpe", 6500), ("simai", 13400)):
             self.assertEqual(motion.sample_times(name), list(range(0, end + 1, 25)))
 
     def test_each_offset_uses_its_parents_resolved_rotation_once(self):
@@ -484,7 +512,9 @@ class KitTests(unittest.TestCase):
     def test_missing_chord_member_is_not_hidden_by_the_other_key(self):
         chart = self.parsed("out/simai-best.pez")
         notes = chart["lines"]["lines"][0]["notes"]
-        chord = [n for n in notes if n["beat"] == "10" and n["kind"] == "tap"]
+        self.assertEqual(Fraction(chart["timing"]["offset"]), 0)
+        self.assertEqual(Fraction(notes[0]["beat"]), 1)
+        chord = [n for n in notes if n["beat"] == "11" and n["kind"] == "tap"]
         self.assertEqual(2, len(chord))
         chord[0]["position_x"] = chord[1]["position_x"]
         with self.assertRaisesRegex(ValueError, "chord"):

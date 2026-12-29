@@ -7,20 +7,24 @@ from pathlib import Path
 import tempfile
 
 from pixels import COLUMNS, ROWS, STRIDE, capture, compare_frame, sampled_pixels
-from probe import run
+from probe import run, single
 from verify import require
 
 
 SONG = Path(__file__).resolve().parents[2] / "assets" / "songs" / "unary" / "Unary.adx"
-# Times are relative to beat zero. Include the last Hold, its release, and one second after each end.
-ONSET = 157647
-RELEASE = 159412
-TIMES = (
-    *range(251, 157600, 1000),
-    157600, ONSET - 1, ONSET, ONSET + 1, 157700, 158000, 158500,
-    158646, 158647, 158648, 158700, 159000, 159200, 159400, 159410, RELEASE - 1, RELEASE, RELEASE + 1,
-    159414, 159415, 159999, 160000, 160410, 160411, 160412,
-)
+# The PEZ origin is now at song time zero. Include the intro, the first
+# judgment, two PBC Hold onsets with opposite rounding, and the final release.
+FIRST = 2361
+LATE_ONSET = 152949
+ONSET = 160008
+RELEASE = 161773
+TIMES = tuple(sorted({
+    0, FIRST - 1, FIRST, FIRST + 1, *range(612, 159961, 1000),
+    LATE_ONSET - 1, LATE_ONSET, LATE_ONSET + 1,
+    159961, ONSET - 1, ONSET, ONSET + 1, 160061, 160361, 160861,
+    ONSET + 999, ONSET + 1000, ONSET + 1001, 161061, 161361, 161561, 161761, 161771,
+    RELEASE - 1, RELEASE, RELEASE + 1, 161775, 161776, 162360, 162361, RELEASE + 998, RELEASE + 999, RELEASE + 1000,
+}))
 
 
 def exports(work, urg):
@@ -35,11 +39,23 @@ def exports(work, urg):
     yield "pbc", path
 
 
-def compare_onset(previous, current, exact, stored):
-    """Check both sides of the known PBC boundary, reporting the exact millisecond separately."""
-    # At 157.647 s URG has reached the Hold. Phira's time is 157.647003173828125 s.
-    # Verify that the exact render still shows the preceding pose, then require the new pose at the stored key.
-    compare_frame(previous, exact)
+def onset_delta(codec, ms, event):
+    """Check the stored timestamp independently before comparing either pose."""
+    require(event["kind"] == ("drag" if ms == FIRST else "hold"), "wrong gesture at the boundary")
+    if codec == "pbc":
+        require(event["time"] == single(single(ms) / 1000), "wrong PBC timestamp")
+    else:
+        # Unary starts at 102 BPM. PEC reads the beat at single precision.
+        require(codec == "pec" and ms == FIRST, "unexpected onset")
+        expected = single(ms * 102 / 60000) * 60 / 102
+        require(abs(event["time"] - expected) < 1e-14, "wrong PEC timestamp")
+    return event["time"] - ms / 1000
+
+
+def compare_onset(previous, current, exact, stored, delta):
+    """Check both clocks, reporting the exact millisecond separately."""
+    require(previous["ms"] == current["ms"], "wrong onset frame")
+    compare_frame(previous if delta > 0 else current, exact)
     counts = compare_frame(current, stored)
     differences = sum(wanted != got for _, wanted, got in sampled_pixels(current, exact))
     return counts, differences
@@ -60,16 +76,24 @@ def check(path, codec, line_samples, renderer, font):
         capture(path, work, renderer, font, STRIDE, TIMES, options=("--unary",))
         counts = Counter()
         result = {"name": path.name, "frames": len(TIMES), "pixels": counts}
-        for i, frame in enumerate(frames):
+        boundaries = {"pbc": [FIRST, LATE_ONSET, ONSET], "pec": [FIRST]}.get(codec, [])
+        if boundaries:
+            onset = work / "onset"
+            onset.mkdir()
+            capture(path, onset, renderer, font, STRIDE, boundaries, options=("--unary", "--stored-onset"))
+            before = json.loads(run(line_samples, work, "--sprites", "--before", path, *map(str, boundaries)))
+            require([frame["ms"] for frame in before] == boundaries, "wrong lead-in frames")
+            result["onsets"] = []
+        for frame in frames:
             ms = frame["ms"]
             rgb = (work / f"{ms}.rgb").read_bytes()
-            if codec == "pbc" and ms == ONSET:
-                onset = work / "onset"
-                onset.mkdir()
-                capture(path, onset, renderer, font, STRIDE, [ms], options=("--unary", "--pbc-onset"))
+            if ms in boundaries:
                 stored = (onset / f"{ms}.rgb").read_bytes()
-                hits, differences = compare_onset(frames[i - 1], frame, rgb, stored)
-                result["pbc_onset"] = {"ms": ms, "different_at_exact_ms": differences}
+                delta = onset_delta(codec, ms, json.loads((onset / f"{ms}.json").read_bytes()))
+                hits, differences = compare_onset(before[boundaries.index(ms)], frame, rgb, stored, delta)
+                result["onsets"].append({
+                    "ms": ms, "delta_ns": round(delta * 1e9, 3), "different_at_exact_ms": differences,
+                })
             else:
                 hits = compare_frame(frame, rgb)
             check_hold(ms, hits)

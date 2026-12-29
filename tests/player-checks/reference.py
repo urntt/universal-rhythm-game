@@ -14,6 +14,11 @@ TRACKS = {
 }
 
 
+# Song time of the exported PEZ origin. Phira holds the clock at zero through the
+# offset. The Simai fixture has a real note on its first beat and needs a lead-in.
+PEZ_ORIGIN = {"simai": F(0), "rpe": TRACKS["rpe"][0]}
+
+
 # Start beat and release time in seconds. Touch Hold at E1 is part of the Simai sample.
 HOLDS = {
     "simai": ((8, F(5)), (9, F(6)), (16, F(9)), (24, F(67, 5))),

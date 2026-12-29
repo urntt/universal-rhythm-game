@@ -99,7 +99,8 @@ fn reports_point_back_into_the_source_text() {
 
 #[test]
 fn strict_encoding_uses_the_final_package_precision() -> Result<(), ApiError> {
-    let input = Chart::read(b"&first=0.1235\n&inote_2=(120){4}1,2,E\n", Some(Format::Simai))?;
+    // With no hit at beat zero, the package keeps the original grid and its exact remainder.
+    let input = Chart::read(b"&first=0.1235\n&inote_2=(120){4},1,2,E\n", Some(Format::Simai))?;
     let (strict, _) = input.convert(Target::Lines, &Options::from(Strategy::Strict))?;
     assert!(matches!(
         strict.export(Format::Rpe, None),
@@ -114,6 +115,29 @@ fn strict_encoding_uses_the_final_package_precision() -> Result<(), ApiError> {
     );
     let (permissive, _) = input.convert(Target::Lines, &Options::default())?;
     assert!(permissive.export(Format::Rpe, None).is_ok());
+    Ok(())
+}
+
+#[test]
+fn strict_encoding_keeps_song_times_and_the_remainder_when_beat_zero_has_a_hit() -> Result<(), ApiError> {
+    let input = Chart::read(b"&first=0.1235\n&inote_2=(120){4}1,2,E\n", Some(Format::Simai))?;
+    let (strict, _) = input.convert(Target::Lines, &Options::from(Strategy::Strict))?;
+    assert!(matches!(
+        strict.export(Format::Rpe, None),
+        Err(ApiError::Conversion(ConversionError::NotExact(entry)))
+            if entry.diagnostic.code == "rpe.export.offset_rounded"
+    ));
+    let (bytes, diagnostics) = strict.export(Format::Pez, None)?;
+    assert!(diagnostics.iter().any(|item| item.code == "pez.export.lead_in"));
+    let read = Chart::read(&bytes, Some(Format::Pez))?;
+    let comparison = strict.compare_timing(&read, Target::Lines, None, None)?;
+    assert_eq!(comparison.before.offset_seconds, 0.1235);
+    assert_eq!(comparison.after.offset_seconds, -0.0005);
+    assert_eq!(comparison.after.judged, 2);
+    assert_eq!(comparison.after.first_start_seconds, Some(0.1235));
+    assert_eq!(comparison.after.last_end_seconds, Some(0.6235));
+    assert_eq!(comparison.starts.expect("attacks").delta_seconds, 0.0);
+    assert_eq!(comparison.ends.expect("releases").delta_seconds, 0.0);
     Ok(())
 }
 

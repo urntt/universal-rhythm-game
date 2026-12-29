@@ -10,15 +10,17 @@ import tempfile
 
 from motion import compare_motion, sample_times
 from pixels import check_pixels
-from reference import CASES, TRACKS, at
+from reference import CASES, PEZ_ORIGIN, TRACKS, at
 from verify import files_in, fingerprint, fixed_seconds, hold_end, require, seconds, timing_limit
+
+
+def single(value):
+    """Round once to an IEEE 754 binary32 value."""
+    return struct.unpack("<f", struct.pack("<f", float(value)))[0]
 
 
 def pbc_note(note, offset):
     """Project a fixture note through PBC's millisecond clock and Phira's single-precision reader."""
-    def single(value):
-        return struct.unpack("<f", struct.pack("<f", float(value)))[0]
-
     key, start, end, x = note
     local = start - offset
     require(0 <= local <= Fraction(2 ** 32 - 1, 1000), "unrepresentable PBC start")
@@ -50,7 +52,7 @@ def compare_notes(expected, actual, limit, *, pbc_offset=None):
     return {"events": len(expected), "peak_ms": round(1000 * peak, 9)}
 
 
-def phira_result(chart, codec, files, inner, observed, *, note_limit=None):
+def phira_result(chart, codec, files, inner, observed, *, origin, note_limit=None):
     """Use GameScene's parser result directly, before any PBC re-encoding."""
     lines = chart["lines"]["lines"]
     require(observed["format"].lower() == codec, "unexpected format")
@@ -61,7 +63,7 @@ def phira_result(chart, codec, files, inner, observed, *, note_limit=None):
     require(observed["lines"] == len(lines), "wrong line count")
     offset = observed["offset"]
     limit = float(timing_limit(codec))
-    require(abs(offset - float(Fraction(chart["timing"]["offset"]))) <= limit, "wrong PEZ offset")
+    require(abs(offset - float(origin)) <= limit, "wrong PEZ offset")
     expected = []
     for index, line in enumerate(lines):
         for note in line.get("notes", []):
@@ -76,8 +78,10 @@ def phira_result(chart, codec, files, inner, observed, *, note_limit=None):
     for note in observed["notes"]:
         key = (note["line"], note["kind"], note["above"], note["fake"])
         actual.append((key, offset + note["start"], offset + note["end"], 675 * note["x"]))
-    origin = Fraction(chart["timing"]["offset"]) if codec == "pbc" else None
-    result = compare_notes(expected, actual, limit if note_limit is None else note_limit, pbc_offset=origin)
+    # The source URC stays on its own beat grid. Only the written package's
+    # origin is used for projecting local PBC timestamps.
+    result = compare_notes(expected, actual, limit if note_limit is None else note_limit,
+                           pbc_offset=origin if codec == "pbc" else None)
     result["fake"] = sum(n["fake"] for n in observed["notes"])
     return result
 
@@ -100,7 +104,7 @@ def unary_result(document, codec, package, binary):
     # PEC beats and PBC seconds contribute up to about 10 microseconds. PBC also
     # has to reproduce every projected timestamp exactly, including Hold releases.
     limit = {"pec": 0.00001, "pbc": 0.00051}.get(codec)
-    result = phira_result(chart, codec, files, inner, observed, note_limit=limit)
+    result = phira_result(chart, codec, files, inner, observed, origin=Fraction(0), note_limit=limit)
     require(result["events"] - result["fake"] == 1770, "wrong Re:Master judgments")
     require(result["fake"] == (0 if codec == "pgr" else 234), "wrong Re:Master presentation notes")
     return result
@@ -187,7 +191,7 @@ def check_case(kit, case, binary, pbc, line_samples=None, renderer=None, font=No
             arguments = [path, *map(str, times)]
             observed = json.loads(run(binary, work, *arguments))
             require(observed["name"] == name, "wrong input file")
-            result = phira_result(chart, case["codec"], files, inner, observed)
+            result = phira_result(chart, case["codec"], files, inner, observed, origin=PEZ_ORIGIN[case["source"]])
             if line_samples:
                 scene = json.loads(run(line_samples, work, *arguments))
                 result.update(compare_motion(times, observed["lines"], scene, observed["motion"]))

@@ -334,6 +334,8 @@ urg info song.pez
 
 单独导出 RPE 时，谱面偏移取到整数毫秒，误差至多 0.5 毫秒。导出含 RPE 的 PEZ 时，`info.yml` 可以保留不足一毫秒的差值，请连同谱面一起使用。音符透明度也取整数。报告会标出仍然存在的取整误差。PEC 的判定线缺少位置、角度、透明度或流速轨道时会补上初值，让 Phira 能读取。比较这类旧谱可用 `urg diff 原谱.pec 成品.pec --timing lines` 检查音符时间，普通结构比较会列出补写的事件。
 
+**PEZ 的第一个音符。** 圆环谱转 PEZ 时，如果第零拍晚于音乐开头且有音符需要判定，URG 会在成品里把拍位原点提前，让 Phira 按歌曲时间判定。成品的拍位数字可能变化，原谱和“保留原谱”保存的内容不变。只含判定线的谱面或带特殊时间设置的动画会保留原拍位。若看到 `pez.export.early_start`，请在 Phira 检查首音是否提前。可用 `--as-written` 查看包内实际谱面。
+
 如果 RPE 的音符可见但判定线没有显示，请检查各事件层的 `alphaEvents`。没有不透明度事件时，线本身透明。要显示整条线，可从第 0 拍起将不透明度保持在 255。
 
 **先预演一批转换。** `--dry-run` 读取、转换并报告每张谱面，但不写入文件：
@@ -1235,6 +1237,8 @@ urg info song.pez
 ```
 
 Standalone RPE rounds chart offsets to whole milliseconds, with up to 0.5 ms of error. In a PEZ containing RPE, keep `info.yml` with the chart to retain the submillisecond remainder. Note opacity is also rounded to an integer. The report lists any remaining rounding errors. When a PEC line lacks position, rotation, opacity or speed events, the exporter writes initial values so Phira can read it. For such older charts, use `urg diff original.pec output.pec --timing lines` to check note times. A structural comparison lists the added events.
+
+**First note in a PEZ.** When converting a ring chart with a positive offset and a playable note on beat zero, URG moves the beat origin earlier in the package so Phira judges the note at the intended song time. Beat numbers can change in the output. The original chart and any embedded source keep their beat grid. Charts with only a line playfield or certain animation timing features retain their beat positions. If you see `pez.export.early_start`, check the first note in Phira. Use `--as-written` to inspect the chart in the package.
 
 If the notes are visible but their RPE line is missing, check `alphaEvents` in the event layers. A line without opacity events is transparent. To show it at full opacity, set a constant value of 255 starting at beat zero.
 
