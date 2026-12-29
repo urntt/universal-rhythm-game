@@ -194,8 +194,60 @@ test("a failed step cannot change a marker and releases later controls", async (
     await retry;
 });
 
+test("pausing while waiting for A excludes the wait for the step from the song position", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    tick(100);
+    const step = player.control("seconds", 1);
+    const mark = player.toggleLoop();
+    tick(125);
+    const pausedAt = player.mixer.time;
+    const pause = player.suspend();
+    tick(725);
+    calls[1].resolve({ ...frame, position: 6.45 });
+    await Promise.all([step, mark]);
+    await new Promise(setImmediate);
+    assert.equal(player.timeline.pending, 6.45);
+    assert.deepEqual(calls.map((call) => call.command), ["play", "seconds", "pause"]);
+    assert.equal(calls[2].now, pausedAt);
+    calls[2].resolve({ ...frame, playing: false, position: 6.5 });
+    await pause;
+    assert.equal(player.state.position, 6.5);
+});
+
+test("a pause behind a marker bounds earlier commands but not the next play", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    const play = player.toggle();
+    calls[0].resolve(frame);
+    await play;
+    const step = player.control("beats", 1);
+    const mark = player.toggleLoop();
+    const slower = player.control("rate", 0.5);
+    tick(100);
+    const pause = player.suspend();
+    tick(200);
+    const resume = player.toggle();
+    tick(800);
+    calls[1].reject(Error("step failed"));
+    await assert.rejects(step, /step failed/);
+    await mark;
+    await new Promise(setImmediate);
+    assert.deepEqual(calls.slice(2).map(({ command, now }) => [command, now]), [
+        ["rate", 0.1], ["pause", 0.1], ["play", 0.8],
+    ]);
+    const state = { ...frame, rate: 0.5, position: 5.45 };
+    calls[2].resolve(state);
+    calls[3].resolve({ ...state, playing: false });
+    calls[4].resolve(state);
+    await Promise.all([slower, pause, resume]);
+    assert.ok(player.state.playing);
+    assert.equal(player.timeline.pending, undefined);
+});
+
 test("pausing while waiting for B silences audio immediately and keeps the loop", async (test) => {
-    const { player, calls } = timedPlayer(test, false);
+    const { player, calls, tick } = timedPlayer(test, false);
     const play = player.toggle();
     calls[0].resolve(frame);
     await play;
@@ -203,12 +255,16 @@ test("pausing while waiting for B silences audio immediately and keeps the loop"
     await player.toggleLoop();
     const step = player.control("seconds", 1);
     const mark = player.toggleLoop();
+    const pausedAt = player.mixer.time;
     const pause = player.suspend();
     assert.equal(music.paused, true);
+    tick(500);
     calls[1].resolve({ ...frame, position: 6.25 });
     await step;
     await new Promise(setImmediate);
     assert.deepEqual(calls.map((call) => call.command), ["play", "seconds", "beginLoop", "pause"]);
+    assert.equal(calls[2].now, pausedAt);
+    assert.equal(calls[3].now, pausedAt);
     const state = { ...frame, loop: [5.25, 6.25] };
     calls[2].resolve(state);
     await mark;

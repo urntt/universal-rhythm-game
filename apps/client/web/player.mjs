@@ -31,6 +31,7 @@ export class Player {
     #pendingSync;
     #destination;
     #marking;
+    #pauseAt;
     #loopChange;
     #loopNotice;
     #hasTruncated = false;
@@ -187,6 +188,7 @@ export class Player {
         this.#destination = undefined;
         this.#motion = undefined;
         this.#marking = undefined;
+        this.#pauseAt = undefined;
         this.#loopChange = undefined;
         this.#loopNotice?.();
         this.#loopNotice = undefined;
@@ -399,7 +401,12 @@ export class Player {
         try {
             if (moving) this.mixer.cancel();
             if (command === "play") this.mixer.unlock();
-            if (command === "pause") this.mixer.pause();
+            if (command === "pause") {
+                this.mixer.pause();
+                // A relative step can hold up the whole queue. Its mark and any other commands ahead
+                // of this pause must not advance the song through time the output spent silent.
+                if (this.#marking) this.#pauseAt ??= this.mixer.time;
+            }
             // Unlock and pause inside the gesture. Only dispatch waits for a loop endpoint
             // whose position depends on a step the worker hasn't finished yet.
             while (this.#marking) {
@@ -410,7 +417,8 @@ export class Player {
             if (!wake) this.#cancelPendingSync();
             revision = ++this.#revision;
             if (moving) this.#motion = { revision, fallback: this.#motion?.fallback };
-            now = this.mixer.time;
+            now = this.#pauseAt ?? this.mixer.time;
+            if (command === "pause") this.#pauseAt = undefined;
             videoAt = this.mixer.videoTime;
             const reply = this.#client.call("control", { command, now, a, b, offset: this.#offset() });
             if (reposition) this.#destination = { revision, reply, step, at: command === "seek" ? a : undefined };
