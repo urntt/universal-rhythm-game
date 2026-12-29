@@ -1,6 +1,7 @@
 //! Retain exact frames near a loop start while the forward decoder is restarting.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use urg_playback::LoopRange;
 use urg_video::grid::Grid;
@@ -63,6 +64,19 @@ impl LoopFrames {
         self.frames.get(&index).cloned()
     }
 
+    // The grid can repeat a decoded image. Count its storage on the first
+    // insertion and release the charge only when its last slot is evicted.
+    fn unshared_bytes(&self, sample: &Sample) -> usize {
+        if self
+            .frames
+            .values()
+            .any(|frame| Arc::ptr_eq(&frame.image, &sample.image))
+        {
+            return 0;
+        }
+        sample.image.as_raw().len()
+    }
+
     pub(super) fn insert(&mut self, sample: &Sample) {
         let Some((first, last)) = self.bounds else { return };
         let index = sample.index;
@@ -71,7 +85,7 @@ impl LoopFrames {
         }
         // A seek can fill later slots first. Give the beginning priority, so it
         // can cover the cost of reopening even when the whole lap won't fit.
-        let size = sample.image.as_raw().len();
+        let size = self.unshared_bytes(sample);
         if size > MAX_BYTES
             || (self.bytes + size > MAX_BYTES && self.frames.last_key_value().is_some_and(|(&last, _)| index > last))
         {
@@ -83,15 +97,13 @@ impl LoopFrames {
             let Some((_, removed)) = self.frames.pop_last() else {
                 break;
             };
-            self.bytes -= removed.image.as_raw().len();
+            self.bytes -= self.unshared_bytes(&removed);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use image::RgbaImage;
 
     use super::*;
@@ -119,7 +131,8 @@ mod tests {
         assert!(cache.complete());
         assert!(cache.get(14).is_none());
         assert!(cache.get(18).is_none());
-        assert_eq!(cache.bytes, 3 * 16);
+        assert_eq!(cache.frames.len(), 3);
+        assert_eq!(cache.bytes, 16);
         assert!(cache.get(15).is_some_and(|s| Arc::ptr_eq(&sample.image, &s.image)));
 
         cache.select(Some(LoopRange::new(0.51, 0.61)?));
@@ -141,20 +154,48 @@ mod tests {
     }
 
     #[test]
+    fn evicting_a_repeated_tail_frees_bytes_only_after_the_last_reference() -> anyhow::Result<()> {
+        let mut cache = LoopFrames::default();
+        cache.select(Some(LoopRange::new(0.0, 2.0)?));
+        let frame = |index| Sample {
+            index,
+            image: Arc::new(RgbaImage::new(1280, 720)),
+            last: false,
+        };
+        for index in 1..=9 {
+            cache.insert(&frame(index));
+        }
+        let mut repeat = cache.get(9).ok_or_else(|| anyhow::anyhow!("no final frame"))?;
+        let used = cache.bytes;
+        repeat.index = 10;
+        cache.insert(&repeat);
+        assert!(cache.get(10).is_some());
+        assert_eq!(cache.bytes, used);
+        cache.insert(&frame(0));
+        assert_eq!(cache.first_needed(0), Some(9));
+        assert!(cache.get(9).is_none());
+        assert!(cache.get(10).is_none());
+        assert_eq!(cache.bytes, used);
+        Ok(())
+    }
+
+    #[test]
     fn late_frames_yield_to_the_start_even_if_a_seek_filled_the_byte_limit_first() -> anyhow::Result<()> {
         let mut cache = LoopFrames::default();
         cache.select(Some(LoopRange::new(0.0, 20.0)?));
-        // Reuse one allocation. Accounting must still charge the full decoded size per slot.
-        let image = Arc::new(RgbaImage::new(1280, 720));
+        let capacity = MAX_BYTES / (1280 * 720 * 4);
+        // Rotate through one more allocation than fits, so each insertion
+        // competes with different images even when all pixels are identical.
+        let images: Vec<_> = (0..=capacity).map(|_| Arc::new(RgbaImage::new(1280, 720))).collect();
         for index in (0..=MAX_FRAMES).rev() {
             cache.insert(&Sample {
                 index,
-                image: image.clone(),
+                image: images[index as usize % images.len()].clone(),
                 last: false,
             });
             assert!(cache.bytes <= MAX_BYTES);
         }
-        let capacity = MAX_BYTES / image.as_raw().len();
+        assert_eq!(cache.bytes, capacity * 1280 * 720 * 4);
         assert_eq!(cache.frames.len(), capacity);
         assert_eq!(cache.first_needed(0), Some(capacity as u64));
         assert_eq!(cache.first_needed(600), None);

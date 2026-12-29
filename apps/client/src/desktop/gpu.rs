@@ -486,6 +486,10 @@ mod tests {
             assert_eq!(renderer.painter.retained_bytes(), initial + 2 * bytes);
             assert_eq!(&textures, original.get_or_insert_with(|| textures.clone()));
         }
+        assert_eq!(
+            renderer.painter.movie_uploads, 5,
+            "repeating the same image must skip the upload"
+        );
         drop(original);
         // A second live layer must not overwrite the first before submission.
         for [left, right] in [[1, 2], [2, 1], [3, 0]] {
@@ -543,6 +547,7 @@ mod tests {
         );
         assert_eq!(renderer.painter.textures().len(), 1);
         assert_eq!(size, 1280 * 720 * 4);
+        assert_eq!(renderer.painter.movie_uploads, frames.len());
         assert_eq!(frames.len(), 9);
         Ok(())
     }

@@ -66,6 +66,8 @@ pub struct Painter {
     draws: Vec<Draw>,
     pub stage: StageDraw,
     images: Vec<Uploaded>,
+    #[cfg(test)]
+    pub(super) movie_uploads: usize,
     srgb: bool,
 }
 
@@ -220,6 +222,8 @@ impl Painter {
             draws: Vec::new(),
             stage: StageDraw::default(),
             images: Vec::new(),
+            #[cfg(test)]
+            movie_uploads: 0,
             srgb: format.is_srgb(),
         }
     }
@@ -246,6 +250,10 @@ impl Painter {
             .position(|stored| stored.is_movie == is_movie && stored.source.ptr_eq(&source))
         {
             return index;
+        }
+        #[cfg(test)]
+        if is_movie {
+            self.movie_uploads += 1;
         }
         // Rewriting a texture already referenced by another draw would change
         // both layers. Only fill a free slot of the same kind and dimensions.

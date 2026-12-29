@@ -106,9 +106,15 @@ impl Decoder {
                 });
                 break;
             };
+            // Adjacent grid slots often represent the same source frame.
+            // Compare on the decoder thread, outside the presentation lock.
+            let image = match &self.previous {
+                Some(prior) if prior.image.as_ref() == &frame => prior.image.clone(),
+                _ => Arc::new(frame),
+            };
             let decoded = Sample {
                 index,
-                image: Arc::new(frame),
+                image,
                 last: false,
             };
             // A later draw may skip several video frames during startup or fast playback.

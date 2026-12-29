@@ -440,16 +440,11 @@ fn partial_loop() -> anyhow::Result<(Session, Option<LoopRange>)> {
         worker: None,
     };
     let range = Some(LoopRange::new(0.5, 1.5)?);
-    let prefix = Arc::new(RgbaImage::new(1280, 720));
     {
         let mut slot = session.shared.lock();
         slot.select_loop(range);
         for index in 15..24 {
-            slot.cache.insert(&Sample {
-                index,
-                image: prefix.clone(),
-                last: false,
-            });
+            slot.cache.insert(&sample(index));
         }
         assert_eq!(slot.cache.first_needed(15), Some(24));
     }
@@ -611,5 +606,37 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
         assert!(paused.is_some());
         assert!(!movie.pending());
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn consecutive_grid_slots_share_only_identical_decoded_images() -> anyhow::Result<()> {
+    let bytes = encode_numbers(false, (1280, 720), 24)?;
+    let source = ffmpeg::Source::new(&bytes, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut decoder = decoder::Decoder::new(source, false);
+    let mut cache = cache::LoopFrames::default();
+    cache.select(Some(LoopRange::new(0.5, 1.5)?));
+    let mut previous: Option<Sample> = None;
+    // The 30 Hz grid repeats source frames 12, 16 and 20. Nine distinct
+    // 720p images fit in 32 MiB, so the first uncovered slot should be 27.
+    for index in 15..=27 {
+        let sample = decoder
+            .read(index, None, || false, |_| {})
+            .map_err(|issue| anyhow::anyhow!("frame {index}: {issue:?}"))?;
+        assert_eq!(sample.index, index);
+        assert_eq!(sample.image.dimensions(), (1280, 720));
+        let expected = (index * 24 / u64::from(Grid::default().fps())) as u8;
+        assert_eq!(sample.image.get_pixel(0, 0).0, numbered_pixel(expected));
+        if let Some(prior) = previous {
+            let repeated = matches!(index, 16 | 21 | 26);
+            assert_eq!(Arc::ptr_eq(&sample.image, &prior.image), repeated, "grid frame {index}");
+        }
+        cache.insert(&sample);
+        previous = Some(sample);
+    }
+    assert_eq!(cache.first_needed(15), Some(27));
+    assert!(cache.get(26).is_some());
+    assert!(cache.get(27).is_none());
     Ok(())
 }
