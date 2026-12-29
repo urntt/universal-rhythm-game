@@ -26,6 +26,8 @@ use urg_playback::{Bookmarks, LoopRange, NoteIndex, PlaybackError, Timeline, Tra
 use urg_urc::PlayfieldKind;
 use urg_wasm::{ApiError, Chart, Format};
 
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+pub use mp4::mp4_video_delay;
 pub use view::{Cue, Frame, Picture, Scene, View};
 
 /// How long to keep a silent chart open after the last note, including its release effects.

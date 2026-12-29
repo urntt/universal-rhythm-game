@@ -213,6 +213,90 @@ fn variable_rate_webm_preserves_the_last_image_and_earlier_slots() -> anyhow::Re
     check_final_grid(true)
 }
 
+fn delayed_mp4(audio: bool, wait: u32) -> anyhow::Result<Arc<[u8]>> {
+    let keep = VARIABLE_FRAMES.map(|n| format!("eq(n,{n})")).join("+");
+    let filter = format!("select='{keep}',setpts=PTS+{wait}");
+    let mut options = Vec::new();
+    if audio {
+        options.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", "aac"]);
+    }
+    options.extend(["-vf", &filter, "-fps_mode", "passthrough"]);
+    encode_at_rate(false, (64, 36), 180, 60, &options)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb and AAC"]
+fn delayed_mp4_waits_for_the_first_picture_after_a_rewind_with_or_without_audio() -> anyhow::Result<()> {
+    for audio in [true, false] {
+        let bytes = delayed_mp4(audio, 15)?;
+        let mut movie = Movie::new(bytes.clone(), true);
+        for seconds in [0.0, 0.125, 0.25_f64.next_down()] {
+            assert!(matches!(movie.frame(seconds, false, true, None), Ok(None)), "{seconds}");
+            assert!(movie.session.is_none());
+        }
+        let check = |movie: &mut Movie, seconds, frame| {
+            let image = movie
+                .frame(seconds, false, true, None)
+                .expect("request")
+                .expect("image");
+            assert_eq!(
+                image.get_pixel(0, 0).0,
+                numbered_pixel(frame),
+                "{seconds}, audio {audio}"
+            );
+        };
+        // The first picture is between grid slots 7 and 8. Slot 8 already contains picture 1.
+        for (seconds, frame) in [(0.25, 0), (0.28, 1), (1.55, 67), (3.85, 179)] {
+            check(&mut movie, seconds, frame);
+        }
+        assert_eq!(movie.frame(0.125, false, true, None), Ok(None));
+        assert!(!movie.pending());
+        check(&mut movie, 0.25, 0);
+        let mut direct = Movie::new(bytes, true);
+        check(&mut direct, 1.55, 67);
+        check(&mut direct, 0.28, 1);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn delayed_mp4_prepares_only_the_visible_part_of_a_loop() -> anyhow::Result<()> {
+    let bytes = delayed_mp4(false, 75)?;
+    let mut movie = Movie::new(bytes, false);
+    let before = Some(LoopRange::new(0.8, 1.25)?);
+    for (seconds, playing, range) in [(0.74, true, None), (1.2, false, None), (1.2, true, before)] {
+        assert_eq!(movie.frame(seconds, playing, true, range), Ok(None));
+        assert!(movie.session.is_none());
+    }
+    let crossing = Some(LoopRange::new(0.8, 1.3)?);
+    assert_eq!(movie.frame(0.8, true, true, crossing), Ok(None));
+    {
+        let slot = ready_slot(&movie)?;
+        assert!(slot.cache.get(36).is_none());
+        assert!(slot.cache.get(37).is_some());
+        assert_eq!(slot.cache.end_frame(), Some(38));
+    }
+    for (seconds, frame) in [(1.25, 0), (1.28, 1)] {
+        let _ = movie.frame(seconds, true, true, crossing).expect("play");
+        drop(ready_slot(&movie)?);
+        let image = movie
+            .frame(seconds, false, true, crossing)
+            .expect("pause")
+            .expect("cached");
+        assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame));
+    }
+    assert!(ready_slot(&movie)?.cache.complete());
+    for playing in [true, false] {
+        assert_eq!(movie.frame(1.25_f64.next_down(), playing, true, crossing), Ok(None));
+        assert!(!movie.pending());
+    }
+    let image = movie.frame(1.25, true, true, crossing).expect("wrap").expect("cached");
+    assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(0));
+    assert!(!movie.pending());
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn a_loop_across_eof_can_pause_rewind_and_resume_without_another_request() -> anyhow::Result<()> {
@@ -538,7 +622,7 @@ fn restarting_near_the_end_of_a_second_only_reads_the_requested_frame() -> anyho
     use std::cell::Cell;
 
     let clip = numbered_clip(false)?;
-    let source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     let mut decoder = decoder::Decoder::new(source, false);
     let count = Cell::new(0);
     let received = |_: &Sample| count.set(count.get() + 1);
@@ -812,7 +896,8 @@ fn a_single_draw_orders_both_loop_prefetch_slots_across_a_second() -> anyhow::Re
 fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Result<()> {
     use std::cell::Cell;
 
-    let source = ffmpeg::Source::new(&numbered_clip(false)?, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let source =
+        ffmpeg::Source::stage(&numbered_clip(false)?, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     let mut decoder = decoder::Decoder::new(source, false);
     let (session, range) = partial_loop()?;
     let draw = |index| {
@@ -861,7 +946,7 @@ fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Resul
 fn a_loop_stops_at_its_last_grid_slot_without_becoming_the_end_of_the_clip() -> anyhow::Result<()> {
     let clip = numbered_clip(false)?;
     for (start, last) in [(15, 44), (27, 44), (29, 29), (30, 30), (59, 62)] {
-        let source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
         let mut decoder = decoder::Decoder::new(source, false);
         let window = Some(LoopRead {
             first_needed: start,
@@ -906,7 +991,7 @@ fn activating_or_shortening_a_loop_retires_an_older_pipe_at_the_new_end() -> any
     for webm in [false, true] {
         let clip = variable_rate_clip(webm)?;
         for limit in [None, Some(95)] {
-            let source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+            let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
             let mut decoder = decoder::Decoder::new(source, false);
             let mut read = |index, end: Option<u64>| {
                 let window = end.map(|last| LoopRead { first_needed: 85, last });
@@ -953,7 +1038,7 @@ fn loop_reads_keep_the_inclusive_end_separate_from_cache_holes() -> anyhow::Resu
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn a_trimmed_output_stops_after_the_requested_number_of_grid_slots() -> anyhow::Result<()> {
     let clip = numbered_clip(false)?;
-    let mut source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     // Exercise the actual pipe directly, including on versions with no output queue option.
     assert!(source.retry_default_queue());
     let start = ffmpeg::Start::At {
@@ -1074,7 +1159,7 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn consecutive_grid_slots_share_only_identical_decoded_images() -> anyhow::Result<()> {
     let bytes = encode_numbers(false, (1280, 720), 24)?;
-    let source = ffmpeg::Source::new(&bytes, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let source = ffmpeg::Source::stage(&bytes, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     let mut decoder = decoder::Decoder::new(source, false);
     let mut cache = cache::LoopFrames::default();
     cache.select(Some(LoopRange::new(0.5, 1.5)?));
@@ -1209,7 +1294,8 @@ fn pause_and_resume_keep_the_prefetched_video_window() -> anyhow::Result<()> {
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn interrupted_video_read_continues_at_the_first_unread_frame() -> anyhow::Result<()> {
     use std::cell::Cell;
-    let source = ffmpeg::Source::new(&numbered_clip(false)?, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let source =
+        ffmpeg::Source::stage(&numbered_clip(false)?, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     let mut decoder = decoder::Decoder::new(source, false);
     decoder
         .read(29, None, || false, |_| {})

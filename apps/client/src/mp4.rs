@@ -9,8 +9,9 @@ use std::ops::Range;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod aac;
-#[cfg(any(target_arch = "wasm32", test))]
 mod video;
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+pub use video::mp4_video_delay;
 #[cfg(target_arch = "wasm32")]
 pub(super) use video::video_timing;
 

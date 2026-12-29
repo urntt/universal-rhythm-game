@@ -1,7 +1,8 @@
-//! Index ordinary, non-fragmented MP4 videos for the web player.
+//! Inspect ordinary, non-fragmented MP4 picture tracks for local preview.
 
 use super::{boxes, media_ticks, next_box, read, scale};
 
+#[cfg(any(target_arch = "wasm32", test))]
 mod preview;
 
 const MAX_SIBLINGS: usize = 4096;
@@ -29,11 +30,19 @@ fn word(data: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_be_bytes(read(data, offset)?))
 }
 
+fn sample_count(sizes: &[u8]) -> Option<usize> {
+    let count = word(sizes, 8)? as usize;
+    let entries = if word(sizes, 4)? == 0 { count } else { 0 };
+    (count != 0 && word(sizes, 0)? == 0 && sizes.len() == entries.checked_mul(4)?.checked_add(12)?).then_some(count)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 fn runs(table: &[u8]) -> Option<&[[u8; 8]]> {
     let (entries, extra) = table.get(8..)?.as_chunks::<8>();
     (word(table, 4)? as usize == entries.len() && extra.is_empty()).then_some(entries)
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 struct Samples<'a> {
     span: u64,
     avc: Option<preview::Tables<'a>>,
@@ -45,6 +54,7 @@ struct Samples<'a> {
 
 // The decoding order is not necessarily the display order. Compose in
 // integer media ticks, including signed offsets for version 1 of ctts.
+#[cfg(any(target_arch = "wasm32", test))]
 fn timestamps<'a>(
     table: &'a [u8],
     duration: u64,
@@ -54,16 +64,9 @@ fn timestamps<'a>(
     movie_rate: u128,
 ) -> Option<Samples<'a>> {
     let [sizes, decoding, offsets, description] = fields(table, [b"stsz", b"stts", b"ctts", b"stsd"])?;
-    let sizes = sizes?;
-    let count = word(sizes, 8)? as usize;
-    let entries = if word(sizes, 4)? == 0 { count } else { 0 };
+    let count = sample_count(sizes?)?;
     let decoding = decoding?;
-    if count == 0
-        || count > limit
-        || word(sizes, 0)? != 0
-        || word(decoding, 0)? != 0
-        || sizes.len() != entries.checked_mul(4)?.checked_add(12)?
-    {
+    if count > limit || word(decoding, 0)? != 0 {
         return None;
     }
 
@@ -179,14 +182,13 @@ struct Edit {
     delay: u64,
     start: i64,
     duration: Option<u64>,
+    #[cfg(any(target_arch = "wasm32", test))]
     replacement: Option<(usize, Vec<u8>)>,
 }
 
 // Accept one normal-speed presentation optionally preceded by an empty
 // edit. Durations are in movie units, media start is in track units.
-fn edit(bytes: &[u8], data: &[u8]) -> Option<Edit> {
-    let [list] = fields(data, [b"elst"])?;
-    let list = list?;
+fn read_edit(list: &[u8]) -> Option<Edit> {
     let width = match word(list, 0)? {
         0 => 12,
         0x0100_0000 => 20,
@@ -216,6 +218,14 @@ fn edit(bytes: &[u8], data: &[u8]) -> Option<Edit> {
         }
     }
     result.duration?;
+    Some(result)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn edit(bytes: &[u8], data: &[u8]) -> Option<Edit> {
+    let [list] = fields(data, [b"elst"])?;
+    let list = list?;
+    let mut result = read_edit(list)?;
     if result.delay > 0 {
         // Browsers disagree on empty edits. Give the decoder just the
         // normal-speed edit and wait on the song clock instead. Require
@@ -223,6 +233,7 @@ fn edit(bytes: &[u8], data: &[u8]) -> Option<Edit> {
         if data.len() != list.len() + 8 {
             return None;
         }
+        let width = (list.len() - 8) / 2;
         let offset = data.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
         let mut patch = data.to_vec();
         let end = 16 + width;
@@ -238,17 +249,14 @@ fn edit(bytes: &[u8], data: &[u8]) -> Option<Edit> {
     Some(result)
 }
 
-pub(crate) struct VideoTiming {
-    pub(crate) frames: Vec<f64>,
-    pub(crate) period: f64,
-    pub(crate) offset: f64,
-    pub(crate) delay: f64,
-    pub(crate) replacement: Option<(usize, Vec<u8>)>,
-    pub(crate) end: f64,
-    pub(crate) is_vp9: bool,
+struct Track<'a> {
+    movie_rate: u128,
+    header: &'a [u8],
+    table: &'a [u8],
+    edits: Option<&'a [u8]>,
 }
 
-pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
+fn track(bytes: &[u8]) -> Option<Track<'_>> {
     let [movie, fragments] = fields(bytes, [b"moov", b"moof"])?;
     let movie = movie?;
     let [header, extends] = fields(movie, [b"mvhd", b"mvex"])?;
@@ -271,14 +279,59 @@ pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
         }
     }
     let (header, info, edits) = selected?;
-    let rate = u128::from(scale(header)?.get());
     let [table] = fields(info, [b"stbl"])?;
+    Some(Track {
+        movie_rate,
+        header,
+        table: table?,
+        edits,
+    })
+}
+
+/// Returns the leading empty edit of a single MP4 picture track in movie seconds.
+///
+/// Only inspects the track headers and edit list. The desktop decoder still interprets
+/// sample timestamps and trims. Missing, fragmented or ambiguous edits return `None`.
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+pub fn mp4_video_delay(bytes: &[u8]) -> Option<f64> {
+    let track = track(bytes)?;
+    let [sizes] = fields(track.table, [b"stsz"])?;
+    scale(track.header)?;
+    sample_count(sizes?)?;
+    if media_ticks(track.header)? == 0 {
+        return None;
+    }
+    let [list] = fields(track.edits?, [b"elst"])?;
+    let edit = read_edit(list?)?;
+    (edit.delay > 0).then_some(edit.delay as f64 / track.movie_rate as f64)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) struct VideoTiming {
+    pub(crate) frames: Vec<f64>,
+    pub(crate) period: f64,
+    pub(crate) offset: f64,
+    pub(crate) delay: f64,
+    pub(crate) replacement: Option<(usize, Vec<u8>)>,
+    pub(crate) end: f64,
+    pub(crate) is_vp9: bool,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
+    let Track {
+        movie_rate,
+        header,
+        table,
+        edits,
+    } = track(bytes)?;
+    let rate = u128::from(scale(header)?.get());
     let mut edit = match edits {
         Some(edits) => edit(bytes, edits)?,
         None => Edit::default(),
     };
     let samples = timestamps(
-        table?,
+        table,
         media_ticks(header)?,
         limit.min(bytes.len()),
         &edit,
@@ -394,6 +447,34 @@ mod tests {
         let file = clip(&table(), 80, &[], 1);
         assert_eq!(video_frames(&file, 4).unwrap(), [0.0, 1.0 / 60.0, 0.1, 7.0 / 60.0]);
         assert!(video_frames(&file, 3).is_none());
+    }
+
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    #[test]
+    fn only_a_single_unambiguous_picture_track_can_hold_back_desktop_video() {
+        let narrow = [0, 2, 250, u32::MAX, 1 << 16, 100, 10, 1 << 16];
+        let wide = [1 << 24, 2, 0, 250, u32::MAX, u32::MAX, 1 << 16, 0, 100, 0, 10, 1 << 16];
+        for list in [narrow.as_slice(), wide.as_slice()] {
+            let edits = atom(b"edts", &atom(b"elst", &words(list)));
+            let input = clip(&table(), 80, &edits, 1);
+            assert_eq!(mp4_video_delay(&input), Some(0.25));
+            assert_eq!(mp4_video_delay(&input), video_timing(&input, 4).map(|t| t.delay));
+            for length in 0..input.len() {
+                assert_eq!(mp4_video_delay(&input[..length]), None);
+            }
+            assert_eq!(mp4_video_delay(&clip(&table(), 80, &edits, 2)), None);
+            assert_eq!(mp4_video_delay(&clip(&table(), 0, &edits, 1)), None);
+            assert_eq!(mp4_video_delay(&clip(&[], 80, &edits, 1)), None);
+            assert_eq!(mp4_video_delay(&[input, atom(b"moof", &[])].concat()), None);
+        }
+        for list in [
+            vec![0, 1, 100, 10, 1 << 16],
+            vec![0, 2, 250, 0, 1 << 16, 100, 10, 1 << 16],
+            vec![0, 2, 250, u32::MAX, 1 << 16, 100, 10, 2 << 16],
+        ] {
+            let edits = atom(b"edts", &atom(b"elst", &words(&list)));
+            assert_eq!(mp4_video_delay(&clip(&table(), 80, &edits, 1)), None);
+        }
     }
 
     #[test]

@@ -279,8 +279,8 @@ impl Shared {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn run(&self, bytes: Arc<[u8]>, hardware: bool) -> Result<(), Issue> {
-        let source = ffmpeg::Source::new(&bytes, || self.lock().stopped)?;
+    fn run(&self, clip: Clip, hardware: bool) -> Result<(), Issue> {
+        let source = ffmpeg::Source::stage(&clip.bytes, clip.start > 0.0, || self.lock().stopped)?;
         let mut decoder = decoder::Decoder::new(source, hardware);
         loop {
             let (target, window) = {
@@ -328,13 +328,13 @@ struct Session {
 }
 
 impl Session {
-    fn start(bytes: Arc<[u8]>, hardware: bool) -> Result<Self, Issue> {
+    fn start(clip: Clip, hardware: bool) -> Result<Self, Issue> {
         let shared = Arc::new(Shared::default());
         let thread = shared.clone();
         let worker = thread::Builder::new()
             .name("background video".into())
             .spawn(move || {
-                let result = std::panic::catch_unwind(|| thread.run(bytes, hardware)).unwrap_or(Err(Issue::Stopped));
+                let result = std::panic::catch_unwind(|| thread.run(clip, hardware)).unwrap_or(Err(Issue::Stopped));
                 let mut state = thread.lock();
                 if !state.stopped {
                     state.issue = Some(result.err().unwrap_or(Issue::Stopped));
@@ -420,8 +420,14 @@ impl Drop for Session {
     }
 }
 
-pub(super) struct Movie {
+#[derive(Clone)]
+struct Clip {
     bytes: Arc<[u8]>,
+    start: f64,
+}
+
+pub(super) struct Movie {
+    clip: Clip,
     session: Option<Session>,
     failed: bool,
     sync: bool,
@@ -429,8 +435,9 @@ pub(super) struct Movie {
 
 impl Movie {
     pub(super) fn new(bytes: Arc<[u8]>, sync: bool) -> Self {
+        let start = urg_client::mp4_video_delay(&bytes).unwrap_or(0.0);
         Self {
-            bytes,
+            clip: Clip { bytes, start },
             session: None,
             failed: false,
             sync,
@@ -452,14 +459,18 @@ impl Movie {
         if self.failed {
             return Ok(None);
         }
-        // Prepare frame zero during the final part of the lead-in. A loop
-        // ending before the video starts must not spin up an unused decoder.
+        // An empty edit can end between two grid ticks. Compare the original
+        // clock first, including on a rewind into the same slot as picture zero.
+        let start = self.clip.start;
         let preparing = playing
             && !self.sync
-            && (-PREROLL_SECONDS..0.0).contains(&seconds)
-            && range.is_none_or(|r| r.end() > 0.0 || seconds >= r.end());
-        let time = if preparing { 0.0 } else { seconds };
-        let Some(index) = Grid::default().frame_at(time) else {
+            && (start - PREROLL_SECONDS..start).contains(&seconds)
+            && range.is_none_or(|r| r.end() > start || seconds >= r.end());
+        // Cache only the part that can be displayed. Keep both the playhead
+        // and the loop on the song grid, so fractional edits do not shift it.
+        let range = range.and_then(|r| LoopRange::new(r.start().max(start), r.end()).ok());
+        let time = if preparing { start } else { seconds };
+        let Some(index) = Grid::default().frame_at(time).filter(|_| time >= start) else {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
@@ -474,7 +485,7 @@ impl Movie {
         let range = if self.sync { None } else { range };
         let result = (|| {
             if self.session.is_none() {
-                self.session = Some(Session::start(self.bytes.clone(), !software)?);
+                self.session = Some(Session::start(self.clip.clone(), !software)?);
             }
             self.session
                 .as_ref()

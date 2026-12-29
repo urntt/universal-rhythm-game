@@ -78,6 +78,7 @@ pub(super) struct Source {
     dir: TempDir,
     program: PathBuf,
     container: Container,
+    preserve_timestamps: bool,
     queue: OutputQueue,
 }
 
@@ -92,7 +93,7 @@ pub(super) enum Start {
 }
 
 impl Source {
-    pub(super) fn new(bytes: &[u8], cancelled: impl Fn() -> bool) -> Result<Self, Issue> {
+    pub(super) fn stage(bytes: &[u8], preserve_timestamps: bool, cancelled: impl Fn() -> bool) -> Result<Self, Issue> {
         let container = Container::identify(bytes)?;
         let program = installed()?;
         let mut builder = tempfile::Builder::new();
@@ -113,6 +114,7 @@ impl Source {
             dir,
             program,
             container,
+            preserve_timestamps,
             queue: OutputQueue::Probe,
         })
     }
@@ -159,13 +161,22 @@ impl Source {
         }
         let timing = match start {
             Start::At { second, skip, .. } => {
+                // A video-only MP4 can start at its first picture, whereas an
+                // accompanying audio track can put the container start at zero.
+                // Seek and sample on the movie clock in both cases.
+                let origin = if self.preserve_timestamps {
+                    cmd.args(["-copyts", "-seek_timestamp", "1"]);
+                    second
+                } else {
+                    0
+                };
                 // Include keyframe preroll in the fps filter so the first slot is not filled
                 // from a later source frame when the requested second falls between samples.
                 cmd.arg("-ss").arg(second.to_string()).arg("-noaccurate_seek");
                 // Trim after fps and before scaling. Seeking to a fractional time would
                 // change the phase for sources such as 24 fps on a 30 Hz grid.
                 let fps = Grid::default().fps();
-                let mut grid = format!("fps={fps}:round=up:start_time=0:eof_action=pass");
+                let mut grid = format!("fps={fps}:round=up:start_time={origin}:eof_action=pass");
                 if skip != 0 {
                     grid.push_str(&format!(",trim=start_frame={skip}"));
                 }
@@ -385,7 +396,7 @@ mod tests {
     #[ignore = "requires FFmpeg"]
     fn staging_keeps_a_single_private_clip_and_releases_it_after_failure() -> std::io::Result<()> {
         let bytes = b"\0\0\0\x14ftypbroken";
-        let source = Source::new(bytes, || false).expect("staging");
+        let source = Source::stage(bytes, false, || false).expect("staging");
         let dir = source.dir.path().to_owned();
         #[cfg(unix)]
         {
@@ -408,7 +419,7 @@ mod tests {
         drop(stream);
         drop(source);
         assert!(!dir.exists());
-        assert!(matches!(Source::new(bytes, || true), Err(Issue::Stopped)));
+        assert!(matches!(Source::stage(bytes, false, || true), Err(Issue::Stopped)));
         Ok(())
     }
 
@@ -417,6 +428,7 @@ mod tests {
             dir: tempfile::tempdir()?,
             program: env::current_exe()?,
             container: Container::Mov,
+            preserve_timestamps: false,
             queue: OutputQueue::Probe,
         })
     }
