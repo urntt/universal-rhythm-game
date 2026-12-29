@@ -148,8 +148,10 @@ export class Library {
         if (record.ids.includes(id)) return id;
     }
 
-    #sync(player, entry) {
-        if (entry?.card.id !== player.source?.key) return;
+    #sync(player, entry, session = player.chartSession) {
+        // An older edit can commit while another difficulty of the same package is opening.
+        // Only that new visit may make its preview editable, even if reading the record fails.
+        if (session !== player.chartSession || entry?.card.id !== player.source?.key) return;
         this.#active = entry;
         const id = player.info.id;
         player.timeline.marks = activeMarks(entry, id);
@@ -222,6 +224,7 @@ export class Library {
     // Decide a toggle from what this tab showed at input plus its own earlier successful edits.
     // An unrelated write can pick up another tab's bookmarks before our turn in the queue.
     #edit(player, entry, decide) {
+        const session = player.chartSession;
         // Inputs from the same visible record share one copy. Each commit updates it once.
         let batch = this.#pendingEdits.get(entry);
         if (!batch) {
@@ -239,7 +242,7 @@ export class Library {
                 if (view.card.id === entry.card.id) update(view);
             }
             this.#remember(result);
-            this.#sync(player, result);
+            this.#sync(player, result, session);
             return enabled;
         });
     }
@@ -301,7 +304,7 @@ export class Library {
             const update = (current) => changeOffset(current, info.id, value);
             const result = this.#available ? await db.update(entry, update) : update(entry);
             this.#remember(result);
-            this.#sync(player, result);
+            this.#sync(player, result, session);
         });
     }
 

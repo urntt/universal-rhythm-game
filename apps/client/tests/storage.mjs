@@ -272,17 +272,55 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
 }
 
-async function blockRecord(method, reason, test) {
+async function blockRecord(method, reason, test, skip = 0) {
     const original = IDBObjectStore.prototype[method];
     try {
         IDBObjectStore.prototype[method] = function() {
-            if (this.name === "records") throw new DOMException("Synthetic storage failure", reason);
+            if (this.name === "records" && skip-- <= 0) throw new DOMException("Synthetic storage failure", reason);
             return original.apply(this, arguments);
         };
         await test(reason);
     } finally {
         IDBObjectStore.prototype[method] = original;
     }
+}
+
+async function failedSwitch(record, bookmarkTolerance) {
+    const [from, to] = record.ids;
+    const library = new Library();
+    const player = { source: {}, invalidate() {} };
+    const open = id => {
+        player.info = { record, id, bookmarkTolerance };
+        player.chartSession = {};
+        player.timeline = { marks: [] };
+        return library.opened(player);
+    };
+    await library.load();
+    await open(from);
+    await db.update(record, entry => {
+        entry.marks[to] = [{ position: 0, label: "Other tab" }];
+        return entry;
+    });
+    for (const edit of [() => library.mark(player, 1), () => library.setChartOffset(player, -22)]) {
+        // Allow the old difficulty's queued edit to commit, then fail the next difficulty's visit.
+        await blockRecord("get", "NotAllowedError", async reason => {
+            const pending = edit();
+            await rejects(() => open(to), "A difficulty change reports a failed library read", reason);
+            await pending;
+        }, 1);
+        await rejects(() => library.mark(player, 0), "A previous save cannot enable edits on an unreadable chart");
+        check(!player.timeline.marks.length && player.chartOffsetMs === undefined,
+            "The old save does not publish bookmarks or offsets in the new preview");
+        await open(from);
+    }
+    check(player.timeline.marks.includes(1) && player.chartOffsetMs === -22,
+        "Both edits remain saved on the original difficulty");
+    await library.mark(player, 1);
+    await library.setChartOffset(player, 0);
+    await open(to);
+    check(library.label(to, 0) === "Other tab", "Reopening preserves the other difficulty's named bookmark");
+    await library.mark(player, 0);
+    await db.clearRecent();
 }
 
 async function failedMigration(library, bookmarkTolerance) {
@@ -900,6 +938,7 @@ async function run() {
     await backupChecks(library, saved, id, player);
     await offsetChecks(adx, tolerance);
     await failedVisit(tolerance);
+    await failedSwitch(adx, tolerance);
     await blobChecks();
     await damagedChecks();
     await diagnosticChecks();

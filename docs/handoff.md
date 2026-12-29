@@ -156,6 +156,7 @@
 - 按 [D762](decisions/701-800.md#d762) 修复[循环缺帧后的自动预读](development/m3-review.md#循环缺帧后的自动预读)。一次绘制会先取缺少的画面，再向前准备最多两帧，暂停与循环末帧均有限制。
 - 按 [D763](decisions/701-800.md#d763) 在桌面和网页转换页[保留多曲目 ADX 的目录选择](development/m3-review.md#多曲目-adx-的错误恢复)。首个或中间目录损坏时可换曲继续，已对照 CLI 和三种浏览器。
 - 按 [D764](decisions/701-800.md#d764) 修复[官方 JSON 的极近拍位与长按尾拍](development/m3-review.md#官方-json-的极近拍位与长按尾拍)。变速换算或末段时刻超限时不再生成倒序事件。
+- 按 [D765](decisions/701-800.md#d765) 隔离[网页换难度时仍在保存的书签](development/m3-review.md#网页曲库打开失败后的书签)。旧操作不会使读取失败的新预览进入可编辑状态。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。
