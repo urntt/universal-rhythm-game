@@ -94,6 +94,8 @@ python -B tests/player-checks/build.py --urg target/debug/urg.exe -o target/play
 
 按 [D744](../decisions/701-800.md#d744)，正偏移下的准备动作已延伸到前奏。现测试 13 个时刻，开头还按音符的实际击打时刻区分两组。原稿开头是 102 BPM 下的 C 与 B7，相距半拍，2.33 秒时两组都在靠近中心，共有 6 个装饰。2.362 秒只剩 B7 的 3 个，2.657 秒两组都已消失。见[复测](../development/m3-review.md#前奏里的-touch-和星星头)。
 
+**其他内谱的 Touch。** 按 [D745](../decisions/701-800.md#d745)，用同一首歌另导出 PEC 和官方 JSON。开头不应看见后续 Touch。首音在 2.361 秒，提前约 0.8 秒开始靠拢。PEC 应看到四块，官方 JSON 只保留上方一块。已在[离线渲染器复核](../development/m3-review.md#辅助线复用时的音符出现时间)，安装版待测。
+
 ### MajdataPlay 2.1.5-20261222-d2189b0
 
 把 ADX 中的 Simai 曲目目录放入测试副本的 `MaiCharts/00-URG/`，保留内谱、音乐和曲绘。为了在同一曲库区分版本，仅在测试副本里给各成品的 `&title` 加上编号和策略名。曲库列出六份，原谱与往返版选择 Re:Master 14。使用 1 倍速，全程不按键，以结算页的 Miss 合计核对判定总数。分项按播放器显示顺序记录。

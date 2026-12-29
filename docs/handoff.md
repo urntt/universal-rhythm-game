@@ -136,6 +136,7 @@
 - 按 [D742](decisions/701-800.md#d742) 修复[PEC 前奏流速](development/m3-review.md#pec-前奏流速)。读取晚到的第一条 `cv` 时，音符在这之前保持静止。反向写出时，原来从头就在滚动的线从第零拍写入流速。
 - 按 [D743](decisions/701-800.md#d743) 修复[PEZ 首音与歌曲前奏](development/m3-review.md#pez-首音与歌曲前奏)。圆环式转 PEZ 时，给正偏移的第零拍判定音符留出前奏，嵌入的原稿仍用原拍位。独立 Phira 自动判定复测 36 次，首音提前从 24 次降到零。
 - 按 [D744](decisions/701-800.md#d744) 补齐[圆环式转出的开场动作](compatibility/conversion.md#演出选项)。[前奏里的 Touch 和星星头](development/m3-review.md#前奏里的-touch-和星星头)已用《Unary》核对首两组 Touch 的出现、汇聚和消失。单独导出 PBC 和官方 JSON 时也为提前的动画留出前奏。
+- 按 [D745](decisions/701-800.md#d745) 修正 PEC 和官方 JSON 中提前出现的 Touch。[辅助线复用时的音符出现时间](development/m3-review.md#辅助线复用时的音符出现时间)已用原谱、独立 Phira 画面和判定核对。官方 JSON 仍舍弃假音符，安装版和低性能设备待查。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。
@@ -410,7 +411,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 处理 PEC 和官方 JSON 转出后提前出现的 Touch。** 先按原谱核对可见时段和重叠，再比较 Phira 实际取到的透明度、滚动位置和判定。
+**继续在 `feat/player` 复查桌面视频冷启动和循环时的音频欠载。** 用同一段编号视频区分起播等待、定位和循环回绕，分别记录混音与后端欠载。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 

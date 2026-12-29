@@ -23,10 +23,12 @@ use crate::expression::{Inputs, Variables};
 use crate::id::ObjectId;
 use crate::line::{Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LinePlayfield, OffsetAxes};
 
+mod appearance;
 mod bake;
 mod intro;
 mod look;
 
+pub use appearance::{ExportLine, appearance_lines};
 pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss, reactive_events, reactive_loss};
 pub use intro::{IntroPolicy, line_intro};
 pub use look::{ColorTrack, LineLook, TextTrack, look, look_with, tween_text};

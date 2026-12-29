@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
-use urg_core::{Diagnostic, Location, Rational, TempoMap};
-use urg_urc::animation::Track;
+use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap};
+use urg_urc::animation::{ExportLine, Track, appearance_lines};
 use urg_urc::line::{EasingCurve, Event, EventLayer, JudgeLine, LineNote, LineNoteKind, LineSide};
 use urg_urc::{Chart, FormatError};
 
@@ -56,17 +56,23 @@ fn is_linear(event: &Event) -> bool {
 /// Turns the summed event lists of each property into linear segments covering the whole chart.
 ///
 /// `properties[i]` holds the event lists, one per layer, whose values add up to property `i`, which is 0 where it
-/// has no events. `extra` adds breakpoints, such as BPM changes, where a segment must end.
-fn sample(properties: &[Vec<&[Event]>], extra: &[Rational]) -> Segments {
+/// has no events. A segment in motion must end at each change of tempo.
+fn sample(properties: &[Vec<&[Event]>], changes: &[TempoChange]) -> Segments {
     let tracks: Vec<Vec<Track<'_>>> = properties
         .iter()
         .map(|layers| layers.iter().map(|events| Track::new(events)).collect())
         .collect();
     let mut approximated = false;
     let mut breaks: Vec<Rational> = Vec::new();
+    let mut motion: Option<(Rational, Rational)> = None;
     for (event, from, to) in tracks.iter().flatten().flat_map(Track::events) {
         breaks.extend([event.start, event.end]);
-        if !is_linear(event) && from != to {
+        if from == to {
+            continue;
+        }
+        let (first, last) = motion.unwrap_or((event.start, event.end));
+        motion = Some((first.min(event.start), last.max(event.end)));
+        if !is_linear(event) {
             approximated = true;
             let length = event.end.checked_sub(event.start).unwrap_or(Rational::ZERO);
             for piece in 1..PIECES {
@@ -79,9 +85,14 @@ fn sample(properties: &[Vec<&[Event]>], extra: &[Rational]) -> Segments {
             }
         }
     }
-    let has_events = !breaks.is_empty();
-    if has_events {
-        breaks.extend_from_slice(extra);
+    // A split helper may move for only a fraction of a second. Do not resample its constant
+    // sections at every tempo change in the song, especially for step-only opacity tracks.
+    if let Some((first, last)) = motion {
+        let begin = changes.partition_point(|change| change.beat <= first);
+        let end = changes.partition_point(|change| change.beat < last);
+        if begin < end {
+            breaks.extend(changes[begin..end].iter().map(|change| change.beat));
+        }
     }
     // Official times before 0 read as 0, so the chart starts at 0.
     if breaks.iter().any(|beat| beat.is_negative()) {
@@ -411,11 +422,11 @@ fn is_empty(layer: &EventLayer) -> bool {
         && layer.speed.is_empty()
 }
 
-fn has_lost_looks(note: &LineNote) -> bool {
+fn has_lost_looks(note: &LineNote, has_appearance: bool) -> bool {
     note.size != 1.0
         || note.judge_area != 1.0
         || note.y_offset != 0.0
-        || note.visible_time < 999_999.0
+        || (!has_appearance && note.visible_time < 999_999.0)
         || note.alpha != 255.0
         || note.hitsound.is_some()
         || note.tint.is_some()
@@ -424,16 +435,17 @@ fn has_lost_looks(note: &LineNote) -> bool {
         || !note.extensions.is_empty()
 }
 
-fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
+fn write_line(prepared: &ExportLine<'_>, clock: &mut Clock<'_>, bpm: f64) -> Value {
+    let line = prepared.source;
     check_line(line, &mut clock.losses);
     clock.object = Some(line.id.0);
     let pick = |get: fn(&EventLayer) -> &Vec<Event>| -> Vec<&[Event]> {
-        line.layers.iter().map(|layer| get(layer).as_slice()).collect()
+        prepared.layers.iter().map(|layer| get(layer).as_slice()).collect()
     };
-    let extra: Vec<Rational> = clock.tempo.changes().iter().skip(1).map(|change| change.beat).collect();
+    let changes = clock.tempo.changes();
     let mut curved = false;
 
-    let moves = sample(&[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)], &extra);
+    let moves = sample(&[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)], changes);
     curved |= moves.approximated;
     let move_events = events(&moves.segments, clock, true, |segment, object| {
         object.insert("start".into(), json!(position_x(segment.from[0])));
@@ -441,14 +453,14 @@ fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
         object.insert("start2".into(), json!(position_y(segment.from[1])));
         object.insert("end2".into(), json!(position_y(segment.to[1])));
     });
-    let rotates = sample(&[pick(|layer| &layer.rotate)], &extra);
+    let rotates = sample(&[pick(|layer| &layer.rotate)], changes);
     curved |= rotates.approximated;
     // Phira negates RPE angles but not official ones.
     let rotate_events = events(&rotates.segments, clock, true, |segment, object| {
         object.insert("start".into(), json!(round(0.0 - segment.from[0], VALUE_DECIMALS)));
         object.insert("end".into(), json!(round(0.0 - segment.to[0], VALUE_DECIMALS)));
     });
-    let alphas = sample(&[pick(|layer| &layer.alpha)], &extra);
+    let alphas = sample(&[pick(|layer| &layer.alpha)], changes);
     curved |= alphas.approximated;
     let alpha_events = events(&alphas.segments, clock, true, |segment, object| {
         object.insert("start".into(), json!(round(segment.from[0] / 255.0, VALUE_DECIMALS)));
@@ -458,7 +470,7 @@ fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
         clock.losses.add("pgr.export.easing", Some(line.id.0));
     }
 
-    let speeds = sample(&[pick(|layer| &layer.speed)], &extra);
+    let speeds = sample(&[pick(|layer| &layer.speed)], changes);
     let mut speed_values = Vec::with_capacity(speeds.segments.len());
     let mut gradual = 0;
     for segment in &speeds.segments {
@@ -497,7 +509,7 @@ fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
         }
     }
 
-    let mut notes: Vec<&LineNote> = line.notes.iter().collect();
+    let mut notes: Vec<&LineNote> = prepared.notes.iter().collect();
     notes.sort_by_key(|note| note.beat);
     let (mut above, mut below) = (Vec::new(), Vec::new());
     for note in notes {
@@ -506,7 +518,7 @@ fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
             clock.losses.add("pgr.export.fake_notes", Some(note.id.0));
             continue;
         }
-        if has_lost_looks(note) {
+        if has_lost_looks(note, prepared.has_appearance()) {
             clock.losses.add("pgr.export.note_looks", Some(note.id.0));
         }
         let kind = match note.kind {
@@ -585,8 +597,8 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         clock.losses.add("pgr.export.line_length", None);
     }
     let bpm_value = bpm.to_f64();
-    let lines: Vec<Value> = playfield
-        .lines
+    let (prepared, appearance) = appearance_lines(chart, crate::FORMAT_ID, crate::MAX_LINES, false);
+    let lines: Vec<Value> = prepared
         .iter()
         .map(|line| write_line(line, &mut clock, bpm_value))
         .collect();
@@ -623,13 +635,13 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
                 None => diagnostic,
             }
         })
+        .chain(appearance)
         .collect();
     Ok((bytes, diagnostics))
 }
 
 #[cfg(test)]
 mod tests {
-    use urg_core::TempoChange;
     use urg_urc::animation::number_at;
     use urg_urc::line::{Easing, EventValue, LinePlayfield};
     use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, ObjectId};
@@ -876,7 +888,15 @@ mod tests {
 
     #[test]
     fn bpm_changes_keep_their_timing_in_seconds() {
-        let mut chart = chart(vec![line(Vec::new(), vec![note(LineNoteKind::Tap, 3, 3)])]);
+        let layer = EventLayer {
+            rotate: vec![event(1, 3, 0.0, 90.0, EasingCurve::Linear)],
+            alpha: vec![
+                event(0, 0, -255.0, -255.0, EasingCurve::Linear),
+                event(3, 3, 0.0, 0.0, EasingCurve::Linear),
+            ],
+            ..EventLayer::default()
+        };
+        let mut chart = chart(vec![line(vec![layer], vec![note(LineNoteKind::Tap, 3, 3)])]);
         chart.timing.tempo = TempoMap::new(vec![
             TempoChange {
                 beat: beat(0),
@@ -891,7 +911,22 @@ mod tests {
         let (written, codes) = write(&chart);
         assert_eq!(codes, ["pgr.export.tempo"]);
         // Beat 3 is 1 + 1 = 2 seconds in, which is 4 beats at 120 BPM.
-        assert_eq!(written["judgeLineList"][0]["notesAbove"][0]["time"], 128.0);
+        let line = &written["judgeLineList"][0];
+        assert_eq!(line["notesAbove"][0]["time"], 128.0);
+        // Only the turn needs a breakpoint at the tempo change. The opacity step stays at the note.
+        assert_eq!(
+            spans(line, "judgeLineRotateEvents", "start"),
+            [
+                (START_TIME, 32.0, 0.0, 0.0),
+                (32.0, 64.0, 0.0, -45.0),
+                (64.0, 128.0, -45.0, -90.0),
+                (128.0, END_TIME, -90.0, -90.0)
+            ]
+        );
+        assert_eq!(
+            spans(line, "judgeLineDisappearEvents", "start"),
+            [(START_TIME, 128.0, -1.0, -1.0), (128.0, END_TIME, 0.0, 0.0)]
+        );
         let back = Pgr.import(&serde_json::to_vec(&written).unwrap()).unwrap().document;
         let timing = &back.charts[0].timing;
         let read = back.charts[0].lines.as_ref().unwrap().lines[0].notes[0].beat;

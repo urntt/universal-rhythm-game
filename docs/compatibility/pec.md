@@ -78,6 +78,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 | `pec.export.controls` | 丢失按位置变化的音符控制曲线 |
 | `pec.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
 | `pec.export.line_length` | 判定线长度不是 PhiEditor 的 5278.5 个单位（如来自 RPE 的 4000），PEC 无法记录，Phira 按 PEC 的长度画出 |
+| `pec.export.appearance` | 已用单独的判定线保留音符出现时间，含假音符。线数可能增加 |
 | `pec.export.note_looks` | 丢失音符的判定宽度、高度偏移、可见时间、不透明度、打击音效、染色或扩展字段 |
 
 ## Phira 谱面包中的 PEC
@@ -86,6 +87,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 
 ## 已知限制
 
+- [辅助线的出现时间](conversion.md#辅助线的出现时间)用 `ca` 从 −1 切到 0，写成 PEZ 时也采用此规则（[D745](../decisions/701-800.md#d745)）。没有用按拍数限时的负值，以便再转为 RPE 时音符仍能出现。
 - 负不透明度按数值换算写出。读自 PEC 的值原样写回；RPE 中隐藏全部音符的负值（如 `-255`）写出后是 `-1`，但 `-100` 这样的值写出后只有约 `-0.39`，含义与 RPE 不同。
 - 写出时父线、扩展事件和控制曲线直接丢弃，尚不能像 RPE 转圆环式那样把父线的运动合并到子线上。
 - 负不透明度中隐藏下方音符（`-2`）和设定出现时间（`-100` 到 `-999`）的含义，转为 RPE 后会变成隐藏整条线的音符。

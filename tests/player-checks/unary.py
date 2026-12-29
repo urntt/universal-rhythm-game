@@ -67,14 +67,15 @@ def check_opening(name, frame):
     ms = frame["ms"]
     if ms not in INTRO and ms not in (0, 1612, FIRST - 1):
         return
-    direct = name in ("rpe.pez", "pbc.pez")
+    four = name in ("rpe.pez", "pbc.pez", "pec.pez")
     # The C touch is centered at (0, 37.5). An official JSON chart drops all three fake pieces.
     pieces = [(note["x"], note["y"] - 37.5) for note in frame["notes"]
               if note["kind"] == "drag" and note["opacity"] > 0.9
               and abs(note["x"]) < 60 and abs(note["y"] - 37.5) < 60]
     if ms < FIRST - 800:
-        if direct:
-            require(not pieces, f"{name}: C touch visible too early at {ms} ms")
+        early = any(note["kind"] == "drag" and abs(note["y"]) < 500 and note["opacity"] > 0
+                    for note in frame["notes"])
+        require(not early, f"{name}: Drag visible too early at {ms} ms")
         return
     # An 81-unit piece lands 45% of its width from the center and travels another 20%.
     # Constant jerk gives cubic displacement. Allow the 1/192 beat grid, eight straight
@@ -82,13 +83,12 @@ def check_opening(name, frame):
     elapsed = (ms - (FIRST - 800)) / 800
     radius = 81 * (0.45 + 0.2 * (1 - elapsed ** 3))
     expected = [(0, radius)]
-    if direct or name == "pec.pez":
+    if four:
         expected += [(0, -radius), (-radius, 0), (radius, 0)]
     for x, y in expected:
         require(any(abs(px - x) < 0.15 and abs(py - y) < 0.15 for px, py in pieces),
                 f"{name}: wrong C touch approach at {ms} ms")
-    if direct:
-        require(len(pieces) == len(expected), f"{name}: extra C touch piece at {ms} ms")
+    require(len(pieces) == len(expected), f"{name}: extra C touch piece at {ms} ms")
 
 
 def check_hold(ms, counts):

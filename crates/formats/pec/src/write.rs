@@ -10,8 +10,8 @@ use std::fmt::Write as _;
 
 use urg_core::{Diagnostic, Location, Rational};
 use urg_format_rpe::curve_to_id;
-use urg_urc::animation::Track;
-use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, JudgeLine, LineNote, LineNoteKind, LineSide};
+use urg_urc::animation::{ExportLine, Track, appearance_lines};
+use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, LineNote, LineNoteKind, LineSide};
 use urg_urc::{Chart, FormatError};
 
 use crate::{NOTE_UNIT, OFFSET_SHIFT, Property, RPE_HALF_WIDTH};
@@ -262,16 +262,18 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
         let beat = beats.write(change.beat);
         let _ = writeln!(text, "bp {beat} {}", number(change.bpm.to_f64()));
     }
-    for (index, line) in playfield.lines.iter().enumerate() {
-        beats.object = line.id.0;
+    let (lines, appearance) = appearance_lines(chart, crate::FORMAT_ID, crate::MAX_LINES, true);
+    diagnostics.extend(appearance);
+    for (index, line) in lines.iter().enumerate() {
+        beats.object = line.source.id.0;
         write_line(&mut text, index, line, &mut beats);
     }
-    for (index, line) in playfield.lines.iter().enumerate() {
+    for (index, line) in lines.iter().enumerate() {
         let mut notes: Vec<&LineNote> = line.notes.iter().collect();
         notes.sort_by_key(|note| note.beat);
         for note in notes {
             beats.object = note.id.0;
-            write_note(&mut text, index, note, &mut beats);
+            write_note(&mut text, index, note, line.has_appearance(), &mut beats);
         }
     }
     for (code, (count, object)) in losses.counts {
@@ -305,7 +307,8 @@ impl Beats<'_> {
     }
 }
 
-fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Beats<'_>) {
+fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats: &mut Beats<'_>) {
+    let line = prepared.source;
     let id = line.id.0;
     let non_empty = line.layers.iter().filter(|layer| !is_empty(layer)).count();
     if non_empty > 1 {
@@ -338,7 +341,7 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
         beats.losses.add("pec.export.line_looks", id);
     }
     let pick = |get: fn(&EventLayer) -> &Vec<Event>| -> Vec<&[Event]> {
-        line.layers.iter().map(|layer| get(layer).as_slice()).collect()
+        prepared.layers.iter().map(|layer| get(layer).as_slice()).collect()
     };
 
     let position = sample(&[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)], &[0.0, 0.0]);
@@ -446,7 +449,7 @@ fn is_empty(layer: &EventLayer) -> bool {
         && layer.speed.is_empty()
 }
 
-fn write_note(text: &mut String, index: usize, note: &LineNote, beats: &mut Beats<'_>) {
+fn write_note(text: &mut String, index: usize, note: &LineNote, has_appearance: bool, beats: &mut Beats<'_>) {
     let command = match note.kind {
         LineNoteKind::Tap => "n1",
         LineNoteKind::Hold => "n2",
@@ -467,7 +470,7 @@ fn write_note(text: &mut String, index: usize, note: &LineNote, beats: &mut Beat
     let _ = writeln!(text, "& {}", number(note.size));
     if note.judge_area != 1.0
         || note.y_offset != 0.0
-        || note.visible_time < 999_999.0
+        || (!has_appearance && note.visible_time < 999_999.0)
         || note.alpha != 255.0
         || note.hitsound.is_some()
         || note.tint.is_some()
@@ -480,7 +483,7 @@ fn write_note(text: &mut String, index: usize, note: &LineNote, beats: &mut Beat
 
 #[cfg(test)]
 mod tests {
-    use urg_urc::line::{EventValue, LinePlayfield};
+    use urg_urc::line::{EventValue, JudgeLine, LinePlayfield};
     use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, ObjectId};
 
     use super::*;

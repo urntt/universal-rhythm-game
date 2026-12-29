@@ -694,3 +694,222 @@ fn standalone_writers_do_not_retime_a_plain_beat_zero_note() {
         assert_eq!(restored.document.charts[0].timing.offset, Rational::ONE);
     }
 }
+
+fn pooled_touches() -> Document {
+    let read = Simai.import(b"&inote_5=(120){1},C,B1,C,E\n").expect("the touches read");
+    let (document, _) = convert(&read.document, Target::Lines, Conversion::Presentation).unwrap();
+    let lines = &document.charts[0].lines.as_ref().unwrap().lines;
+    assert_eq!(lines.iter().filter(|line| line.notes.len() == 3).count(), 4);
+    document
+}
+
+fn check_touch_windows(format: &dyn ChartFormat, pieces: usize) {
+    use urg_renderer::lines::{LineScene, Played};
+
+    let document = pooled_touches();
+    let before = document.clone();
+    let output = format.export(&document, &ExportOptions::default()).unwrap();
+    let read = format.import(&output.bytes).unwrap();
+    let chart = &read.document.charts[0];
+    let field = chart.lines.as_ref().unwrap();
+    let scene = LineScene::new(chart)
+        .unwrap()
+        .with_alpha_codes(urg_format_pbc::has_alpha_codes(chart));
+    let source = LineScene::new(&document.charts[0]).unwrap();
+    let hits = field
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .filter(|note| !note.is_fake)
+        .count();
+    assert_eq!(hits, 3);
+    assert_eq!(
+        field.lines.iter().map(|line| line.notes.len()).sum::<usize>(),
+        3 * pieces
+    );
+    for hit in [2.0, 4.0, 6.0] {
+        for dt in [-1.3, -0.81, -0.79, -0.65, -0.4, -0.01, 0.25] {
+            let at = hit + dt;
+            let now = scene.frame(at, |_| Played::Waiting);
+            let expected = if (-0.8..0.0).contains(&dt) { pieces } else { 0 };
+            assert_eq!(now.notes.len(), expected, "{} at {at}s", format.id());
+            let reference = source.frame(at, |_| Played::Waiting);
+            for piece in &now.notes {
+                assert!(
+                    reference
+                        .notes
+                        .iter()
+                        .any(|original| { (original.x - piece.x).abs() < 0.25 && (original.y - piece.y).abs() < 0.25 }),
+                    "{} at {at}s: wrong position ({}, {})",
+                    format.id(),
+                    piece.x,
+                    piece.y
+                );
+            }
+        }
+    }
+    assert_eq!(document, before);
+}
+
+#[test]
+fn pec_does_not_show_future_touches_on_a_reused_line() {
+    check_touch_windows(&Pec, 4);
+}
+
+#[test]
+fn official_json_does_not_show_future_touches_on_a_reused_line() {
+    check_touch_windows(&Pgr, 1);
+}
+
+#[test]
+fn visibility_projection_respects_capacity_and_copies_only_the_current_motion() {
+    use urg_urc::animation::appearance_lines;
+    let original = pooled_touches();
+    let chart = &original.charts[0];
+    let field = chart.lines.as_ref().unwrap();
+    let (plain, notice) = appearance_lines(chart, "pec", field.lines.len(), true);
+    assert!(notice.is_none());
+    assert!(plain.iter().all(|line| !line.has_appearance()));
+    let (one, notice) = appearance_lines(chart, "pec", field.lines.len() + 2, true);
+    assert_eq!(one.len(), field.lines.len() + 2);
+    assert_eq!(one.iter().filter(|line| line.has_appearance()).count(), 3);
+    assert_eq!(notice.unwrap().code, "pec.export.appearance");
+
+    for (format, keep, preserved) in [("pgr", false, 3), ("pec", true, 12)] {
+        let (lines, notice) = appearance_lines(chart, format, 100, keep);
+        assert_eq!(notice.unwrap().code, format!("{format}.export.appearance"));
+        assert_eq!(lines.iter().filter(|line| line.has_appearance()).count(), preserved);
+        for line in lines.iter().filter(|line| line.has_appearance()) {
+            assert_eq!(line.notes.len(), 1);
+            assert!(line.layers[0].speed.len() < line.source.layers[0].speed.len());
+            let note = &line.notes[0];
+            let hit = chart.timing.tempo.seconds_at(note.beat).unwrap();
+            let show = chart.timing.tempo.seconds_at(line.layers[0].alpha[1].start).unwrap();
+            assert!((hit.checked_sub(show).unwrap().to_f64() - note.visible_time).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn existing_opacity_overlapping_approaches_and_custom_motion_are_not_replaced() {
+    use urg_urc::animation::appearance_lines;
+    for case in [
+        "opacity",
+        "overlap",
+        "layers",
+        "order",
+        "judge",
+        "infinite",
+        "untimed",
+        "invalid",
+        "prelude",
+        "text",
+        "extension",
+        "mixed",
+    ] {
+        let mut original = pooled_touches();
+        let chart = &mut original.charts[0];
+        let field = chart.lines.as_mut().unwrap();
+        field.lines.retain(|line| line.name == "touch 0 top");
+        let line = &mut field.lines[0];
+        match case {
+            "opacity" => line.layers[0].alpha[0].to = EventValue::Number(128.0),
+            "overlap" => line.notes[1].visible_time = 2.0,
+            "layers" => line.layers.push(EventLayer::default()),
+            "order" => line.layers[0].speed.reverse(),
+            "judge" => line.judge_layers = Some(line.layers.clone()),
+            "infinite" => line.notes[0].visible_time = f64::INFINITY,
+            "untimed" => line.notes[0].visible_time = 999_999.0,
+            "prelude" => line.notes[0].beat = Rational::from_integer(-1),
+            "text" => line.layers[0].speed[0].to = EventValue::Text("text".to_owned()),
+            "extension" => line.layers[0].speed[0]
+                .extensions
+                .insert("other", 1, serde_json::Value::Null),
+            "mixed" => line.notes[1].is_fake = true,
+            _ => line.notes[0].end_beat = Rational::ZERO,
+        }
+        let (lines, notice) = appearance_lines(chart, "pgr", 100, false);
+        assert!(notice.is_none(), "{case}");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].notes.len(), 3);
+        assert!(!lines[0].has_appearance());
+    }
+}
+
+#[test]
+fn hidden_approaches_survive_another_export_to_rpe() {
+    use urg_renderer::lines::{LineScene, Played};
+    let document = pooled_touches();
+    let options = &ExportOptions::default();
+    let writers: [&dyn ChartFormat; 2] = [&Pec, &Pgr];
+    for format in writers {
+        let written = format.export(&document, options).unwrap();
+        let once = format.import(&written.bytes).unwrap();
+        assert!(!urg_format_pbc::has_alpha_codes(&once.document.charts[0]));
+        let rpe = Rpe.export(&once.document, options).unwrap();
+        let back = Rpe.import(&rpe.bytes).unwrap();
+        let scene = LineScene::new(&back.document.charts[0]).unwrap();
+        let count = if format.id() == "pec" { 4 } else { 1 };
+        for (at, expected) in [(0.5, 0), (1.5, count), (2.5, 0), (3.5, count), (4.5, 0), (5.5, count)] {
+            assert_eq!(
+                scene.frame(at, |_| Played::Waiting).notes.len(),
+                expected,
+                "{} {at}s",
+                format.id()
+            );
+        }
+    }
+}
+
+#[test]
+fn star_and_touch_hold_windows_follow_the_music_across_tempo_changes() {
+    use urg_renderer::lines::LineScene;
+
+    let read = Simai
+        .import(b"&inote_5=(120){4},,(150),1$/Ch[4:1],,,,,(90),2$/B1,E\n")
+        .unwrap();
+    let (mut document, _) = convert(&read.document, Target::Lines, Conversion::Presentation).unwrap();
+    let writers: [&dyn ChartFormat; 2] = [&Pec, &Pgr];
+    for offset in [Rational::new(1, 2).unwrap(), Rational::new(-1, 4).unwrap()] {
+        document.charts[0].timing.offset = offset;
+        let chart = &document.charts[0];
+        let original = LineScene::new(chart).unwrap();
+        let field = chart.lines.as_ref().unwrap();
+        for format in writers {
+            let output = format.export(&document, &ExportOptions::default()).unwrap();
+            let read = format.import(&output.bytes).unwrap();
+            let target = &read.document.charts[0];
+            let scene = LineScene::new(target)
+                .unwrap()
+                .with_alpha_codes(urg_format_pbc::has_alpha_codes(target));
+            for ms in (0..5500).step_by(37) {
+                let at = f64::from(ms) / 1000.0;
+                let mut reference = original.auto_frame(at);
+                if format.id() == "pgr" {
+                    reference.notes.retain(|drawn| {
+                        field.lines[drawn.line]
+                            .notes
+                            .iter()
+                            .any(|note| note.id == drawn.id && !note.is_fake)
+                    });
+                }
+                let result = scene.auto_frame(at);
+                assert_eq!(result.notes.len(), reference.notes.len(), "{} at {at}s", format.id());
+                for piece in result.notes {
+                    assert!(
+                        reference.notes.iter().any(|source| {
+                            source.kind == piece.kind
+                                && (source.x - piece.x).abs() < 0.25
+                                && (source.y - piece.y).abs() < 0.25
+                        }),
+                        "{} at {at}s: {:?} at ({}, {})",
+                        format.id(),
+                        piece.kind,
+                        piece.x,
+                        piece.y
+                    );
+                }
+            }
+        }
+    }
+}

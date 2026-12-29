@@ -140,7 +140,7 @@ class PixelTests(unittest.TestCase):
                 {**self.tap, "kind": "drag", "x": x, "y": 37.5 + y} for x, y in offsets
             ]}
 
-        for name in ("rpe.pez", "pbc.pez"):
+        for name in ("rpe.pez", "pbc.pez", "pec.pez"):
             unary.check_opening(name, {"ms": 1555, "notes": []})
             unary.check_opening(name, square(1563, 52.65))
             unary.check_opening(name, square(1961, 50.56))
@@ -156,7 +156,14 @@ class PixelTests(unittest.TestCase):
                 unary.check_opening(name, square(2360, 52.65))
         one = square(1961, 50.56)
         one["notes"] = one["notes"][:1]
-        unary.check_opening("pgr.pez", one)
+        for name in ("pgr.pez", "via-pgr.pez"):
+            unary.check_opening(name, one)
+            with self.assertRaisesRegex(ValueError, "extra"):
+                unary.check_opening(name, square(1961, 50.56))
+            away = {**one["notes"][0], "x": 250, "y": 420}
+            with self.assertRaisesRegex(ValueError, "too early"):
+                unary.check_opening(name, {"ms": 0, "notes": [away]})
+            unary.check_opening(name, {"ms": 0, "notes": [{**away, "opacity": 0}]})
         with self.assertRaisesRegex(ValueError, "wrong C touch"):
             unary.check_opening("pec.pez", one)
 
@@ -332,6 +339,26 @@ class ProbeTests(unittest.TestCase):
                 probe.compare_notes(original, [(key, onset, release, 0.0)], 0.00051, pbc_offset=offset)
         with self.assertRaisesRegex(ValueError, "start moved"):
             probe.compare_notes(original, actual, 0.0005, pbc_offset=offset)
+
+    def test_unary_keeps_line_indices_after_splitting_only_the_timed_helpers(self):
+        a, b = {"id": 1}, {"id": 2}
+        c, d = {"id": 3, "is_fake": True}, {"id": 4, "is_fake": True}
+        lines = [
+            {"name": "ring", "notes": [a, b, c, d]},
+            {"name": "star spin 0", "notes": [a, b]},
+            {"name": "touch 0 left", "notes": [c, d]},
+            {"name": "touch 1 top", "notes": [a, b]},
+            {"name": "firework 0"},
+        ]
+
+        def groups(codec):
+            return list(probe.unary_groups(lines, codec))
+
+        lane = [a, b, c, d]
+        for codec in ("rpe", "pbc"):
+            self.assertEqual(groups(codec), [lane, [a, b], [c, d], [a, b], []])
+        self.assertEqual(groups("pec"), [lane, [a], [b], [c], [d], [a], [b], []])
+        self.assertEqual(groups("pgr"), [lane, [a], [b], [c, d], [a], [b], []])
 
     def test_unary_verifies_the_difficulty_read_by_phira_before_comparing_notes(self):
         document = {

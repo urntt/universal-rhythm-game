@@ -52,21 +52,36 @@ def compare_notes(expected, actual, limit, *, pbc_offset=None):
     return {"events": len(expected), "peak_ms": round(1000 * peak, 9)}
 
 
-def phira_result(chart, codec, files, inner, observed, *, origin, note_limit=None):
+def unary_groups(lines, codec):
+    """Expected note groups by output index, predicted solely from the Unary presentation source."""
+    for line in lines:
+        notes = line.get("notes", [])
+        helper = line.get("name", "").startswith(("star spin ", "touch "))
+        # Every such group in this fixture has disjoint approaches. Official
+        # JSON leaves each all-fake line empty, so it still occupies one index.
+        all_real = not any(note.get("is_fake", False) for note in notes)
+        if helper and notes and (codec == "pec" or codec == "pgr" and all_real):
+            yield from ([note] for note in notes)
+        else:
+            yield notes
+
+
+def phira_result(chart, codec, files, inner, observed, *, origin, note_limit=None, groups=None):
     """Use GameScene's parser result directly, before any PBC re-encoding."""
-    lines = chart["lines"]["lines"]
+    if groups is None:
+        groups = [line.get("notes", []) for line in chart["lines"]["lines"]]
     require(observed["format"].lower() == codec, "unexpected format")
     require(observed["chart"] == inner and observed["bytes"] == len(files[inner]), "wrong chart")
     for field, ext in (("music", ".ogg"), ("cover", ".png")):
         name = observed[field]
         require(name.endswith(ext) and len(files[name]) == observed[field + "Bytes"] > 0, f"wrong {field}")
-    require(observed["lines"] == len(lines), "wrong line count")
+    require(observed["lines"] == len(groups), f"wrong line count: expected {len(groups)}, found {observed['lines']}")
     offset = observed["offset"]
     limit = float(timing_limit(codec))
     require(abs(offset - float(origin)) <= limit, "wrong PEZ offset")
     expected = []
-    for index, line in enumerate(lines):
-        for note in line.get("notes", []):
+    for index, notes in enumerate(groups):
+        for note in notes:
             fake = note.get("is_fake", False)
             if codec == "pgr" and fake:
                 continue
@@ -104,7 +119,9 @@ def unary_result(document, codec, package, binary):
     # PEC beats and PBC seconds contribute up to about 10 microseconds. PBC also
     # has to reproduce every projected timestamp exactly, including Hold releases.
     limit = {"pec": 0.00001, "pbc": 0.00051}.get(codec)
-    result = phira_result(chart, codec, files, inner, observed, origin=Fraction(0), note_limit=limit)
+    groups = list(unary_groups(chart["lines"]["lines"], codec))
+    require(len(groups) == {"pec": 323, "pgr": 179}.get(codec, 45), "unexpected Unary helper groups")
+    result = phira_result(chart, codec, files, inner, observed, origin=Fraction(0), note_limit=limit, groups=groups)
     require(result["events"] - result["fake"] == 1770, "wrong Re:Master judgments")
     require(result["fake"] == (0 if codec == "pgr" else 234), "wrong Re:Master presentation notes")
     return result

@@ -334,6 +334,8 @@ urg info song.pez
 
 单独导出 RPE 时，谱面偏移取到整数毫秒，误差至多 0.5 毫秒。导出含 RPE 的 PEZ 时，`info.yml` 可以保留不足一毫秒的差值，请连同谱面一起使用。音符透明度也取整数。报告会标出仍然存在的取整误差。PEC 的判定线缺少位置、角度、透明度或流速轨道时会补上初值，让 Phira 能读取。比较这类旧谱可用 `urg diff 原谱.pec 成品.pec --timing lines` 检查音符时间，普通结构比较会列出补写的事件。
 
+**星星和 Touch 的出现时间。** 导出 PEC 或官方 JSON 时，转换报告可能提示已用单独的判定线保留出现时间。这样能避免后面的音符过早露出，文件中的线数可能增加。官方 JSON 不保留假音符，汇聚的 Touch 只剩上方负责判定的一块。想保留四块时，可选 RPE、PBC 或 PEC。
+
 **转换后的前奏。** 圆环谱的第零拍晚于音乐开头时，星星头可以在前奏中下落旋转，Touch 也会提早出现并收拢。如果第零拍有判定音符，或动画在第零拍之前开始，导出 PEZ 会把成品的拍位原点前移。单独导出 PBC 和官方 JSON 时，只有动画早于第零拍才会前移原点。单独导出的 RPE、PEC 仍保留原拍位。音符在歌曲中的时间和“保留原谱”保存的内容不变。原生判定线谱面和带特殊时间设置的动画保留原拍位。若看到 `early_start` 警告，请在目标播放器检查首音是否提前、动画是否完整。可用 `--as-written` 查看包内实际谱面。
 
 如果 RPE 的音符可见但判定线没有显示，请检查各事件层的 `alphaEvents`。没有不透明度事件时，线本身透明。要显示整条线，可从第 0 拍起将不透明度保持在 255。
@@ -1237,6 +1239,8 @@ urg info song.pez
 ```
 
 Standalone RPE rounds chart offsets to whole milliseconds, with up to 0.5 ms of error. In a PEZ containing RPE, keep `info.yml` with the chart to retain the submillisecond remainder. Note opacity is also rounded to an integer. The report lists any remaining rounding errors. When a PEC line lacks position, rotation, opacity or speed events, the exporter writes initial values so Phira can read it. For such older charts, use `urg diff original.pec output.pec --timing lines` to check note times. A structural comparison lists the added events.
+
+**When stars and Touch pieces appear.** The conversion report may say that PEC or official JSON used separate judgment lines to keep notes from appearing early. This can increase the line count. Official JSON drops fake notes, so a converging Touch keeps only the top piece, which carries the judgment. Choose RPE, PBC or PEC to keep all four pieces.
 
 **Intros after conversion.** When beat zero of a ring chart falls after the start of the music, stars can fall and spin and Touch pieces can converge during the intro. A PEZ export moves the beat origin earlier if a playable note lands on beat zero or an animation starts before it. Standalone PBC and official JSON exports move it only for early animations. Standalone RPE and PEC keep the original beat grid. Notes keep their song times and any embedded source stays intact. Native line charts and charts with special timing features keep their beat positions. If you see an `early_start` warning, check the first hit and the opening animation in the target player. Use `--as-written` to inspect the chart in the package.
 

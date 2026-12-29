@@ -77,7 +77,7 @@ python3 -B apps/client/tests/browser_check.py dist/player --compare-cli target/d
     --compare-phira "$PROBES/inspect-pez"
 ```
 
-[网页转换对照](../../apps/client/tests/conversion_case.py)先按相同参数核对浏览器下载内容、单独解包的文件和 CLI 成品，再将四份原始下载交给 `inspect-pez`。它用 Phira 读取曲名、难度、谱师、曲师、音乐、曲绘和指定内谱。参考时间来自按同一策略写成的判定线 URC。检查包含假音符，Phigros JSON 按格式省去假音符。省略 `--compare-phira` 可只做 URG 对照。
+[网页转换对照](../../apps/client/tests/conversion_case.py)先按相同参数核对浏览器下载内容、单独解包的文件和 CLI 成品，再将四份原始下载交给 `inspect-pez`。它用 Phira 读取曲名、难度、谱师、曲师、音乐、曲绘和指定内谱。参考时间来自按同一策略写成的判定线 URC。检查包含假音符，Phigros JSON 按格式省去假音符。按 [D745](../decisions/701-800.md#d745)，从 URC 的 `star spin` 和 `touch` 组独立推算各音符在成品中的线号。原谱的 45 条线在 PEC 中变为 323 条，官方 JSON 中为 179 条。后者含假音符的辅助线仍占一个线号。直接生成的 RPE 和 PBC 均为 45 条。省略 `--compare-phira` 可只做 URG 对照。
 
 PBC 从谱面原点算起，起点先按精确拍位取到最近毫秒，再按 [Phira 的读法](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/bin.rs#L51-L54)经单精度转为秒。长按尾端直接用单精度秒数。配对时先投影到读取精度，同毫秒的音符仍逐个核对横坐标。每个 PBC 起止时间必须等于投影值。另外用原始时间统计误差。
 
@@ -112,7 +112,7 @@ python3 -B tests/player-checks/unary.py --urg target/debug/urg \
 
 [脚本](../../tests/player-checks/unary.py)每份包检查 196 帧。采样点间隔 5 个画布单位，排除色块边缘、重叠和半透明区域。每个文件输出一行 JSON，`pixels` 列出命中的采样点，`excluded` 为排除数。各次构建和绘制只用临时目录。固定版本 Phira 的音频解码结果为 163.388 秒，核对时允许半毫秒误差。原 16 秒短样仍按原来的时长和容差验证。
 
-按 [D744](../decisions/701-800.md#d744)，增加 1,555、1,563、1,961 和 2,161 毫秒四帧。另按原谱 C 区 Touch 的中心位置和预期运动规律独立核对小块到中心的距离。加速度随时间线性增长，位移与经过时间的立方成正比。考虑拍位网格、八段近似和文件精度，允许 0.15 个画布单位误差。直接生成的 RPE 和 PBC 还检查是否在出现前隐藏、出现后恰有四块。官方 JSON 不保留假音符，只查上方一块。详见[开场动作复测](../development/m3-review.md#前奏里的-touch-和星星头)。
+按 [D744](../decisions/701-800.md#d744)，增加 1,555、1,563、1,961 和 2,161 毫秒四帧。另按原谱 C 区 Touch 的中心位置和预期运动规律独立核对小块到中心的距离。加速度随时间线性增长，位移与经过时间的立方成正比。考虑拍位网格、八段近似和文件精度，允许 0.15 个画布单位误差。按 [D745](../decisions/701-800.md#d745)，五条路径都检查 0 和 1,555 毫秒时画布纵向 ±500 单位内没有可见的 Drag。出现后，直接生成的 RPE、PBC 和 PEC 在中心区域须恰有四块，官方 JSON 及经它转出的 PBC 须恰有上方一块。详见[开场动作复测](../development/m3-review.md#前奏里的-touch-和星星头)。
 
 按 [D743](../decisions/701-800.md#d743)，这五份成品的谱面原点都在歌曲零秒。原稿仍在 2.361 秒起拍。保留此前整曲采样的歌曲位置，增加前奏、首音前后和曲末另一处长按。另查七个时间边界。
 
