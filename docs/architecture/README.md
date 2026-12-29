@@ -780,6 +780,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D649](../decisions/601-700.md#d649)，网页表单把自定义映射保存在 `options.rules`。换策略时清空该对象，写出前才与导出选择合并并按目标玩法过滤。两端采用 `urg_converter::Options` 提供的策略默认值。桌面在切换时调用 `Options::from`，网页省略未覆盖的字段，由 Rust 反序列化时补全。
 
+按 [D650](../decisions/601-700.md#d650)，[离线页面检查](../../apps/client/tests/browser_check.py)从同一份静态目录准备完整应用与样例，关闭服务器与浏览器，再从 Service Worker 导航到转换页。[对照脚本](../../apps/client/tests/conversion_case.py)只在测试时运行显式提供的 CLI，校验包内文件、逐项下载和报告，最后从曲库重新打开下载的成品。
+
 按 [D560](../decisions/501-600.md#d560)，PEZ 和 ADX 适配器只在选中目录列出 `urg-source.json` 且请求恢复时调用 `source::restore_listed`。取不到原谱字节时报告 `urc.source.invalid`，给出相对于所选目录的文件名。无效原谱不会替换成品的资源声明，也不阻止打包可读取的成品。
 
 按 [D556](../decisions/501-600.md#d556)，`urg-wasm` 以文档相对路径记录缺失与读取失败，附加文件后只清除匹配路径的相应诊断。播放器可使用其余文件。`exchange::Inspection` 避免将已有读取错误的资源再计为缺失，`Request::write` 输出带资源的谱包时，先检查输入的读取错误，再创建用于换玩法的文档。独立网页转换器在同一阶段检查。单独导出谱面时保留诊断。

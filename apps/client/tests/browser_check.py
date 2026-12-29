@@ -165,7 +165,7 @@ def installation_guide(page: Page):
     print("Verified install guidance, deferred prompts, cancellation and acceptance without system changes.")
 
 
-def download(page: Page, url: str, chromium: bool):
+def cache_player(page: Page, url: str):
     page.goto(url)
     page.locator("#library").wait_for()
     page.locator("#settings").tap()
@@ -173,6 +173,10 @@ def download(page: Page, url: str, chromium: bool):
     for name in ["Full app", "Both Unary samples"]:
         button(page, "Download " + name).tap()
         expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
+
+
+def download(page: Page, url: str, chromium: bool):
+    cache_player(page, url)
     damaged_download(page)
     site_storage(page)
     installation_guide(page)
@@ -2895,7 +2899,7 @@ def virtual_output(root: Path, engine: str, *, required=False):
 
 def check(site: Path, engine: str, executable: str | None, video_only: bool = False,
           backup_only: Path | None = None, playback_seconds: int | None = None, library_only: bool = False,
-          check_output: bool = False):
+          check_output: bool = False, compare_cli: Path | None = None):
     chromium = engine == "chromium"
     errors = []
     expect.set_options(timeout=30000)
@@ -2917,6 +2921,17 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             context.on("weberror", lambda event: errors.append(str(event.error)))
             return context
 
+        if compare_cli:
+            import conversion_case
+
+            with loopback(www, NoStore) as origin, launch() as context:
+                url = origin + "/player/"
+                cache_player(context.pages[0], url)
+            with virtual_output(root, engine) as env, launch(env=env) as context:
+                page = offline_page(context, url + "#convert", engine == "webkit")
+                conversion_case.run(page, site / "samples", compare_cli, root, preview)
+            assert not errors, errors
+            return
         if playback_seconds is not None:
             import playback_case
 
@@ -3014,12 +3029,17 @@ if __name__ == "__main__":
     parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
     parser.add_argument("--browser", help="Override the executable for the selected engine")
     case = parser.add_mutually_exclusive_group()
+    case.add_argument("--compare-cli", type=Path, help="Compare offline GUI downloads with the supplied urg binary")
     case.add_argument("--backup-only", type=Path, help="Check only the native ZIP from backup_cases")
     case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
     case.add_argument("--playback-seconds", type=int, help="Compare live and direct offline draws for at least 15s")
     case.add_argument("--library-only", action="store_true", help="Profile a private library of 10,000 local entries")
     parser.add_argument("--check-output", action="store_true", help="Match loop music on a private Linux null sink")
     args = parser.parse_args()
+    if args.compare_cli:
+        args.compare_cli = args.compare_cli.resolve()
+        if not args.compare_cli.is_file():
+            parser.error("--compare-cli requires the path to the built urg executable")
     if args.check_output and args.playback_seconds is None:
         parser.error("--check-output requires --playback-seconds")
     if args.playback_seconds is not None and args.playback_seconds < 15:
@@ -3030,4 +3050,4 @@ if __name__ == "__main__":
         if not browser:
             parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
     check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only, args.playback_seconds,
-          args.library_only, args.check_output)
+          args.library_only, args.check_output, args.compare_cli)

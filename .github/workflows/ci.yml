@@ -178,6 +178,10 @@ jobs:
             --target "$RUNNER_TEMP/urg-browser" playwright==1.62.0 numpy==2.3.5
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
             --browser "$(command -v google-chrome)"
+      - name: Compare offline Chrome conversion downloads and reports with the CLI
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/browser_check.py dist/player \
+            --browser "$(command -v google-chrome)" --compare-cli target/debug/urg
       - name: Check independent offline PWA installations in an isolated Chrome profile
         run: |
           PYTHONPATH="$RUNNER_TEMP/urg-browser" python3 -B apps/client/tests/pwa_check.py dist/player \
