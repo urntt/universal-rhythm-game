@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import wave
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +62,10 @@ def video_case(output: Path, *, sparse: bool = False) -> None:
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
 
+    # An audio-only source can reach HAVE_ENOUGH_DATA on a video element.
+    with wave.open(str(output / "audio-only.wav"), "wb") as sound:
+        sound.setparams((1, 2, 8000, 8000, "NONE", "not compressed"))
+        sound.writeframes(bytes(16000))
     encode("numbered.webm", 24, 90, "-an")
     if sparse:
         # Use the irregular source frames from desktop/movie/tests.rs with an audio-only tail.

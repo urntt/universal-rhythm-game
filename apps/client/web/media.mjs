@@ -12,6 +12,7 @@ const movie = $("movie");
 const cover = $("cover");
 const illustration = $("illustration");
 const tracks = { music, video: movie, illustration };
+const hasPicture = () => movie.videoWidth > 0 && movie.videoHeight > 0;
 const RECOVERY_NOTICE_MS = 750;
 const START_CHECK_MS = 16;
 // Allow half a polling interval of rounding before counting a stall.
@@ -658,7 +659,8 @@ export class Mixer extends EventTarget {
             this.#muted.delete(element);
             if (element === music) music.onstalled = null;
             if (element === movie) {
-                movie.ondurationchange = movie.onloadeddata = movie.onseeked = movie.oncanplay = null;
+                movie.onresize = movie.ondurationchange = null;
+                movie.onloadeddata = movie.onseeked = movie.oncanplay = null;
             }
             if (element === illustration) cover.src = "./icon.svg";
             element.onloadedmetadata = element.onerror = null;
@@ -884,15 +886,14 @@ export class Mixer extends EventTarget {
                 movie.onloadedmetadata = () => {
                     if (generation === this.#generation && this.#state) this.#syncMovie(true);
                 };
-                // The header may not have a finite duration yet. A paused seek
-                // gets no more draws after the worker settles. Revisit its latest
-                // target when the decoder supplies or corrects the duration.
-                const updateDuration = () => {
-                    if (generation === this.#generation && this.#state && movie.duration !== this.#movieDuration) {
-                        this.#syncMovie(true);
-                    }
+                // A paused seek has no more draws after the worker settles.
+                // Revisit the latest target when duration or pictures become
+                // available. A positive-to-positive resize needs no new seek.
+                const updateVideo = () => {
+                    if (generation !== this.#generation || !this.#state) return;
+                    if (movie.duration !== this.#movieDuration || !hasPicture()) this.#syncMovie(true);
                 };
-                movie.ondurationchange = updateDuration;
+                movie.onresize = movie.ondurationchange = updateVideo;
                 // Rebuffering can leave a seeked video without a frame until canplay.
                 // loadeddata only covers the first frame of this source.
                 movie.onloadeddata = movie.onseeked = movie.oncanplay = (event) => {
@@ -900,7 +901,7 @@ export class Mixer extends EventTarget {
                     if (event?.type === "seeked") this.#video.settled(this.time);
                     // Some decoders update duration by loadeddata or canplay
                     // without a second durationchange.
-                    updateDuration();
+                    updateVideo();
                     this.#video.mediaReady();
                     if (this.#movieState) this.#presentMovie(this.#movieState);
                 };
@@ -1056,8 +1057,10 @@ export class Mixer extends EventTarget {
 
     #presentMovie(state) {
         const visual = state.visual ?? state.position;
-        this.#showMovie(movie.hasAttribute("src") && !this.#muted.has(movie) && !this.#video.waiting &&
-            visual >= 0 && Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking);
+        const ready = movie.hasAttribute("src") && !this.#muted.has(movie) && !this.#video.waiting &&
+            Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking && hasPicture();
+        if (ready) this.#resolveIssue("video");
+        this.#showMovie(ready && visual >= 0);
     }
 
     audible() {
@@ -1268,7 +1271,10 @@ export class Mixer extends EventTarget {
     #syncMovie(jumped, observed, timed = false) {
         clearTimeout(this.#movieTimer);
         if (!movie.hasAttribute("src") || this.#muted.has(movie)) return;
-        if (!Number.isFinite(movie.duration) || movie.duration <= 0) {
+        // A browser can accept an audio track with no decodable video,
+        // report HAVE_ENOUGH_DATA and never dispatch an error.
+        if (!hasPicture() || !Number.isFinite(movie.duration) || movie.duration <= 0) {
+            if (!hasPicture() && movie.readyState >= 2 && !movie.seeking) this.#mediaNotice("video");
             this.#attempts.delete(movie);
             if (!movie.paused) movie.pause();
             this.#cancelMovie();

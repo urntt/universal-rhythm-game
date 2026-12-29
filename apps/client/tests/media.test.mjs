@@ -1947,6 +1947,62 @@ test("local video switch and zero brightness detach the decoder, then restore th
     assert.equal(movie.hidden, false);
 });
 
+test("an audio-only video keeps the cover and music until pictures arrive for the latest position", async (test) => {
+    const mixer = await videoTest(test);
+    const cover = elements.illustration;
+    music.src = "audio";
+    music.duration = movie.duration = 10;
+    movie.videoWidth = movie.videoHeight = 0;
+    movie.readyState = 1;
+    test.after(() => Object.assign(movie, { readyState: 3, videoWidth: 64, videoHeight: 36 }));
+    mixer.sync(frame, true);
+    assert.doesNotMatch(mixer.mediaStatus, /Video unavailable/);
+    movie.readyState = 4;
+    movie.onloadeddata();
+    assert.equal(movie.hidden, true);
+    assert.equal(cover.hidden, false);
+    assert.equal(movie.paused, true);
+    assert.equal(mixer.audible(), frame.position);
+    assert.match(mixer.mediaStatus, /Video unavailable/);
+    mixer.sync({ ...frame, visual: 1.25, playing: false }, true);
+    movie.videoWidth = 64;
+    movie.onresize();
+    assert.equal(movie.hidden, true);
+    movie.videoHeight = 36;
+    movie.onresize();
+    assert.equal(movie.currentTime, 1.25);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hidden, false);
+    assert.equal(cover.hidden, true);
+    assert.doesNotMatch(mixer.mediaStatus, /Video unavailable/);
+});
+
+test("a lost picture size stops only video and a stale resize cannot revive it", async (test) => {
+    const mixer = await videoTest(test);
+    movie.duration = 10;
+    mixer.sync(frame, true);
+    assert.equal(movie.paused, false);
+    const resize = movie.onresize;
+    test.after(() => { movie.videoWidth = 64; });
+    movie.videoWidth = 0;
+    resize();
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.paused, true);
+    assert.equal(elements.illustration.hidden, false);
+    assert.match(mixer.mediaStatus, /Video unavailable/);
+    mixer.prefs.video = false;
+    mixer.volume();
+    movie.videoWidth = 64;
+    movie.duration = 10;
+    resize();
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hidden, true);
+    mixer.clear();
+    assert.equal(movie.onresize, null);
+    resize();
+    assert.equal(movie.hidden, true);
+});
+
 test("a rejected movie leaves the cover and soundtrack available", async (test) => {
     const mixer = await videoTest(test);
     music.src = "audio";

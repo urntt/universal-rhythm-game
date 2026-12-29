@@ -93,11 +93,21 @@ async function run() {
     context.fillStyle = "white";
     context.fillRect(0, 0, 64, 36);
     const cover = await new Promise((done) => canvas.toBlob(done));
+    const illustration = new Uint8Array(await cover.arrayBuffer());
+    const audio = await fetch("./audio-only.wav");
+    const empty = { media: { video: "audio-only.wav", illustration: "cover.png" } };
+    await mixer.load(empty, { video: new Uint8Array(await audio.arrayBuffer()), illustration });
+    position(0.25, true);
+    await waitFor(() => movie.readyState >= 2 && !movie.seeking && still.naturalWidth, "No audio-only metadata");
+    check(!movie.videoWidth && !movie.videoHeight && movie.paused && movie.hidden && !still.hidden,
+        "A playable file without pictures leaves the cover visible");
+    check(mixer.mediaStatus.includes("Video unavailable"), "The missing video is reported");
     const info = { media: { video: "numbered.webm", illustration: "cover.png" } };
-    await mixer.load(info, { video: bytes, illustration: new Uint8Array(await cover.arrayBuffer()) });
+    await mixer.load(info, { video: bytes, illustration });
     position(-1);
     await waitFor(() => movie.readyState >= 2 && still.naturalWidth, "Video or cover did not load");
     check(movie.hidden && !still.hidden && movie.paused, "Pre-roll keeps the cover visible");
+    check(!mixer.mediaStatus.includes("Video unavailable"), "The next movie clears the old video warning");
     for (const [time, index] of [[1.3, 31], [3.65, 87], [0.1, 2], [12, 89], [1.3, 31]]) {
         position(time);
         await read(time, index);

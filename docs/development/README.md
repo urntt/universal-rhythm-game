@@ -174,7 +174,7 @@ node apps/client/tests/parity.mjs dist/player/pkg target/debug/urg
 
 同一服务输出的 `layout.html` 可独立检查屏幕布局。点击 Test layout，用内置《Unary》的 ADX 和 PEZ，依次核对原生与映射视图在[各测试尺寸](../../apps/client/tests/layout.mjs)下的按钮命中、文字重叠、滚动范围，以及圆环外缘与控件的距离。测试会打开两份内置谱包并留下最近记录，使用新的测试端口。测试页用合成的性能读数检查播放中最长一行的空间，以及资源、Worker 和 GPU 耗时在不同高度下的显示，不改监视器开关。在测试站点的播放器里更改语言，再回到该页重测另一个界面。 长提示在测试期间保持可见，同时检查提示文字、播放栏位置和布局过程中的窗口错误。
 
-已安装与[桌面视频测试](#m3-桌面播放器)相同的 FFmpeg 时，还可加 `--video`。打开输出的 `video.html` 地址，点 Test video，浏览器会读取临时生成的无声 WebM 并核对解码像素。测试使用浏览器自身的视频支持，FFmpeg 只负责生成测试文件。
+已安装与[桌面视频测试](#m3-桌面播放器)相同的 FFmpeg 时，还可加 `--video`。打开输出的 `video.html` 地址，点 Test video，浏览器会先用只有音频的文件核对曲绘和提示，再读取临时生成的无声 WebM 并核对解码像素。测试使用浏览器自身的视频支持，FFmpeg 只负责生成测试文件。
 
 ```bash
 python -B apps/client/tests/storage_server.py dist/player
