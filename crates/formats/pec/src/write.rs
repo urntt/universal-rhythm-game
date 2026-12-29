@@ -189,42 +189,115 @@ fn compact(beat: Rational) -> bool {
     i32::try_from(beat.floor()).is_ok() && SCALE % beat.denom() == 0
 }
 
-/// Most charts need no table. For the others, keep exact decimal keys and use the full
-/// precision of the reader wherever rounding could move one key onto or past another.
-fn precise_beats(
+/// Only final commands contribute keys. A constant event need not write its end, and the
+/// first speed can be moved to zero. Sample each line once for both timing and output.
+struct Motion {
+    position: Steps,
+    rotation: Steps,
+    opacity: Steps,
+    speeds: Vec<(Rational, f64)>,
+}
+
+impl Motion {
+    fn new(line: &ExportLine<'_>, changes: &[TempoChange], losses: &mut Losses) -> Self {
+        let pick = |get: fn(&EventLayer) -> &Vec<Event>| -> Vec<&[Event]> {
+            line.layers.iter().map(|layer| get(layer).as_slice()).collect()
+        };
+        let position = sample(
+            &[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)],
+            &[0.0, 0.0],
+            &[],
+        );
+        let rotation = sample(&[pick(|layer| &layer.rotate)], &[0.0], &[]);
+        let opacity = sample(&[pick(|layer| &layer.alpha)], &[0.0], &[]);
+        let speed = sample(&[pick(|layer| &layer.speed)], &[0.0], changes);
+        let mut speeds = Vec::new();
+        let mut last = None;
+        for step in speed.steps {
+            match step {
+                Step::Set { beat, values } => {
+                    // URC extends the first speed backwards. Phira freezes until the first cv.
+                    let start = if speeds.is_empty() {
+                        beat.min(Rational::ZERO)
+                    } else {
+                        beat
+                    };
+                    speeds.push((start, values[0]));
+                    last = Some(values[0]);
+                }
+                Step::Tween { start, end, values, .. } => {
+                    // An instantaneous step to the average covers a linear ramp's distance.
+                    losses.add("pec.export.speed_tween", line.source.id.0);
+                    let average = f64::midpoint(last.unwrap_or(values[0]), values[0]);
+                    speeds.extend([(start, average), (end, values[0])]);
+                    last = Some(values[0]);
+                }
+            }
+        }
+        // A speed at the same beat supersedes the previous command.
+        speeds.dedup_by(|later, earlier| {
+            if later.0 != earlier.0 {
+                return false;
+            }
+            earlier.1 = later.1;
+            true
+        });
+        Self {
+            position,
+            rotation,
+            opacity,
+            speeds,
+        }
+    }
+
+    fn beats(&self) -> impl Iterator<Item = Rational> + '_ {
+        [&self.position, &self.rotation, &self.opacity]
+            .into_iter()
+            .flat_map(|track| &track.steps)
+            .flat_map(|step| match step {
+                Step::Set { beat, .. } => [Some(*beat), None],
+                Step::Tween { start, end, .. } => [Some(*start), Some(*end)],
+            })
+            .flatten()
+            .chain(self.speeds.iter().map(|&(beat, _)| beat))
+    }
+}
+
+/// Keep exact decimal keys and use full precision wherever rounding could reorder two keys.
+fn printed_beats(
     changes: &[TempoChange],
     lines: &[ExportLine<'_>],
+    motion: &[Motion],
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<BTreeMap<Rational, (String, bool)>, FormatError> {
-    let times = || {
-        let changes = changes.iter().map(|change| change.beat);
-        changes.chain(lines.iter().flat_map(|line| {
-            // Use the actual appearance lines, including any new opacity boundaries.
-            let events = line.layers.iter().flat_map(EventLayer::events);
-            let notes = line.notes.iter().flat_map(|note| {
-                let end = (note.kind == LineNoteKind::Hold).then_some(note.end_beat);
-                std::iter::once(note.beat).chain(end)
-            });
-            events.flat_map(|event| [event.start, event.end]).chain(notes)
-        }))
-    };
-    let mut result = BTreeMap::new();
-    if times().all(compact) {
-        return Ok(result);
-    }
-    let mut keys: Vec<_> = times().collect();
+    let notes = lines.iter().flat_map(|line| line.notes).flat_map(|note| {
+        let end = (note.kind == LineNoteKind::Hold).then_some(note.end_beat);
+        std::iter::once(note.beat).chain(end)
+    });
+    let mut keys: Vec<_> = changes
+        .iter()
+        .map(|change| change.beat)
+        .chain(motion.iter().flat_map(Motion::beats))
+        .chain(notes)
+        .collect();
     keys.sort_unstable();
     keys.dedup();
+    let mut result: BTreeMap<Rational, (String, bool)> = BTreeMap::new();
     let mut previous = None;
+    let mut previous_phira = None;
+    let mut warned = false;
     for (i, &beat) in keys.iter().enumerate() {
         let value = beat.to_f64();
         let next = keys.get(i + 1).map(|beat| beat.to_f64());
-        if next == Some(value) {
+        if next.is_some_and(|other| other <= value) {
             return Err(FormatError::Overflow(format!(
                 "PEC cannot distinguish beat {beat} from {}",
                 keys[i + 1]
             )));
         }
-        if !compact(beat) {
+        let (text, exact) = if compact(beat) {
+            (number(value), true)
+        } else {
             let (text, read) = decimal(beat, "beat")?;
             // One rounding step on either side also covers rounding the scaled double itself.
             // Outside i32 the double grid can be coarser than the six-place grid.
@@ -234,9 +307,29 @@ fn precise_beats(
                 || previous.is_some_and(close)
                 || next.is_some_and(close)
             {
-                result.insert(beat, (text, read == beat));
+                (text, read == beat)
+            } else {
+                (number(value), false)
             }
+        };
+        // Phira reads the written decimal directly into f32. Preserve the full PEC text
+        // even when that player would merge neighboring commands.
+        if !warned {
+            let phira = text
+                .parse::<f32>()
+                .map_err(|error| FormatError::Overflow(format!("PEC beat {text}: {error}")))?;
+            if previous_phira == Some(phira)
+                && let Some((_, (prior, _))) = result.last_key_value()
+            {
+                diagnostics.push(Diagnostic::warning(
+                    "pec.export.phira_beat_collision",
+                    format!("Phira reads beats {prior} and {text} as the same beat {phira}"),
+                ));
+                warned = true;
+            }
+            previous_phira = Some(phira);
         }
+        result.insert(beat, (text, exact));
         previous = Some(value);
     }
     Ok(result)
@@ -332,11 +425,17 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
         .and_then(|seconds| seconds.checked_mul(Rational::from_integer(1000)))
         .map_err(|error| FormatError::Overflow(format!("offset: {error}")))?;
     let (lines, appearance) = appearance_lines(chart, crate::FORMAT_ID, crate::MAX_LINES, true);
+    // The initial BPM extends into negative beats and is not a speed ramp cut.
+    let changes = chart.timing.tempo.changes();
+    let motion: Vec<_> = lines
+        .iter()
+        .map(|line| Motion::new(line, &changes[1..], &mut losses))
+        .collect();
+    let printed = printed_beats(changes, &lines, &motion, &mut diagnostics)?;
     let mut beats = Beats {
         losses: &mut losses,
         object: 0,
-        changes: &chart.timing.tempo.changes()[1..],
-        precise: precise_beats(chart.timing.tempo.changes(), &lines)?,
+        printed: &printed,
     };
     let (milliseconds, read) = decimal(offset, "offset")?;
     let restored = read
@@ -350,7 +449,7 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
         ));
     }
     let _ = writeln!(text, "{milliseconds}");
-    for change in chart.timing.tempo.changes() {
+    for change in changes {
         let beat = beats.write(change.beat);
         let (bpm, read) = decimal(change.bpm, "BPM")?;
         if read != change.bpm {
@@ -359,9 +458,9 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
         let _ = writeln!(text, "bp {beat} {bpm}");
     }
     diagnostics.extend(appearance);
-    for (index, line) in lines.iter().enumerate() {
+    for (index, (line, commands)) in lines.iter().zip(motion).enumerate() {
         beats.object = line.source.id.0;
-        write_line(&mut text, index, line, &mut beats);
+        write_line(&mut text, index, line, commands, &mut beats);
     }
     for (index, line) in lines.iter().enumerate() {
         let mut notes: Vec<&LineNote> = line.notes.iter().collect();
@@ -389,26 +488,21 @@ struct Beats<'a> {
     losses: &'a mut Losses,
     /// The object the beats belong to, for the report.
     object: u64,
-    /// Tempo changes after the initial BPM, which extends into negative beats.
-    changes: &'a [TempoChange],
-    precise: BTreeMap<Rational, (String, bool)>,
+    printed: &'a BTreeMap<Rational, (String, bool)>,
 }
 
-impl Beats<'_> {
-    fn write(&mut self, beat: Rational) -> String {
-        let (text, exact) = self.precise.get(&beat).cloned().unwrap_or_else(|| {
-            let text = number(beat.to_f64());
-            let exact = Rational::parse_decimal(&text).is_ok_and(|read| read == beat);
-            (text, exact)
-        });
-        if !exact {
+impl<'a> Beats<'a> {
+    fn write(&mut self, beat: Rational) -> &'a str {
+        // The only callers iterate the same tempo, motion and notes used to build this table.
+        let (text, exact) = &self.printed[&beat];
+        if !*exact {
             self.losses.add("pec.export.beat_rounded", self.object);
         }
         text
     }
 }
 
-fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats: &mut Beats<'_>) {
+fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, motion: Motion, beats: &mut Beats<'_>) {
     let line = prepared.source;
     let id = line.id.0;
     let non_empty = line.layers.iter().filter(|layer| !is_empty(layer)).count();
@@ -441,15 +535,12 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats:
     {
         beats.losses.add("pec.export.line_looks", id);
     }
-    let pick = |get: fn(&EventLayer) -> &Vec<Event>| -> Vec<&[Event]> {
-        prepared.layers.iter().map(|layer| get(layer).as_slice()).collect()
-    };
-
-    let position = sample(
-        &[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)],
-        &[0.0, 0.0],
-        &[],
-    );
+    let Motion {
+        position,
+        rotation,
+        opacity,
+        speeds,
+    } = motion;
     if position.approximated {
         beats.losses.add("pec.export.easing", id);
     }
@@ -474,80 +565,42 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, beats:
         }
     }
 
-    let single = [
-        (Property::Rotate, pick(|layer| &layer.rotate), "cd", "cr"),
-        (Property::Alpha, pick(|layer| &layer.alpha), "ca", "cf"),
-        (Property::Speed, pick(|layer| &layer.speed), "cv", "cv"),
-    ];
-    for (property, layers, set, tween) in single {
-        let changes = if property == Property::Speed {
-            beats.changes
-        } else {
-            &[]
-        };
-        let sampled = sample(&[layers], &[0.0], changes);
-        if sampled.approximated && property == Property::Rotate {
-            beats.losses.add("pec.export.easing", id);
-        }
-        let mut last = None;
-        // Speeds are instant, so a speed set at the same beat as the next one would be replaced by it; only the last
-        // is written, or reading the chart back would write fewer lines than were read.
-        let mut speeds: Vec<(Rational, f64)> = Vec::new();
+    if rotation.approximated {
+        beats.losses.add("pec.export.easing", id);
+    }
+    for (property, sampled, set, tween) in [
+        (Property::Rotate, rotation, "cd", "cr"),
+        (Property::Alpha, opacity, "ca", "cf"),
+    ] {
         for step in sampled.steps {
             match step {
-                Step::Set { beat, values } if property == Property::Speed => {
-                    // URC extends the first value backwards. Phira freezes the notes until
-                    // the first cv. Start a positive first key at zero, retaining a later
-                    // jump or a tween's average at its own position. Keep negative keys.
-                    let start = if speeds.is_empty() {
-                        beat.min(Rational::ZERO)
-                    } else {
-                        beat
-                    };
-                    speeds.push((start, values[0]));
-                    last = Some(values[0]);
-                }
                 Step::Set { beat, values } => {
                     let beat = beats.write(beat);
                     let _ = writeln!(text, "{set} {index} {beat} {}", number(from_rpe(property, values[0])));
-                    last = Some(values[0]);
                 }
                 Step::Tween {
                     start,
                     end,
                     values,
                     curve,
-                } => match property {
-                    Property::Rotate => {
-                        let (start, end) = (beats.write(start), beats.write(end));
-                        let value = number(from_rpe(property, values[0]));
+                } => {
+                    let (start, end) = (beats.write(start), beats.write(end));
+                    let value = number(from_rpe(property, values[0]));
+                    if property == Property::Rotate {
                         let _ = writeln!(text, "{tween} {index} {start} {end} {value} {}", curve_to_id(curve));
-                    }
-                    Property::Alpha => {
+                    } else {
                         if curve != EasingCurve::Linear || sampled.approximated {
                             beats.losses.add("pec.export.fade_curve", id);
                         }
-                        let (start, end) = (beats.write(start), beats.write(end));
-                        let value = number(from_rpe(property, values[0]));
                         let _ = writeln!(text, "{tween} {index} {start} {end} {value}");
                     }
-                    _ => {
-                        // PEC speed changes are instant: hold the average over the stretch, which covers the same
-                        // distance as a linear change. The next breakpoint sets the end value.
-                        beats.losses.add("pec.export.speed_tween", id);
-                        let average = f64::midpoint(last.unwrap_or(values[0]), values[0]);
-                        speeds.extend([(start, average), (end, values[0])]);
-                        last = Some(values[0]);
-                    }
-                },
+                }
             }
         }
-        for (position, &(beat, value)) in speeds.iter().enumerate() {
-            if speeds.get(position + 1).is_none_or(|&(next, _)| next != beat) {
-                let beat = beats.write(beat);
-                let _ = writeln!(text, "{set} {index} {beat} {}", number(from_rpe(property, value)));
-            }
-        }
+    }
+    for (beat, value) in speeds {
+        let beat = beats.write(beat);
+        let _ = writeln!(text, "cv {index} {beat} {}", number(from_rpe(Property::Speed, value)));
     }
 }
 
@@ -982,6 +1035,66 @@ mod tests {
         let (_, diagnostics) = write_chart(&rpe).expect("the chart writes");
         let codes: Vec<_> = diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect();
         assert_eq!(codes, ["pec.export.line_length"], "RPE's shorter lines cannot be kept");
+    }
+
+    #[test]
+    fn only_emitted_beats_can_collide_with_a_note() {
+        let mut source = Pec.import(b"150\nbp 0 120\ncv 0 0 1\nn1 0 1 0 1 0\n").unwrap();
+        let chart = &mut source.document.charts[0];
+        let (expected, _) = write_chart(chart).unwrap();
+        let after_one = Rational::new(1_000_000_000_000_000_001, 1_000_000_000_000_000_000).unwrap();
+        let layer = &mut chart.lines.as_mut().unwrap().lines[0].layers[0];
+        // A constant has no end command, and the first positive cv moves to beat zero.
+        layer.speed[0].start = after_one;
+        layer.speed[0].end = beat(4);
+        for track in [
+            &mut layer.move_x,
+            &mut layer.move_y,
+            &mut layer.rotate,
+            &mut layer.alpha,
+        ] {
+            let mut constant = event(0, 1, 0.0, 0.0, EasingCurve::Linear);
+            constant.end = after_one;
+            *track = vec![constant];
+        }
+        let (text, diagnostics) = write_chart(chart).unwrap();
+        assert_eq!(text, expected);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let layer = &mut chart.lines.as_mut().unwrap().lines[0].layers[0];
+        layer.move_x[0].to = EventValue::Number(5.0);
+        assert!(matches!(write_chart(chart), Err(FormatError::Overflow(_))));
+    }
+
+    #[test]
+    fn phira_precision_is_checked_on_distinct_written_keys_only() {
+        for source in [
+            "150\nbp 0 120\nbp 64 0.00012\nbp 64.000001 120\nn1 0 65 0 1 0\n",
+            "150\nbp 0 120\nn2 0 -64.000001 -64 0 1 0\nn2 0 64 64.000001 0 1 0\n",
+            "150\nbp 0 120\ncp 0 64 1024 700\ncm 0 64 64.000001 1025 700 1\nn1 0 65 0 1 0\n",
+        ] {
+            let chart = &Pec.import(source.as_bytes()).unwrap().document.charts[0];
+            let (text, diagnostics) = write_chart(chart).unwrap();
+            assert!(text.contains("64.000001 "), "{text}");
+            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+            assert_eq!(diagnostics[0].code, "pec.export.phira_beat_collision");
+            let restored = Pec.import(text.as_bytes()).unwrap();
+            assert_eq!(write_chart(&restored.document.charts[0]).unwrap().0, text);
+        }
+        let source = b"150\nbp 0 120\nbp 64.1 130\nn2 0 64.1 64.2 0 1 0\nn1 0 64.1 0 1 0\n";
+        let (_, diagnostics) = write_chart(&Pec.import(source).unwrap().document.charts[0]).unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    #[test]
+    fn phira_reads_the_printed_decimal_without_an_intermediate_double() {
+        // The double rounds to an exact f32 midpoint. Its shortest decimal is above that midpoint.
+        let source = b"150\nbp 0 120\nn2 0 64.00000381469727 64.000004 0 1 0\n";
+        let chart = &Pec.import(source).unwrap().document.charts[0];
+        let (text, diagnostics) = write_chart(chart).unwrap();
+        assert!(text.contains("n2 0 64.00000381469727 64.000004 "), "{text}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code, "pec.export.phira_beat_collision");
+        assert!(diagnostics[0].message.contains("64.00000381469727 and 64.000004"));
     }
 
     #[test]

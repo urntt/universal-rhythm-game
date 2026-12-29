@@ -61,6 +61,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 - 写出时从第零拍或更早给出初始流速。晚开始的流速渐变仅在原渐变区间使用平均值。原先静止到第一条 `cv` 的谱面会多一条零速指令，再次写出不重复添加。
 - 选中难度已有超过 10,000 条判定线时，写出前返回 `format.overflow`，以免回读时跳过超出范围的音符。可保留 URC 或改用 RPE。恰好 10,000 条时仍可写出，容量不足的辅助线保持原样，按原规则报告外观损失。直接写 PEC 和写入 PEZ 时均按此处理。
 - 外观和流速等数值最多写 6 位小数。偏移和 BPM 用能还原读取端双精度数的小数表示。拍位通常写到 6 位小数，能精确回读的十进制值、较大的拍位和容易重合的相邻时刻按需增加小数位。音符、变速点和辅助线使用同一拍位映射（D781）。
+- 按 [D782](../decisions/701-800.md#d782) 比较实际输出的时刻，省略的常值段尾和前移的起点原拍位不参与检查。Phira 按单精度读取 PEC。若两个不同拍位读成同一个数，保留文件中的原值并报告第一对冲突，严格模式停止。同拍多条指令不会触发提示。
 - 两个不同拍位若在双精度下已无法区分，或时间值无法读回，导出会停止并报告 `format.overflow`。可保留 URC 原谱。仍需舍入的拍位、偏移和 BPM 分别提示，严格模式会在写文件前停止。PEZ 内的 PEC 使用同一规则。
 - 一首曲子有多张判定线谱面时只写一张，用 `--chart` 选择，默认为第一张判定线谱面。没有判定线谱面时报错，先用 `--playfield lines` 转换。
 
@@ -71,6 +72,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 | 代码 | 含义 |
 | --- | --- |
 | `pec.export.beat_rounded` | 写出的十进制拍位与原分数不同 |
+| `pec.export.phira_beat_collision` | Phira 以单精度读取两个不同拍位时会得到同一个数 |
 | `pec.export.offset_rounded` | 毫秒偏移按读取器换回秒后有舍入 |
 | `pec.export.bpm_rounded` | BPM 写成十进制并读回后与原值不同 |
 | `pec.export.layers` | 判定线有多个事件层，已把值相加 |

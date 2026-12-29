@@ -98,18 +98,25 @@ fn reports_point_back_into_the_source_text() {
 }
 
 #[test]
-fn strict_pec_checks_the_final_offset_and_tempo_in_both_containers() -> Result<(), ApiError> {
+fn strict_pec_checks_the_final_timing_in_both_containers() -> Result<(), ApiError> {
     use urg_core::{Rational, TempoMap};
     use urg_format_pez::ChartEncoding;
 
-    for code in ["pec.export.offset_rounded", "pec.export.bpm_rounded"] {
-        let mut document = Chart::read(b"150\nbp 0 120\nn1 0 4 0 1 0\n", Some(Format::Pec))?
-            .document()
-            .clone();
+    for code in [
+        "pec.export.offset_rounded",
+        "pec.export.bpm_rounded",
+        "pec.export.phira_beat_collision",
+    ] {
+        let source = if code == "pec.export.phira_beat_collision" {
+            "150\nbp 0 120\nbp 64 0.00012\nbp 64.000001 120\nn1 0 65 0 1 0\n"
+        } else {
+            "150\nbp 0 120\nn1 0 4 0 1 0\n"
+        };
+        let mut document = Chart::read(source.as_bytes(), Some(Format::Pec))?.document().clone();
         let timing = &mut document.charts[0].timing;
         if code == "pec.export.offset_rounded" {
             timing.offset = Rational::new(1, 3).unwrap();
-        } else {
+        } else if code == "pec.export.bpm_rounded" {
             timing.tempo = TempoMap::constant(Rational::new(360, 7).unwrap()).unwrap();
         }
         let chart = Chart::from_document(document);
