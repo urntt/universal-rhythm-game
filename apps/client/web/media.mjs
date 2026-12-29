@@ -1,6 +1,7 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
 import { firstCue, LoopAudio } from "./loop-audio.mjs";
+import { LoopPictures } from "./loop-pictures.mjs";
 import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, previewLayout, temporaryPcm, verifiedLayout } from "./pcm.mjs";
@@ -219,6 +220,7 @@ export class Mixer extends EventTarget {
     #stopDuration;
     #settling;
     #video = new VideoSync();
+    #pictures = new LoopPictures();
     #movieState;
     #movieDuration;
     #movieTimer;
@@ -256,7 +258,9 @@ export class Mixer extends EventTarget {
             // request owns its own attempt, so stale events must leave it alone.
             if (movie.paused || this.#attempts.has(movie)) return;
             movie.pause();
-            if (this.#movieState) this.#syncTrack(movie, { ...this.#movieState, playing: false }, true);
+            if (this.#movieState && this.#movieState.picture === undefined) {
+                this.#syncTrack(movie, { ...this.#movieState, playing: false }, true);
+            }
         };
     }
 
@@ -645,6 +649,7 @@ export class Mixer extends EventTarget {
 
     clear(keep = []) {
         ++this.#generation;
+        this.#pictures.clear();
         this.pause();
         this.#loop.clear();
         this.#stopDuration?.();
@@ -806,6 +811,7 @@ export class Mixer extends EventTarget {
                 this.#attempts.delete(target);
                 this.#muted.add(target);
                 if (target === movie) {
+                    this.#pictures.clear();
                     this.#cancelMovie();
                     this.#showMovie(false);
                 }
@@ -1038,6 +1044,7 @@ export class Mixer extends EventTarget {
         if (enabled === movie.hasAttribute("src")) return;
         this.#cancelMovie();
         this.#video = new VideoSync();
+        this.#pictures.clear();
         this.#attempts.delete(movie);
         this.#muted.delete(movie);
         this.#showMovie(false);
@@ -1050,17 +1057,21 @@ export class Mixer extends EventTarget {
         }
     }
 
-    #showMovie(visible) {
+    #showMovie(visible, pending) {
+        const cached = this.#pictures.show(pending);
         movie.hidden = !visible;
-        illustration.hidden = visible || !illustration.hasAttribute("src") || this.#muted.has(illustration);
+        illustration.hidden = visible || cached || !illustration.hasAttribute("src") || this.#muted.has(illustration);
     }
 
-    #presentMovie(state) {
+    #presentMovie(state, confirmed) {
         const visual = state.visual ?? state.position;
         const ready = movie.hasAttribute("src") && !this.#muted.has(movie) && !this.#video.waiting &&
             Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking && hasPicture();
         if (ready) this.#resolveIssue("video");
-        this.#showMovie(ready && visual >= (this.#assets.get("video")?.timing?.frames[0] ?? 0));
+        const started = visual >= (this.#assets.get("video")?.timing?.frames[0] ?? 0);
+        const hold = started && state.held && state.loop;
+        this.#showMovie(ready && started && state.picture === undefined, state.picture);
+        if (hold && ready && confirmed !== undefined) this.#pictures.remember(movie, confirmed);
     }
 
     audible() {
@@ -1277,6 +1288,7 @@ export class Mixer extends EventTarget {
             if (!hasPicture() && movie.readyState >= 2 && !movie.seeking) this.#mediaNotice("video");
             this.#attempts.delete(movie);
             if (!movie.paused) movie.pause();
+            this.#pictures.clear();
             this.#cancelMovie();
             this.#showMovie(false);
             return;
@@ -1290,12 +1302,14 @@ export class Mixer extends EventTarget {
             ...state, visual: (state.visual ?? state.position) - timing.delay,
             visualEnd: state.visualEnd == null ? undefined : state.visualEnd - timing.delay,
         };
+        this.#pictures.select(movie, timing, state);
         let current = state;
         let after = Infinity;
         if (state.playing && Number.isFinite(state.visualEnd)) {
             // Let a running decoder cross ordinary holds. The last long
             // picture in the loop still needs its own stop deadline.
-            const frame = videoWindow(state, this.elapsed, timing, jumped || movie.paused);
+            const sparse = this.#pictures.sparse(state);
+            const frame = videoWindow(state, this.elapsed, timing, jumped || movie.paused, sparse);
             if (frame.playing && this.#movieState?.held) jumped = true;
             // Compare a running decoder to the position at observation time. When
             // it starts or stops here, place it at the current projected position.
@@ -1304,8 +1318,15 @@ export class Mixer extends EventTarget {
                 after = frame.after;
             }
         }
+        if (current.held) current.picture = this.#pictures.picture(current.visual);
         this.#movieState = current;
-        this.#syncTrack(movie, current, jumped, observed);
+        if (current.picture !== undefined) {
+            this.#video.cancelFrame();
+            this.#attempts.delete(movie);
+            if (!movie.paused) movie.pause();
+            this.#video.settled(clock());
+            this.#showMovie(false, current.picture);
+        } else this.#syncTrack(movie, current, jumped, observed);
         if (!this.#movieState || !state.playing || !Number.isFinite(state.visualEnd)) return;
         // A short speed correction must expire even if drawing stalls. Use
         // the same timer for this check, starting at A and stopping before B.
@@ -1331,6 +1352,7 @@ export class Mixer extends EventTarget {
             if (asset) asset.reopening = false;
         }
         if (track === movie) {
+            this.#pictures.clear();
             this.#cancelMovie();
             this.#showMovie(false);
         }
@@ -1368,7 +1390,9 @@ export class Mixer extends EventTarget {
             (track !== movie || (!this.starting && position < (timing?.frames.at(-1) ?? Infinity)));
         const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
         const start = track === music ? this.#musicStart : 0;
-        const held = state.held && track.paused ? track.currentTime : undefined;
+        // Hold the requested seek across a rounded currentTime readback,
+        // so the matching frame callback still belongs to this picture.
+        const held = state.held && track.paused ? this.#video.target ?? track.currentTime : undefined;
         const target = playing ? position : pausedVideoTime(timing, position, held);
         const where = Math.min(Math.max(0, target), last) + start;
         const finished = track.ended || (track.paused && track.currentTime >= duration + start);
@@ -1426,8 +1450,8 @@ export class Mixer extends EventTarget {
             seek = verifyPause || (seek && (beyond || drift > tolerance || (finished && position < duration)));
             if (seek) {
                 if (track === movie && !playing && position >= 0) {
-                    this.#video.seekPaused(movie, where, clock(), () => {
-                        if (this.#movieState) this.#presentMovie(this.#movieState);
+                    this.#video.seekPaused(movie, where, clock(), (confirmed) => {
+                        if (this.#movieState) this.#presentMovie(this.#movieState, confirmed);
                     }, () => this.#failed(movie), timing);
                 } else track.currentTime = where;
                 if (track === movie) this.#video.settled(clock());

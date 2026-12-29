@@ -30,6 +30,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "journal.mjs",
     "library.mjs",
     "loop-audio.mjs",
+    "loop-pictures.mjs",
     "media-clock.mjs",
     "media.mjs",
     "mp3.mjs",

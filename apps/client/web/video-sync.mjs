@@ -21,7 +21,7 @@ export const MEDIA_TICK = 0.000001; // HTML media times can round to microsecond
 // Without a frame index seek slightly inside an exclusive end because
 // media clocks round to microseconds. Indexed seeks pick a picture before
 // moving the decoder and can use Rust's exact upper bound.
-export function videoWindow(state, elapsed, timing, entering = true) {
+export function videoWindow(state, elapsed, timing, entering = true, sparse = false) {
     const { rate, visualWait = 0, visualEnd } = state;
     const visual = state.visual ?? state.position;
     const limit = !timing && visualEnd < state.end && state.loop
@@ -54,7 +54,7 @@ export function videoWindow(state, elapsed, timing, entering = true) {
             after = (last - at) / rate;
         }
     }
-    if (timing && entering) {
+    if (timing && (entering || sparse)) {
         const { frames, period } = timing;
         // Seeking into the gap after a block can show the next picture
         // immediately. Hold the current one and wake on the song clock.
@@ -63,14 +63,14 @@ export function videoWindow(state, elapsed, timing, entering = true) {
         const next = frames[index + 1];
         if (next === undefined || next > visualEnd) return { visual: at, playing: false, held: true };
         const until = frames[index] + period;
-        if (at >= until - Math.min(SEEK_TOLERANCE, period / 4) && next > until + SEEK_TOLERANCE) {
+        if (sparse || (at >= until - Math.min(SEEK_TOLERANCE, period / 4) && next > until + SEEK_TOLERANCE)) {
             return { visual: at, playing: false, held: true, after: (next - at) / rate };
         }
     }
     return { visual: at, playing: true, after };
 }
 
-function videoFrame(frames, position) {
+export function videoFrame(frames, position) {
     let left = 0, right = frames.length;
     while (left + 1 < right) {
         const mid = (left + right) >> 1;
@@ -163,10 +163,10 @@ export class VideoSync {
         const index = timing && videoFrame(timing.frames, target);
         const expected = timing ? timing.frames[index] : target;
         const distance = (time) => Math.min(Math.abs(time - frame.at), Math.abs(time - expected));
-        const done = () => {
+        const done = (confirmed = false) => {
             if (this.#pending !== frame) return;
             this.cancelFrame();
-            present();
+            present(confirmed && timing ? expected : undefined);
         };
         const watch = () => {
             const id = video.requestVideoFrameCallback((_, { mediaTime }) => {
@@ -220,7 +220,7 @@ export class VideoSync {
                 return;
             }
             if (frame.early && (distance(frame.time) > MEDIA_TICK || drift > MEDIA_TICK)) return;
-            if (frame.time !== undefined) done();
+            if (frame.time !== undefined) done(distance(frame.time) <= MEDIA_TICK && drift <= MEDIA_TICK);
         };
         // After a rate change WebKit can keep advancing the decoder behind a
         // frozen clock. Check the latest picture once the rate transition ends.

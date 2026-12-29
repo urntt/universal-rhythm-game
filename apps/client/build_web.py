@@ -19,7 +19,7 @@ SHELL = (
     "library.mjs", "song-grid.mjs", "client.mjs", "settings.mjs", "player.mjs", "monitor.mjs", "sync-readings.mjs",
     "draw.mjs", "ring-layout.mjs", "fixed-layer.mjs", "gpu-timer.mjs", "timeline.mjs",
     "media.mjs", "media-clock.mjs", "video-sync.mjs", "aac.mjs", "mp3.mjs", "vorbis.mjs",
-    "pcm.mjs", "loop-audio.mjs", "offline.mjs", "install.mjs",
+    "pcm.mjs", "loop-audio.mjs", "loop-pictures.mjs", "offline.mjs", "install.mjs",
     "database.mjs", "originals.mjs", "catalog.mjs", "site-storage.mjs",
     "transfer.mjs", "backups.mjs", "calibration.mjs", "sync-view.mjs", "offsets.mjs",
     "journal.mjs", "diagnostics.mjs", "faults.mjs",

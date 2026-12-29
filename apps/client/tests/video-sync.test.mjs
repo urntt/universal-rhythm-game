@@ -4,7 +4,7 @@ import test from "node:test";
 import { elements, frame, movie, music, prefs } from "./media-fixture.mjs";
 
 const { Mixer } = await import("../web/media.mjs");
-const { pausedVideoTime, videoWindow } = await import("../web/video-sync.mjs");
+const { pausedVideoTime, VideoSync, videoWindow } = await import("../web/video-sync.mjs");
 
 test("video deadlines account for pre-roll, rate and sub-millisecond loops", () => {
     const start = { ...frame, visual: -0.5, visualWait: 0.25, visualEnd: 2 };
@@ -507,6 +507,89 @@ async function presented(test, videoTiming) {
     };
     return { mixer, seek, next, requests };
 }
+
+test("confirmed loop pictures replace paused seeks until the loop or the video changes", async (test) => {
+    const timing = { period: 1 / 60, frames: Float64Array.of(0, 1, 1.5, 2, 2.5), delay: 0.25 };
+    const { mixer, next, requests } = await presented(test, timing);
+    const mounted = new Set();
+    let draw;
+    movie.parentNode = {};
+    movie.after = (canvas) => mounted.add(canvas);
+    globalThis.requestAnimationFrame = (callback) => { draw = callback; return 1; };
+    globalThis.cancelAnimationFrame = () => { draw = undefined; };
+    document.createElement = () => ({
+        setAttribute() {},
+        remove() { mounted.delete(this); },
+        getContext() { return { drawImage() {}, getImageData() { return { data: [0, 0, 0, 255] }; } }; },
+    });
+    test.after(() => {
+        delete movie.parentNode;
+        delete movie.after;
+        delete document.createElement;
+        delete globalThis.requestAnimationFrame;
+        delete globalThis.cancelAnimationFrame;
+    });
+    const step = (position, laps = 0) => mixer.sync({
+        ...frame, loop: [1.41, 2.1], visual: position, position,
+        visualEnd: position >= 2.1 ? frame.end : 2.1, laps, rate: 1,
+    });
+    step(1.41);
+    // A stale presentation can end the user-visible wait but never enters the cache.
+    next()(0.25);
+    assert.equal(draw, undefined);
+    step(1.8);
+    const target = movie.currentTime;
+    movie.currentTime -= 0.0000004;
+    step(1.81);
+    assert.equal(requests.size, 1);
+    assert.equal(movie.currentTime, target - 0.0000004);
+    next()(1.5);
+    draw();
+    draw = undefined;
+    step(1.41, 1);
+    next()(1);
+    draw();
+    assert.equal(mounted.size, 2);
+    const paused = movie.currentTime;
+    for (let lap = 2; lap < 9; ++lap) {
+        step(1.41, lap);
+        assert.deepEqual([...mounted].map(canvas => canvas.hidden), [true, false]);
+        step(1.8, lap);
+        assert.deepEqual([...mounted].map(canvas => canvas.hidden), [false, true]);
+        assert.equal(movie.currentTime, paused);
+        assert.equal(requests.size, 0);
+        assert.equal(movie.paused && movie.hidden && elements.illustration.hidden, true);
+        movie.onseeked({ type: "seeked" });
+        assert.equal(movie.hidden, true);
+    }
+    step(2.4, 9);
+    assert.equal(mounted.size, 0);
+    next()(2);
+    assert.equal(movie.hidden, false);
+    step(1.41, 9);
+    next()(1);
+    draw();
+    assert.equal(mounted.size, 1);
+    mixer.prefs.video = false;
+    mixer.volume();
+    assert.equal(mounted.size, 0);
+    assert.equal(movie.hasAttribute("src"), false);
+});
+
+test("a timed-out seek never certifies the requested picture for reuse", (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const sync = new VideoSync();
+    const results = [];
+    const video = {
+        paused: true, readyState: 2, requestVideoFrameCallback() { return 1; }, cancelVideoFrameCallback() {},
+    };
+    const timing = { frames: Float64Array.of(0, 0.5), period: 0.1 };
+    sync.seekPaused(video, 0.52, 0, picture => results.push(picture), assert.fail, timing);
+    assert.equal(sync.waiting, true);
+    test.mock.timers.tick(250);
+    assert.deepEqual(results, [undefined]);
+    assert.equal(sync.waiting, false);
+});
 
 test("a paused seek waits for the new picture even if the media position is ready", async (test) => {
     const { seek, next, requests } = await presented(test);

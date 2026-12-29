@@ -3013,9 +3013,10 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
         const movie = document.getElementById("movie");
         const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
         window.sparsePicture = () => {
-            if (movie.hidden || movie.seeking || movie.readyState < 2) return;
+            const held = document.querySelector("#backdrop canvas:not([hidden])");
+            if (!held && (movie.hidden || movie.seeking || movie.readyState < 2)) return;
             context.clearRect(0, 0, 64, 36);
-            context.drawImage(movie, 0, 0);
+            context.drawImage(held ?? movie, 0, 0);
             if (!mp4) return Array.from(context.getImageData(32, 18, 1, 1).data);
             const row = context.getImageData(0, 18, 64, 1).data;
             if (!row[3]) return;
@@ -3071,7 +3072,7 @@ def sparse_video_loop(page: Page, *, delayed: bool = False):
     page.locator("#rate").select_option(value="1")
     page.evaluate("""async delayed => {
         const { Client } = await import("./client.mjs");
-        const probe = window.stillLoop = { laps: 0, starts: 0, seeks: 0, pictures: [] };
+        const probe = window.stillLoop = { laps: 0, starts: 0, seeks: 0, pictures: [], cached: [] };
         const call = Client.prototype.call;
         Client.prototype.call = async function(type, data, transfer) {
             const value = await call.call(this, type, data, transfer);
@@ -3104,15 +3105,26 @@ def sparse_video_loop(page: Page, *, delayed: bool = False):
         if (delayed) {
             const frame = sparsePicture();
             if (frame != null && frame !== stillLoop.pictures.at(-1)) stillLoop.pictures.push(frame);
+            const visible = document.querySelectorAll("#backdrop canvas:not([hidden])");
+            if (visible.length) {
+                const held = visible[0];
+                if (visible.length !== 1 || !document.getElementById("movie").hidden ||
+                    !document.getElementById("illustration").hidden || !held.getClientRects().length ||
+                    getComputedStyle(held).objectFit !== "cover") throw new Error("Overlapping loop pictures");
+                if (frame != null && !stillLoop.cached.includes(frame)) stillLoop.cached.push(frame);
+            }
         }
-        return stillLoop.laps >= 2 && (!delayed || stillLoop.pictures.includes(91) || stillLoop.laps >= 5);
+        if (!delayed) return stillLoop.laps >= 2;
+        return stillLoop.laps >= 5 || (stillLoop.laps >= 3 && stillLoop.cached.length === 3);
     }""", arg=delayed)
     result = page.evaluate("() => stillLoop")
     page.keyboard.press("Space")
     expect(play).to_have_attribute("data-icon", "play")
+    expect(page.locator("#backdrop canvas")).to_have_count(0)
     if delayed:
         assert 91 in result["pictures"] and set(result["pictures"]) <= {67, 87, 91}, result
-        print("Verified the delayed MP4 after changing difficulty and looping before frame 115.")
+        expect(movie).to_be_visible()
+        print(f"Verified the delayed MP4 loop before frame 115. Reused pictures {sorted(result['cached'])}.")
     else:
         assert result["starts"] == 0 and result["seeks"] == 0, result
         expect(movie).to_be_visible()
