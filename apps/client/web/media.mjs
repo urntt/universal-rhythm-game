@@ -42,7 +42,7 @@ export async function mediaBlob(name, bytes) {
     return new Blob([bytes], { type });
 }
 
-export async function waveform(bytes, end = Infinity, count = 2400, current = () => true, layout) {
+export async function waveform(bytes, end = Infinity, count, current = () => true, layout) {
     const context = new OfflineAudioContext(1, 1, 12000);
     const initial = await context.decodeAudioData(bytes.slice().buffer);
     const mp3 = mp3Timing(bytes);
@@ -56,11 +56,16 @@ export async function waveform(bytes, end = Infinity, count = 2400, current = ()
     const trim = retainedPadding(mp3, decoded.duration, decoded.sampleRate);
     const first = trim ? Math.round(trim.start * decoded.sampleRate) : 0;
     const duration = trim?.duration ?? Math.min(decoded.duration, end);
+    const left = decoded.getChannelData(0);
+    const available = left.length - first;
+    const frames = duration < decoded.duration
+        ? Math.min(available, Math.round(duration * decoded.sampleRate)) : available;
+    // Keep short clips detailed and aim for 5 ms per peak when zooming. Bound the
+    // retained array to 150 KiB and never pad tiny clips with empty bins.
+    count ??= Math.min(Math.max(1, frames), 38_400, Math.max(2400, Math.ceil(duration * 200)));
     const peaks = new Float32Array(count);
     for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-        const data = decoded.getChannelData(channel);
-        const frames = duration < decoded.duration
-            ? Math.min(data.length - first, Math.round(duration * decoded.sampleRate)) : data.length;
+        const data = channel === 0 ? left : decoded.getChannelData(channel);
         for (let i = 0; i < frames; ++i) {
             const index = Math.floor(i * count / frames);
             peaks[index] = Math.max(peaks[index], Math.abs(data[first + i]));

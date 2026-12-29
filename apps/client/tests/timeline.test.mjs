@@ -118,6 +118,49 @@ function timelineBars(width, start, end) {
     return { timeline, draw };
 }
 
+async function analyze(test, channels, count) {
+    const { waveform } = await import("../web/media.mjs");
+    globalThis.OfflineAudioContext = class {
+        async decodeAudioData() {
+            return {
+                duration: channels[0].length / 12_000, sampleRate: 12_000,
+                numberOfChannels: channels.length, getChannelData: (i) => channels[i],
+            };
+        }
+    };
+    test.after(() => { delete globalThis.OfflineAudioContext; });
+    return waveform(new Uint8Array(4), Infinity, count);
+}
+
+test("zoom separates nearby stereo pulses in a four-minute song without dropping the last frame", async (test) => {
+    const { timeline, draw } = timelineBars(1800, 0, 240);
+    timeline.prefs.wave = true;
+    const left = new Float32Array(240 * 12_000);
+    const right = left.slice();
+    left[0] = 0.25;
+    left[120 * 12_000 + 60] = 1;
+    right[120 * 12_000 + 660] = -0.25;
+    right[right.length - 1] = -1;
+    timeline.audio = await analyze(test, [left, right]);
+    assert.deepEqual(draw(120), [[0, 17], [900, 32], [1797, 32]]);
+    // At 16x each column spans 25 ms. The pulses are 50 ms apart in the old 100 ms bucket.
+    timeline.zoom(120, 16);
+    assert.deepEqual(draw(120), [[900, 32], [906, 17]]);
+    assert.deepEqual(draw(240), [[1797, 32]]);
+    assert.ok(timeline.audio.peaks.byteLength <= 150 * 1024);
+});
+
+test("the shortest clips get a bin per sample and explicit waveform sizes stay available", async (test) => {
+    const { timeline, draw } = timelineBars(9, 0, 3 / 12_000);
+    const channel = Float32Array.of(-1, 0, 0.25);
+    timeline.prefs.wave = true;
+    timeline.audio = await analyze(test, [channel]);
+    assert.deepEqual([...timeline.audio.peaks], [1, 0, 0.25]);
+    assert.deepEqual(draw(0), [[0, 32], [6, 17]]);
+    const custom = await analyze(test, [channel], 2);
+    assert.deepEqual([...custom.peaks], [1, 0.25]);
+});
+
 test("narrow waveform columns keep transients through pre-roll, a partial last column and zoom", () => {
     const { timeline, draw } = timelineBars(10, -2, 8);
     timeline.prefs.wave = true;

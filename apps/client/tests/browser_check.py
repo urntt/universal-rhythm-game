@@ -1196,6 +1196,50 @@ def playback_notices(page: Page):
     print("Verified notices avoid playback controls and dismiss without activating them.")
 
 
+def waveform_resolution(page: Page):
+    # Build a four-minute stereo WAV in the tab to avoid serializing the silence over Playwright.
+    track = BytesIO()
+    with wave.open(track, "wb") as sound:
+        sound.setparams((2, 2, 12000, 240 * 12000, "NONE", "not compressed"))
+        sound.writeframesraw(b"")
+        header = list(track.getvalue())
+    result = page.evaluate("""async header => {
+        const { waveform } = await import("./media.mjs");
+        const { Timeline } = await import("./timeline.mjs");
+        const bytes = new Uint8Array(header.length + 240 * 12000 * 4);
+        bytes.set(header);
+        const samples = new DataView(bytes.buffer, header.length);
+        samples.setInt16(0, -8192, true);
+        samples.setInt16((120 * 12000 + 60) * 4, -32768, true);
+        samples.setInt16((120 * 12000 + 660) * 4 + 2, -8192, true);
+        samples.setInt16(samples.byteLength - 2, -32768, true);
+        const canvas = document.createElement("canvas");
+        document.querySelector("#wave canvas").replaceWith(canvas);
+        Object.defineProperties(canvas, { clientWidth: { value: 1800 }, clientHeight: { value: 40 } });
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const view = new Timeline({ wave: true });
+        view.set({ start: 0, end: 240, bars: [] });
+        view.audio = await waveform(bytes);
+        const read = (at, xs) => {
+            view.render({ at, end: 240 });
+            const s = canvas.width / 1800;
+            const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            const painted = (x, y) => {
+                const pixel = Math.floor(y * s) * canvas.width + Math.floor((x + 0.8) * s);
+                return data[pixel * 4 + 3] > 64;
+            };
+            return xs.map(x => painted(x, 8) ? 2 : painted(x, 14) ? 1 : 0);
+        };
+        const full = read(100, [0, 900, 1797]);
+        view.zoom(120, 16);
+        const pair = read(119, [900, 903, 906, 909]);
+        const tail = read(238, [1791, 1794, 1797]);
+        return { full, pair, tail };
+    }""", header)
+    assert result == {"full": [1, 2, 2], "pair": [2, 0, 1, 0], "tail": [0, 0, 2]}, result
+    print("Verified stereo pulses 50 ms apart on the zoomed waveform and the last sample of a four-minute WAV.")
+
+
 def scheduled_tone_levels(page: Page):
     # The tab has no song open. Keep the real Web Audio nodes and replace only their
     # clock and destination so all volume edits happen before sample zero.
@@ -3182,7 +3226,9 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
 
         # End both the HTTP server and the browser before trying the cached shell and Wasm.
         with virtual_output(root, engine) as env, launch(env=env) as context:
-            scheduled_tone_levels(offline_page(context, url + "#convert", engine == "webkit"))
+            checks = offline_page(context, url + "#convert", engine == "webkit")
+            scheduled_tone_levels(checks)
+            waveform_resolution(checks)
             page = offline_page(context, url + "#unary-adx", engine == "webkit")
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
