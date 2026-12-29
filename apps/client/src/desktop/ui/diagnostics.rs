@@ -541,6 +541,15 @@ fn results(out: &mut Vec<Row>, model: &Model, c: Colors, width: f32) {
     use Row::{Buttons, Section};
     let tr = |zh, en| model.t(zh, en);
     let logs = &model.logs;
+    // The live song can still explain the warning after dismissal, including with logging disabled.
+    if let Some(detail) = model
+        .song
+        .as_ref()
+        .and_then(|song| song.issues.message(model.settings.language))
+    {
+        out.push(Section(tr("当前谱面媒体", "Current chart media").into()));
+        hint(out, &detail, width, c.text);
+    }
     let count = logs.selected.len();
     if logs.dirty() {
         hint(

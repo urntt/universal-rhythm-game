@@ -246,6 +246,7 @@ pub enum Update {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NoticeScope {
     General,
+    Media,
     Output,
     LaneWidth,
 }
@@ -497,6 +498,12 @@ impl Model {
         }
     }
 
+    pub fn has_media_notice(&self) -> bool {
+        self.notice
+            .as_ref()
+            .is_some_and(|(_, expiry)| expiry.scope == NoticeScope::Media)
+    }
+
     pub fn tell(&mut self, message: impl Into<String>) {
         self.show_notice(message.into(), NoticeScope::General);
     }
@@ -728,7 +735,7 @@ impl Model {
         self.notice = None;
         if let Some(message) = song.issues.message(self.settings.language) {
             self.logs.record(Event::MediaSkipped);
-            self.tell(message);
+            self.show_notice(message, NoticeScope::Media);
         }
         if self.library.visit(&mut song, package).is_err() {
             self.logs.record(Event::StorageFailed);
@@ -746,7 +753,17 @@ impl Model {
         let movie = song.movie.as_mut()?;
         if !self.settings.video_enabled() {
             movie.reset();
-            song.issues.video = None;
+            if song.issues.video.take().is_some()
+                && let Some((text, expiry)) = &mut self.notice
+                && expiry.scope == NoticeScope::Media
+            {
+                // Keep the deadline for any remaining media issues. Never reopen a dismissed warning.
+                if let Some(message) = song.issues.message(self.settings.language) {
+                    *text = message;
+                } else {
+                    self.notice = None;
+                }
+            }
             return None;
         }
         match movie.frame(visual, playing, self.graphics.software_only) {
@@ -758,7 +775,7 @@ impl Model {
                 if self.scan_sync {
                     eprintln!("{message}");
                 }
-                self.tell(message);
+                self.show_notice(message, NoticeScope::Media);
                 None
             }
         }
@@ -930,11 +947,13 @@ impl Model {
         }
         if let Some(song) = &mut self.song {
             changed |= song.poll(playing);
-            if before != Some(song.issues.background_failures())
-                && let Some(message) = song.issues.message(self.settings.language)
-            {
-                self.logs.record(Event::MediaSkipped);
-                self.tell(message);
+            if before != Some(song.issues.background_failures()) {
+                if let Some(message) = song.issues.message(self.settings.language) {
+                    self.logs.record(Event::MediaSkipped);
+                    self.show_notice(message, NoticeScope::Media);
+                } else {
+                    self.clear_notice(NoticeScope::Media);
+                }
                 changed = true;
             }
         }
@@ -1624,6 +1643,37 @@ mod tests {
     use super::*;
     use clap::Parser;
     use urg_client::Player;
+
+    #[test]
+    fn disabling_video_retires_only_its_own_media_warning() -> Result<()> {
+        let mut model = Model::new(&Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "adx",
+            "--language",
+            "en",
+        ])?)?;
+        model.settings.video = false;
+        let set_video_error = |model: &mut Model| -> Result<()> {
+            let song = model.song.as_mut().context("demo")?;
+            song.movie = Some(crate::movie::Movie::new(Arc::from(&b"unsupported movie"[..]), false));
+            song.issues.video = Some(crate::movie::Issue::Decode);
+            let detail = song.issues.message(model.settings.language).context("video warning")?;
+            model.show_notice(detail, NoticeScope::Media);
+            Ok(())
+        };
+        set_video_error(&mut model)?;
+        assert!(model.movie_frame(0.0, false).is_none());
+        assert!(model.notice.is_none(), "{:?}", model.notice);
+        set_video_error(&mut model)?;
+        model.tell("Independent warning");
+        assert!(model.movie_frame(0.0, false).is_none());
+        assert_eq!(
+            model.notice.as_ref().context("retained warning")?.0,
+            "Independent warning"
+        );
+        Ok(())
+    }
 
     #[test]
     fn missing_and_damaged_music_leave_a_localized_chart_preview_with_cues() -> Result<()> {

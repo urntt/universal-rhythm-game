@@ -230,6 +230,30 @@ impl MediaIssues {
         (self.artwork.is_some(), self.waveform.is_some())
     }
 
+    // Three rows fit the track slot even at the minimum window size. Keep the detailed
+    // video error and recovery advice available on the diagnostics page.
+    pub fn preview_labels(&self, language: Language) -> Vec<&'static str> {
+        let text = |zh, en| if language == Language::Chinese { zh } else { en };
+        let mut labels = Vec::with_capacity(3);
+        if self.music.is_some() {
+            labels.push(text("音乐不可用", "No music"));
+        } else if self.waveform.is_some() {
+            labels.push(text("波形不可用", "No waveform"));
+        }
+        match (self.artwork.is_some(), self.video.is_some()) {
+            (true, true) => labels.push(text("缺曲绘和视频", "No art/video")),
+            (true, false) => labels.push(text("曲绘不可用", "No artwork")),
+            (false, true) => labels.push(text("视频不可用", "No video")),
+            _ => {}
+        }
+        if self.music.is_some() {
+            labels.push(text("仍可看谱", "Chart ready"));
+        } else if self.waveform.is_some() {
+            labels.push(text("显示音符密度", "Note density"));
+        }
+        labels
+    }
+
     pub fn message(&self, language: Language) -> Option<String> {
         let text = |zh, en| if language == Language::Chinese { zh } else { en };
         let mut parts = Vec::new();

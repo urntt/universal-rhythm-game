@@ -6,6 +6,31 @@ use clap::Parser;
 use urg_urc::{Resource, ResourceKind};
 
 #[test]
+fn the_track_slot_lists_all_media_types_and_keeps_video_details_in_the_full_message() {
+    for (language, missing, density, video) in [
+        (Language::English, "No art/video", "Note density", "FFmpeg unavailable"),
+        (Language::Chinese, "缺曲绘和视频", "显示音符密度", "无法启动 FFmpeg"),
+    ] {
+        let mut issues = MediaIssues::default();
+        assert!(issues.preview_labels(language).is_empty());
+        issues.video = Some(Issue::Missing);
+        assert_eq!(issues.preview_labels(language).len(), 1);
+        issues.artwork = Some(anyhow::anyhow!("sensitive file name"));
+        issues.waveform = Some(anyhow::anyhow!("sensitive file name"));
+        let labels = issues.preview_labels(language);
+        assert_eq!(labels.len(), 3);
+        assert_eq!(labels[1..], [missing, density]);
+        let details = issues.message(language).expect("media detail");
+        assert!(details.contains(video) && !details.contains("sensitive"));
+        issues.music = Some(anyhow::anyhow!("sensitive file name"));
+        let labels = issues.preview_labels(language);
+        assert_eq!(labels.len(), 3);
+        assert_eq!(labels[1], missing);
+        assert!(!labels.contains(&density));
+    }
+}
+
+#[test]
 fn previews_and_the_converter_reuse_selected_media_without_copying_their_bytes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut paths = Vec::new();

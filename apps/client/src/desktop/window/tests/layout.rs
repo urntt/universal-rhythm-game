@@ -18,6 +18,140 @@ fn song(app: &App) -> Result<&Song> {
 }
 
 #[test]
+fn a_music_warning_shares_the_track_slot_and_leaves_the_view_switch_reachable() -> Result<()> {
+    use crate::scene::Layer;
+    let mut app = preview()?;
+    let target = Action::Switch(Field::Lines);
+    app.dispatch(target, false, None);
+    for (language, music, chart) in [
+        (Language::English, "No music", "Chart ready"),
+        (Language::Chinese, "音乐不可用", "仍可看谱"),
+    ] {
+        app.model.settings.language = language;
+        for size in [SMALL, [320.0, 720.0], [960.0, 280.0], [940.0, 500.0]] {
+            app.ui.focus = Some(target);
+            app.ui.render(&mut app.model, size)?;
+            let card = control(&app, Action::DismissNotice)?.area;
+            assert_eq!(
+                app.ui
+                    .hits
+                    .iter()
+                    .filter(|hit| hit.action == Action::DismissNotice)
+                    .count(),
+                1
+            );
+            for other in app.ui.hits.iter().filter(|hit| hit.action != Action::DismissNotice) {
+                let overlap = card.intersection(other.area);
+                assert_eq!(overlap.w * overlap.h, 0.0, "{:?} at {size:?}", other.action);
+            }
+            let game = app
+                .ui
+                .scene
+                .layers
+                .iter()
+                .find_map(|layer| match layer {
+                    Layer::Stage(rect, _) => Some(*rect),
+                    _ => None,
+                })
+                .context("game")?;
+            if size == [940.0, 500.0] {
+                assert!(card.right() < game.cx() - game.h / 2.0);
+            } else {
+                let overlap = card.intersection(game);
+                assert_eq!(overlap.w * overlap.h, 0.0, "{size:?}");
+            }
+            if size == SMALL {
+                for expected in [music, chart] {
+                    assert!(
+                        app.ui
+                            .scene
+                            .words
+                            .iter()
+                            .any(|word| word.value == expected && card.contains([word.area.cx(), word.area.cy()])),
+                        "{expected}"
+                    );
+                }
+            }
+            let switch = control(&app, target)?.area;
+            assert_eq!(
+                app.ui.hit([switch.cx(), switch.cy()]).map(|hit| hit.action),
+                Some(target)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dismissing_a_music_warning_restores_the_title_without_moving_controls() -> Result<()> {
+    for touch in [true, false] {
+        let mut app = preview()?;
+        app.ui.focus = Some(Action::Seek);
+        app.ui.render(&mut app.model, SMALL)?;
+        let card = control(&app, Action::DismissNotice)?.area;
+        let at = [card.cx(), card.cy()];
+        let view = control(&app, Action::Switch(Field::Lines))?.area;
+        assert!(!app.ui.scene.words.iter().any(|w| w.value == "View"));
+        if touch {
+            app.touch(4, Started, at);
+            app.touch(4, Ended, at);
+        } else {
+            app.ui.mouse = Some(at);
+            app.press(false);
+        }
+        assert!(app.model.notice.is_none());
+        assert_eq!(app.ui.focus, Some(Action::Seek));
+        app.ui.render(&mut app.model, SMALL)?;
+        let after = control(&app, Action::Switch(Field::Lines))?.area;
+        assert_eq!([view.cx(), view.cy()], [after.cx(), after.cy()]);
+        assert!(app.ui.scene.words.iter().any(|w| w.value == "View"));
+        assert!(app.ui.hit(at).is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn all_skipped_media_remain_readable_in_diagnostics_after_dismissal() -> Result<()> {
+    let mut app = selection::library()?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/rpe/features");
+    app.model.open_and_wait(&[root.join("chart.json")])?;
+    app.ui.render(&mut app.model, SMALL)?;
+    for expected in ["No music", "No artwork", "Chart ready"] {
+        assert!(app.ui.scene.words.iter().any(|w| w.value == expected), "{expected}");
+    }
+    let song = app.model.song.as_mut().context("RPE")?;
+    song.movie = Some(crate::movie::Movie::new(std::sync::Arc::from(&b"bad"[..]), false));
+    song.issues.video = Some(crate::movie::Issue::Timeout);
+    let details = song.issues.message(Language::English).context("combined warning")?;
+    let (message, expiry) = app.model.notice.as_mut().context("media warning")?;
+    *message = details;
+    let original_expiry = expiry.at;
+    app.model.settings.video = false;
+    app.ui.render(&mut app.model, SMALL)?;
+    let (remaining, expiry) = app.model.notice.as_mut().context("other media")?;
+    assert!(remaining.contains("Artwork") && !remaining.contains("Video"));
+    assert_eq!(expiry.at, original_expiry);
+    expiry.at = 0.0;
+    app.model.poll();
+    assert!(app.model.notice.is_none());
+    app.model.page = Page::Diagnostics;
+    for (language, expected) in [
+        (
+            Language::English,
+            "Music unavailable. Chart preview still works. Artwork unavailable.",
+        ),
+        (Language::Chinese, "音乐不可用，仍可看谱。曲绘不可用。"),
+    ] {
+        app.model.settings.language = language;
+        app.ui.render(&mut app.model, [1280.0, 980.0])?;
+        let labels = app.ui.scene.words.iter().map(|w| w.value.as_str()).collect::<String>();
+        assert!(labels.replace(' ', "").contains(&expected.replace(' ', "")), "{labels}");
+        assert!(!labels.contains("chart.json"));
+    }
+    Ok(())
+}
+
+#[test]
 fn uncached_layout_waits_for_publication_and_keeps_seeks_made_while_loading() -> Result<()> {
     let mut app = preview()?;
     app.key(KeyCode::KeyV, false);

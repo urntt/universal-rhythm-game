@@ -188,7 +188,9 @@ impl Ui {
             Page::Convert => self.convert(model, body),
         }
         self.focus_outline();
-        if let Some((message, _)) = &model.notice {
+        if let Some((message, _)) = &model.notice
+            && self.action_area(Action::DismissNotice).is_none()
+        {
             let units = message.chars().map(wrap_units).sum::<usize>();
             let width = (units as f32 * WRAP_UNIT + 42.0).clamp(160.0, size[0] - 24.0);
             let lines = wrap(message, width - 24.0);

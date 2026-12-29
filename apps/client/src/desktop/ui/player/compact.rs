@@ -106,22 +106,24 @@ impl Ui {
             ..
         } = layout;
         let ring = song.player.view().field() == PlayfieldKind::Ring;
-        let mut title = track;
-        if track.w >= 122.0 && song.has_cover_slot() {
-            self.cover(song, Rect::new(track.x, track.y, 36.0, 36.0));
-            title.x += 42.0;
-            title.w -= 42.0;
+        if !self.media_notice(model, song, track) {
+            let mut title = track;
+            if track.w >= 122.0 && song.has_cover_slot() {
+                self.cover(song, Rect::new(track.x, track.y, 36.0, 36.0));
+                title.x += 42.0;
+                title.w -= 42.0;
+            }
+            self.scene
+                .name(Rect { h: 20.0, ..title }, song.title(), 15.0, WHITE, 800, Align::Left);
+            self.scene.name(
+                Rect::new(title.x, title.y + 20.0, title.w, 16.0),
+                &song.player.source().document().metadata.artist,
+                11.0,
+                MUTED,
+                500,
+                Align::Left,
+            );
         }
-        self.scene
-            .name(Rect { h: 20.0, ..title }, song.title(), 15.0, WHITE, 800, Align::Left);
-        self.scene.name(
-            Rect::new(title.x, title.y + 20.0, title.w, 16.0),
-            &song.player.source().document().metadata.artist,
-            11.0,
-            MUTED,
-            500,
-            Align::Left,
-        );
         if let Some(state) = result.filter(|_| model.settings.hud) {
             let (heading, value) = score_text(model, state.score);
             let points = Rect::new(score.x, score.y + 13.0, score.w, score.h - 13.0);

@@ -122,28 +122,29 @@ impl Ui {
         let x = r.x + pad;
         let top = r.y + pad;
         let cover_size = 54.0;
-        let mut text_x = x;
-        if song.has_cover_slot() {
-            let art = Rect::new(x, top, cover_size, cover_size);
-            self.cover(song, art);
-            text_x = art.right() + 12.0;
+        if !self.media_notice(model, song, Rect::new(x, top, 216.0, cover_size)) {
+            let mut text_x = x;
+            if song.has_cover_slot() {
+                let art = Rect::new(x, top, cover_size, cover_size);
+                self.cover(song, art);
+                text_x = art.right() + 12.0;
+            }
+            let title = Rect::new(
+                text_x,
+                top - 3.0,
+                (r.cx() - text_x - 5.0).min(270.0),
+                cover_size * 0.6 + 3.0,
+            );
+            self.scene.label(title, song.title(), 23.0, WHITE, 800, Align::Left);
+            self.scene.label(
+                Rect::new(text_x, title.bottom(), title.w, cover_size * 0.46),
+                &player.source().document().metadata.artist,
+                14.0,
+                MUTED,
+                500,
+                Align::Left,
+            );
         }
-        let title = Rect::new(
-            text_x,
-            top - 3.0,
-            (r.cx() - text_x - 5.0).min(270.0),
-            cover_size * 0.6 + 3.0,
-        );
-        self.scene.label(title, song.title(), 23.0, WHITE, 800, Align::Left);
-        self.scene.label(
-            Rect::new(text_x, title.bottom(), title.w, cover_size * 0.46),
-            &player.source().document().metadata.artist,
-            14.0,
-            MUTED,
-            500,
-            Align::Left,
-        );
-
         let level = Self::level_label(model, song);
         let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
         let badge = Rect::new(x, top + cover_size + 16.0, width, 34.0);
@@ -285,6 +286,42 @@ impl Ui {
             self.frame_stats(model, Rect::new(left, y - 20.0, right - left, 40.0), playing);
         }
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
+    }
+
+    fn media_notice(&mut self, model: &Model, song: &Song, area: Rect) -> bool {
+        if !model.has_media_notice() {
+            return false;
+        }
+        let language = model.settings.language;
+        let labels = song.issues.preview_labels(language);
+        if labels.is_empty() {
+            return false;
+        }
+        // Reuse the metadata area so neither the stage nor controls move when the notice expires.
+        let lines = if area.h >= 54.0
+            && let Some(message) = song.issues.message(language)
+        {
+            let wrapped = wrap(&message, area.w - 16.0);
+            (wrapped.len() <= 3).then_some(wrapped)
+        } else {
+            None
+        };
+        let lines = lines.unwrap_or_else(|| labels.into_iter().map(String::from).collect());
+        self.hits.push(Hit {
+            area,
+            action: Action::DismissNotice,
+        });
+        let accent = 0xffdb83;
+        self.scene.panel(area, 7.0, Paint::hex(0x1c1923));
+        self.scene.panel(area, 7.0, Paint::hex(accent).fade(0.48).stroke(1.0));
+        let height = (area.h / lines.len() as f32).min(19.0);
+        let size = (height - 2.0).min(if area.w < 120.0 { 11.0 } else { 13.0 });
+        let top = area.cy() - height * lines.len() as f32 / 2.0;
+        for (index, line) in lines.into_iter().enumerate() {
+            let row = Rect::new(area.x + 3.0, top + index as f32 * height, area.w - 6.0, height);
+            self.scene.label(row, line, size, accent, 650, Align::Center);
+        }
+        true
     }
 
     fn cover(&mut self, song: &Song, art: Rect) {
