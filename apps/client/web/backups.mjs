@@ -37,11 +37,6 @@ export async function backups(player, library, refresh) {
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     const title = () => t("离线备份", "Offline backups");
-    const select = el("input");
-    select.type = "file";
-    select.multiple = true;
-    select.accept = ".zip,application/zip";
-    select.hidden = true;
     const selected = { ...all };
     let info;
     let chain;
@@ -299,6 +294,13 @@ export async function backups(player, library, refresh) {
             return;
         }
         if (!chain) {
+            // Each inspection disables the current form. A retry needs a fresh, enabled file input.
+            const select = el("input");
+            select.type = "file";
+            select.multiple = true;
+            select.accept = ".zip,application/zip";
+            select.hidden = true;
+            select.onchange = () => inspectFiles(select);
             const inspect = button(t("读取备份", "Inspect backup"), () => select.click());
             const full = button(t("新建备份", "Save backup"), save, "", "primary");
             full.disabled = !enabled;
@@ -317,7 +319,8 @@ export async function backups(player, library, refresh) {
         panel(title(), rows);
     }
 
-    select.onchange = async () => {
+    async function inspectFiles(select) {
+        if (busy || closed() || select.disabled || !content.contains(select)) return;
         const files = [...select.files];
         select.value = "";
         if (!files.length) return;
@@ -331,7 +334,8 @@ export async function backups(player, library, refresh) {
             content.scrollTop = 0;
             content.focus({ preventScroll: true });
         }
-    };
+    }
+
     panel(title(), [status]);
     onPanelClose(() => {
         session.abort();

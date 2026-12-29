@@ -2781,13 +2781,29 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
     level = source["selected"]
     [first] = source["marks"][level]
 
-    def backups(page):
+    def inspect(page, files):
+        with page.expect_file_chooser() as picker:
+            button(page, "Inspect backup").press("Enter")
+        picker.value.set_files(files)
+
+    def backups(page, *, retry=False):
         page.locator("#settings").tap()
         button(page, "Offline backups").tap()
         expect(page.locator("#backup-library")).to_be_visible()
-        with page.expect_file_chooser() as picker:
-            button(page, "Inspect backup").press("Enter")
-        picker.value.set_files(native)
+        if retry:
+            state = backup_state(page)
+            invalid = {"name": "damaged.zip", "mimeType": "application/zip", "buffer": b"not an archive"}
+            inspect(page, invalid)
+            expect(page.locator("#panelContent")).to_contain_text("Check the full backup and all increments.")
+            assert backup_state(page) == state
+            expect(page.locator('#panelContent input[type="file"]')).to_be_enabled()
+        inspect(page, native)
+        if retry:
+            button(page, "Back to new backup").tap()
+            expect(page.locator('#panelContent input[type="file"]')).to_be_enabled()
+            assert backup_state(page) == state
+            inspect(page, native)
+            print("Verified fresh file choices after a damaged archive and after discarding a preview.")
         expect(button(page, "Restore")).to_be_enabled()
         expect(page.locator("#backup-originals")).to_be_checked()
         expect(page.locator("#backup-library")).to_be_checked()
@@ -2846,7 +2862,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.locator("#library").wait_for()
         size = page.viewport_size
         page.set_viewport_size({"width": 320, "height": 280})
-        backups(page)
+        backups(page, retry=True)
         content = page.locator("#panelContent")
         expect(content).to_be_focused()
         assert content.evaluate("node => node.scrollTop") == 0
