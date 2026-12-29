@@ -28,6 +28,29 @@ def run(page: Page):
         assert download.path().read_bytes() == text.encode("utf-8"), filename
         return text
 
+    def confirm(label: str, *, cancel: bool):
+        trigger = button(label)
+        trigger.scroll_into_view_if_needed()
+        before = trigger.bounding_box()
+        trigger.tap()
+        dismiss, remove = button("Cancel"), button("Confirm clear")
+        expect(dismiss).to_be_focused()
+        after = remove.bounding_box()
+        assert before["x"] + before["width"] < after["x"], (label, before, after)
+        assert content.evaluate("node => node.scrollWidth <= node.clientWidth")
+        if not cancel:
+            page.keyboard.press("Tab")
+            expect(remove).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(remove).to_have_count(0)
+
+    def records():
+        return page.evaluate("""async () => {
+            const { journal } = await import("./journal.mjs");
+            const state = await journal.read();
+            return [state.crashCount, state.records.some(row => row.event === "outputLost"), state.policy.crashDays];
+        }""")
+
     size = page.viewport_size
     page.set_viewport_size({"width": 320, "height": 568})
     # Always intercept writes, including on browsers where the test origin has clipboard access.
@@ -107,6 +130,47 @@ def run(page: Page):
         expect(description).to_have_value("")
         page.keyboard.press("Escape")
         expect(dialog).to_be_hidden()
+
+        # Use only this offline profile. Clearing either table must leave the other one intact.
+        page.set_viewport_size({"width": 540, "height": 350})
+        page.evaluate("""async () => {
+            const { journal } = await import("./journal.mjs");
+            const filename = new URL("./player.mjs", location).href;
+            journal.fault("script", { filename, lineno: 80, colno: 12 });
+            await journal.read();
+        }""")
+        assert records() == [1, True, 90]
+        open_logs()
+        button("Log settings").tap()
+        retention = dialog.get_by_label("Keep crash reports for")
+        retention.select_option("14")
+        confirm("Clear run log", cancel=True)
+        expect(retention).to_have_value("14")
+        assert records() == [1, True, 90]
+        button("Back to logs").tap()
+        button("Crash history · 1").tap()
+        confirm("Clear crash history", cancel=True)
+        expect(button("Clear crash history")).to_be_visible()
+        assert records() == [1, True, 90]
+
+        button("Back to logs").tap()
+        button("Log settings").tap()
+        expect(retention).to_have_value("90")
+        confirm("Clear run log", cancel=False)
+        expect(button("Crash history · 1")).to_be_visible()
+        assert records() == [1, False, 90]
+        page.evaluate("""async () => {
+            const { journal } = await import("./journal.mjs");
+            journal.record("outputLost");
+            await journal.read();
+        }""")
+        button("Crash history · 1").tap()
+        confirm("Clear crash history", cancel=False)
+        expect(button("Crash history · 0")).to_be_visible()
+        assert records() == [0, True, 90]
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        print("Verified separate log and crash confirmations, Cancel focus, pending settings and retained records.")
     finally:
         page.evaluate("navigator.clipboard.restore()")
         page.set_viewport_size(size)

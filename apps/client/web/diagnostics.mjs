@@ -188,6 +188,20 @@ export async function diagnostics(player) {
         view(environmentTitle(), text, "urg-environment.txt", []);
     });
 
+    // Use the same first column for Clear and Cancel, including after the dialog recenters.
+    function clearRow(...actions) {
+        const row = group(...actions);
+        row.classList.add("log-clear");
+        return row;
+    }
+
+    function confirmClear(heading, message, cancel, erase) {
+        const dismiss = button(t("取消", "Cancel"), cancel, "", "primary");
+        const confirm = button(t("确认清除", "Confirm clear"), () => refresh(erase), "trash");
+        show(heading, ...storage(), warning(message), clearRow(dismiss, confirm));
+        dismiss.focus();
+    }
+
     function history(offset = 0) {
         return run(async () => {
             const page = await journal.history(offset);
@@ -221,13 +235,12 @@ export async function diagnostics(player) {
             if (skipped) rows.push(warning(t(
                 "无法读取 " + skipped + " 条报告。", "Could not read " + skipped + " reports.",
             )));
-            const erase = () => show(t("清除崩溃历史？", "Clear crash history?"), ...storage(),
-                warning(t("清除本站点的全部崩溃报告，保留运行日志和已导出的文件。",
-                    "Clear all crash reports for this site. Run logs and exported files are kept.")),
-                button(t("取消", "Cancel"), () => history(start)),
-                button(t("确认清除", "Confirm clear"), () => refresh(() => journal.clearCrashes()), "trash"));
+            const erase = () => confirmClear(t("清除崩溃历史？", "Clear crash history?"),
+                t("清除本站点的全部崩溃报告，保留运行日志和已导出的文件。",
+                    "Clear all crash reports for this site. Run logs and exported files are kept."),
+                () => history(start), () => journal.clearCrashes());
             show(historyTitle(), ...rows, ...valid.filter(Boolean),
-                button(t("清除崩溃历史", "Clear crash history"), erase, "trash"), back());
+                clearRow(button(t("清除崩溃历史", "Clear crash history"), erase, "trash")), back());
         });
     }
 
@@ -249,19 +262,21 @@ export async function diagnostics(player) {
         });
     }
 
-    function settings() {
+    function settings(prefs = { ...snapshot.policy }) {
         const original = snapshot.policy;
-        const prefs = { ...original };
         const levels = options.levels.map((value) => [value ?? "", levelName(value)]);
         const durations = options.days.map((value) => [value, t(value + " 天", value + " d")]);
         const capacity = options.capacities.map((value) => [value, value + " MB"]);
         const save = button(t("应用设置", "Apply settings"), () => refresh(() => journal.save(prefs, original)),
             "", "primary");
-        const erase = () => show(t("清除运行日志？", "Clear the run log?"), ...storage(),
-            warning(t("将移除本站点的全部运行日志。已导出的文件、曲库和设置保留。",
-                "Removes all run logs for this site. Exported files, library and settings are kept.")),
-            button(t("取消", "Cancel"), settings),
-            button(t("确认清除", "Confirm clear"), () => refresh(() => journal.clear()), "trash"));
+        const erase = () => {
+            // Keep unsaved choices on Cancel without accepting changes from the retired form.
+            const pending = { ...prefs };
+            confirmClear(t("清除运行日志？", "Clear the run log?"),
+                t("将移除本站点的全部运行日志。已导出的文件、曲库和设置保留。",
+                    "Removes all run logs for this site. Exported files, library and settings are kept."),
+                () => settings(pending), () => journal.clear());
+        };
         show(t("日志设置", "Log settings"), ...storage(),
             choice(t("记录级别", "Log level"), levels, prefs.level ?? "", (v) => { prefs.level = v || null; }),
             choice(t("保留时间", "Keep logs for"), durations, prefs.days, (v) => { prefs.days = Number(v); }),
@@ -270,7 +285,7 @@ export async function diagnostics(player) {
                 prefs.crashDays, (v) => { prefs.crashDays = Number(v); }),
             hint(t("降低上限会清理旧记录。关闭日志保留已有内容，崩溃报告单独保存。",
                 "Lower limits prune older records. Off keeps existing logs. Crash reports are separate.")),
-            save, button(t("清除运行日志", "Clear run log"), erase, "trash"), back());
+            save, clearRow(button(t("清除运行日志", "Clear run log"), erase, "trash")), back());
     }
 
     function home() {
@@ -343,7 +358,7 @@ export async function diagnostics(player) {
         controls.oninput = controls.onchange = lock;
         const rows = [
             ...storage(), ...(message ? [warning(message)] : []),
-            group(create, button(t("日志设置", "Log settings"), settings, "sliders")),
+            group(create, button(t("日志设置", "Log settings"), () => settings(), "sliders")),
             group(crashes, button(environmentTitle(), environment)),
             controls, changed,
             hint(t("包括更严重的事件。按本地时间筛选，不含截止时间。按 UTC 显示，最新在前。",
