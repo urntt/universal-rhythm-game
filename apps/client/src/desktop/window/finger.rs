@@ -18,6 +18,7 @@ enum Motion {
 
 pub(super) enum Event {
     Activate(Action, Option<f64>),
+    BlankTap,
     Scroll(f32),
     None,
 }
@@ -84,16 +85,13 @@ impl Finger {
                 self.motion = Motion::Cancelled;
                 Event::Activate(Action::Calibrate(Calibrate::Tap), None)
             }
-            Motion::Pending if phase == TouchPhase::Ended => {
-                if let (Some(initial), Some(current)) = (self.target, over)
-                    && current.action == initial.action
-                    && initial.area.contains(pos)
-                {
+            Motion::Pending if phase == TouchPhase::Ended => match (self.target, over) {
+                (None, None) => Event::BlankTap,
+                (Some(initial), Some(current)) if current.action == initial.action && initial.area.contains(pos) => {
                     Event::Activate(current.action, current.fraction(pos[0]))
-                } else {
-                    Event::None
                 }
-            }
+                _ => Event::None,
+            },
             _ => Event::None,
         }
     }

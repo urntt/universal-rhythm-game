@@ -891,11 +891,8 @@ impl App {
         if phase == TouchPhase::Started && self.finger.is_none() {
             self.drag = None;
             self.ui.chart_drag = None;
-            // Defer clearing focus until activation. Moving the notice between
-            // contact and release could obscure the target of a pending tap.
-            if over.is_none() || self.model.notice.is_none() {
-                self.ui.focus = None;
-            }
+            // Keep focus until a tap or scroll is recognized. A cancelled gesture must not
+            // hide the active editor or move a notice over the target of a pending tap.
             self.finger = Some(Finger::start(id, self.model.page, coords, over));
         }
         let Some(finger) = self.finger.as_mut().filter(|finger| finger.id == id) else {
@@ -915,6 +912,7 @@ impl App {
         match event {
             Event::Activate(action, _) if is_field(action) => self.place_text(action, coords[0], false),
             Event::Activate(action, value) => self.pointer_action(action, false, value),
+            Event::BlankTap => self.press_background(),
             Event::Scroll(delta) => self.scroll(delta),
             Event::None => self.redraw(),
         }
@@ -942,10 +940,14 @@ impl App {
             self.drag = value.map(|_| hit);
             self.pointer_action(hit.action, reverse, value);
         } else {
-            self.ui.focus = None;
-            self.blur_input();
-            self.redraw();
+            self.press_background();
         }
+    }
+
+    fn press_background(&mut self) {
+        self.ui.focus = None;
+        self.blur_input();
+        self.redraw();
     }
 
     fn resized(&mut self, size: LogicalSize<f32>) {

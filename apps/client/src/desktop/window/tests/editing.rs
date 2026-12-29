@@ -3,6 +3,60 @@
 use super::*;
 
 #[test]
+fn tapping_blank_space_after_search_restores_shortcuts_like_a_click() -> Result<()> {
+    for touch in [false, true] {
+        let mut app = library()?;
+        app.dispatch(Action::Browse(Browse::Search), false, None);
+        app.ime(Ime::Commit("曲库".into()));
+        app.ui.render(&mut app.model, SMALL)?;
+        let margin = [3.0, 140.0];
+        assert!(app.ui.hit(margin).is_none());
+        if touch {
+            app.touch(1, Started, margin);
+            app.touch(1, Ended, [4.0, 142.0]);
+        } else {
+            app.ui.mouse = Some(margin);
+            app.press(false);
+            app.end_drag();
+        }
+        app.keyboard(KeyCode::KeyM, Some("m"), false);
+        assert_eq!(app.model.library.browser.text, "曲库", "touch = {touch}");
+        assert_eq!(app.model.page, Page::Settings);
+    }
+    Ok(())
+}
+
+#[test]
+fn cancelling_or_swiping_from_the_margin_preserves_the_report_editor() -> Result<()> {
+    use crate::diagnostics::Field;
+
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    app.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    let edit = Action::Log(Log::Edit(Field::Description));
+    app.dispatch(edit, false, None);
+    app.ime(Ime::Commit("草稿".into()));
+    app.ui.render(&mut app.model, SMALL)?;
+    let margin = [3.0, 140.0];
+    assert!(app.ui.hit(margin).is_none());
+    app.touch(1, Started, margin);
+    app.touch(1, Cancelled, margin);
+    assert_eq!(app.ui.focus, Some(edit));
+    app.touch(2, Started, margin);
+    app.touch(2, Ended, [3.0, 80.0]);
+    assert!(app.ui.focus.is_none());
+    assert_eq!(app.input_action(), Some(edit));
+    app.ime(Ime::Commit("保留".into()));
+    app.ui.render(&mut app.model, SMALL)?;
+    app.touch(3, Started, margin);
+    app.touch(3, Ended, margin);
+    assert!(app.input_action().is_none());
+    app.ime(Ime::Commit("迟到".into()));
+    assert_eq!(app.model.logs.fields.value(Field::Description), "草稿保留");
+    Ok(())
+}
+
+#[test]
 fn a_pointer_can_insert_at_the_start_and_extend_an_existing_selection() -> Result<()> {
     let mut app = library()?;
     let search = Action::Browse(Browse::Search);

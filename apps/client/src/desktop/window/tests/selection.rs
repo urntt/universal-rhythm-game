@@ -253,6 +253,31 @@ fn visited(app: &App) -> Result<bool> {
 }
 
 #[test]
+fn tapping_blank_space_disarms_clear_history_and_retires_its_target() -> Result<()> {
+    let mut app = history()?;
+    app.dispatch(Action::Browse(Browse::Clear), false, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    let confirm = control(&app, Action::Browse(Browse::Confirm))?.area;
+    let edge = [confirm.right() - 2.0, confirm.cy()];
+    let gap = [confirm.right() + 2.0, confirm.cy()];
+    assert!(app.ui.hit(gap).is_none());
+    for (start, end) in [(edge, gap), (gap, edge)] {
+        app.touch(1, Started, start);
+        app.touch(1, Ended, end);
+        assert!(app.model.library.browser.confirming);
+    }
+    app.touch(1, Started, gap);
+    app.touch(1, Ended, gap);
+    assert!(!app.model.library.browser.confirming);
+    let point = [confirm.cx(), confirm.cy()];
+    assert!(app.ui.hit(point).is_none());
+    app.touch(2, Started, point);
+    app.touch(2, Ended, point);
+    assert!(visited(&app)?);
+    Ok(())
+}
+
+#[test]
 fn a_second_click_on_clear_recent_after_redraw_never_confirms_it() -> Result<()> {
     let mut app = history()?;
     for size in [SMALL, [620.0, 470.0], [1280.0, 800.0]] {
