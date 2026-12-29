@@ -401,7 +401,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `fa973b2` 的[跨片尾循环与跨平台检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52538580520)六项首次通过，macOS 已执行测试。Linux 桌面新增跨片尾循环检查。桌面与 Chrome 数字输出各 20 窗均连续向前匹配。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `e372157` 的[设备欠载分类与跨定位录音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52541871988)六项首次通过，macOS 已执行测试。Chrome 定位后首窗未达到整窗匹配阈值，后九窗的跳转量均与计划一致。
 
 ### 其他跟进事项
 
