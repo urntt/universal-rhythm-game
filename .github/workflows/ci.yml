@@ -29,6 +29,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # Keep source locations in backtraces without storing full symbols for every test binary and CLI build.
+      - name: Limit Linux debug information to line tables
+        if: runner.os == 'Linux'
+        run: echo 'CARGO_PROFILE_DEV_DEBUG=line-tables-only' >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -84,6 +88,11 @@ jobs:
           rustfmt --edition 2024 --check tools/rust_consumer.rs
           python3 -B tools/test_rust_bundle.py
           python3 -B tools/check_rust_packages.py
+      - name: Report Linux build size and free space
+        if: always() && runner.os == 'Linux'
+        run: |
+          df -h .
+          if test -d target; then du -sh target; fi
 
   msrv:
     name: Minimum supported Rust version
