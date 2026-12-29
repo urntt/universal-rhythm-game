@@ -1590,6 +1590,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         underruns: 18,
         mixer_padding_frames: 682,
         last_underrun_queue: Some(2560),
+        last_underrun_callback_gap: None,
         recovered: true,
         is_test: false,
     });
@@ -1810,6 +1811,7 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
         underruns: 3,
         mixer_padding_frames: 0,
         last_underrun_queue: None,
+        last_underrun_callback_gap: None,
         recovered: false,
         is_test: false,
     };
@@ -1923,6 +1925,7 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
             underruns: 1 + u64::from(queue.is_some() && padding > 0),
             mixer_padding_frames: padding,
             last_underrun_queue: queue,
+            last_underrun_callback_gap: None,
             recovered: false,
             is_test: false,
         });

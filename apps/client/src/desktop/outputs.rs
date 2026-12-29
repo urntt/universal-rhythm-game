@@ -94,6 +94,7 @@ pub struct RecentStream {
     pub underruns: u64,
     pub mixer_padding_frames: u64,
     pub last_underrun_queue: Option<usize>,
+    pub last_underrun_callback_gap: Option<Duration>,
     pub recovered: bool,
     pub is_test: bool,
 }
@@ -188,6 +189,7 @@ impl RecentStream {
             underruns: output.underruns(),
             mixer_padding_frames: output.mixer_padding_frames(),
             last_underrun_queue: output.last_underrun_queue(),
+            last_underrun_callback_gap: output.last_underrun_callback_gap(),
             recovered: output.recovered_startup(),
             is_test,
         })
@@ -409,6 +411,7 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
         underruns: 0,
         mixer_padding_frames: 0,
         last_underrun_queue: None,
+        last_underrun_callback_gap: None,
         recovered: false,
         is_test: false,
     };

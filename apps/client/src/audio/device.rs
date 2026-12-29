@@ -72,6 +72,7 @@ struct Shared {
     recovery_limit: usize,
     callback_frames: AtomicUsize,
     callback_latency_ns: AtomicU64,
+    last_callback_at: AtomicU64,
     revision: AtomicU64,
     observed: AtomicU64,
     queued_end: AtomicU64,
@@ -84,6 +85,7 @@ struct Shared {
     preparing_after_xrun: AtomicBool,
     xrun_revision: AtomicU64,
     xrun_queue: AtomicUsize,
+    xrun_since_callback: AtomicU64,
     xrun_window_frames: u64,
     xrun_frame: AtomicU64,
     delivered_frames: AtomicU64,
@@ -107,6 +109,7 @@ impl Shared {
             recovery_limit: blocks_for(RECOVERY_PREFETCH).min(capacity),
             callback_frames: AtomicUsize::new(0),
             callback_latency_ns: AtomicU64::new(0),
+            last_callback_at: AtomicU64::new(f64::NAN.to_bits()),
             revision: AtomicU64::new(0),
             observed: AtomicU64::new(0),
             queued_end: AtomicU64::new(0),
@@ -119,6 +122,7 @@ impl Shared {
             preparing_after_xrun: AtomicBool::new(false),
             xrun_revision: AtomicU64::new(0),
             xrun_queue: AtomicUsize::new(NO_QUEUE_READING),
+            xrun_since_callback: AtomicU64::new(f64::NAN.to_bits()),
             xrun_window_frames: u64::from(rate) * XRUN_WINDOW_MS / 1_000,
             xrun_frame: AtomicU64::new(0),
             delivered_frames: AtomicU64::new(0),
@@ -169,7 +173,10 @@ impl Shared {
                 // The producer can refill the FIFO before the UI sees the error. Sample it here,
                 // without blocking the device thread or including blocks from before a seek.
                 let revision = self.current();
+                let callback = f64::from_bits(self.last_callback_at.load(Ordering::Relaxed));
                 let queued = self.waiting(revision).unwrap_or(NO_QUEUE_READING);
+                self.xrun_since_callback
+                    .store((now - callback).to_bits(), Ordering::Relaxed);
                 self.xrun_queue.store(queued, Ordering::Relaxed);
                 self.backend_underruns.fetch_add(1, Ordering::Release);
                 // ALSA may spend seconds preparing between two nearly consecutive
@@ -272,6 +279,12 @@ impl Shared {
         let frames = self.xrun_queue.load(Ordering::Relaxed);
         (frames != NO_QUEUE_READING).then_some(frames)
     }
+
+    fn last_underrun_callback_gap(&self) -> Option<Duration> {
+        let seconds = f64::from_bits(self.xrun_since_callback.load(Ordering::Relaxed));
+        // No prior callback or a newer one racing the notification provides no interval.
+        Duration::try_from_secs_f64(seconds).ok()
+    }
 }
 
 struct Reader {
@@ -301,6 +314,7 @@ impl Reader {
         // Backends can report equal or reversed timestamps. A zero lead means
         // there is no useful prediction, even if an older callback had one.
         if !data.is_empty() {
+            self.shared.last_callback_at.store(now.to_bits(), Ordering::Relaxed);
             let ns = u64::try_from(lead.as_nanos()).unwrap_or_default();
             self.shared.callback_latency_ns.store(ns, Ordering::Relaxed);
         }
@@ -730,6 +744,13 @@ impl Output {
     pub fn last_underrun_queue(&self) -> Option<usize> {
         self.shared.last_underrun_queue()
     }
+
+    /// Elapsed time from the most recent nonempty callback to the last backend
+    /// underrun notification on this stream. This does not measure audible silence.
+    /// Returns `None` when either timestamp is missing or their order is unknown.
+    pub fn last_underrun_callback_gap(&self) -> Option<Duration> {
+        self.shared.last_underrun_callback_gap()
+    }
 }
 
 impl Drop for Output {
@@ -894,6 +915,45 @@ mod tests {
         assert_eq!(clock.delivered_at(&shared, 0.1875), None);
         assert_eq!(clock.at(&shared, 0.1875), 32.0 / reader.rate);
         assert_eq!(clock.delivered_at(&shared, 0.25), Some(32.0 / reader.rate));
+    }
+
+    #[test]
+    fn a_device_underrun_dates_the_most_recent_nonempty_callback() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let mut data = [0.0_f32; FRAMES];
+        let lead = Duration::from_millis(25);
+        assert_eq!(shared.last_underrun_callback_gap(), None);
+        shared.event(ErrorKind::Xrun, 0.75);
+        assert_eq!(shared.last_underrun_callback_gap(), None);
+
+        // Measure from the call, not the predicted presentation time. Ignore
+        // empty callbacks and leave the reading intact on the next delivery.
+        reader.callback(&mut data, 1.0, lead);
+        reader.callback::<f32>(&mut [], 1.012, lead);
+        shared.event(ErrorKind::Xrun, 1.016);
+        reader.callback(&mut data, 1.100, lead);
+        shared.event(ErrorKind::RealtimeDenied, 1.125);
+        assert_eq!(shared.last_underrun_callback_gap(), Some(Duration::from_millis(16)));
+        shared.revision.store(2, Ordering::Release);
+        assert_eq!(shared.last_underrun_callback_gap(), Some(Duration::from_millis(16)));
+        shared.event(ErrorKind::Xrun, 1.150);
+        assert_eq!(shared.last_underrun_callback_gap(), Some(Duration::from_millis(50)));
+        assert_eq!(shared.last_underrun_queue(), None);
+        assert_eq!(Shared::new(48_000).last_underrun_callback_gap(), None);
+    }
+
+    #[test]
+    fn a_concurrent_callback_cannot_give_a_negative_underrun_interval() {
+        let mut reader = reader(1);
+        reader.callback(&mut [0.0_f32; FRAMES], 0.0, Duration::ZERO);
+        reader.shared.event(ErrorKind::Xrun, 0.0);
+        assert_eq!(reader.shared.last_underrun_callback_gap(), Some(Duration::ZERO));
+        reader.callback(&mut [0.0_f32; FRAMES], 1.0, Duration::ZERO);
+        reader.shared.event(ErrorKind::Xrun, 0.999);
+        assert_eq!(reader.shared.last_underrun_callback_gap(), None);
+        reader.shared.event(ErrorKind::Xrun, f64::NAN);
+        assert_eq!(reader.shared.last_underrun_callback_gap(), None);
     }
 
     #[test]

@@ -94,6 +94,10 @@ impl Device {
                 first.underruns,
                 first.mixer_padding_frames
             );
+            println!(
+                "Short period last backend underrun: queue {:?} frames, time since callback {:?}",
+                first.last_underrun_queue, first.last_underrun_callback_gap
+            );
             Tuning {
                 sample_rate: Some(first.format.sample_rate),
                 buffer: None,
@@ -122,6 +126,10 @@ impl Device {
         println!(
             "Last queue at backend underrun in frames: {:?}",
             recent.last_underrun_queue
+        );
+        println!(
+            "Time since nonempty callback at last backend underrun: {:?}",
+            recent.last_underrun_callback_gap
         );
         println!(
             "Frames padded because of mixer underruns: {}",
