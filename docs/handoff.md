@@ -404,7 +404,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `d6ac180` 的[网页可变帧率视频与跨平台检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52544581711)六项首次通过，macOS 已执行测试。三种浏览器均通过可变帧率 WebM 的 6 次定位，包含先于内嵌音轨结束的画面。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `0d4fbed` 的[网页循环与视频回退检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52547727163)六项通过。macOS 首次排队后被取消，单独重跑成功。三种浏览器均验证了音频可用但无画面时保留曲绘，以及同一帧内的两次循环。
 
 ### 其他跟进事项
 
