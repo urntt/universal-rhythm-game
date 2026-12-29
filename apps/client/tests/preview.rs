@@ -10,6 +10,9 @@ use urg_playback::Unit;
 use urg_urc::PlayfieldKind::{Lines, Ring};
 use urg_wasm::{Chart, Format};
 
+#[path = "../../../tests/support/unary_touch.rs"]
+mod unary_touch;
+
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
 const SLIDE: &[u8] = b"&first=0\n&inote_5=(120){4}1-5[4:2],,3h[4:2],,4b,E\n";
@@ -124,17 +127,12 @@ fn unary_presentation_previews_the_written_pez_without_scoring_its_touch_effects
     assert_eq!(player.view().demo().at(player.end()).combo, 1770);
     for enabled in [true, false] {
         player.set_auto(enabled);
-        let lines = &player.source().chart(None)?.lines.as_ref().expect("lines").lines;
-        for (at, count) in [(2.33, 3), (5.2, 0), (18.7, 3), (60.0, 0), (162.5, 0)] {
+        unary_touch::check(player.source().chart(None)?, |at| {
             let Picture::Lines { field, .. } = player.frame_at(at).picture else {
                 panic!("expected the exported line layout");
             };
-            let pieces = field.notes.iter().filter(|note| {
-                let line = &lines[note.line];
-                line.name.starts_with("touch ") && line.notes.iter().any(|n| n.id == note.id && n.is_fake)
-            });
-            assert_eq!(pieces.count(), count, "touch pieces at {at} seconds");
-        }
+            field
+        });
     }
     Ok(())
 }
