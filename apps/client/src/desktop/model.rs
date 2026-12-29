@@ -4,6 +4,8 @@ mod layout;
 mod loading;
 mod memory;
 mod monitor;
+#[cfg(all(test, target_os = "linux"))]
+mod recovery;
 
 use loading::MusicLoading;
 pub use memory::FrameMemory;
@@ -571,11 +573,17 @@ impl Model {
         self.close_output();
     }
 
-    fn close_output(&mut self) {
+    fn take_output(&mut self) -> Option<Output> {
+        // A same-device retry consumes the stream. Save its final callback data before a
+        // potentially failing reopen, just as we do on pause or device loss.
         self.audio_reading = None;
-        if let Some(output) = self.output.take() {
-            self.outputs.remember(&output);
-        }
+        let output = self.output.take()?;
+        self.outputs.remember(&output);
+        Some(output)
+    }
+
+    fn close_output(&mut self) {
+        drop(self.take_output());
     }
 
     pub fn saved_message(&self) -> Option<String> {
@@ -916,15 +924,7 @@ impl Model {
                 self.output_failure(self.audible(), error);
                 changed = true;
             } else if playing && output.needs_default_buffer() {
-                let at = self.audible();
-                match self.retry_default_buffer(at) {
-                    Ok(()) => self.tell_output(self.t(
-                        "低延迟播放多次欠载，暂用自动缓冲",
-                        "Repeated underruns. Using Auto buffer for this playback.",
-                    )),
-                    // A missing or unidentified route must never resume automatically on another device.
-                    Err(error) => self.output_failure(at, error.context(OutputInterrupted)),
-                }
+                self.recover_buffer(self.audible());
                 changed = true;
             }
         }
@@ -935,8 +935,19 @@ impl Model {
         }
     }
 
+    fn recover_buffer(&mut self, at: f64) {
+        match self.retry_default_buffer(at) {
+            Ok(()) => self.tell_output(self.t(
+                "低延迟播放多次欠载，暂用自动缓冲",
+                "Repeated underruns. Using Auto buffer for this playback.",
+            )),
+            // A missing or unidentified route must never resume automatically on another device.
+            Err(error) => self.output_failure(at, error.context(OutputInterrupted)),
+        }
+    }
+
     fn retry_default_buffer(&mut self, audible: f64) -> Result<()> {
-        let output = self.output.take().context(OutputInterrupted)?;
+        let output = self.take_output().context(OutputInterrupted)?;
         let track = self.song.as_ref().context("no active song")?.track()?;
         self.output = Some(output.retry_default_buffer(track)?);
         self.sync(audible, false, false)
@@ -997,7 +1008,6 @@ impl Model {
     }
 
     fn sync(&mut self, at: f64, start: bool, mix_only: bool) -> Result<()> {
-        let Some(song) = &mut self.song else { return Ok(()) };
         let preferred = self.settings.preferred_output;
         // A missing pin or rejected format is temporary. Retry on explicit play, never in a callback.
         if start
@@ -1007,8 +1017,9 @@ impl Model {
                     || output.format().differs_from(self.profile.tuning(actual).profile())
             })
         {
-            self.output = None;
+            self.close_output();
         }
+        let Some(song) = &mut self.song else { return Ok(()) };
         if start && self.output.is_none() {
             let track = song.track()?;
             self.output = Some(Output::open_with_profile(self.origin, track, preferred, |endpoint| {
