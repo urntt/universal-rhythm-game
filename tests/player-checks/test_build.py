@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree
 
+import autoplay
 import build
 import burst
 import grid
@@ -21,6 +22,54 @@ import probe
 import unary
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
+
+
+class AutoplayTests(unittest.TestCase):
+    def setUp(self):
+        self.expected = {
+            "offset": 0.25, "fake": 2,
+            "hits": [[0, "tap", 0.25, 0.25], [0, "drag", 1, 1], [1, "hold", 0.625, 1]],
+            "runs": [{"hz": 8, "scores": [[2, 1, 333333], [8, 3, 1000000]]}],
+        }
+        self.actual = {
+            "offset": 0.25, "fake": 2, "hz": 8, "ticks": 12,
+            "hits": [[0, "tap", 0, 0, 0, 0], [1, "hold", 0.375, 0.75, 5, 8], [0, "drag", 0.75, 0.75, 8, 8]],
+            "scores": [[0, 1, 333333], [8, 3, 1000000]],
+            "count": 3, "combo": 3, "score": 1000000, "accuracy": 1, "grades": [3, 0, 0, 0],
+        }
+
+    def compare(self):
+        return autoplay.compare(self.expected, [self.actual], "pbc", (8,))["checks"][0]
+
+    def test_a_zero_time_note_is_reported_separately_from_a_chord_split_by_rounding(self):
+        result = self.compare()
+        self.assertEqual((result["early_onsets"], result["adjacent"]), (1, 0))
+        self.actual["hits"][2][2:] = [0.7500001, 0.7500001, 9, 9]
+        self.actual["scores"][1:] = [[8, 2, 666667], [9, 3, 1000000]]
+        self.assertEqual(self.compare()["adjacent"], 1)
+        self.actual["hits"][2][2:4] = [0.751, 0.751]
+        with self.assertRaisesRegex(ValueError, "time difference"):
+            self.compare()
+
+    def test_a_perfect_final_score_cannot_hide_a_wrong_hold_head_tail_or_intermediate_combo(self):
+        for index in [4, 5]:
+            self.actual["hits"][1][index] -= 1
+            with self.assertRaisesRegex(ValueError, "autoplay update"):
+                self.compare()
+            self.actual["hits"][1][index] += 1
+        for scores in (self.expected["runs"][0]["scores"], self.actual["scores"]):
+            scores[0][1] += 1
+            with self.assertRaisesRegex(ValueError, "wrong score or combo"):
+                self.compare()
+            scores[0][1] -= 1
+
+    def test_another_line_a_counted_fake_or_a_missing_update_rate_fails(self):
+        for key, replacement in (("fake", 1), ("hz", 30), ("grades", [2, 1, 0, 0]), ("count", 2)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                autoplay.compare(self.expected, [{**self.actual, key: replacement}], "pbc", (8,))
+        self.actual["hits"][1][0] = 2
+        with self.assertRaisesRegex(ValueError, "line or gesture"):
+            self.compare()
 
 
 class BurstTests(unittest.TestCase):

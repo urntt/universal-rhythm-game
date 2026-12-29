@@ -3,20 +3,74 @@
 //! Pass a PEZ path followed by chart-relative times in milliseconds.
 //! Prefix with `--sprites` to sample unjudged notes instead of judgment lines. Used by the optional
 //! external player checks. Use only the trusted kit packages and the built-in Unary exports.
+//! With `--autoplay`, pass a PEZ and update rates in Hz to sample scores in song time.
 
 use std::fs::File;
 use std::{env, error::Error};
 
 use serde_json::json;
 use urg_core::Rational;
+use urg_gameplay::demo::{Demo, Target, Value};
 use urg_renderer::lines::{LineScene, Played};
 use urg_urc::package::{ArchiveFiles, UnpackLimits};
 use urg_urc::scroll::Scroll;
 use urg_urc::source::SourcePolicy;
+use urg_urc::{Chart, PlayfieldKind};
+
+fn autoplay(chart: &Chart, rates: impl Iterator<Item = std::ffi::OsString>) -> Result<(), Box<dyn Error>> {
+    let field = chart.lines.as_ref().ok_or("expected judgment lines")?;
+    let demo = Demo::new(chart, PlayfieldKind::Lines).ok_or("missing automatic demonstration")?;
+    let fake = field
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .filter(|note| note.is_fake)
+        .count();
+    let mut hits = Vec::new();
+    for hit in demo.hits() {
+        let Target::Line { line, kind } = hit.target else {
+            return Err("unexpected ring hit".into());
+        };
+        hits.push(json!([line, kind, hit.start, hit.at]));
+    }
+    let last = demo.hits().last().ok_or("no hits")?.at;
+    if !(0.0..=3600.0).contains(&last) {
+        return Err("expected a short fixture or Unary".into());
+    }
+    let mut runs = Vec::new();
+    for rate in rates {
+        let hz = rate.to_str().ok_or("invalid rate")?.parse::<u32>()?;
+        if !(1..=240).contains(&hz) {
+            return Err("expected 1 to 240 Hz".into());
+        }
+        let ticks = (last * f64::from(hz)).ceil() as u32;
+        let mut scores = Vec::new();
+        let mut combo = 0;
+        for tick in 0..=ticks {
+            // Sample the player's actual lookup, including every hit in a chord.
+            let state = demo.at(f64::from(tick) / f64::from(hz));
+            if state.combo != combo {
+                let Value::Points(score) = state.score else {
+                    return Err("unexpected ring score".into());
+                };
+                combo = state.combo;
+                scores.push(json!([tick, combo, score]));
+            }
+        }
+        runs.push(json!({"hz": hz, "scores": scores}));
+    }
+    if runs.is_empty() {
+        return Err("missing autoplay update rate".into());
+    }
+    let result = json!({"offset": chart.timing.offset.to_f64(), "fake": fake, "hits": hits, "runs": runs});
+    println!("{result}");
+    Ok(())
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1).peekable();
-    let sprites = args.next_if(|arg| arg == "--sprites").is_some();
+    let play = args.next_if(|arg| arg == "--autoplay").is_some();
+    let sprites = !play && args.next_if(|arg| arg == "--sprites").is_some();
     let path = args.next().ok_or("expected a PEZ path")?;
     let mut archive = ArchiveFiles::open(File::open(path)?, UnpackLimits::default())?;
     let names = archive.names();
@@ -34,6 +88,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let document = imported?.output.document;
     let chart = document.charts.first().ok_or("expected a chart")?;
+    if play {
+        return autoplay(chart, args);
+    }
     let field = chart.lines.as_ref().ok_or("expected judgment lines")?;
     let scene = LineScene::new(chart)
         .ok_or("expected a line scene")?

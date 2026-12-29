@@ -117,6 +117,20 @@ python3 -B tests/player-checks/unary.py --urg target/debug/urg \
 
 具体差异和设备范围见[验收记录](../development/m3-review.md#整曲和曲末长按的离屏对照)。
 
+### 自动演示与结算
+
+按 [D741](../decisions/701-800.md#d741) 使用上节相同的独立构建和隔离环境。更新 `render-pez` 和 `line_samples` 后执行下列命令。程序只接受本机的工具和字体路径，自行生成短样与《Unary》成品。不会打开玩家谱库。
+
+```bash
+python3 -B tests/player-checks/autoplay.py --urg target/debug/urg \
+    --line-samples target/debug/examples/line_samples --render-pez "$PROBES/render-pez" \
+    --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+```
+
+[核对脚本](../../tests/player-checks/autoplay.py)从歌曲零秒起，按 30、60 和 120 Hz 各走一遍。用 `--autoplay` 运行[本地测试程序](../../tests/player-checks/probes/render_pez.rs)，在隔离显示和空声音输出中调用 [Phira 0.8.3 的判定接口](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/judge.rs#L873-L945)。另一端用 [URG 的自动演示](../../crates/gameplay/src/demo.rs)直接读取写出的谱面。两端各自检查每次更新的累计分数和连击，按判定线、种类和时间配对长按起点与结算。整首曲子使用相同的原歌曲时钟，两端各自处理格式偏移。没有读取实际音频、模拟手指操作或上传成绩。
+
+每份 PEZ 输出一行 JSON。`kit/` 与 `unary/` 区分同名文件。`hits` 分开统计有效音符，`fake` 是跳过的假音符。`changes` 为 Phira 累计分数改变的次数，`peak_us` 为两端读到的音符时间最大差值（微秒）。本组样谱的容差为 PBC 50 微秒、PEC 12 微秒、其他内谱 1 微秒。帧落点另计。浮点边界使结算或长按起点相隔一次更新时，分别计入 `adjacent` 或 `adjacent_hold_heads`。有正偏移时，Phira 在前奏把谱面时钟保持为零，提前开始的零时刻音符另列为 `early_onsets`。详见[首次对照](../development/m3-review.md#phira-独立自动判定)。
+
 ### 单独核对烟花
 
 另有一个临时生成的 Simai 小谱（D444）。第 2 拍是带烟花的中心 Touch，第 3 拍从 120 BPM 切到 150 BPM。脚本借用自制音轨测试解码，不能用其提示音评价这份小谱的节奏。它不改变上述 11 份成品、时间和误差统计。
