@@ -20,12 +20,33 @@
         "levels": 1,
         "args": ["--chart", "chart", "--keep-source", "--strategy", "gameplay"]
     },
+    "presentation-rpe": {
+        "input": "Unary.adx",
+        "to": "pez",
+        "layout": "lines",
+        "levels": 1,
+        "args": ["--chart", "remaster", "--strategy", "presentation", "--pez-format", "rpe", "--keep-source"]
+    },
+    "presentation-pec": {
+        "input": "Unary.adx",
+        "to": "pez",
+        "layout": "lines",
+        "levels": 1,
+        "args": ["--chart", "remaster", "--strategy", "presentation", "--pez-format", "pec", "--keep-source"]
+    },
     "presentation": {
         "input": "Unary.adx",
         "to": "pez",
         "layout": "lines",
         "levels": 1,
         "args": ["--chart", "remaster", "--strategy", "presentation", "--pez-format", "pbc", "--keep-source"]
+    },
+    "presentation-pgr": {
+        "input": "Unary.adx",
+        "to": "pez",
+        "layout": "lines",
+        "levels": 1,
+        "args": ["--chart", "remaster", "--strategy", "presentation", "--pez-format", "pgr", "--keep-source"]
     },
     "all-levels": {
         "input": "Unary.adx",

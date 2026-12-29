@@ -74,6 +74,19 @@ impl Case {
         let mut names = package.names();
         names.sort();
         assert!(matches!(studio.done, Some(Done::Extracted(n)) if n == names.len() && n > 0));
+        // RPE and Phigros JSON share a path. Verify the chart independently of
+        // both its extension and the original source stored alongside it.
+        if let Some(option) = self.args.windows(2).find(|pair| pair[0] == "--pez-format") {
+            let encoding = urg_format_pez::ChartEncoding::from_id(&option[1]).context("unknown PEZ encoding")?;
+            let info = urg_format_pez::info::parse("info.yml", &package.read("info.yml")?, &mut Vec::new())?;
+            assert_eq!(info["format"], encoding.id());
+            assert_eq!(info["chart"], encoding.chart_file());
+            let inner = package.read(encoding.chart_file())?;
+            assert_eq!(
+                urg_wasm::detect(&inner).map(|format| format.name()),
+                Some(encoding.id())
+            );
+        }
         // The ordinary suite needs no other binary. The Linux comparison job supplies a freshly built CLI.
         let mut reference = std::env::var_os("URG_TEST_CLI")
             .map(|cli| self.reference(Path::new(&cli), root, &report))
@@ -140,11 +153,10 @@ fn saved_conversion_cases_reopen_with_their_native_layout_and_music() -> Result<
 
     model.apply(Action::Convert(Command::Demo(Sample::Adx)), false, None)?;
     wait(&mut model.studio)?;
-    run(
-        &mut model,
-        "presentation",
-        &[(Policy, true), (Encoding, false), (Encoding, false), (Original, false)],
-    )?;
+    run(&mut model, "presentation-rpe", &[(Policy, true), (Original, false)])?;
+    run(&mut model, "presentation-pec", &[(Encoding, false)])?;
+    run(&mut model, "presentation", &[(Encoding, false)])?;
+    run(&mut model, "presentation-pgr", &[(Encoding, false)])?;
     run(
         &mut model,
         "all-levels",

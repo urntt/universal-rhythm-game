@@ -125,9 +125,19 @@ def run(page: Page, samples: Path, cli: Path, root: Path, preview):
     expect(field("Format")).to_have_value("pez")
     field("Difficulty").select_option("remaster")
     field("Strategy").select_option("presentation")
-    field("Inner format").select_option("pbc")
     keep.check()
+    # Cycle through all four encodings without reloading the source. RPE and
+    # Phigros JSON even share a file name, so the package bytes must change.
+    expect(field("Inner format")).to_have_value("rpe")
+    rpe = check("presentation-rpe")
+    field("Inner format").select_option("pec")
+    check("presentation-pec")
+    field("Inner format").select_option("pbc")
     check("presentation")
+    field("Inner format").select_option("pgr")
+    official = check("presentation-pgr")
+    with ZipFile(rpe) as left, ZipFile(official) as right:
+        assert left.read("chart.json") != right.read("chart.json")
 
     field("Format").select_option("urc-archive")
     form.get_by_role("checkbox", name="All difficulties").check()
