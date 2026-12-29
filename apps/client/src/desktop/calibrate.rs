@@ -133,7 +133,15 @@ impl Calibration {
         if let Some(run) = self.running.as_mut()
             && !matches!(run.mode, Mode::Preview(_))
         {
-            run.data.tap(run.elapsed(now));
+            // A frozen clock keeps the preview steady but cannot date an input.
+            // A callback gap may occur without an underrun notification.
+            let at = match &run.output {
+                Some(output) => output.delivered_time(now),
+                None => Some(now),
+            };
+            if let Some(at) = at {
+                run.data.tap(at - run.started);
+            }
         }
     }
 

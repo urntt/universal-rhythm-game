@@ -226,3 +226,48 @@ fn calibration_rejects_substitution_and_retests_after_a_stream_format_change() {
         assert!(trial.measured.is_none());
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires pulseaudio and libasound2-plugins, uses a private output"]
+fn listen_only_records_taps_inside_delivered_audio() -> Result<()> {
+    use crate::private_audio as private;
+    use std::time::Duration;
+
+    private::isolated(
+        "calibrate::tests::listen_only_records_taps_inside_delivered_audio",
+        |_| {
+            let _server = private::Server::start()?;
+            let mut model = calibration()?;
+            model.calibrate(Command::Listen)?;
+            let state = &mut model.calibration;
+            let start = state.running.as_ref().context("listen")?.started;
+
+            // No callback can have delivered the new plan at the instant it was created.
+            state.tap(start);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let (now, live) = loop {
+                let output = state
+                    .running
+                    .as_ref()
+                    .and_then(|run| run.output.as_ref())
+                    .context("device")?;
+                let now = model.origin.elapsed().as_secs_f64();
+                if let Some(at) = output.delivered_time(now) {
+                    break (now, at - start);
+                }
+                output.check()?;
+                ensure!(Instant::now() < deadline, "missing calibration callback");
+                std::thread::sleep(private::POLL);
+            };
+            state.tap(now);
+            // Probe beyond every submitted period, without waiting for an actual device stall.
+            let after = now + pattern().duration;
+            state.tap(after);
+            let frame = state.frame(after).context("held preview")?;
+            assert!((live..pattern().duration).contains(&frame.visual));
+            assert_eq!(state.running.as_ref().context("listen")?.data.taps, [live]);
+            Ok(())
+        },
+    )
+}

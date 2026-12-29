@@ -710,6 +710,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D532](../decisions/501-600.md#d532)，[桌面校准](../../apps/client/src/desktop/calibrate.rs)在打开输出和启动测试音失败时走同一错误处理，保留底层原因，向窗口返回本地化提示。清空声音样本、端点信息和该轮的尝试标记，重新从剩余画面数据计算页面状态。试听和采用都按当前测量重新取建议，不能通过旧控件写入。静音画面测试和采用动作不打开音频流。
 
+按 [D720](../decisions/701-800.md#d720)，[桌面校准](../../apps/client/src/desktop/calibrate.rs)用 `Output::delivered_time` 给声音试验的点击计时，沿用同步自检的交付区间。画面试验使用本机时钟。绘制和结束判断可继续读取 `audible_time`，在回调空档停在上一段末尾。
+
 [`audio::low_latency_buffer`](../../apps/client/src/audio/formats.rs) 根据采样率和可选缓冲帧数计算短周期请求。回退到设备默认采样率时重新计算。库的调用方若同时给出手动帧数和低延迟要求，优先尝试手动帧数。`StreamFormat::differs_from` 对超过短周期上限的开流结果或无法请求的独占模式报告回退。短周期预设发生连续设备欠载时，宿主能用 `Output::needs_default_buffer` 检测，保存可听位置后用 `Output::retry_default_buffer` 关闭旧流并在原端点重新开流。播放序号随播放和定位更新，跨定位的欠载不相加。
 
 [网页播放器](../../apps/client/web)由静态页面、专用 Worker 和 Service Worker 组成。前台处理交互、媒体播放、时间轴和绘制，优先用 WebGL 2，兼容模式使用 Canvas 2D。专用 Worker 持有谱面和 Rust 播放器，按请求返回当前帧，独立的转换任务从成品字节重新读取预览。音频元素提供音乐位置，Web Audio 用于波形和提示音。浏览器曲库通过 IndexedDB 保存元数据、书签及用户收藏的本机文件。
