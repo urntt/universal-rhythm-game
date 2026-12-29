@@ -411,7 +411,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `b0fd91f` 的[网页静止帧与跨平台检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52558616524)五项通过。macOS 重跑通过，WebKit 的 MP4 暂停定位两次在 3.216 秒读到第 161 帧，预期第 174 帧。已用同版 GStreamer 复现。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `454d6d1` 的[桌面输出与视频定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52565704213)六项通过。macOS 排队取消后重跑通过。三种浏览器各通过 57 次 MP4 定位及六次 WebM 定位。Linux 的 32 项隔离桌面测试通过。
 
 ### 其他跟进事项
 
