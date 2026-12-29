@@ -6,6 +6,7 @@ mod convert;
 mod difficulty;
 mod editing;
 mod layout;
+mod navigation;
 mod opening;
 mod output;
 #[cfg(target_os = "linux")]

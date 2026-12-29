@@ -414,6 +414,7 @@ impl App {
         }
         let page = self.model.page;
         let mode = self.model.logs.mode;
+        let confirming = self.model.backups.confirming;
         if !matches!(action, Action::Browse(Browse::Confirm)) {
             self.blur_search();
         }
@@ -524,8 +525,11 @@ impl App {
         }
         if page != self.model.page {
             self.changed_page(page);
-        } else if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
-            self.ui.focus = None;
+        } else if mode != self.model.logs.mode || confirming != self.model.backups.confirming {
+            if mode != self.model.logs.mode && self.model.logs.fields.active.is_none() {
+                self.ui.focus = None;
+            }
+            self.ui.retire_controls();
             self.cancel_input();
         }
         let pending = match action {
@@ -544,6 +548,7 @@ impl App {
 
     fn changed_page(&mut self, previous: Page) {
         self.cancel_files();
+        self.ui.retire_controls();
         let focus = self.ui.focus.take();
         // Returning to the converter consumes the preview's back destination.
         // Leaving it normally must not send the user around the same loop.
@@ -683,7 +688,10 @@ impl App {
                 self.redraw();
             }
             KeyCode::Tab => {
-                self.ui.tab(self.modifiers.shift_key());
+                if let Err(error) = self.ui.tab_on_page(&mut self.model, self.modifiers.shift_key()) {
+                    let title = self.model.t("操作未完成", "Could not finish");
+                    self.model.tell(format!("{title} · {error}"));
+                }
                 self.redraw();
             }
             KeyCode::Escape if page == Page::Diagnostics => self.log_back(),
@@ -861,6 +869,7 @@ impl App {
     fn interrupted(&mut self) {
         if self.model.backups.confirming {
             self.model.backups.confirming = false;
+            self.ui.retire_controls();
             self.ui.focus = None;
         }
         if matches!(self.model.logs.mode, LogMode::Clear | LogMode::ClearHistory) {
@@ -869,6 +878,7 @@ impl App {
             } else {
                 LogMode::History
             };
+            self.ui.retire_controls();
             self.ui.focus = None;
         }
         self.blur_search();

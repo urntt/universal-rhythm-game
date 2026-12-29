@@ -141,16 +141,34 @@ impl Ui {
         Ok(())
     }
 
-    fn layout(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
-        self.colors = if model.settings.light { LIGHT } else { DARK };
+    // Navigation can be followed by more input in the same event batch. The previous page's
+    // hit regions, tab order and scroll bounds are already obsolete, even before the next draw.
+    pub fn retire_controls(&mut self) {
         self.hits.clear();
         self.inputs.clear();
         self.disabled_focus = None;
         self.stops.clear();
+        self.scroll_limit = 0.0;
+    }
+
+    pub fn tab_on_page(&mut self, model: &mut Model, reverse: bool) -> Result<()> {
+        if self.stops.is_empty() {
+            // Rebuild only for an early Tab. Subsequent keys use this order, but an unseen button
+            // must not be clickable just because a keyboard user has requested focus.
+            self.render(model, self.scene.size)?;
+            self.hits.clear();
+            self.inputs.clear();
+        }
+        self.tab(reverse);
+        Ok(())
+    }
+
+    fn layout(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
+        self.colors = if model.settings.light { LIGHT } else { DARK };
+        self.retire_controls();
         if model.page != Page::Library {
             self.library_rows = None;
         }
-        self.scroll_limit = 0.0;
         self.scene.begin(size, self.colors.bg);
         let playing = model.page == Page::Player && model.song.is_some();
         let [header, body, footer] = panels(size, playing)?;
