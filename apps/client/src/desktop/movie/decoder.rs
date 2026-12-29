@@ -57,7 +57,11 @@ impl Decoder {
             retain(last);
             return Ok(last.clone());
         }
-        let result = self.decode(target, retain_from, &cancelled, &retain);
+        let mut result = self.decode(target, retain_from, &cancelled, &retain);
+        if matches!(result, Err(Issue::Decode)) && self.source.retry_default_queue() {
+            self.stream = None;
+            result = self.decode(target, retain_from, &cancelled, &retain);
+        }
         // Cancellation is checked between complete pipe frames. Once we know
         // the cursor, keep it for a pause or short seek. A distant request
         // will restart normally and decoding errors still retire the stream.
@@ -101,7 +105,10 @@ impl Decoder {
         }
         for index in first..=target {
             let stream = self.stream.as_mut().ok_or(Issue::Decode)?;
-            let Some(frame) = stream.next(cancelled)? else {
+            let frame = stream.next(cancelled)?;
+            // A clean end on a seek past EOF also proves the output options were accepted.
+            self.source.confirm_queue();
+            let Some(frame) = frame else {
                 self.stream = None;
                 if cancelled() {
                     return Err(Issue::Stopped);

@@ -65,12 +65,20 @@ impl Container {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum OutputQueue {
+    Probe,
+    Single,
+    Default,
+}
+
 /// Stage just the selected bytes. Random access also works with an MP4
 /// whose index follows the media data. The file must outlive any streams opened from it.
 pub(super) struct Source {
     dir: TempDir,
     program: PathBuf,
     container: Container,
+    queue: OutputQueue,
 }
 
 #[derive(Clone, Copy)]
@@ -101,7 +109,25 @@ impl Source {
             dir,
             program,
             container,
+            queue: OutputQueue::Probe,
         })
+    }
+
+    pub(super) fn confirm_queue(&mut self) {
+        if self.queue == OutputQueue::Probe {
+            self.queue = OutputQueue::Single;
+        }
+    }
+
+    // FFmpeg 5.1 accepts thread_queue_size only on input. Retry the first
+    // failed open once, without a separate version probe or a second process
+    // on a working backend. Keep the decision for the rest of this source.
+    pub(super) fn retry_default_queue(&mut self) -> bool {
+        if self.queue != OutputQueue::Probe {
+            return false;
+        }
+        self.queue = OutputQueue::Default;
+        true
     }
 
     fn command(&self, start: Start, hardware: bool) -> Command {
@@ -168,6 +194,10 @@ impl Source {
             ]);
         if matches!(start, Start::Tail) {
             cmd.args(["-frames:v", "1"]);
+        } else if self.queue != OutputQueue::Default {
+            // Each PAM packet is a complete RGBA image. Backpressure should
+            // stop the muxer before it queues several frames behind the pipe.
+            cmd.args(["-thread_queue_size", "1"]);
         }
         cmd.args(["-f", "image2pipe", "pipe:1"]);
         cmd
@@ -361,6 +391,60 @@ mod tests {
         drop(source);
         assert!(!dir.exists());
         assert!(matches!(Source::new(bytes, || true), Err(Issue::Stopped)));
+        Ok(())
+    }
+
+    fn command_source() -> std::io::Result<Source> {
+        Ok(Source {
+            dir: tempfile::tempdir()?,
+            program: env::current_exe()?,
+            container: Container::Mov,
+            queue: OutputQueue::Probe,
+        })
+    }
+
+    #[test]
+    fn forward_decode_bounds_the_output_queue_without_changing_input_buffering() -> std::io::Result<()> {
+        let source = command_source()?;
+        for hardware in [false, true] {
+            let command = source.command(Start::At { second: 12, skip: 27 }, hardware);
+            let args: Vec<_> = command.get_args().collect();
+            let input = args.iter().position(|&arg| arg == "-i").expect("input");
+            assert!(args[..input].iter().all(|&arg| arg != "-thread_queue_size"));
+            let queue = args[input..]
+                .iter()
+                .position(|&arg| arg == "-thread_queue_size")
+                .expect("output queue");
+            assert_eq!(args[input + queue + 1], "1");
+            assert_eq!(args.last().copied(), Some(std::ffi::OsStr::new("pipe:1")));
+            assert!(
+                source
+                    .command(Start::Tail, hardware)
+                    .get_args()
+                    .all(|arg| arg != "-thread_queue_size")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_queue_retry_is_only_possible_before_the_first_accepted_command() -> std::io::Result<()> {
+        let limited = |source: &Source, skip| {
+            let command = source.command(Start::At { second: 0, skip }, false);
+            command.get_args().any(|arg| arg == "-thread_queue_size")
+        };
+        let mut supported = command_source()?;
+        supported.confirm_queue();
+        assert!(!supported.retry_default_queue());
+        assert!(limited(&supported, 27));
+
+        let mut legacy = command_source()?;
+        assert!(legacy.retry_default_queue());
+        assert!(!limited(&legacy, 27));
+        assert!(!legacy.retry_default_queue());
+        legacy.confirm_queue();
+        assert!(!legacy.retry_default_queue());
+        assert!(!limited(&legacy, 15));
         Ok(())
     }
 
