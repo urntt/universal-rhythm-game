@@ -1,6 +1,7 @@
 """Check loops, volume changes and sound-test routing on private PulseAudio null sinks, on Linux only."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from importlib.util import find_spec
 import json
@@ -29,6 +30,7 @@ SAMPLE_BYTES = 2
 QUIET_LEVEL = 0.005
 QUIET_FRAMES = RATE // 200  # 5 ms
 FLANK = RATE // 50  # 20 ms on either side of a quiet interval
+POSITION_TOLERANCE = RATE // 1000  # One millisecond around the same sample position.
 PEAK_MARGIN = 0.03  # Minimum lead over competing locations more than 1 ms away.
 
 
@@ -78,6 +80,22 @@ def nearest_shift(delta, period):
     return None if abs(shift) * 2 == period else shift
 
 
+def unique_peak(scores, circular):
+    """Reject a weak or repeated passage, including a peak straddling a loop boundary."""
+    import numpy as np
+
+    best = int(scores.argmax())
+    if scores[best] < MATCH_THRESHOLD:
+        return None
+    # Allow nearby offsets of the same peak, but reject a second plausible location.
+    distance = np.abs(np.flatnonzero(scores >= scores[best] - PEAK_MARGIN) - best)
+    if circular:
+        distance = np.minimum(distance, len(scores) - distance)
+    if np.any(distance > POSITION_TOLERANCE):
+        return None
+    return best
+
+
 def short_positions(ref, spectrum, signal, active, intervals, circular):
     """Locate short flanks independently of the whole-window matches."""
     import numpy as np
@@ -89,16 +107,7 @@ def short_positions(ref, spectrum, signal, active, intervals, circular):
         if np.max(np.abs(block)) <= QUIET_LEVEL:
             return None
         scores = correlations(block, spectrum, len(ref), norms)
-        best = int(scores.argmax())
-        if scores[best] < MATCH_THRESHOLD:
-            return None
-        # Allow nearby offsets of the same peak, but reject a second plausible location.
-        distance = np.abs(np.flatnonzero(scores >= scores[best] - PEAK_MARGIN) - best)
-        if circular:
-            distance = np.minimum(distance, len(ref) - distance)
-        if np.any(distance > RATE // 1000):
-            return None
-        return best
+        return unique_peak(scores, circular)
 
     def excess(left, right, elapsed):
         if left is None or right is None:
@@ -126,7 +135,7 @@ def short_positions(ref, spectrum, signal, active, intervals, circular):
     }
 
 
-def compare(reference, data: bytes, *, circular=True):
+def compare(reference, data: bytes, *, circular=True, pre_seek=None):
     import numpy as np
 
     samples = np.frombuffer(data, dtype="<i2")
@@ -142,6 +151,14 @@ def compare(reference, data: bytes, *, circular=True):
     spectrum = np.fft.rfft(ref)
     scores = []
     matches = []
+    before = None
+    shifts = [None] * WINDOWS
+    if pre_seek is not None:
+        if not circular or len(pre_seek) != WINDOW * CHANNELS * SAMPLE_BYTES:
+            raise ValueError("Expected one pre-seek window from the same periodic reference")
+        prefix = np.frombuffer(pre_seek, dtype="<i2").reshape(WINDOW, CHANNELS).mean(axis=1) / 32768
+        if np.max(np.abs(prefix)) > QUIET_LEVEL:
+            before = unique_peak(correlations(prefix, spectrum, len(ref), norms), True)
     for index, block in enumerate(signal):
         if np.max(np.abs(block)) <= QUIET_LEVEL:
             scores.append(0.0)
@@ -151,6 +168,10 @@ def compare(reference, data: bytes, *, circular=True):
         scores.append(float(correlation[phase]))
         if scores[-1] >= MATCH_THRESHOLD:
             matches.append((index, phase))
+            if before is not None and (position := unique_peak(correlation, True)) is not None:
+                # The prefix starts one full window before the first post-trigger window.
+                advance = position - before - (index + 1) * WINDOW
+                shifts[index] = nearest_shift(advance, len(ref))
 
     # Ignore silence outside the first and last signal. A quiet interval alone cannot diagnose an underrun.
     active = np.flatnonzero(np.any(np.abs(stereo) > QUIET_LEVEL, axis=1))
@@ -165,6 +186,9 @@ def compare(reference, data: bytes, *, circular=True):
         **short_positions(ref, spectrum, signal.ravel(), active, intervals, circular),
         "quietRuns": len(quiet), "quietFrames": int(gaps[quiet].sum()), "quietIntervals": intervals,
     }
+    if pre_seek is not None:
+        result["preSeekPhase"] = before
+        result["seekWindowShifts"] = shifts
     if result["forwardWindows"] < MIN_FORWARD_WINDOWS:
         raise AssertionError(f"Could not identify loop music on the private output: {result}")
     return result
@@ -238,18 +262,27 @@ class Monitor:
             data, = read_frames([reader], WINDOWS * WINDOW, timeout=5)
         self.samples.append(data)
 
-    def verify_samples(self, reference, seek=None, *, wrap_start=True, seek_delta=None):
+    def verify_samples(self, reference, seek=None, *, wrap_start=True, seek_delta=None, pre_seek=None):
         if len(self.samples) != 2:
             raise ValueError("Expected one monitor sample at startup and one after seeking")
         for phase, data in zip(("start", "seek"), self.samples):
             restart = phase == "seek" and seek is not None
-            result = compare(seek if restart else reference, data, circular=wrap_start and not restart)
+            prefix = pre_seek if phase == "seek" else None
+            result = compare(seek if restart else reference, data, circular=wrap_start and not restart, pre_seek=prefix)
             if phase == "seek" and seek is None:
-                result["scheduledShiftFrames"] = nearest_shift(seek_delta, len(reference))
+                jump = nearest_shift(seek_delta, len(reference))
+                result["scheduledShiftFrames"] = jump
+                # Strong counterexample: every window uniquely matches the uninterrupted old
+                # loop despite a distinct scheduled jump. Missing peaks alone prove nothing.
+                if prefix is not None and jump is not None and abs(jump) > PHASE_TOLERANCE:
+                    if all(v is not None and abs(v) <= POSITION_TOLERANCE for v in result["seekWindowShifts"]):
+                        raise AssertionError(f"Output followed the old loop throughout the seek sample: {result}")
             print(json.dumps({"phase": phase, "monitorRate": RATE, **result}), flush=True)
 
 
 class Output(Monitor):
+    pre_seek = None
+
     def __init__(self, root: Path, env: dict):
         super().__init__(root / "audio", env)
         # Keep both browser audio paths inside this test even if the browser tries ALSA first.
@@ -257,13 +290,30 @@ class Output(Monitor):
         alsa.write_text(f"pcm.default {{ type pulse device {SINK} }}\n", encoding="utf-8")
         env.update(ALSA_CONFIG_PATH=str(alsa), PULSE_SINK=SINK)
 
+    def sample_seek(self, seek):
+        """Keep one continuous monitor stream across the browser command, even on a slow page."""
+        if len(self.samples) != 1:
+            raise ValueError("Expected a startup sample before seeking")
+        with self.reader(SINK) as reader:
+            prefix, = read_frames([reader], WINDOW, timeout=5)
+            # The synchronous browser API belongs to this thread. Drain the bounded pipe
+            # separately so the command itself cannot introduce a hole in the recording.
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                recording = worker.submit(read_frames, [reader], WINDOWS * WINDOW, 5)
+                seek()
+                data, = recording.result()
+        self.pre_seek = prefix
+        self.samples.append(data)
+
     def verify(self, clip):
         import numpy as np
 
+        if self.pre_seek is None:
+            raise ValueError("Missing pre-seek window on the private output")
         if clip["rate"] != RATE:
             raise ValueError("Expected a 48 kHz reference")
         reference = np.frombuffer(base64.b64decode(clip["mono"], validate=True), dtype=np.float32)
-        self.verify_samples(reference, seek_delta=clip["seekDeltaFrames"])
+        self.verify_samples(reference, seek_delta=clip["seekDeltaFrames"], pre_seek=self.pre_seek)
 
 
 def check_levels(data: bytes):

@@ -57,6 +57,10 @@ def run(page: Page, seconds: int, webkit: bool, output=None):
         assert webkit or not data["online"], data
         return data
 
+    def seek():
+        page.evaluate("() => playback.seek()")
+        page.wait_for_function("() => playback.read().starts >= 2")
+
     previous = report()
     if output:
         output.sample()
@@ -72,10 +76,10 @@ def run(page: Page, seconds: int, webkit: bool, output=None):
         assert current["starts"] == current["stops"] + 1, current
         previous = current
         if not sought and deadline >= seconds / 2:
-            page.evaluate("() => playback.seek()")
-            page.wait_for_function("() => playback.read().starts >= 2")
             if output:
-                output.sample()
+                output.sample_seek(seek)
+            else:
+                seek()
             sought = True
         if deadline >= seconds:
             break

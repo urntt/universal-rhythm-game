@@ -69,6 +69,59 @@ class PrivateOutput(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "stopped early"):
                     output.read_frames([second], 1, timeout=1)
 
+    def test_browser_drains_the_same_private_monitor_during_the_seek(self):
+        from contextlib import nullcontext
+        from threading import Event, get_ident
+
+        caller = get_ident()
+        reading = Event()
+        seeking = Event()
+        sizes = []
+        monitor = output.Output.__new__(output.Output)
+        monitor.samples = []
+        with self.assertRaisesRegex(ValueError, "startup"):
+            monitor.sample_seek(lambda: self.fail("unexpected seek"))
+        monitor.samples = [b"start"]
+        reader = object()
+
+        def capture(readers, frames, timeout):
+            self.assertEqual(readers, [reader])
+            self.assertEqual(timeout, 5)
+            sizes.append(frames)
+            if len(sizes) == 1:
+                self.assertEqual(get_ident(), caller)
+                return (b"before",)
+            self.assertNotEqual(get_ident(), caller)
+            reading.set()
+            self.assertTrue(seeking.wait(3))
+            return (b"after",)
+
+        def seek():
+            self.assertEqual(get_ident(), caller)
+            self.assertTrue(reading.wait(3))
+            seeking.set()
+
+        with patch.object(monitor, "reader", return_value=nullcontext(reader)) as opened:
+            with patch("playback_output.read_frames", side_effect=capture):
+                monitor.sample_seek(seek)
+            opened.assert_called_once_with(output.SINK)
+        self.assertEqual(sizes, [output.WINDOW, output.WINDOWS * output.WINDOW])
+        self.assertEqual(monitor.pre_seek, b"before")
+        self.assertEqual(monitor.samples, [b"start", b"after"])
+
+    def test_a_failed_monitor_read_never_publishes_a_partial_seek(self):
+        from contextlib import nullcontext
+
+        for reads in [[TimeoutError()], [(b"before",), TimeoutError()]]:
+            monitor = output.Output.__new__(output.Output)
+            monitor.samples = [b"start"]
+            with patch.object(monitor, "reader", return_value=nullcontext(object())):
+                with patch("playback_output.read_frames", side_effect=reads):
+                    with self.assertRaises(TimeoutError):
+                        monitor.sample_seek(lambda: None)
+            self.assertIsNone(monitor.pre_seek)
+            self.assertEqual(monitor.samples, [b"start"])
+
     def test_desktop_never_monitors_an_unrelated_runtime_or_a_default_server(self):
         runtime = Path("/test")
         env = {
@@ -314,9 +367,70 @@ class LoopOutput(unittest.TestCase):
                 self.assertEqual(result["openingPhases"], [first, output.WINDOW - output.FLANK])
                 self.assertIsNone(result["openingShiftFrames"])
 
+    def web_seek(self, tail, jump, prior=None):
+        monitor = output.Output.__new__(output.Output)
+        monitor.samples = [self.stereo(self.signal()), self.stereo(tail)]
+        monitor.pre_seek = self.stereo(self.ref[-output.WINDOW:] if prior is None else prior)
+        encoded = base64.b64encode(self.ref.astype(self.np.float32).tobytes()).decode()
+        with patch("builtins.print") as report:
+            monitor.verify({"rate": output.RATE, "mono": encoded, "seekDeltaFrames": jump})
+        start, seek = [json.loads(call.args[0]) for call in report.call_args_list]
+        self.assertNotIn("seekWindowShifts", start)
+        return seek
+
+    def test_an_unbroken_old_loop_cannot_confirm_a_distinct_scheduled_seek(self):
+        tail = self.ref[:output.WINDOW * output.WINDOWS]
+        with self.assertRaisesRegex(AssertionError, "old loop"):
+            self.web_seek(tail, 48_000)
+
+    def test_the_seek_can_land_before_during_or_after_the_first_window(self):
+        for remaining in (0, output.WINDOW // 2, output.WINDOW * 2):
+            with self.subTest(remaining=remaining):
+                tail = self.ref[48_000:48_000 + output.WINDOW * output.WINDOWS].copy()
+                tail[:remaining] = self.ref[:remaining]
+                row = self.web_seek(tail, 48_000)
+                shifts = [48_000] * output.WINDOWS
+                if remaining == output.WINDOW // 2:
+                    shifts[0] = None
+                elif remaining:
+                    shifts[:2] = [0, 0]
+                self.assertEqual(row["seekWindowShifts"], shifts)
+                self.assertEqual(row["scheduledShiftFrames"], 48_000)
+
+    def test_a_natural_wrap_or_ambiguous_seek_does_not_imply_a_stale_source(self):
+        tail = self.ref[:output.WINDOW * output.WINDOWS]
+        for jump in [0, None, len(self.ref) // 2]:
+            with self.subTest(jump=jump):
+                row = self.web_seek(tail, jump)
+                self.assertEqual(row["preSeekPhase"], len(self.ref) - output.WINDOW)
+                self.assertEqual(row["seekWindowShifts"], [0] * output.WINDOWS)
+        # A continuous, unchanged loop is inconclusive without a unique prefix.
+        row = self.web_seek(tail, -40_000, self.np.zeros(output.WINDOW))
+        self.assertIsNone(row["preSeekPhase"])
+        self.assertEqual(row["seekWindowShifts"], [None] * output.WINDOWS)
+        with self.assertRaisesRegex(ValueError, "pre-seek window"):
+            self.web_seek(tail, -40_000, self.np.zeros(output.WINDOW - 1))
+
+    def test_a_repeated_pre_seek_passage_is_not_a_unique_anchor(self):
+        self.ref[-output.WINDOW:] = self.ref[output.WINDOW:2 * output.WINDOW]
+        tail = self.ref[:output.WINDOW * output.WINDOWS]
+        row = self.web_seek(tail, 48_000)
+        self.assertIsNone(row["preSeekPhase"])
+        self.assertEqual(row["seekWindowShifts"], [None] * output.WINDOWS)
+
+    def test_shifts_use_the_pre_seek_position_even_after_a_wrap_or_a_quiet_window(self):
+        jump = -36_000
+        tail = self.np.roll(self.ref, -jump)[:output.WINDOW * output.WINDOWS]
+        tail[output.WINDOW:output.WINDOW * 2] = 0
+        row = self.web_seek(tail, jump)
+        self.assertEqual(row["seekWindowShifts"], [jump, None] + [jump] * (output.WINDOWS - 2))
+
     def test_web_output_reports_the_scheduled_jump_separately_from_the_music(self):
         monitor = output.Output.__new__(output.Output)
         monitor.samples = [self.stereo(self.signal())] * 2
+        with self.assertRaisesRegex(ValueError, "Missing pre-seek window"):
+            monitor.verify({})
+        monitor.pre_seek = self.stereo(self.np.zeros(output.WINDOW))
         encoded = base64.b64encode(self.ref.astype(self.np.float32).tobytes()).decode()
         for jump, expected in [(-295_000.4, -39_000), (64_000, None), (None, None)]:
             with self.subTest(jump=jump), patch("builtins.print") as report:
