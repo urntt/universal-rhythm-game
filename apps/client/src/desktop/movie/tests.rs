@@ -551,7 +551,15 @@ fn restarting_near_the_end_of_a_second_only_reads_the_requested_frame() -> anyho
     // after an expensive open or when playback advances by more than one frame.
     count.set(0);
     let earlier = decoder
-        .read(28, Some(25), || false, received)
+        .read(
+            28,
+            Some(LoopRead {
+                first_needed: 25,
+                last: 44,
+            }),
+            || false,
+            received,
+        )
         .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     assert_eq!(earlier.image.get_pixel(0, 0).0, numbered_pixel(22));
     assert_eq!(count.get(), 4);
@@ -825,7 +833,7 @@ fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Resul
         let (read, first) = {
             let slot = session.shared.lock();
             let read = slot.read_index(decoder.next_index()).expect("prefetch");
-            (read, slot.cache.first_needed(read))
+            (read, slot.loop_read(read))
         };
         let opened = Cell::new(false);
         let cancel = || {
@@ -845,6 +853,123 @@ fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Resul
         assert!(draw(index + 1)?.is_some_and(|image| Arc::ptr_eq(&image, &frame.image)));
         assert_eq!(decoder.next_index(), Some(index + 2));
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn a_loop_stops_at_its_last_grid_slot_without_becoming_the_end_of_the_clip() -> anyhow::Result<()> {
+    let clip = numbered_clip(false)?;
+    for (start, last) in [(15, 44), (27, 44), (29, 29), (30, 30), (59, 62)] {
+        let source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        let mut decoder = decoder::Decoder::new(source, false);
+        let window = Some(LoopRead {
+            first_needed: start,
+            last,
+        });
+        let read = |decoder: &mut decoder::Decoder, index, window| {
+            let frame = decoder
+                .read(index, window, || false, |_| {})
+                .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+            let expected = (index * 24 / u64::from(Grid::default().fps())) as u8;
+            assert_eq!(frame.image.get_pixel(0, 0).0, numbered_pixel(expected));
+            assert!(!frame.last);
+            Ok::<_, anyhow::Error>(frame)
+        };
+        read(&mut decoder, start, window)?;
+        for index in start + 1..=last {
+            assert_eq!(decoder.next_index(), Some(index));
+            read(&mut decoder, index, window)?;
+        }
+        assert_eq!(decoder.next_index(), None, "unneeded slot beyond B");
+        let held = read(&mut decoder, last, window)?;
+        assert!(Arc::ptr_eq(&held.image, &read(&mut decoder, last, None)?.image));
+        read(&mut decoder, last + 1, None)?;
+        read(&mut decoder, start, window)?;
+        // Extend B while the old pipe still has unread frames.
+        read(
+            &mut decoder,
+            last + 4,
+            Some(LoopRead {
+                first_needed: start,
+                last: last + 4,
+            }),
+        )?;
+        assert_eq!(decoder.next_index(), None);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb and libvpx-vp9"]
+fn activating_or_shortening_a_loop_retires_an_older_pipe_at_the_new_end() -> anyhow::Result<()> {
+    for webm in [false, true] {
+        let clip = variable_rate_clip(webm)?;
+        for limit in [None, Some(95)] {
+            let source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+            let mut decoder = decoder::Decoder::new(source, false);
+            let mut read = |index, end: Option<u64>| {
+                let window = end.map(|last| LoopRead { first_needed: 85, last });
+                let frame = decoder
+                    .read(index, window, || false, |_| {})
+                    .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+                Ok::<_, anyhow::Error>((frame, decoder.next_index()))
+            };
+            assert_eq!(read(85, limit)?.1, Some(86));
+            assert_eq!(read(88, Some(89))?.1, Some(89));
+            let (before_end, next) = read(89, Some(89))?;
+            assert_eq!(next, None);
+            assert_eq!(before_end.image.get_pixel(0, 0).0, numbered_pixel(174));
+            assert!(!before_end.last);
+            // The last source image begins after this grid slot, before the true EOF.
+            let (end, next) = read(90, None)?;
+            assert_eq!(next, None);
+            assert_eq!(end.image.get_pixel(0, 0).0, numbered_pixel(179));
+            assert!(end.last);
+            assert!(Arc::ptr_eq(&end.image, &read(96, None)?.0.image));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn loop_reads_keep_the_inclusive_end_separate_from_cache_holes() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    let mut slot = session.shared.lock();
+    let window = slot.loop_read(27).expect("missing frames");
+    assert_eq!((window.first_needed, window.last), (24, 44));
+    assert!(slot.loop_read(45).is_none());
+    slot.select_loop(Some(LoopRange::new(0.5, 1.501)?));
+    let changed = slot.loop_read(31).expect("new interval");
+    assert_eq!((changed.first_needed, changed.last), (15, 45));
+    slot.select_loop(None);
+    assert!(slot.loop_read(27).is_none());
+    slot.select_loop(range);
+    assert_eq!(slot.loop_read(27).expect("new selection").last, 44);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn a_trimmed_output_stops_after_the_requested_number_of_grid_slots() -> anyhow::Result<()> {
+    let clip = numbered_clip(false)?;
+    let mut source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    // Exercise the actual pipe directly, including on versions with no output queue option.
+    assert!(source.retry_default_queue());
+    let start = ffmpeg::Start::At {
+        second: 1,
+        skip: 27,
+        frames: Some(5),
+    };
+    let mut pipe = source
+        .open(start, false)
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    for index in 57..62 {
+        let image = pipe.next(|| false).expect("read").expect("frame");
+        let expected = (index * 24 / Grid::default().fps()) as u8;
+        assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(expected));
+    }
+    assert!(pipe.next(|| false).expect("clean end").is_none());
     Ok(())
 }
 

@@ -7,11 +7,17 @@ use image::RgbaImage;
 use urg_video::grid::Grid;
 
 use super::ffmpeg::{Source, Start, Stream};
-use super::{Issue, Sample};
+use super::{Issue, LoopRead, Sample};
+
+struct Forward {
+    pipe: Stream,
+    // Inclusive upper bound given to FFmpeg at open, independent of later loop edits.
+    through: Option<u64>,
+}
 
 pub(super) struct Decoder {
     // Drop the process before removing its input.
-    stream: Option<Stream>,
+    stream: Option<Forward>,
     source: Source,
     hardware: bool,
     previous: Option<Sample>,
@@ -37,7 +43,7 @@ impl Decoder {
     pub(super) fn read(
         &mut self,
         target: u64,
-        retain_from: Option<u64>,
+        window: Option<LoopRead>,
         cancelled: impl Fn() -> bool,
         retain: impl Fn(&Sample),
     ) -> Result<Sample, Issue> {
@@ -49,7 +55,7 @@ impl Decoder {
         }
         if let Some(last) = &self.tail
             && last.matches(target)
-            && retain_from.is_none_or(|first| first >= last.index)
+            && window.is_none_or(|w| w.first_needed >= last.index)
         {
             // A jump back to the known end can leave a pre-rewind process blocked on stdout.
             self.stream = None;
@@ -57,10 +63,10 @@ impl Decoder {
             retain(last);
             return Ok(last.clone());
         }
-        let mut result = self.decode(target, retain_from, &cancelled, &retain);
+        let mut result = self.decode(target, window, &cancelled, &retain);
         if matches!(result, Err(Issue::Decode)) && self.source.retry_default_queue() {
             self.stream = None;
-            result = self.decode(target, retain_from, &cancelled, &retain);
+            result = self.decode(target, window, &cancelled, &retain);
         }
         // Cancellation is checked between complete pipe frames. Once we know
         // the cursor, keep it for a pause or short seek. A distant request
@@ -74,7 +80,7 @@ impl Decoder {
         match result {
             Err(Issue::Decode | Issue::Timeout) if self.hardware && !cancelled() => {
                 self.hardware = false;
-                self.decode(target, retain_from, &cancelled, &retain)
+                self.decode(target, window, &cancelled, &retain)
             }
             result => result,
         }
@@ -83,10 +89,20 @@ impl Decoder {
     fn decode(
         &mut self,
         target: u64,
-        retain_from: Option<u64>,
+        window: Option<LoopRead>,
         cancelled: &impl Fn() -> bool,
         retain: &impl Fn(&Sample),
     ) -> Result<Sample, Issue> {
+        // Disabling or extending a loop can put the request beyond the old
+        // pipe's limit. Its deliberate end must never trigger a tail lookup.
+        if self
+            .stream
+            .as_ref()
+            .and_then(|s| s.through)
+            .is_some_and(|last| target > last)
+        {
+            self.stream = None;
+        }
         let grid = Grid::default();
         let next = self.next_index();
         let plan = grid.read(next, target);
@@ -99,13 +115,17 @@ impl Decoder {
             }
             // Keep any frames required to fill the loop, but don't send the
             // preceding frames through the pipe or allocate images for them.
-            let skip = retain_from.unwrap_or(target).clamp(first, target) - first;
-            self.stream = Some(self.source.open(Start::At { second, skip }, self.hardware)?);
+            let skip = window.map_or(target, |w| w.first_needed).clamp(first, target) - first;
             first += skip;
+            let through = window.map(|w| w.last);
+            // Count output slots after the fps filter and the leading trim, including B's last visible slot.
+            let frames = through.map(|last| last - first + 1);
+            let pipe = self.source.open(Start::At { second, skip, frames }, self.hardware)?;
+            self.stream = Some(Forward { pipe, through });
         }
         for index in first..=target {
             let stream = self.stream.as_mut().ok_or(Issue::Decode)?;
-            let frame = stream.next(cancelled)?;
+            let frame = stream.pipe.next(cancelled)?;
             // A clean end on a seek past EOF also proves the output options were accepted.
             self.source.confirm_queue();
             let Some(frame) = frame else {
@@ -121,6 +141,10 @@ impl Decoder {
                 retain(&last);
                 return Ok(last);
             };
+            // A pipe opened before the loop was set or shortened may have a later limit.
+            if stream.through == Some(index) || window.is_some_and(|w| w.last == index) {
+                self.stream = None;
+            }
             let image = self.share(frame);
             let decoded = Sample {
                 index,

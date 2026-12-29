@@ -83,7 +83,11 @@ pub(super) struct Source {
 
 #[derive(Clone, Copy)]
 pub(super) enum Start {
-    At { second: u64, skip: u64 },
+    At {
+        second: u64,
+        skip: u64,
+        frames: Option<u64>,
+    },
     Tail,
 }
 
@@ -154,7 +158,7 @@ impl Source {
             cmd.args(["-hwaccel", "auto"]);
         }
         let timing = match start {
-            Start::At { second, skip } => {
+            Start::At { second, skip, .. } => {
                 // Include keyframe preroll in the fps filter so the first slot is not filled
                 // from a later source frame when the requested second falls between samples.
                 cmd.arg("-ss").arg(second.to_string()).arg("-noaccurate_seek");
@@ -192,9 +196,14 @@ impl Source {
                 "-fps_mode",
                 "passthrough",
             ]);
-        if matches!(start, Start::Tail) {
-            cmd.args(["-frames:v", "1"]);
-        } else if self.queue != OutputQueue::Default {
+        let frames = match start {
+            Start::At { frames, .. } => frames,
+            Start::Tail => Some(1),
+        };
+        if let Some(frames) = frames {
+            cmd.arg("-frames:v").arg(frames.to_string());
+        }
+        if matches!(start, Start::At { .. }) && self.queue != OutputQueue::Default {
             // Each PAM packet is a complete RGBA image. Backpressure should
             // stop the muxer before it queues several frames behind the pipe.
             cmd.args(["-thread_queue_size", "1"]);
@@ -385,7 +394,16 @@ mod tests {
         }
         assert_eq!(dir.read_dir()?.count(), 1);
         assert_eq!(std::fs::read(dir.join("clip"))?, bytes);
-        let mut stream = source.open(Start::At { second: 0, skip: 0 }, false).expect("ffmpeg");
+        let mut stream = source
+            .open(
+                Start::At {
+                    second: 0,
+                    skip: 0,
+                    frames: None,
+                },
+                false,
+            )
+            .expect("ffmpeg");
         assert_eq!(stream.next(|| false), Err(Issue::Decode));
         drop(stream);
         drop(source);
@@ -407,7 +425,14 @@ mod tests {
     fn forward_decode_bounds_the_output_queue_without_changing_input_buffering() -> std::io::Result<()> {
         let source = command_source()?;
         for hardware in [false, true] {
-            let command = source.command(Start::At { second: 12, skip: 27 }, hardware);
+            let command = source.command(
+                Start::At {
+                    second: 12,
+                    skip: 27,
+                    frames: Some(18),
+                },
+                hardware,
+            );
             let args: Vec<_> = command.get_args().collect();
             let input = args.iter().position(|&arg| arg == "-i").expect("input");
             assert!(args[..input].iter().all(|&arg| arg != "-thread_queue_size"));
@@ -416,6 +441,11 @@ mod tests {
                 .position(|&arg| arg == "-thread_queue_size")
                 .expect("output queue");
             assert_eq!(args[input + queue + 1], "1");
+            assert!(
+                args[input..]
+                    .windows(2)
+                    .any(|pair| pair[0] == "-frames:v" && pair[1] == "18")
+            );
             assert_eq!(args.last().copied(), Some(std::ffi::OsStr::new("pipe:1")));
             assert!(
                 source
@@ -430,7 +460,14 @@ mod tests {
     #[test]
     fn a_queue_retry_is_only_possible_before_the_first_accepted_command() -> std::io::Result<()> {
         let limited = |source: &Source, skip| {
-            let command = source.command(Start::At { second: 0, skip }, false);
+            let command = source.command(
+                Start::At {
+                    second: 0,
+                    skip,
+                    frames: None,
+                },
+                false,
+            );
             command.get_args().any(|arg| arg == "-thread_queue_size")
         };
         let mut supported = command_source()?;

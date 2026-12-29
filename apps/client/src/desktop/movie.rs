@@ -89,6 +89,12 @@ impl Sample {
     }
 }
 
+#[derive(Clone, Copy)]
+struct LoopRead {
+    first_needed: u64,
+    last: u64,
+}
+
 #[derive(Default)]
 struct Slot {
     target: Option<u64>,
@@ -217,6 +223,13 @@ impl Slot {
         true
     }
 
+    fn loop_read(&self, target: u64) -> Option<LoopRead> {
+        Some(LoopRead {
+            first_needed: self.cache.first_needed(target)?,
+            last: self.cache.end_frame()?,
+        })
+    }
+
     fn read_index(&self, next: Option<u64>) -> Option<u64> {
         let target = self.target?;
         // A loop can restart while the previous lap is still on screen. Read
@@ -270,7 +283,7 @@ impl Shared {
         let source = ffmpeg::Source::new(&bytes, || self.lock().stopped)?;
         let mut decoder = decoder::Decoder::new(source, hardware);
         loop {
-            let (target, retain_from) = {
+            let (target, window) = {
                 let state = self
                     .wake
                     .wait_while(self.lock(), |s| !s.stopped && !s.pending())
@@ -279,7 +292,7 @@ impl Shared {
                     return Ok(());
                 }
                 let target = state.read_index(decoder.next_index()).ok_or(Issue::Stopped)?;
-                (target, state.cache.first_needed(target))
+                (target, state.loop_read(target))
             };
             let cancelled = || {
                 let state = self.lock();
@@ -288,7 +301,7 @@ impl Shared {
                 state.stopped || state.target.is_none_or(|now| !can_follow(target, now))
             };
             let retain = |sample: &Sample| {
-                if retain_from.is_some() {
+                if window.is_some() {
                     let mut slot = self.lock();
                     slot.cache.insert(sample);
                     if sample.index != target && slot.publish(sample.clone()) {
@@ -296,7 +309,7 @@ impl Shared {
                     }
                 }
             };
-            match decoder.read(target, retain_from, cancelled, retain) {
+            match decoder.read(target, window, cancelled, retain) {
                 Ok(sample) => {
                     if self.lock().publish(sample) {
                         self.wake.notify_all();
