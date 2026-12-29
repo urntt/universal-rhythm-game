@@ -428,25 +428,33 @@ def wait_for_canvas(page: Page):
     }""")
 
 
+def check_ring_overlays(page: Page, *, expect_combo=False):
+    wait_for_canvas(page)
+    page.evaluate("""expectCombo => {
+        const field = document.getElementById("graphics").getBoundingClientRect();
+        const x = field.left + field.width / 2;
+        const y = field.top + field.height / 2;
+        const rim = 0.402 * 1.095 * Math.min(field.width, field.height);
+        const combo = document.getElementById("streak").getBoundingClientRect();
+        if (expectCombo && (!combo.width || Math.abs(combo.top + combo.height / 2 - y) > 1)) {
+            throw Error("Off-center combo");
+        }
+        const selectors = ".difficulty, #favorite, .fields, #fullscreen, #performance, #frameAudio";
+        for (const node of document.querySelectorAll(selectors)) {
+            const r = node.getBoundingClientRect();
+            if (!r.width || !r.height || getComputedStyle(node).visibility !== "visible") continue;
+            const dx = Math.max(0, r.left - x, x - r.right);
+            const dy = Math.max(0, r.top - y, y - r.bottom);
+            if (Math.hypot(dx, dy) < rim) throw Error((node.id || node.className) + " on disc");
+        }
+    }""", expect_combo)
+
+
 def ring_layout(page: Page):
     # Verify the actual paused canvas and combo, not just the CSS boxes in layout.html.
     for width, height in [(320, 425), (681, 670), (320, 280)]:
         page.set_viewport_size({"width": width, "height": height})
-        wait_for_canvas(page)
-        page.evaluate("""() => {
-            const rect = selector => document.querySelector(selector).getBoundingClientRect();
-            const field = rect("#graphics");
-            const combo = rect("#streak");
-            const x = field.left + field.width / 2;
-            const y = field.top + field.height / 2;
-            if (!combo.width || Math.abs(combo.top + combo.height / 2 - y) > 1) throw Error("Off-center combo");
-            for (const selector of [".difficulty", "#favorite", ".fields", "#fullscreen"]) {
-                const r = rect(selector);
-                const dx = Math.max(0, r.left - x, x - r.right);
-                const dy = Math.max(0, r.top - y, y - r.bottom);
-                if (Math.hypot(dx, dy) < 0.44 * Math.min(field.width, field.height)) throw Error(selector + " on disc");
-            }
-        }""")
+        check_ring_overlays(page, expect_combo=True)
     print("Verified the paused canvas, centered combo and clear ring controls after resizing.")
 
 
@@ -831,6 +839,7 @@ def frame_monitor(page: Page):
     audio = page.locator("#frameAudio")
     expect(geometry).to_be_hidden()
     expect(audio).to_be_hidden()
+    check_ring_overlays(page)
     # Hold a request at the current size, then supersede it with a layout command
     # before its Worker response. The last submitted frame still needs a fence.
     canvas = page.locator("#graphics canvas")
@@ -901,6 +910,9 @@ def frame_monitor(page: Page):
         expect(geometry).to_contain_text("Paths")
         expect(graphics).to_have_text("—")
         expect(gpu).to_have_text("—")
+    page.set_viewport_size({"width": 960, "height": 1160})
+    expect(audio).to_be_visible()
+    check_ring_overlays(page)
     page.set_viewport_size({"width": 960, "height": 620})
     expect(page.locator("#frameBuffer")).to_be_visible()
     expect(page.locator("#frameMemory")).to_be_hidden()

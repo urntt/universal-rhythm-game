@@ -52,13 +52,19 @@ export function ringInsets(view, controls) {
 export function bindRingLayout(stage) {
     // Measure the unadjusted area, never the canvas resized by this observer.
     const view = stage.querySelector("#playfield");
-    const controls = [...stage.querySelectorAll(".now, .difficulty, .fields, #fullscreen")];
-    const observer = new ResizeObserver(() => {
+    const controls = [...stage.querySelectorAll(".now, .difficulty, .fields, #fullscreen, #performance, #frameAudio")];
+    const fit = () => {
         const boxes = controls.filter((node) => getComputedStyle(node).visibility === "visible")
             .map((node) => node.getBoundingClientRect());
         const [top, bottom] = ringInsets(view.getBoundingClientRect(), boxes);
         stage.style.setProperty("--ring-top", top + "px");
         stage.style.setProperty("--ring-bottom", bottom + "px");
+    };
+    const observer = new ResizeObserver((entries) => {
+        // ResizeObserver can deliver a second round only to deeper nodes.
+        // The footer readout and fullscreen button are as deep as #graphics.
+        if (entries.some(({ target }) => target.parentElement === stage)) fit();
+        else requestAnimationFrame(fit);
     });
     observer.observe(view);
     for (const node of controls) observer.observe(node);

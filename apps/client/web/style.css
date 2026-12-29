@@ -317,7 +317,11 @@ option { color: CanvasText; background: Canvas; }
     #frameAudio .timings { display: contents; }
 }
 #performance {
+    /* Reserve space for the changing counters so that sampling does not resize the disc. */
+    min-width: calc(22em + var(--curve-width, 130px) + var(--stage-width, 22em));
+    min-height: 3.1em;
     display: flex;
+    justify-content: flex-end;
     align-items: center;
     gap: 10px;
     margin-left: auto;
@@ -343,15 +347,19 @@ option { color: CanvasText; background: Canvas; }
     }
 }
 @media (max-width: 1079px) {
+    #performance { --stage-width: 6.5em; }
     #frameCopy, #frameGeometry { display: none; }
 }
 @media (max-width: 1000px), (max-height: 359px) {
+    #performance { --stage-width: 0px; }
     #frameStage { display: none; }
 }
 @media (max-width: 815px) {
+    #performance { --curve-width: 0px; }
     #frameCurve { display: none; }
 }
 @media (max-width: 620px), (max-height: 680px) and (orientation: portrait) {
+    #performance { min-width: 6em; min-height: 0; }
     #frameAverage, #frameWork { display: none; }
 }
 #autoFlag {
@@ -755,6 +763,9 @@ dialog #notice {
     #stage, #player.quiet #stage { --play-top: 0px; --play-bottom: 0px; }
     #stage.falling #streak { --position: .23; }
     #combo { font-size: 21px; }
+}
+@media (min-width: 621px) and (max-height: 319px) {
+    #performance { position: static; }
 }
 @media (max-width: 390px) {
     #panelContent .row:has(input[type=range]) {
