@@ -268,7 +268,7 @@ URG_PLAYBACK_SECONDS=15 xvfb-run -a cargo test --release --locked -p urg-client 
 
 两端都用单独的暂停播放器对照绘制数据。只比较每次定位后同一段内的时钟增量。桌面分别报告混音和设备欠载，暂停后输出为补足混音缺口而填入的静音帧数。网页记录最长绘制回复间隔。用[验收记录](m3-review.md#连续播放与独立定位)中的测量范围解读这些数值。 现在还会在暂停后读取[播放同步自检](m3-review.md#桌面播放同步自检)摘要。网页测试从实际读数独立核对下载的 JSON，再用普通音乐检查关闭监视器时清除记录。定位后样本跨度不足十秒时，导出文件中的趋势和残差均为 `null`。
 
-网页输出的 `wall` 从首次收到三帧后开始计时，包含后续切换、定位与暂停操作。`activeSeconds` 累计循环音源从启动到停止的实际时长，`audioSeconds` 累计相同区间内音频上下文前进的时间，`clock` 则计到每段最后一个完成绘制的请求。三者单位均为秒，不乘播放倍率。音源会在开始等待第三帧前启动，`activeSeconds` 可以大于 `wall`。先对比相同区间的 `activeSeconds` 与 `audioSeconds`，再查画面还有多久未更新。
+网页输出的 `wall` 从首次收到三帧后开始计时，包含后续切换、定位与暂停操作。`sources` 列出起播和定位后两次 Web Audio 启动的采样率、缓冲起点和按播放速度折算的单圈帧数。`activeSeconds` 累计循环音源从调用 `start` 到停止的实际时长，排除创建与复制循环缓冲的时间。`audioSeconds` 累计相同区间内音频上下文前进的时间，`clock` 则计到每段最后一个完成绘制的请求。三者单位均为秒，不乘播放倍率。音源会在开始等待第三帧前启动，`activeSeconds` 可以大于 `wall`。先对比相同区间的 `activeSeconds` 与 `audioSeconds`，再查画面还有多久未更新。
 
 在 Linux 单独检查实际交给虚拟输出的音乐。需要 PulseAudio、`pulseaudio-utils` 中的 `pactl` 与 `parec`、ALSA 的 PulseAudio 插件和 NumPy。用 Debian 13 x86_64、PulseAudio 17、NumPy 2.3.5 和 Chromium 156 在干净副本验证了以下命令。
 

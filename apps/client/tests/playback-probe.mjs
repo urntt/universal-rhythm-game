@@ -25,7 +25,7 @@ async (test) => {
     let pending;
     let next = 0;
     const stats = {
-        frames: 0, starts: 0, stops: 0, layouts: 0, laps: 0, verified: 0, ring: 0, lines: 0,
+        frames: 0, starts: 0, stops: 0, layouts: 0, laps: 0, verified: 0, ring: 0, lines: 0, sources: [],
         maxGapMs: 0, maxError: 0, clock: 0, audioSeconds: 0, activeSeconds: 0, last: 0, problem: null,
     };
     const fail = (message) => {
@@ -83,9 +83,38 @@ async (test) => {
         clip = select.apply(this, args);
         return clip;
     };
+    // Preparing a buffer takes time. Observe the actual loop source, independently of the chart cursor.
+    const start = AudioBufferSourceNode.prototype.start;
+    let scheduled;
+    AudioBufferSourceNode.prototype.start = function(...args) {
+        if (this.loop) {
+            const [when, offset = 0, duration] = args;
+            scheduled = { source: this, when, offset, duration, wall: performance.now() };
+        }
+        return start.apply(this, args);
+    };
+    function checkSource(cut, audio, before, anchor) {
+        const { source, when, offset, duration } = scheduled;
+        const { buffer, loopStart, loopEnd, playbackRate } = source;
+        if (source.context !== audio || buffer !== cut.buffer || loopStart !== 0 || duration !== undefined ||
+            (loopEnd !== 0 && loopEnd !== buffer.duration) || (source.detune?.value ?? 0) !== 0 ||
+            !(before <= when && when <= audio.currentTime)) {
+            fail("Unexpected loop source, bounds or start time");
+        }
+        const rate = buffer.sampleRate;
+        const speed = playbackRate.value;
+        const offsetFrames = offset * rate;
+        const periodFrames = buffer.length / speed;
+        stats.sources.push({ rate, offsetFrames, periodFrames });
+        const at = (anchor - test.start) / test.rate;
+        const lap = (test.stop - test.start) / test.rate;
+        if (!(Math.abs(offsetFrames / speed - at * rate) <= 1 && Math.abs(periodFrames - lap * rate) <= 1)) {
+            fail("Loop source offset or period disagrees with the requested chart position");
+        }
+    }
     LoopAudio.prototype.play = function(cut, audio, level, state, now, ...args) {
-        const wallStart = performance.now();
-        const audioStart = audio.currentTime;
+        scheduled = undefined;
+        const before = audio.currentTime;
         const result = play.call(this, cut, audio, level, state, now, ...args);
         if (result) {
             if (cut.start !== test.start || cut.stop !== test.stop || cut.tempo !== test.rate) {
@@ -96,6 +125,11 @@ async (test) => {
                 fail(`Loop started at ${state.position}s instead of ${anchor}s`);
             }
             if (stats.starts && !seeking) fail("Unexpected restart");
+            if (scheduled) checkSource(cut, audio, before, anchor);
+            else fail("No Web Audio loop source started");
+            const audioStart = scheduled?.when ?? before;
+            const wallStart = scheduled?.wall ?? performance.now();
+            scheduled = undefined;
             seeking = false;
             stats.starts++;
             leads.length = 0;
@@ -183,6 +217,7 @@ async (test) => {
         },
         finish: async () => {
             await pending;
+            AudioBufferSourceNode.prototype.start = start;
             reference.dispose();
             return window.playback.read();
         },
