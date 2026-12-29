@@ -414,7 +414,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `ac552af` 的[独立判定工具与平台回归](https://github.com/urntt/universal-rhythm-game/actions/runs/52570002438)六项通过。三个桌面系统、网页、最低 Rust 版本和覆盖率均已核对。独立 Phira 测试仍用本地离线环境。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `d2d9f63` 的[首音与前奏检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52575008294)五项通过。Linux 常规任务停在安装系统依赖，覆盖率任务中的 Linux 常规及隔离测试通过。继续跟踪最新提交。
 
 ### 其他跟进事项
 
