@@ -2097,6 +2097,75 @@ test("an external media pause is distinct from a seek, natural end, failure or m
     mixer.clear();
 });
 
+test("a native resume cannot play music outside an active request or cancel a later play", async (test) => {
+    const interrupted = test.mock.fn();
+    const mixer = new Mixer(prefs, interrupted);
+    mixer.clear();
+    test.after(() => mixer.clear());
+    music.src = "audio";
+    music.duration = 10;
+    for (const stop of [
+        () => mixer.pause(),
+        () => { music.pause(); music.onpause(); },
+        () => mixer.sync({ ...frame, position: -0.5 }, true),
+        () => mixer.sync({ ...frame, position: 11 }, true),
+        () => mixer.finishMusic(),
+    ]) {
+        mixer.sync(frame, true);
+        music.onplay();
+        assert.equal(music.paused, false);
+        stop();
+        assert.equal(music.paused, true);
+        // A browser media key or an interrupted decoder can restart the
+        // native element without restarting URG's worker or its clock.
+        await music.play();
+        music.onplay();
+        assert.equal(music.paused, true);
+        music.onpause();
+    }
+    assert.equal(interrupted.mock.callCount(), 1);
+    await music.play();
+    assert.equal(mixer.audible(), undefined);
+    // The worker can accept a new Play before the old DOM event arrives.
+    mixer.sync(frame, true);
+    music.onplay();
+    music.onpause();
+    music.onended?.();
+    music.onplay();
+    assert.equal(mixer.audible(), frame.position);
+    assert.equal(interrupted.mock.callCount(), 1);
+});
+
+test("a native end retires its play request even before the next drawing", async (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    mixer.sync(frame, true);
+    music.currentTime = music.duration;
+    music.ended = true;
+    music.pause();
+    music.onpause();
+    music.onended?.();
+    music.ended = false;
+    music.currentTime = 0;
+    await music.play();
+    music.onplay();
+    assert.equal(music.paused, true);
+    mixer.sync({ ...frame, position: 0 }, true);
+    music.onplay();
+    assert.equal(mixer.audible(), 0);
+});
+
+test("a deferred music seek still starts when the old decoder resumes before seeked", async (test) => {
+    const mixer = pendingMusic(test);
+    mixer.sync(frame, true);
+    assert.equal(music.paused, true);
+    await music.play();
+    music.seeking = false;
+    music.onseeked();
+    music.onplay();
+    assert.equal(mixer.audible(), frame.position);
+});
+
 test("a route change invalidates a calibration even when the context remains running", async (test) => {
     const audio = calibrationAudio(test);
     const mixer = new Mixer(prefs);

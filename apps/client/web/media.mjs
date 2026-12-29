@@ -243,8 +243,9 @@ export class Mixer extends EventTarget {
         music.onpause = () => {
             if (!this.#checkPause()) this.#usePreparedMusic();
         };
-        music.onplay = () => {
-            if (this.#loop.active && !music.paused) music.pause();
+        music.onplay = () => this.#stopUnrequestedMusic();
+        music.onended = () => {
+            if (music.ended) this.#attempts.delete(music);
         };
         music.onseeked = () => {
             this.#usePreparedMusic();
@@ -262,6 +263,12 @@ export class Mixer extends EventTarget {
                 this.#syncTrack(movie, { ...this.#movieState, playing: false }, true);
             }
         };
+    }
+
+    #stopUnrequestedMusic() {
+        // Native playback can resume independently of the chart, even after
+        // a pause or an output interruption. A new Play owns its own request.
+        if (!music.paused && !this.#attempts.has(music)) music.pause();
     }
 
     #checkPause() {
@@ -1075,7 +1082,8 @@ export class Mixer extends EventTarget {
     }
 
     audible() {
-        if (this.#loop.active || !this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return;
+        if (this.#loop.active || !this.#attempts.has(music)) return;
+        if (!this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return;
         const at = music.currentTime - this.#musicStart;
         return at >= 0 && at < this.musicEnd ? at : undefined;
     }
@@ -1379,6 +1387,9 @@ export class Mixer extends EventTarget {
     }
 
     #syncTrack(track, state, jumped, videoAt) {
+        // A frame, a new header or a deferred seek can beat a queued play
+        // event. Let the current request start the decoder at its own position.
+        if (track === music) this.#stopUnrequestedMusic();
         if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) return;
         const position = track === movie ? state.visual ?? state.position : state.position;
         // The end timestamp lies outside the final frame. WebKit can report a
