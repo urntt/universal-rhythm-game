@@ -106,6 +106,13 @@ pub fn latency_text(latency: Option<Duration>) -> String {
     }
 }
 
+// A retry is still part of the same playback. Keep both sets of counters in
+// one device slot so a new playback or sound test replaces them together.
+struct Readings {
+    last: RecentStream,
+    before_retry: Option<RecentStream>,
+}
+
 #[derive(Default)]
 pub struct Outputs {
     pub devices: Vec<Endpoint>,
@@ -113,7 +120,8 @@ pub struct Outputs {
     pub failed: bool,
     pub scanned: bool,
     pub probe: probe::Probe,
-    recent: VecDeque<RecentStream>,
+    recent: VecDeque<Readings>,
+    retry: Option<RecentStream>,
     task: Option<JoinHandle<Result<Vec<Endpoint>>>>,
     test: Option<check::Check>,
 }
@@ -130,21 +138,43 @@ impl Outputs {
     pub fn remember(&mut self, output: &Output) {
         if let Some(reading) = RecentStream::read(output, false) {
             self.record(reading);
+        } else {
+            self.retry = None;
         }
     }
 
-    // Only the last stream per device is useful for comparison. Keep this session-only list
-    // bounded even if the OS assigns a new identifier on every reconnect.
+    // Called only after the replacement opens. A failed reopen leaves the
+    // short stream as the last reading without affecting the next playback.
+    pub fn continued_on_auto(&mut self, key: Option<OutputKey>) {
+        self.retry = key.and_then(|key| self.reading(key)).filter(|last| !last.is_test);
+    }
+
     pub fn record(&mut self, reading: RecentStream) {
-        self.recent.retain(|previous| previous.key != reading.key);
+        let before_retry = if reading.is_test {
+            None
+        } else {
+            self.retry.take().filter(|previous| previous.key == reading.key)
+        };
+        self.recent.retain(|previous| previous.last.key != reading.key);
         if self.recent.len() == MAX_RECORDS {
             self.recent.pop_back();
         }
-        self.recent.push_front(reading);
+        self.recent.push_front(Readings {
+            last: reading,
+            before_retry,
+        });
+    }
+
+    fn readings(&self, key: OutputKey) -> Option<&Readings> {
+        self.recent.iter().find(|item| item.last.key == key)
     }
 
     pub fn reading(&self, key: OutputKey) -> Option<RecentStream> {
-        self.recent.iter().find(|item| item.key == key).copied()
+        self.readings(key).map(|item| item.last)
+    }
+
+    pub fn before_retry(&self, key: OutputKey) -> Option<RecentStream> {
+        self.readings(key)?.before_retry
     }
 }
 
@@ -388,12 +418,27 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
     for index in 0..MAX_RECORDS {
         outputs.record(entry(index));
     }
+    let first = RecentStream {
+        format: StreamFormat {
+            buffer_frames: Some(128),
+            ..original.format
+        },
+        frames: Some(85),
+        underruns: 2,
+        ..original
+    };
+    outputs.record(first);
+    outputs.continued_on_auto(Some(first.key));
+    outputs.record(original);
+    assert_eq!(outputs.before_retry(original.key), Some(first));
+    assert_eq!(outputs.recent.len(), MAX_RECORDS);
     let trial = RecentStream {
         frames: Some(1024),
         is_test: true,
         ..original
     };
     outputs.record(trial);
+    assert!(outputs.before_retry(original.key).is_none());
     assert_eq!(outputs.reading(original.key), Some(trial));
     assert_eq!(outputs.reading(entry(1).key), Some(entry(1)));
     let extra = entry(MAX_RECORDS);
@@ -406,4 +451,17 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
     assert_eq!(outputs.reading(original.key), Some(original));
     assert_eq!(outputs.recent.len(), MAX_RECORDS);
     assert!(Outputs::default().reading(original.key).is_none());
+
+    // A new playback must not inherit another device's attempt or a stale retry.
+    outputs.record(first);
+    outputs.continued_on_auto(Some(first.key));
+    outputs.record(extra);
+    assert!(outputs.before_retry(extra.key).is_none());
+    outputs.record(original);
+    assert!(outputs.before_retry(original.key).is_none());
+    outputs.record(first);
+    outputs.continued_on_auto(Some(first.key));
+    outputs.record(original);
+    outputs.record(original);
+    assert!(outputs.before_retry(original.key).is_none());
 }

@@ -1785,6 +1785,116 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
 }
 
 #[test]
+fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Result<()> {
+    use crate::Language;
+    use crate::outputs::{Control, RecentStream};
+    use urg_client::audio::{Endpoint, OutputKey, StreamFormat};
+
+    let mut app = settings()?;
+    let key = OutputKey::from_identifier("buffer retry");
+    app.model.page = Page::Device(key);
+    app.model.outputs.devices.push(Endpoint {
+        key: Some(key),
+        name: "Private output".to_owned(),
+        is_default: false,
+    });
+    app.model.outputs.probe.simulate(key);
+    let first = RecentStream {
+        key,
+        format: StreamFormat {
+            sample_rate: 44_100,
+            buffer_frames: Some(128),
+        },
+        frames: Some(85),
+        latency: None,
+        underruns: 3,
+        mixer_padding_frames: 0,
+        last_underrun_queue: None,
+        recovered: false,
+        is_test: false,
+    };
+    app.model.outputs.record(first);
+    app.model.outputs.continued_on_auto(Some(key));
+    let next = RecentStream {
+        format: StreamFormat {
+            sample_rate: 48_000,
+            buffer_frames: None,
+        },
+        frames: Some(512),
+        underruns: 2,
+        mixer_padding_frames: 682,
+        last_underrun_queue: Some(2560),
+        recovered: true,
+        ..first
+    };
+    app.model.outputs.record(next);
+    let buffer = Action::Tune(Control::Buffer);
+    for language in [Language::English, Language::Chinese] {
+        app.model.settings.language = language;
+        let t = |zh, en| app.model.t(zh, en);
+        let rows = [
+            t(
+                "重试前  ·  44100 Hz  ·  3 次欠载",
+                "Before retry  ·  44100 Hz  ·  3 underruns",
+            ),
+            t(
+                "缓冲请求 128  ·  最近回调 85",
+                "Buffer request 128  ·  Last callback 85",
+            ),
+            t(
+                "重试后  ·  48000 Hz  ·  启动已恢复",
+                "After retry  ·  48000 Hz  ·  Startup recovered",
+            ),
+            t(
+                "缓冲请求 自动  ·  最近回调 512",
+                "Buffer request Auto  ·  Last callback 512",
+            ),
+            t("预计输出延迟 —  ·  2 次欠载", "Output latency —  ·  2 underruns"),
+            t(
+                "上次设备欠载  ·  2560 帧排队",
+                "Last device underrun  ·  2560 queued frames",
+            ),
+            t(
+                "混音缺口  ·  682 帧  ·  14.2 ms",
+                "Mix shortfall  ·  682 frames  ·  14.2 ms",
+            ),
+        ];
+        app.model.tell_output(t(
+            "低延迟播放多次欠载，暂用自动缓冲",
+            "Repeated underruns. Using Auto buffer for this playback.",
+        ));
+        for size in [SMALL, [321.0, 281.0], [480.0, 360.0], [640.0, 540.0], [1180.0, 795.0]] {
+            for focus in [None, Some(buffer)] {
+                app.ui.focus = focus;
+                app.model.settings_scroll = if focus.is_some() { 0.0 } else { f32::MAX };
+                app.ui.render(&mut app.model, size)?;
+                let picker = control(&app, buffer)?.area;
+                let card = control(&app, Action::DismissNotice)?.area;
+                let mut y = picker.bottom();
+                for text in rows {
+                    let word = app
+                        .ui
+                        .scene
+                        .words
+                        .iter()
+                        .find(|word| word.value == text)
+                        .with_context(|| format!("missing {text} at {size:?}"))?;
+                    assert!(
+                        word.area.y >= y - 0.01 && word.area.bottom() <= size[1],
+                        "{text} at {size:?}"
+                    );
+                    assert!(crate::font::bundled_width(word) <= word.bounds.w, "{text} at {size:?}");
+                    let overlap = card.intersection(word.bounds);
+                    assert_eq!(overlap.w * overlap.h, 0.0);
+                    y = word.area.bottom();
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Result<()> {
     use crate::Language;
     use crate::outputs::{Control, RecentStream};

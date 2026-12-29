@@ -5,7 +5,7 @@ use urg_client::audio::OutputKey;
 use urg_client::choices::CHOICES;
 
 use super::*;
-use crate::outputs::{Control, latency_text};
+use crate::outputs::{Control, RecentStream, latency_text};
 use crate::profile::devices::{Buffer, Tuning};
 
 impl Ui {
@@ -95,10 +95,17 @@ impl Ui {
             Control::Buffer,
         ];
         let available = area.bottom() - start;
-        const LINE: f32 = 19.0;
-        let footer = recent.map_or(0.0, |stream| {
-            let lines = 3 + u8::from(stream.last_underrun_queue.is_some()) + u8::from(stream.mixer_padding_frames > 0);
-            f32::from(lines) * LINE + 7.0
+        let before = model.outputs.before_retry(key);
+        // Leave enough room for the focused buffer picker, even with both
+        // attempts, a queue reading and a mix shortfall in a 320 x 280 window.
+        let (line_height, footer) = recent.map_or((0.0, 0.0), |stream| {
+            let lines = 3
+                + 2 * u8::from(before.is_some())
+                + u8::from(stream.last_underrun_queue.is_some())
+                + u8::from(stream.mixer_padding_frames > 0);
+            let lines = f32::from(lines);
+            let line = ((available - 48.0 - 7.0) / lines).clamp(15.0, 19.0);
+            (line, lines * line + 7.0)
         });
         let row = ((available - footer) / controls.len() as f32).clamp(48.0, 88.0);
         let height = row * controls.len() as f32 + footer;
@@ -174,67 +181,51 @@ impl Ui {
         let readings = if let Some(recent) = recent
             && summary.bottom() <= area.bottom() + 0.1
         {
-            let frames = recent.frames.map_or_else(|| "—".to_owned(), |n| n.to_string());
-            let rate = recent.format.sample_rate;
-            let line = if recent.is_test {
+            let mut bounds = Rect {
+                h: line_height,
+                ..summary
+            };
+            let mut label = |text: String, weight| {
+                self.scene.label(bounds, text, 12.0, c.muted, weight, Align::Left);
+                bounds.y += line_height;
+            };
+            let period = |stream: RecentStream| {
+                let frames = stream.frames.map_or_else(|| "—".to_owned(), |n| n.to_string());
+                let buffer = model.buffer_request(stream.format);
+                let observed = model.t("最近回调", "Last callback");
+                format!("{buffer}  ·  {observed} {frames}")
+            };
+            let count = |stream: RecentStream| model.count(stream.underruns, "次欠载", "underrun", "underruns");
+            let line = if let Some(first) = before {
+                let title = model.t("重试前", "Before retry");
+                let rate = first.format.sample_rate;
+                label(format!("{title}  ·  {rate} Hz  ·  {}", count(first)), 600);
+                label(period(first), 500);
+                model.t("重试后", "After retry")
+            } else if recent.is_test {
                 model.t("上次试音", "Last test")
             } else {
                 model.t("上次播放", "Last playback")
             };
+            let rate = recent.format.sample_rate;
             let recovery = if recent.recovered {
                 model.t("  ·  启动已恢复", "  ·  Startup recovered")
             } else {
                 ""
             };
-            let buffer = model.buffer_request(recent.format);
-            let observed = model.t("最近回调", "Last callback");
-            let top = Rect { h: LINE, ..summary };
-            let middle = Rect { y: top.bottom(), ..top };
-            let bottom = Rect {
-                y: middle.bottom(),
-                ..top
-            };
-            self.scene.label(
-                top,
-                format!("{line}  ·  {rate} Hz{recovery}"),
-                12.0,
-                c.muted,
-                600,
-                Align::Left,
-            );
-            self.scene.label(
-                middle,
-                format!("{buffer}  ·  {observed} {frames}"),
-                12.0,
-                c.muted,
-                500,
-                Align::Left,
-            );
+            label(format!("{line}  ·  {rate} Hz{recovery}"), 600);
+            label(period(recent), 500);
             let delay = model.t("预计输出延迟", "Output latency");
             let estimate = latency_text(recent.latency);
-            let underruns = model.count(recent.underruns, "次欠载", "underrun", "underruns");
-            self.scene.label(
-                bottom,
-                format!("{delay} {estimate}  ·  {underruns}"),
-                12.0,
-                c.muted,
-                500,
-                Align::Left,
-            );
-            let mut extra = Rect {
-                y: bottom.bottom(),
-                ..bottom
-            };
+            label(format!("{delay} {estimate}  ·  {}", count(recent)), 500);
             if let Some(queued) = recent.last_underrun_queue {
-                let label = model.t("上次设备欠载", "Last device underrun");
+                let title = model.t("上次设备欠载", "Last device underrun");
                 let waiting = model.count(queued, "帧排队", "queued frame", "queued frames");
-                self.scene
-                    .label(extra, format!("{label}  ·  {waiting}"), 12.0, c.muted, 500, Align::Left);
-                extra.y += LINE;
+                label(format!("{title}  ·  {waiting}"), 500);
             }
             let missing = recent.mixer_padding_frames;
             if missing > 0 {
-                let label = model.t("混音缺口", "Mix shortfall");
+                let title = model.t("混音缺口", "Mix shortfall");
                 let frames = model.count(missing, "帧", "frame", "frames");
                 let ms = missing as f64 * 1000.0 / f64::from(rate);
                 let duration = if ms < 0.1 {
@@ -242,14 +233,7 @@ impl Ui {
                 } else {
                     format!("{ms:.1} ms")
                 };
-                self.scene.label(
-                    extra,
-                    format!("{label}  ·  {frames}  ·  {duration}"),
-                    12.0,
-                    c.muted,
-                    500,
-                    Align::Left,
-                );
+                label(format!("{title}  ·  {frames}  ·  {duration}"), 500);
             }
             Some(summary)
         } else {

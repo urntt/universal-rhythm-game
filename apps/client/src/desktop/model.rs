@@ -996,7 +996,9 @@ impl Model {
     fn retry_default_buffer(&mut self, audible: f64) -> Result<()> {
         let output = self.take_output().context(OutputInterrupted)?;
         let track = self.song.as_ref().context("no active song")?.track()?;
-        self.output = Some(output.retry_default_buffer(track)?);
+        let next = output.retry_default_buffer(track)?;
+        self.outputs.continued_on_auto(next.endpoint().key);
+        self.output = Some(next);
         self.sync(audible, false, false)
     }
 

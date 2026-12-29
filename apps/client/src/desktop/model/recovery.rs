@@ -80,6 +80,7 @@ fn exercise(root: &Path) -> Result<()> {
         }
         let previous = model.outputs.reading(key).context("missing short-buffer readings")?;
         assert!(!previous.format.differs_from(short.profile()));
+        assert!(model.outputs.before_retry(key).is_none());
         let period = previous.format.buffer_frames.context("missing short period")?;
         let frames = previous.frames.context("missing callback length")?;
         assert!(frames > 0);
@@ -91,7 +92,18 @@ fn exercise(root: &Path) -> Result<()> {
             model.pause();
             let latest = model.outputs.reading(key).context("missing Auto readings")?;
             assert_eq!(latest.format.buffer_frames, None);
+            assert_eq!(model.outputs.before_retry(key), Some(previous));
             assert!(latest.frames.is_some_and(|frames| frames > 0));
+            let mut ui = crate::ui::Ui::default();
+            model.page = Page::Device(key);
+            model.settings_scroll = f32::MAX;
+            ui.render(&mut model, [320.0, 280.0])?;
+            for label in ["Before retry", "After retry"] {
+                assert!(
+                    ui.scene.words.iter().any(|line| line.value.starts_with(label)),
+                    "{label}"
+                );
+            }
         }
     }
     Ok(())

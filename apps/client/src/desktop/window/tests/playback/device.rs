@@ -77,8 +77,9 @@ impl Device {
             model.profile.tuning(Some(output)) == tuning,
             "device preference changed"
         );
+        let previous = model.outputs.reading(output);
         let effective = if retried {
-            let first = model.outputs.reading(output).context("missing short-period output")?;
+            let first = previous.context("missing short-period output")?;
             ensure!(
                 tuning.buffer == Some(Buffer::LowLatency) && !first.format.differs_from(tuning.profile()),
                 "unexpected buffer retry after {:?}",
@@ -104,6 +105,11 @@ impl Device {
         model.pause();
         let recent = model.outputs.reading(output).context("missing output summary")?;
         ensure!(recent.key == output, "wrong output summary");
+        let expected = if retried { previous } else { None };
+        ensure!(
+            model.outputs.before_retry(output) == expected,
+            "wrong history after pause"
+        );
         println!(
             "Private output: rate request {:?}, buffer {:?}, opened {} Hz, period request {:?}, last callback {:?}",
             tuning.sample_rate, tuning.buffer, recent.format.sample_rate, recent.format.buffer_frames, recent.frames
