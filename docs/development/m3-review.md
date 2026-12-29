@@ -2942,6 +2942,10 @@ Windows x64 用 FFmpeg 7.1、9.1 分别运行 75 项视频及索引检查，包�
 
 [单文件回归](../../crates/wasm/tests/offline_converter.py)直接打开构建产物。三个引擎均能在阻止网络访问时自动转换内置 Simai 样谱，再选择本地 PEC 文件，验证严格停止后旧成品不可下载。切换策略后下载 `close.pec`，核对字节中保留 `64.000001`。Chromium 和 Firefox 另开离线模拟。Windows WebKit 的离线模拟连本地 HTML 也会阻止，测试改为拦截 HTTP 和 HTTPS 并统计请求。
 
+按 [D790](../decisions/701-800.md#d790) 继续核对[独立转换器](../../crates/wasm/examples/worker/README.md)。切换中英文后，严格停止的诊断都保留两个原始拍位，中文还解释 Phira 的拍位合并。普通转换失败即使错误文字包含形似诊断的谱面 ID，也不产生严格停止代码。[Worker 测试](../../crates/wasm/tests/web-worker.test.mjs)覆盖单次和连续请求、玩法损失、RPE 毫秒取整和 PEZ 保留或不保留原件时的 PEC 拍位冲突。
+
+共享词典共 145 项。[构建测试](../../apps/client/tests/test_build_web.py)核对直接写在源码中的 86 个导出和打包代码，以及从动画、拍号检查中识别的 18 个代码，其中 2 个重复。另有玩法映射和读取诊断。测试同时检查界面字体。后续引入新格式或动态代码时仍要核对生成规则。
+
 ### 实际转换界面对照
 
 - 2026-12-26 在 Linux 上用 Chromium 156 通过网页文件输入依次选择 Simai、MajSimai、MA2、RPE、官方 JSON、PEC、PBC 的 `features` 样谱和《Unary》的 ADX、PEZ 原包。另外用 CLI 将 Simai 打为 URC 包、把 RPE 导出为 `urc.json`，两者都作为新输入。选择表单初始难度和默认尽力还原策略，圆环转 PEZ，下落转 ADX。各组均下载成品和 JSON 报告，在页面解包并重新预览，核对难度、原生玩法和时间范围。

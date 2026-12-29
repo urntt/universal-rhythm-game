@@ -1,6 +1,7 @@
 import { client, frameQueue } from "./client.mjs";
 import { EXTENSIONS } from "./convert.mjs";
-import { problem } from "./messages.mjs";
+import { createMessages } from "./messages.mjs";
+import { explanations } from "./pkg/explanations.mjs";
 import { bytesFromBase64, checkFor, conversion, describe, fileSize, safeTitle } from "./model.mjs";
 import { createPlayer } from "./player.mjs";
 import { createReport, showCheck } from "./report.mjs";
@@ -18,7 +19,8 @@ const urls = new Map();
 
 let english = false;
 const t = (zh, en) => english ? en : zh;
-const report = createReport($, t);
+const { explanation, problem } = createMessages(explanations);
+const report = createReport($, t, explanation);
 const frames = frameQueue(
     (request) => worker.run("frame", request),
     (data) => {
@@ -279,7 +281,7 @@ function begin(action) {
 function finish(id, error, action = phase) {
     if (id !== generation) return;
     phase = "";
-    issue = error ? { action, message: error.message } : undefined;
+    issue = error ? { action, message: error.message, strictCode: error.strictCode } : undefined;
     refresh();
 }
 

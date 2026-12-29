@@ -132,6 +132,7 @@ class BundleTests(unittest.TestCase):
         self.assertNotIn('import("./', worker)
         self.assertIn('import("data:text/javascript;base64,', worker)
         self.assertNotIn('from "./', page.bodies["script"])
+        self.assertIn(bundle.encoded(web_bindings.diagnostic_module().encode()), page.bodies["script"])
         compressed = re.search(r'const compressedWasm = "([^"]+)"', worker)[1]
         self.assertEqual(gzip.decompress(b64decode(compressed)), wasm)
 

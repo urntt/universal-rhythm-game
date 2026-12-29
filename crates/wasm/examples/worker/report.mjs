@@ -1,4 +1,3 @@
-import { explanation } from "./messages.mjs";
 import { cue, issues, locationOf, shiftText } from "./model.mjs";
 
 const PAGE_SIZE = 12;
@@ -66,7 +65,7 @@ export function showCheck($, t, result, jump) {
     $("checkInfo").textContent = notes.join("  ");
 }
 
-export function createReport($, t) {
+export function createReport($, t, explanation) {
     let selected = "all";
     let page = 0;
     let items = [];

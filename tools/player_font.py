@@ -17,6 +17,7 @@ FAMILY = "URG Interface"
 def interface():
     # Include strings from both hosts and shared diagnostics. User-authored titles are open-ended.
     files = set(CLIENT.glob("*.json"))
+    files.add(ROOT / "assets" / "i18n" / "diagnostics.zh-CN.json")
     for folder in (CLIENT / "src", CLIENT / "web", ROOT / "crates/ui/src", ROOT / "crates/wasm/src"):
         for file in folder.rglob("*"):
             if file.name == "tests.rs" or "tests" in file.relative_to(folder).parts:

@@ -12,6 +12,25 @@ fn js_error(error: &ApiError) -> JsError {
     JsError::new(&error.to_string())
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "Error")]
+    type ConversionException;
+
+    #[wasm_bindgen(method, structural, setter = strictCode)]
+    fn set_strict_code(this: &ConversionException, code: &str);
+}
+
+fn conversion_error(error: ApiError) -> JsValue {
+    let exception: JsValue = js_error(&error).into();
+    if let ApiError::Conversion(urg_converter::ConversionError::NotExact(entry)) = error {
+        exception
+            .unchecked_ref::<ConversionException>()
+            .set_strict_code(&entry.diagnostic.code);
+    }
+    exception
+}
+
 /// An object ID that JavaScript passes as a number: a whole number from 0 to 2^53, which a number holds exactly.
 fn object_id(value: f64) -> Result<u64, JsError> {
     const LARGEST: f64 = 9_007_199_254_740_992.0;
@@ -33,18 +52,18 @@ fn write_export(
     id: Option<String>,
     source: Option<&crate::Chart>,
     pez_format: Option<String>,
-) -> Result<Export, JsError> {
+) -> Result<Export, JsValue> {
     let format = Format::parse(format).map_err(|error| js_error(&error))?;
     let output = match pez_format {
         None => chart.export_with_source(format, id, source),
-        Some(_) if format != Format::Pez => return Err(JsError::new("pezFormat requires a pez package")),
+        Some(_) if format != Format::Pez => return Err(JsError::new("pezFormat requires a pez package").into()),
         Some(name) => {
             let encoding = urg_format_pez::ChartEncoding::from_id(&name)
                 .ok_or_else(|| JsError::new("unknown pezFormat, use rpe, pec, pgr or pbc"))?;
             chart.export_pez(encoding, id, source)
         }
     };
-    let (bytes, diagnostics) = output.map_err(|error| js_error(&error))?;
+    let (bytes, diagnostics) = output.map_err(conversion_error)?;
     Ok(Export {
         format,
         bytes,
@@ -1878,13 +1897,14 @@ impl JsChart {
 
     /// Converts the named chart or all charts to `target` (`ring` or `lines`). `options` is JSON such as
     /// `{"strategy": "strict", "flicks": "tap"}`; missing fields keep their defaults.
-    pub fn convert(&self, target: &str, options: Option<String>, chart: Option<String>) -> Result<Conversion, JsError> {
+    /// A strict conversion failure throws an Error with the diagnostic code in `strictCode`.
+    pub fn convert(&self, target: &str, options: Option<String>, chart: Option<String>) -> Result<Conversion, JsValue> {
         let target = crate::parse_target(target).map_err(|error| js_error(&error))?;
         let options = crate::parse_options(options.as_deref().unwrap_or("")).map_err(|error| js_error(&error))?;
         let (chart, report) = self
             .0
             .convert_selected(target, &options, chart)
-            .map_err(|error| js_error(&error))?;
+            .map_err(conversion_error)?;
         let report_json = serde_json::to_string(&report).map_err(|error| js_error(&error.into()))?;
         Ok(Conversion {
             chart: Some(chart),
@@ -3008,8 +3028,8 @@ impl JsChart {
 
     /// Writes the chart in a format such as `rpe`. `chart` limits the export to one difficulty by ID. Packages
     /// (`pez`, `adx`) include the resource files the chart holds. For `pez`, choose `rpe` (default), `pec`, `pgr`
-    /// or `pbc` as the last argument.
-    pub fn export(&self, format: &str, chart: Option<String>, pez_format: Option<String>) -> Result<Export, JsError> {
+    /// or `pbc` as the last argument. A strict encoding failure sets `strictCode` on the thrown Error.
+    pub fn export(&self, format: &str, chart: Option<String>, pez_format: Option<String>) -> Result<Export, JsValue> {
         write_export(&self.0, format, chart, None, pez_format)
     }
 
@@ -3022,7 +3042,7 @@ impl JsChart {
         source: &JsChart,
         chart: Option<String>,
         pez_format: Option<String>,
-    ) -> Result<Export, JsError> {
+    ) -> Result<Export, JsValue> {
         write_export(&self.0, format, chart, Some(&source.0), pez_format)
     }
 

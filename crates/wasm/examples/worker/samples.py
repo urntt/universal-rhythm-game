@@ -1,4 +1,4 @@
-"""Prepare the same CC0 inputs and calibration media as the offline player checks."""
+"""Prepare the shared diagnostic catalog and the same CC0 inputs as the offline player checks."""
 
 import base64
 from hashlib import sha256
@@ -36,6 +36,10 @@ def samples():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(HERE.parents[1] / "release"))
+    import web_bindings
+
     directory = HERE / "pkg"
     directory.mkdir(exist_ok=True)
+    (directory / "explanations.mjs").write_bytes(web_bindings.diagnostic_module().encode())
     (directory / "samples.json").write_bytes(samples().encode("ascii"))

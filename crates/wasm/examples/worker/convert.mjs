@@ -23,11 +23,17 @@ import { blockingResource, describe } from "./model.mjs";
 //     }
 //
 // The answer is `{ ok: true, bytes, info, readDiagnostics, writeDiagnostics, report, reportHtml }`, with `report`
-// and `reportHtml` only when the playfield was converted, or `{ ok: false, error }`. `bytes` is a Uint8Array that
-// the worker can transfer instead of copying.
+// and `reportHtml` only when the playfield was converted, or `{ ok: false, error }` with an additional `strictCode`
+// for strict conversion losses. `bytes` is a Uint8Array that the worker can transfer instead of copying.
 
 function errorMessage(error) {
     return String(error?.message ?? error);
+}
+
+function failure(error) {
+    const answer = { ok: false, error: errorMessage(error) };
+    if (error?.strictCode) answer.strictCode = error.strictCode;
+    return answer;
 }
 
 /** Resolve the flat names from a file picker only if each name has a single destination. */
@@ -182,7 +188,7 @@ export function handle(urg, request) {
         converted?.free();
         return answer;
     } catch (error) {
-        return { ok: false, error: errorMessage(error) };
+        return failure(error);
     } finally {
         input?.source.free();
     }
@@ -313,7 +319,7 @@ export function createSession(urg) {
             const right = output.converted ? after.frame(output.converted, selected.id, output.target, at) : left;
             return { ok: true, left, right };
         } catch (error) {
-            return { ok: false, error: errorMessage(error) };
+            return failure(error);
         }
     };
     return { run, close };

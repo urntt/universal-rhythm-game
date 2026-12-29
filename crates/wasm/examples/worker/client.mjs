@@ -16,7 +16,11 @@ export function client(start) {
             if (!promise) return;
             waiting.delete(data.id);
             if (data.ok) promise.resolve(data);
-            else promise.reject(new Error(data.error));
+            else {
+                const error = new Error(data.error);
+                if (data.strictCode) error.strictCode = data.strictCode;
+                promise.reject(error);
+            }
         };
         current.onerror = current.onmessageerror = (event) => {
             if (worker === current) close(new Error(event.message || "Worker stopped"));

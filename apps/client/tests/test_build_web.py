@@ -82,7 +82,7 @@ class StaticDistribution(unittest.TestCase):
     def test_desktop_and_web_share_the_same_conversion_explanations(self):
         files, assets = assemble(bindings())
         self.assertEqual(assets["messages.mjs"]["group"], "converter")
-        messages = json.loads((HERE / "diagnostics.zh-CN.json").read_bytes())
+        messages = json.loads((ROOT / "assets" / "i18n" / "diagnostics.zh-CN.json").read_bytes())
         source = files["messages.mjs"].decode().removeprefix("export const explanations = ").removesuffix(";\n")
         self.assertEqual(json.loads(source), messages)
         converter = ROOT / "crates" / "converter" / "src"
@@ -95,6 +95,29 @@ class StaticDistribution(unittest.TestCase):
         check_export = strategy.split("pub fn check_export(", 1)[1].split("\n    }", 1)[0]
         codes = set(re.findall(r'"([a-z0-9_]+\.export\.[a-z0-9_]+)"', check_export))
         self.assertTrue(codes)
+        self.assertTrue(codes.issubset(messages), codes - messages.keys())
+        for code in codes:
+            self.assertRegex(messages[code], r"[\u4e00-\u9fff]", code)
+
+    def test_output_and_package_messages_include_non_strict_diagnostics(self):
+        files, _ = assemble(bindings())
+        source = files["messages.mjs"].decode().removeprefix("export const explanations = ").removesuffix(";\n")
+        messages = json.loads(source)
+        pattern = re.compile(r'"([a-z0-9_]+\.(?:export|pack)\.[a-z0-9_]+)"')
+        # These shared helpers build their diagnostic names from the writer's prefix.
+        loss = re.compile(r'(?:animation::([a-z_]+)_loss|meter::loss)\(\s*"([a-z0-9_]+)"')
+        codes = set()
+        for path in (ROOT / "crates").glob("**/src/**/*.rs"):
+            implementation = path.read_text(encoding="utf-8")
+            codes.update(pattern.findall(implementation))
+            for kind, prefix in loss.findall(implementation):
+                suffix = {"screen_offset": "offset_axes", "": "meters"}.get(kind, kind)
+                codes.add(f"{prefix}.export.{suffix}")
+        self.assertIn("rpe.export.expression", codes)
+        self.assertIn("pbc.export.offset_axes", codes)
+        self.assertIn("pgr.export.meters", codes)
+        self.assertIn("urc.pack.missing_resource", codes)
+        self.assertIn("pbc.export.speed_curve", codes)
         self.assertTrue(codes.issubset(messages), codes - messages.keys())
         for code in codes:
             self.assertRegex(messages[code], r"[\u4e00-\u9fff]", code)

@@ -107,7 +107,10 @@ test("strict mode checks the final encoding and accepts the preserved PEZ remain
     const bytes = new TextEncoder().encode("&first=0.1235\n&inote_2=(120){4}1,2,E\n");
     await worker.run("open", { bytes });
     const plan = { target: "lines", chart: "basic", options: { strategy: "strict" } };
-    await assert.rejects(worker.run("convert", { ...plan, to: "rpe" }), /rpe.export.offset_rounded/);
+    await assert.rejects(worker.run("convert", { ...plan, to: "rpe" }), {
+        message: /strict conversion stopped: .*rpe\.export\.offset_rounded/,
+        strictCode: "rpe.export.offset_rounded",
+    });
     const result = await worker.run("convert", { ...plan, to: "pez", readback: true });
     assert.ok(result.readback.ok);
     const { before, after, starts, ends } = result.readback.timing;
@@ -118,6 +121,34 @@ test("strict mode checks the final encoding and accepts the preserved PEZ remain
     assert.equal(after.last_end_seconds, 0.6235);
     assert.equal(starts.delta_seconds, 0);
     assert.equal(ends.delta_seconds, 0);
+});
+
+test("strict PEC diagnostics reach the client with and without an embedded source", async (context) => {
+    const worker = client(start);
+    context.after(() => worker.close());
+    const bytes = new TextEncoder().encode("150\nbp 0 120\nn2 0 64 64.000001 0 1 0\n");
+    await worker.run("open", { bytes, format: "pec" });
+    const options = { strategy: "strict" };
+    const target = "lines";
+    const code = "pec.export.phira_beat_collision";
+    const plan = { target, to: "pez", pezFormat: "pec" };
+    const expected = { message: /strict conversion stopped: .*pec\.export\.phira_beat_collision/, strictCode: code };
+    // A request without an operation runs the standalone conversion instead of using the open session.
+    await assert.rejects(worker.run(undefined, { bytes, format: "pec", target, to: "pec", options }), expected);
+    for (const keepSource of [false, true]) {
+        await assert.rejects(worker.run("convert", { ...plan, keepSource, options }), expected);
+    }
+    const written = await worker.run("convert", plan);
+    assert.ok(written.writeDiagnostics.some((item) => item.code === code));
+    assert.ok(!Object.hasOwn(written, "strictCode"));
+
+    // A diagnostic-looking chart ID must not turn an ordinary error into a strict failure.
+    const chart = "[pec.export.phira_beat_collision]";
+    await assert.rejects(worker.run("convert", { ...plan, chart }), (error) => {
+        assert.equal(error.message, "no chart has the ID `" + chart + "`");
+        assert.ok(!Object.hasOwn(error, "strictCode"));
+        return true;
+    });
 });
 
 test("strict mode and reports follow the exported difficulties, not the readback choice", async (context) => {
@@ -136,7 +167,10 @@ test("strict mode and reports follow the exported difficulties, not the readback
         assert.ok((await worker.run("frame", { chart, at: 0, view: "export" })).right.svg);
         if (to === "pez") continue;
         const all = conversion({ ...settings, all: "on" });
-        await assert.rejects(worker.run("convert", { ...all, readback }), /strict conversion stopped/);
+        await assert.rejects(worker.run("convert", { ...all, readback }), {
+            message: /strict conversion stopped: .*convert\.break_lost/,
+            strictCode: "convert.break_lost",
+        });
     }
 });
 

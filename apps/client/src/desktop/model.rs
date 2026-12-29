@@ -344,7 +344,7 @@ impl Model {
             settings,
             page: Page::Library,
             studio: Studio::default(),
-            explanations: serde_json::from_str(include_str!("../../diagnostics.zh-CN.json"))?,
+            explanations: serde_json::from_str(include_str!("../../../../assets/i18n/diagnostics.zh-CN.json"))?,
             artwork: Artwork::default(),
             notice: None,
             monitor: None,

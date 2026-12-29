@@ -52,9 +52,7 @@ def assemble(bindings):
     encoded = json.dumps(official, ensure_ascii=False, indent=4)
     shell["official.mjs"] = f"export const official = {encoded};\n".encode()
     converter = {name: read(HERE / "web" / name) for name in CONVERTER}
-    messages = json.loads(read(HERE / "diagnostics.zh-CN.json"))
-    encoded = json.dumps(messages, ensure_ascii=False, indent=4)
-    converter["messages.mjs"] = f"export const explanations = {encoded};\n".encode()
+    converter["messages.mjs"] = web_bindings.diagnostic_module().encode()
     converter["model.mjs"] = read(ROOT / "crates" / "wasm" / "examples" / "worker" / "model.mjs")
     player = {"pkg/" + name: bindings.files[name] for name in WASM}
     for name in ("worker.mjs", "archives.mjs"):

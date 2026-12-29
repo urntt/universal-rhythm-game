@@ -7,8 +7,8 @@
 | `index.html`、`style.css`、`app.mjs` | 中英文页面、难度和 ADX 曲目切换、取消任务与下载 |
 | `client.mjs`、`model.mjs` | Worker 消息配对、定位请求合并、格式与选项约束、可移植文件名 |
 | `player.mjs` | 静音时和短音轨结束后使用单调时钟，回到音轨内继续跟随音乐。加载期间暂停会取消自动续播（D428） |
-| `report.mjs`、`messages.mjs` | 分类和分页查看诊断，常见问题有中文概要和完整原文 |
-| `samples.py` | 根据 CC0 样谱和校准媒体生成浏览器试用数据 |
+| `report.mjs`、`messages.mjs` | 分类和分页查看诊断，按完整代码匹配[共享中文说明](../../../../assets/i18n/diagnostics.zh-CN.json)并保留原文 |
+| `samples.py` | 生成试用样谱 `pkg/samples.json` 和界面说明 `pkg/explanations.mjs` |
 | `worker.mjs` | Worker 入口，加载 WebAssembly 后逐个处理页面发来的请求 |
 | `convert.mjs` | 单次转换与会话操作，用完后释放 Wasm 对象 |
 
@@ -16,7 +16,7 @@
 
 ### 重用谱面
 
-不指定 `op` 时每条消息独立处理。连续预览时可以创建一个 Worker，依次发送下表中的消息。可选的 `id` 会原样返回，便于页面忽略过期的结果。各步都返回 `ok`，失败时附带 `error`。
+不指定 `op` 时每条消息独立处理。连续预览时可以创建一个 Worker，依次发送下表中的消息。可选的 `id` 会原样返回，便于页面忽略过期的结果。各步都返回 `ok`，失败时附带 `error`。严格转换或编码因丢失信息而停止时另附 `strictCode`。客户端把它保存在拒绝请求的 `Error` 上，切换语言时可直接使用。
 
 | `op` | 请求与效果 |
 | --- | --- |

@@ -664,7 +664,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 桌面转换页的 `Studio` 把读取、转换与回读、保存和解包交给单个后台任务。更改输入或导出设置时清除旧结果。预览成品使用写出的字节、格式和回读得到的难度 ID。时间偏差按起音和尾音分别排序，使用成品时刻跳转。JSON 只保存 `FileReport`，不包含曲库、目录或界面状态。 按 [D521](../decisions/501-600.md#d521)，转换表单暂时禁用时保留所选命令，窗口层同时阻止重复执行。成功打开成品后记录返回目标，键盘操作还附带原按钮。
 
-按 [D787](../decisions/701-800.md#d787)，[共享错误类型](../../apps/client/src/exchange.rs)从 `ConversionError::NotExact` 借用原诊断。桌面直接用诊断行显示。网页在写出异常上附加 `strictCode`，Worker 转交代码及原始错误，由转换页在绘制时查询[共享中文说明](../../apps/client/diagnostics.zh-CN.json)。未识别的代码仍显示原始消息。
+按 [D787](../decisions/701-800.md#d787)，[共享错误类型](../../apps/client/src/exchange.rs)从 `ConversionError::NotExact` 借用原诊断。桌面直接用诊断行显示。网页在写出异常上附加 `strictCode`，Worker 转交代码及原始错误，由转换页在绘制时查询[共享中文说明](../../assets/i18n/diagnostics.zh-CN.json)。未识别的代码仍显示原始消息。
 
 按 [D566](../decisions/501-600.md#d566)，`Studio::queued_input` 只在任务期间暂存新路径。桌面窗口收齐拖放或收到文件窗口的返回值后更新它。轮询发现任务结束才读取最新选择。若写入失败，连尚未收齐的拖放一起取消，保留成品和重试入口。离开页面时同时清除等待和拖放。
 
@@ -702,7 +702,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D582](../decisions/501-600.md#d582)，`App::dispatch` 在暂停选谱和视图准备期间只为额外的等待画面记录最早重绘时间。`about_to_wait` 将它与其他唤醒时间取最早值。结果完成或其他操作请求重绘、系统开始绘制时都清除这次预约。音频、触控、后台准备和结果安装不依赖这个时间。
 
-两端复用 `exchange::Inspection`、`Destination`、`Request::write` 和 `html_report`。诊断说明来自同一份[中文文案](../../apps/client/diagnostics.zh-CN.json)，网页构建时放入按需下载的转换模块。说明按稳定代码匹配，原始诊断仍保留在报告中。
+两端复用 `exchange::Inspection`、`Destination`、`Request::write` 和 `html_report`。诊断说明来自同一份[中文文案](../../assets/i18n/diagnostics.zh-CN.json)，网页构建时放入按需下载的转换模块。说明按稳定代码匹配，原始诊断仍保留在报告中。按 [D790](../decisions/701-800.md#d790)，独立网页转换器也使用同一份词典。分文件版准备样谱时生成模块，单文件版直接嵌入。
 
 按 [D763](../decisions/701-800.md#d763)，读取失败后两端共用 [`exchange::retry_levels`](../../apps/client/src/exchange.rs) 查询多曲目 ADX 的目录。仅在格式匹配、归档目录有效、当前选择可确定且还有其他曲目时提供选择。桌面 `Studio` 与网页转换页分别保存可重试的目录和读取错误，重新选择时清除旧结果。
 

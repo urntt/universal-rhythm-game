@@ -27,6 +27,13 @@ class Bindings(NamedTuple):
     notices: str
 
 
+def diagnostic_module():
+    """Share the desktop catalog with both browser distributions without fetching JSON at runtime."""
+    messages = json.loads((ROOT / "assets" / "i18n" / "diagnostics.zh-CN.json").read_bytes())
+    encoded = json.dumps(messages, ensure_ascii=False, indent=4)
+    return f"export const explanations = {encoded};\n"
+
+
 def capture(*command):
     return subprocess.check_output(command, cwd=ROOT).decode("utf-8").strip()
 

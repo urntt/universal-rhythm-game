@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { client, frameQueue } from "../examples/worker/client.mjs";
 import { EXTENSIONS } from "../examples/worker/convert.mjs";
-import { explanation, problem } from "../examples/worker/messages.mjs";
+import { createMessages } from "../examples/worker/messages.mjs";
 import {
     clock, conversion, cue, entryName, fileSize, issues, locationOf, safeTitle, shiftText,
 } from "../examples/worker/model.mjs";
@@ -158,15 +158,20 @@ test("form controls do not shadow native form methods and the markup includes ev
     assert.deepEqual(formats.sort(), Object.keys(EXTENSIONS).sort());
 });
 
+const catalog = new URL("../../../assets/i18n/diagnostics.zh-CN.json", import.meta.url);
+const { explanation, problem } = createMessages(JSON.parse(readFileSync(catalog)));
+
 test("localized errors retain the converter diagnostic and its source location", () => {
     const diagnostic = "strict conversion stopped: warning [convert.break_lost] chart expert, object #5";
-    const event = { action: "write", message: diagnostic };
+    const event = { action: "write", message: diagnostic, strictCode: "convert.break_lost" };
     const localized = problem(event, (zh) => zh);
-    assert.match(localized, /绝赞/);
+    assert.match(localized, /Break 或 EX/);
     assert.ok(localized.includes(diagnostic));
     assert.ok(problem(event, (_, en) => en).includes(diagnostic));
     assert.equal(explanation("unrecognized.code"), undefined);
     assert.equal(explanation("convert.constructor"), undefined);
+    assert.equal(explanation("constructor"), undefined);
+    assert.equal(explanation("unknown.export.tempo"), undefined);
     assert.match(explanation("urc.pack.missing_resource"), /资源/);
     assert.match(explanation("wasm.unreadable_resource"), /同名替换文件/);
     assert.match(explanation("pez.missing_resource"), /相对路径/);
@@ -175,6 +180,17 @@ test("localized errors retain the converter diagnostic and its source location",
     const damaged = { action: "write", message: "Cannot read packaged resource: sound.ogg" };
     assert.match(problem(damaged, (zh) => zh), /同名替换文件.*sound\.ogg/);
     assert.equal(problem(damaged, (_, en) => en), damaged.message);
+});
+
+test("strict export explanations come from the writer code even if the original text changes", () => {
+    const strictCode = "pec.export.phira_beat_collision";
+    const message = "Beats 64 and 64.000001 would coincide.";
+    const issue = { action: "write", message, strictCode };
+    assert.match(problem(issue, (zh) => zh), /不同拍位.*64 and 64\.000001/);
+    assert.ok(problem(issue, (_, en) => en).endsWith(message));
+    const misleading = "no chart named strict conversion stopped: warning [convert.break_lost]";
+    assert.equal(problem({ action: "write", message: misleading }, (zh) => zh), "转换失败。" + misleading);
+    assert.match(problem({ ...issue, strictCode: "unknown.export.detail" }, (zh) => zh), /严格转换已停止.*64/);
 });
 
 test("rapid seeks skip intermediate frames and an old chart cannot paint over a new one", async () => {

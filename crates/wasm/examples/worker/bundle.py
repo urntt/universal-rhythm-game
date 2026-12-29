@@ -73,6 +73,7 @@ def assemble(bindings, wasm, notices):
         raise ValueError("Expected a WebAssembly module")
     sources = {f"{name}.mjs": (HERE / f"{name}.mjs").read_text(encoding="utf-8") for name in SCRIPTS}
     sources["pkg/urg_wasm.js"] = bindings
+    sources["pkg/explanations.mjs"] = web_bindings.diagnostic_module()
     compressed = encoded(gzip.compress(wasm, compresslevel=9, mtime=0))
     sources["worker.mjs"] = replace_once(sources["worker.mjs"], 'const compressedWasm = "";',
                                          f'const compressedWasm = "{compressed}";')
