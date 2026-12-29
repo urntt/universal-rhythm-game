@@ -816,6 +816,32 @@ pub struct Package {
     pub levels: Vec<String>,
 }
 
+/// Recover the ADX folder selector after a chart read fails. Keep the original read error visible.
+///
+/// This only inspects the package directory. Returns `None` when the requested reader is not ADX,
+/// the archive fails validation, or there is no other level to try. As with [`Chart::read_level`],
+/// an empty string selects the top level and omitting the level selects the first folder.
+pub fn retry_levels(bytes: &[u8], name: &str, format: Option<Format>, level: Option<&str>) -> Option<Package> {
+    if !bytes.starts_with(b"PK") || format.or_else(|| detect_named(bytes, Some(name))) != Some(Format::Adx) {
+        return None;
+    }
+    let files = ArchiveFiles::open(Cursor::new(bytes), LIMITS).ok()?;
+    let levels = urg_format_adx::levels(&files.names());
+    if levels.len() < 2 {
+        return None;
+    }
+    let root = match level {
+        None => &levels[0],
+        Some(level) => levels
+            .iter()
+            .find(|root| root.as_str() == level || root.strip_suffix('/') == Some(level))?,
+    };
+    Some(Package {
+        root: root.clone(),
+        levels,
+    })
+}
+
 impl Chart {
     /// Reads a chart. Without `format`, the format is detected.
     ///

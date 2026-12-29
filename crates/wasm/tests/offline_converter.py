@@ -1,8 +1,10 @@
 """Exercise the real single-file converter directly from disk with no HTTP server."""
 
 import argparse
+from io import BytesIO
 from pathlib import Path
 import re
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -58,6 +60,69 @@ def retry_inspection(page, download):
     retry(3)
 
 
+def recover_adx(page, download):
+    data = BytesIO()
+    with ZipFile(data, "w") as package:
+        package.writestr("maidata.txt", "broken")
+        package.writestr("A/MAIDATA.TXT", "&title=First\n&inote_3=(120){4}1,E\n")
+        package.writestr("A/track.ogg", b"first track")
+        package.writestr("B/maidata.txt", "also broken")
+        package.writestr("C/maidata.txt", "&title=Last\n&inote_5=(120){4}2,E\n")
+        package.writestr("C/track.ogg", b"last track")
+    page.locator("#chart").set_input_files({
+        "name": "songs.adx", "mimeType": "application/zip", "buffer": data.getvalue(),
+    })
+    folder = page.locator("#level")
+    convert = page.locator("#convert")
+
+    def failed(root):
+        expect(page.locator("#message.error")).to_be_visible()
+        expect(page.locator("#status")).to_contain_text("no `&key=value` commands")
+        expect(folder).to_be_visible()
+        expect(folder).to_have_value(root)
+        expect(folder.locator("option")).to_have_text([".", "A/", "B/", "C/"])
+        expect(convert).to_be_disabled()
+        expect(download).to_be_hidden()
+
+    failed("")
+    folder.select_option("A/")
+    expect(page.locator("#title")).to_have_text("First")
+    expect(convert).to_be_enabled()
+    page.locator("#to").select_option("urc-archive")
+    convert.click()
+    with page.expect_download() as pending:
+        download.click()
+    with ZipFile(pending.value.path()) as archive:
+        assert [archive.read(name) for name in archive.namelist() if name.endswith(".ogg")] == [b"first track"]
+    folder.select_option("B/")
+    failed("B/")
+    folder.select_option("C/")
+    expect(page.locator("#title")).to_have_text("Last")
+    expect(convert).to_be_enabled()
+    folder.select_option("")
+    failed("")
+    page.locator("#format").select_option("pez")
+    expect(page.locator("#message.error")).to_be_visible()
+    expect(folder).to_be_hidden()
+    page.locator("#format").select_option("adx")
+    failed("")
+
+    # A successful read uses "." in its summary. Selecting that option must reopen the root, not "./".
+    data = BytesIO()
+    with ZipFile(data, "w") as package:
+        package.writestr("maidata.txt", "&title=Root\n&inote_3=(120){4}1,E\n")
+        package.writestr("Other/maidata.txt", "&title=Other\n&inote_4=(120){4}3,E\n")
+    page.locator("#chart").set_input_files({
+        "name": "valid.adx", "mimeType": "application/zip", "buffer": data.getvalue(),
+    })
+    expect(page.locator("#title")).to_have_text("Root")
+    folder.select_option("Other/")
+    expect(page.locator("#title")).to_have_text("Other")
+    folder.select_option(label=".")
+    expect(page.locator("#title")).to_have_text("Root")
+    expect(convert).to_be_enabled()
+
+
 def check(browser, document, engine):
     errors = []
     requests = []
@@ -106,6 +171,7 @@ def check(browser, document, engine):
     assert pending.value.suggested_filename == "close.pec"
     assert b"64.000001" in pending.value.path().read_bytes()
     retry_inspection(page, download)
+    recover_adx(page, download)
     context.close()
     assert not requests, requests
     assert not errors, errors

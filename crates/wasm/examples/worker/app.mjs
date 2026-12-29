@@ -306,6 +306,13 @@ function options(select, rows, preferred) {
     if (rows.some(([value]) => value === preferred)) select.value = preferred;
 }
 
+function showLevels(levels = [], active) {
+    // Chart.info displays the archive root as ".", but the reader selects it with an empty string.
+    const value = (path) => path === "." ? "" : path;
+    $("levelRow").hidden = levels.length <= 1;
+    options($("level"), levels.map((path) => [value(path), path || "."]), value(active));
+}
+
 function resetSettings() {
     form.reset();
     const first = selected();
@@ -349,8 +356,7 @@ async function read({ fresh = false, level, demo } = {}) {
         opened = result;
         $("asWrittenRow").hidden = !asWritten && !result.readDiagnostics.some((d) => d.code === "urc.source.restored");
         const { charts, package_levels: levels = [], package_level: active } = opened.info;
-        $("levelRow").hidden = levels.length <= 1;
-        options($("level"), levels.map((path) => [path, path]), active);
+        showLevels(levels, active);
         const rows = charts.map((chart) => [
             chart.id, [chart.name || chart.id, chart.level].filter(Boolean).join(" · "),
         ]);
@@ -362,6 +368,8 @@ async function read({ fresh = false, level, demo } = {}) {
         finish(id);
         if (demo) await convert();
     } catch (error) {
+        if (generation !== id) return;
+        if (!opened) showLevels(error.failedLevel?.levels, error.failedLevel?.root);
         finish(id, error);
     }
 }

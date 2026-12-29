@@ -15,17 +15,20 @@ fn js_error(error: &ApiError) -> JsError {
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(typescript_type = "Error")]
-    type ConversionException;
+    type ChartException;
 
     #[wasm_bindgen(method, structural, setter = strictCode)]
-    fn set_strict_code(this: &ConversionException, code: &str);
+    fn set_strict_code(this: &ChartException, code: &str);
+
+    #[wasm_bindgen(method, structural, setter = failedLevel)]
+    fn set_failed_level(this: &ChartException, selection: &str);
 }
 
 fn conversion_error(error: ApiError) -> JsValue {
     let exception: JsValue = js_error(&error).into();
     if let ApiError::Conversion(urg_converter::ConversionError::NotExact(entry)) = error {
         exception
-            .unchecked_ref::<ConversionException>()
+            .unchecked_ref::<ChartException>()
             .set_strict_code(&entry.diagnostic.code);
     }
     exception
@@ -1763,18 +1766,43 @@ pub fn version() -> String {
 #[wasm_bindgen(js_name = Chart)]
 pub struct JsChart(crate::Chart);
 
+fn read_chart(
+    bytes: &[u8],
+    name: Option<&str>,
+    format: Option<Format>,
+    level: Option<&str>,
+    policy: SourcePolicy,
+    include_media: bool,
+) -> Result<JsChart, JsValue> {
+    crate::Chart::read_file(bytes, name, format, level, policy, include_media)
+        .map(JsChart)
+        .map_err(|error| {
+            let exception: JsValue = js_error(&error).into();
+            // Inspect the directory while the input is still in Wasm. The caller may have transferred its buffer.
+            if let Some(package) = crate::retry_levels(bytes, name.unwrap_or_default(), format, level) {
+                let folders = serde_json::json!({ "root": package.root, "levels": package.levels });
+                exception
+                    .unchecked_ref::<ChartException>()
+                    .set_failed_level(&folders.to_string());
+            }
+            exception
+        })
+}
+
 #[wasm_bindgen(js_class = Chart)]
 impl JsChart {
     /// Reads a chart from bytes. `format` is a format name such as `simai`; without it the format is detected.
     /// `level` picks a level folder in an AstroDX package, such as `Song`; without it the first level is read.
     /// The optional file `name` gives the same hint as in `detectFormat`.
+    /// If a multi-level ADX folder cannot be read, the error can carry `failedLevel` as JSON `{root, levels}`.
+    /// The empty string selects the archive root. Other folder names end in a slash.
     pub fn read(
         bytes: &[u8],
         format: Option<String>,
         level: Option<String>,
         name: Option<String>,
-    ) -> Result<JsChart, JsError> {
-        crate::Chart::read_file(
+    ) -> Result<JsChart, JsValue> {
+        read_chart(
             bytes,
             name.as_deref(),
             format_of(format)?,
@@ -1782,13 +1810,11 @@ impl JsChart {
             SourcePolicy::Restore,
             true,
         )
-        .map(JsChart)
-        .map_err(|error| js_error(&error))
     }
 
     /// Reads the player-facing chart without restoring a saved URG source. The first three arguments match read().
     /// Pass false for include_media only for previews. This skips loading and checking media files.
-    /// The optional file `name` gives the same hint as in `detectFormat`.
+    /// The optional file `name` and the error's `failedLevel` field work as in `read`.
     #[wasm_bindgen(js_name = readAsWritten)]
     pub fn read_as_written(
         bytes: &[u8],
@@ -1796,8 +1822,8 @@ impl JsChart {
         level: Option<String>,
         include_media: Option<bool>,
         name: Option<String>,
-    ) -> Result<JsChart, JsError> {
-        crate::Chart::read_file(
+    ) -> Result<JsChart, JsValue> {
+        read_chart(
             bytes,
             name.as_deref(),
             format_of(format)?,
@@ -1805,8 +1831,6 @@ impl JsChart {
             SourcePolicy::AsWritten,
             include_media.unwrap_or(true),
         )
-        .map(JsChart)
-        .map_err(|error| js_error(&error))
     }
 
     /// A stress-test chart with no music, to measure how a device copes (D137). `settings` is a JSON object with any

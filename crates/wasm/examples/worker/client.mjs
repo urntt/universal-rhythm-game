@@ -19,6 +19,7 @@ export function client(start) {
             else {
                 const error = new Error(data.error);
                 if (data.strictCode) error.strictCode = data.strictCode;
+                if (data.failedLevel) error.failedLevel = data.failedLevel;
                 promise.reject(error);
             }
         };

@@ -15,8 +15,9 @@ use urg_core::{Diagnostic, Location};
 use urg_format_pez::ChartEncoding;
 use urg_urc::ExportOptions;
 use urg_urc::package::{ArchiveFiles, PackageError};
+pub use urg_wasm::retry_levels;
 use urg_wasm::timing::TimingComparison;
-use urg_wasm::{ApiError, Chart, Format, LIMITS, Package};
+use urg_wasm::{ApiError, Chart, Format, LIMITS};
 
 /// A document or conversion option that cannot be used as requested.
 #[derive(Debug, Error)]
@@ -435,32 +436,6 @@ impl Request {
         }
         Ok(Readback { diagnostics, charts })
     }
-}
-
-/// Recover the ADX folder selector after a chart read fails. Keep the original read error visible.
-///
-/// This only inspects the package directory. Returns `None` when the requested reader is not ADX,
-/// the archive fails validation, or there is no other level to try. As with [`Chart::read_level`],
-/// an empty string selects the top level and omitting the level selects the first folder.
-pub fn retry_levels(bytes: &[u8], name: &str, format: Option<Format>, level: Option<&str>) -> Option<Package> {
-    if !bytes.starts_with(b"PK") || format.or_else(|| urg_wasm::detect_named(bytes, Some(name))) != Some(Format::Adx) {
-        return None;
-    }
-    let files = ArchiveFiles::open(Cursor::new(bytes), LIMITS).ok()?;
-    let levels = urg_format_adx::levels(&files.names());
-    if levels.len() < 2 {
-        return None;
-    }
-    let root = match level {
-        None => &levels[0],
-        Some(level) => levels
-            .iter()
-            .find(|root| root.as_str() == level || root.strip_suffix('/') == Some(level))?,
-    };
-    Some(Package {
-        root: root.clone(),
-        levels,
-    })
 }
 
 /// Open the original package, including unreferenced files, with the same path and size checks as the SDK.

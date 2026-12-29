@@ -33,6 +33,7 @@ function errorMessage(error) {
 function failure(error) {
     const answer = { ok: false, error: errorMessage(error) };
     if (error?.strictCode) answer.strictCode = error.strictCode;
+    if (error?.failedLevel) answer.failedLevel = JSON.parse(error.failedLevel);
     return answer;
 }
 

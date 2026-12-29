@@ -2948,6 +2948,10 @@ Windows x64 用 FFmpeg 7.1、9.1 分别运行 75 项视频及索引检查，包�
 
 按 [D791](../decisions/701-800.md#d791) 检查独立转换器的错误恢复。在内置示例生成后同时拖入两份 PEC，旧版点“重试”会给原示例重新生成一个下载地址。模拟一次难度预览请求发送失败后，旧版也会直接导出，音符数仍未显示。回归检查先取消重选并核对原下载地址，再选本地 PEC，复测严格模式和下载。用两难度 Simai 在首次读取和切换难度时分别让一次检查失败，重试后应显示两个和三个音符，都不生成下载。已在 Windows 的 Chromium 141、Firefox 153 和 WebKit 26.5 上通过。
 
+按 [D792](../decisions/701-800.md#d792) 在独立转换器中打开含四首歌的 ADX。旧版遇到顶层 `maidata.txt` 损坏时只显示错误，曲目列表为空。[单文件测试](../../crates/wasm/tests/offline_converter.py)核对顶层和 B 目录读取失败时仍可选曲且不能写出，选择 A 后导出的 URC 仅含该曲音轨，再选 B 会清除下载，C 可正常打开。强制按 PEZ 读取时隐藏目录，改回 ADX 后恢复目录。另用顶层有效的包从子目录切回 `.`。
+
+Windows 上的 Chromium 141、Firefox 153、WebKit 26.5 分别通过单文件和分文件示例。另在 Node 对 `Chart.read` 与 `Chart.readAsWritten` 各检查 10 个失败场景，包括强制指定格式、目录不存在、路径不安全、单曲目和带 URC 标识的混合包。两种读取方式都能随后选择有效曲目。
+
 ### 实际转换界面对照
 
 - 2026-12-26 在 Linux 上用 Chromium 156 通过网页文件输入依次选择 Simai、MajSimai、MA2、RPE、官方 JSON、PEC、PBC 的 `features` 样谱和《Unary》的 ADX、PEZ 原包。另外用 CLI 将 Simai 打为 URC 包、把 RPE 导出为 `urc.json`，两者都作为新输入。选择表单初始难度和默认尽力还原策略，圆环转 PEZ，下落转 ADX。各组均下载成品和 JSON 报告，在页面解包并重新预览，核对难度、原生玩法和时间范围。

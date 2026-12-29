@@ -309,6 +309,8 @@ VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component
 
 按 [D790](../decisions/701-800.md#d790)，`chart.convert`、`chart.export` 或 `chart.exportWithSource` 因严格策略拒绝损失时，抛出的 `Error` 保留 `message` 并附加字符串 `strictCode`。例如，两个不同拍位在 Phira 中合并时得到 `pec.export.phira_beat_collision`。单次处理和会话的失败结果均在 `error` 之外传递该代码。其他错误没有该属性。
 
+按 [D792](../decisions/701-800.md#d792)，`Chart.read` 与 `Chart.readAsWritten` 无法读取多曲目 ADX 中的选定曲目时，若归档和目录仍然有效且有其他曲目，抛出的 `Error` 含 `failedLevel`。其值为 JSON 字符串 `{"root":"","levels":["","Other/"]}`，Worker 在失败响应中提供解析后的同名对象。顶层用空字符串，子目录以 `/` 结尾。不要将 `info().package_level` 的显示值 `.` 直接用作读取参数。
+
 示例的单次请求和会话都支持 `asWritten` 与 `readback`（D420）。核对时在 Wasm 内重读导出内容并按写出器实际分配的难度比较时序。Worker 可在同一时刻返回原谱、编码前目标玩法、成品三者中的一对画面。核对失败不会撤销已经成功的导出。页面默认开启成品核对（D421），切换对照组合时丢弃旧画面请求。音乐跟随原难度，音符数和密度图取自所选原谱玩法。`inspect` 未指定 `field` 时仍返回合并统计。原样导出的双玩法 URC 可直接切换 `readback.timings` 和成品画面（D427）。时间轴覆盖所选玩法写出前后的最后一个判定音符。成品诊断只在页面显示。
 
 页面上的 A–B 预览循环使用同一条时间轴控制两个画面，静音时以最近一次状态改变为基准计算位置，播放音乐时按音轨当前时间计算。短音轨之后继续静音预览，回到音轨范围内可恢复声音。Worker 保持独占 Wasm 实例，页面无需逐帧请求时间。测试逐帧对照 `Transport` 的重复模式（D428 至 D430）。
