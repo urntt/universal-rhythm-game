@@ -910,6 +910,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D722](../decisions/701-800.md#d722)，[离线网页用例](../../apps/client/tests/conversion_case.py)可在完成 CLI 文件比对后，调用本机指定的 [Phira 核对程序](../../tests/player-checks/probes/inspect_pez.rs)。参考时间用相同参数生成的判定线 URC 推算。PBC 按毫秒起点和单精度长按尾端重建配对顺序，另报原始误差。该工具独立于应用和默认 CI。
 
+按 [D723](../decisions/701-800.md#d723)，[官方谱面读取](../../crates/formats/pgr/src/lib.rs)逐属性识别末尾恒值事件的开放终点。URC 在事件之后保持末值，后续导出无须为占位终点另建时间点。
+
 按 [D560](../decisions/501-600.md#d560)，PEZ 和 ADX 适配器只在选中目录列出 `urg-source.json` 且请求恢复时调用 `source::restore_listed`。取不到原谱字节时报告 `urc.source.invalid`，给出相对于所选目录的文件名。无效原谱不会替换成品的资源声明，也不阻止打包可读取的成品。
 
 按 [D556](../decisions/501-600.md#d556)，`urg-wasm` 以文档相对路径记录缺失与读取失败，附加文件后只清除匹配路径的相应诊断。播放器可使用其余文件。`exchange::Inspection` 避免将已有读取错误的资源再计为缺失，`Request::write` 输出带资源的谱包时，先检查输入的读取错误，再创建用于换玩法的文档。独立网页转换器在同一阶段检查。单独导出谱面时保留诊断。

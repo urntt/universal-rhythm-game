@@ -46,6 +46,9 @@ pub const FORMAT_ID: &str = "pgr";
 /// Official charts measure time in this many units per beat of the line's BPM.
 const UNITS_PER_BEAT: i64 = 32;
 
+/// The end time official charts give the last event, meaning "to the end".
+const END_TIME: f64 = 1_000_000_000.0;
+
 /// Half the RPE canvas, the unit URC line positions use.
 const RPE_HALF_WIDTH: f64 = urg_urc::line::DEFAULT_CANVAS_WIDTH / 2.0;
 const RPE_HALF_HEIGHT: f64 = urg_urc::line::DEFAULT_CANVAS_HEIGHT / 2.0;
@@ -237,7 +240,14 @@ impl Reader {
                     .and_then(|time| time.checked_mul(scale))
                     .map_err(overflow("event time"))
             };
+            let through_end = index + 1 == list.len() && end == END_TIME;
             let (start, end) = (to_beat(start)?, to_beat(end.max(0.0))?);
+            let component = |from, to| {
+                // URC holds a constant after the event. Keep its actual onset, without
+                // turning the open-ended marker into a keyframe millions of beats later.
+                let stop = if through_end && from == to { start } else { end };
+                event(start, stop, from, to)
+            };
             let values = match kind {
                 Kind::Speed => number(object, "value").map(|value| (value, value)),
                 _ => number(object, "start").zip(number(object, "end")),
@@ -257,15 +267,13 @@ impl Reader {
                     };
                     let (x_from, y_from) = self.position(from, second_from);
                     let (x_to, y_to) = self.position(to, second_to);
-                    layer.move_x.push(event(start, end, x_from, x_to));
-                    layer.move_y.push(event(start, end, y_from, y_to));
+                    layer.move_x.push(component(x_from, x_to));
+                    layer.move_y.push(component(y_from, y_to));
                 }
                 // Phira uses official angles as they are and negates RPE ones.
-                Kind::Rotate => layer.rotate.push(event(start, end, 0.0 - from, 0.0 - to)),
-                Kind::Alpha => layer.alpha.push(event(start, end, from * 255.0, to * 255.0)),
-                Kind::Speed => layer
-                    .speed
-                    .push(event(start, end, from * SPEED_TO_RPE, to * SPEED_TO_RPE)),
+                Kind::Rotate => layer.rotate.push(component(0.0 - from, 0.0 - to)),
+                Kind::Alpha => layer.alpha.push(component(from * 255.0, to * 255.0)),
+                Kind::Speed => layer.speed.push(component(from * SPEED_TO_RPE, to * SPEED_TO_RPE)),
             }
         }
         Ok(())
@@ -648,6 +656,31 @@ mod tests {
         assert!(Pgr.detect(b"\xef\xbb\xbf {\"formatVersion\": 1, \"judgeLineList\": []}"));
         assert!(!Pgr.detect(br#"{"META":{"RPEVersion":150},"formatVersion":3,"judgeLineList":[]}"#));
         assert!(!Pgr.detect(b"0\nbp 0 120\n"));
+    }
+
+    #[test]
+    fn to_the_end_only_shortens_the_last_constant_event() {
+        let output = read(
+            r#"{"formatVersion":3,"offset":0,"judgeLineList":[{"bpm":60,
+                "speedEvents":[{"startTime":0,"endTime":64,"value":1},{"startTime":64,"endTime":1e9,"value":0}],
+                "judgeLineMoveEvents":[{"startTime":32,"endTime":1e9,"start":0.25,"end":0.25,
+                    "start2":0.5,"end2":0.75}],
+                "judgeLineRotateEvents":[{"startTime":0,"endTime":999999999,"start":90,"end":90}],
+                "judgeLineDisappearEvents":[{"startTime":0,"endTime":1e9,"start":1,"end":1},
+                    {"startTime":32,"endTime":1e9,"start":0.5,"end":0.5}]}]}"#,
+        );
+        let layer = &lines(&output)[0].layers[0];
+        assert_eq!(layer.speed[0].end, r(2, 1));
+        assert_eq!(layer.speed[1].start, r(2, 1));
+        assert_eq!(layer.speed[1].end, r(2, 1));
+        assert_eq!(layer.move_x[0].end, Rational::ONE);
+        assert_eq!(layer.move_y[0].end, r(1_000_000_000, 32));
+        assert_eq!(layer.rotate[0].end, r(999_999_999, 32));
+        assert_eq!(layer.alpha[0].end, r(1_000_000_000, 32));
+        assert_eq!(layer.alpha[1].end, Rational::ONE);
+        for (at, speed) in [(r(1, 1), 4.5), (r(2, 1), 0.0), (r(50, 1), 0.0)] {
+            assert_eq!(urg_urc::animation::number_at(&layer.speed, at), Some(speed));
+        }
     }
 
     #[test]

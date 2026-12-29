@@ -283,3 +283,62 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
     assert!(!stderr.contains("inote_2"), "{stderr}");
     Ok(())
 }
+
+#[test]
+fn writing_pbc_from_the_exported_phigros_chart_preserves_the_last_hold() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pgr = dir.path().join("official.pez");
+    let pbc = dir.path().join("via-official.pez");
+    let report = dir.path().join("via-official.json");
+    checked(&[
+        "convert",
+        path(&song().join("Unary.adx")),
+        "--chart",
+        "remaster",
+        "--strategy",
+        "presentation",
+        "--to",
+        "pez",
+        "--pez-format",
+        "pgr",
+        "--keep-source",
+        "-o",
+        path(&pgr),
+    ]);
+    // Ignore the preserved Simai source. The long final Hold outlasts the last onset by more than a second.
+    checked(&[
+        "convert",
+        path(&pgr),
+        "--as-written",
+        "--to",
+        "pez",
+        "--pez-format",
+        "pbc",
+        "-o",
+        path(&pbc),
+        "--report",
+        path(&report),
+    ]);
+    let data: serde_json::Value = serde_json::from_slice(&fs::read(report)?)?;
+    assert_eq!(codes(&data), ["pbc.export.time_rounded"]);
+    let timing = json(&checked(&[
+        "diff",
+        path(&pgr),
+        path(&pbc),
+        "--as-written",
+        "--timing",
+        "lines",
+        "--tolerance-ms",
+        "0.5",
+        "--json",
+    ]));
+    assert_eq!(timing["status"], "matched", "{timing}");
+    assert_eq!(timing["after"]["fake"], 0);
+    assert!(
+        timing["after"]["last_end_seconds"]
+            .as_f64()
+            .is_some_and(|end| end > 161.77)
+    );
+    assert_judgments(&pbc, "chart", 1770);
+    Ok(())
+}

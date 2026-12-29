@@ -14,12 +14,10 @@ use urg_urc::animation::Track;
 use urg_urc::line::{EasingCurve, Event, EventLayer, JudgeLine, LineNote, LineNoteKind, LineSide};
 use urg_urc::{Chart, FormatError};
 
-use crate::{NOTE_X_TO_SCREEN, RPE_HALF_HEIGHT, RPE_HALF_WIDTH, SPEED_TO_RPE, UNITS_PER_BEAT};
+use crate::{END_TIME, NOTE_X_TO_SCREEN, RPE_HALF_HEIGHT, RPE_HALF_WIDTH, SPEED_TO_RPE, UNITS_PER_BEAT};
 
 /// The start time official charts give the first event, meaning "from the beginning".
 const START_TIME: f64 = -999_999.0;
-/// The end time official charts give the last event, meaning "to the end".
-const END_TIME: f64 = 1_000_000_000.0;
 /// How many linear pieces a curved event becomes.
 const PIECES: i64 = 16;
 /// Digits after the decimal point kept in values, enough to stay within a millionth of an RPE unit.
