@@ -2257,6 +2257,56 @@ def convert(page: Page, local: Path):
     print("Verified explicit restoration, revalidation, reader reset and independent playback.")
 
 
+def damaged_adx_levels(page: Page):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    content = BytesIO()
+    with ZipFile(content, "w") as package:
+        package.writestr("maidata.txt", "not a chart")
+        package.writestr("A/MAIDATA.TXT", "&title=First\n&inote_3=(120){4}1,E\n")
+        package.writestr("A/track.ogg", b"first track")
+        package.writestr("B/maidata.txt", "also not a chart")
+        package.writestr("C/maidata.txt", "&title=Last\n&inote_5=(120){4}2,E\n")
+        package.writestr("C/track.ogg", b"last track")
+    page.locator("#files").set_input_files({
+        "name": "collection.adx", "mimeType": "application/zip", "buffer": content.getvalue(),
+    })
+    folder = page.get_by_role("combobox", name="Level folder")
+    failure = page.locator("#job-state[role=alert]")
+    convert = page.get_by_role("button", name=re.compile("^(Convert|Pack) and check$"))
+    expect(failure).to_be_visible()
+    expect(folder).to_have_value("")
+    expect(folder.locator("option")).to_have_text([".", "A/", "B/", "C/"])
+    expect(convert).to_have_count(0)
+    folder.select_option("A/")
+    expect(page.locator("#checked strong")).to_have_text("First")
+    expect(failure).to_have_count(0)
+    page.get_by_role("combobox", name="Format", exact=True).select_option("urc-archive")
+    convert.tap()
+    with page.expect_download() as download:
+        button(page, "Save file").tap()
+    with ZipFile(download.value.path()) as result:
+        tracks = [result.read(name) for name in result.namelist() if name.endswith(".ogg")]
+        assert tracks == [b"first track"], tracks
+    folder.select_option("B/")
+    expect(failure).to_be_visible()
+    expect(folder).to_have_value("B/")
+    expect(convert).to_have_count(0)
+    expect(page.locator("#converted")).to_have_count(0)
+    button(page, "Unpack").tap()
+    expect(page.locator("#extracted")).to_contain_text("C/track.ogg")
+    folder.select_option("C/")
+    expect(page.locator("#checked strong")).to_have_text("Last")
+    expect(page.locator("#extracted")).to_have_count(0)
+    folder.select_option("")
+    expect(failure).to_be_visible()
+    page.get_by_role("combobox", name="Source format").select_option("pez")
+    expect(folder).to_have_count(0)
+    button(page, "Remove").tap()
+    page.locator('nav a[href="#player"]').tap()
+    print("Verified ADX level recovery, output isolation and whole-archive extraction after a failed read.")
+
+
 def archive_downloads(page: Page):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -3805,6 +3855,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 print("Music playback (event, UI flags, ready, network, error, preload)", progress[-20:])
                 raise
             convert(page, site / "samples" / "Unary.pez")
+            damaged_adx_levels(page)
             archive_downloads(page)
             missing_media(page)
             unindexed_bookmarks(page)

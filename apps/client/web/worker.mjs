@@ -140,7 +140,18 @@ function run(request, memory) {
             }
         }
         case "inspect": {
-            const next = read(request);
+            let next;
+            try {
+                next = read(request);
+            } catch (error) {
+                if (!request.recoverLevels || error instanceof WebAssembly.RuntimeError) throw error;
+                const { data, name } = request.files[0];
+                // Keep the original failure. Only copy a possible ZIP back into Wasm for folder recovery.
+                if (data[0] !== 80 || data[1] !== 75) throw error;
+                const folders = WebDocument.retryLevels(data, name, request.format, request.level);
+                if (!folders) throw error;
+                return [{ failedLevel: JSON.parse(folders), message: error.message }];
+            }
             try {
                 const info = JSON.parse(next.inspect());
                 source?.free();

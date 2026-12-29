@@ -570,6 +570,157 @@ fn a_missing_pez_resource_cannot_replace_another_file_with_the_same_name() -> Re
 }
 
 #[test]
+fn an_unreadable_first_adx_level_still_allows_selecting_and_saving_another_song() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("collection.adx");
+    adx_collection(&source)?;
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--temporary", "--convert"])?)?;
+    model.open_and_wait(std::slice::from_ref(&source))?;
+    assert!(wait(&mut model.studio).is_err());
+    assert_eq!(model.studio.level_folder(), Some("."));
+    level_control(&mut model)?;
+    model.apply(Action::Convert(Command::Change(Choice::Level)), false, None)?;
+    wait(&mut model.studio)?;
+    assert_eq!(
+        model.studio.input.as_ref().context("input")?.level.as_deref(),
+        Some("A/")
+    );
+    let output = root.path().join("selected.urc");
+    for _ in 0..2 {
+        model.apply(Action::Convert(Command::Change(Choice::Destination)), false, None)?;
+    }
+    model.apply(Action::Convert(Command::Run), false, None)?;
+    wait(&mut model.studio)?;
+    model.studio.save(FileKind::Chart, output.clone())?;
+    wait(&mut model.studio)?;
+    let saved = Input::selected(std::slice::from_ref(&output))?.read(false)?;
+    assert_eq!(saved.document().metadata.title, "First");
+    assert_eq!(saved.chart(None)?.id, "advanced");
+    let music = saved.media_paths(None)?.music.context("level music")?;
+    assert_eq!(saved.file_bytes(music), Some(b"first track".as_slice()));
+    if let Some(cli) = std::env::var_os("URG_TEST_CLI") {
+        use urg_urc::package::ArchiveFiles;
+
+        ensure!(
+            std::path::Path::new(&cli).is_absolute(),
+            "URG_TEST_CLI requires an absolute path"
+        );
+        let reference = root.path().join("reference.urc");
+        let result = std::process::Command::new(cli)
+            .current_dir(root.path())
+            .arg("convert")
+            .arg(&source)
+            .args([
+                "--as-written",
+                "--level",
+                "A",
+                "--chart",
+                "advanced",
+                "--to",
+                "urc",
+                "-o",
+            ])
+            .arg(&reference)
+            .output()?;
+        ensure!(
+            result.status.success(),
+            "CLI: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let mut desktop = ArchiveFiles::open(fs::File::open(&output)?, urg_wasm::LIMITS)?;
+        let mut expected = ArchiveFiles::open(fs::File::open(reference)?, urg_wasm::LIMITS)?;
+        let mut names = desktop.names();
+        let mut other = expected.names();
+        names.sort();
+        other.sort();
+        assert_eq!(names, other);
+        for name in names {
+            assert_eq!(desktop.read(&name)?, expected.read(&name)?, "{name}");
+        }
+    }
+    let extracted = root.path().join("unpacked");
+    model.studio.unpack(Side::Input, extracted.clone())?;
+    wait(&mut model.studio)?;
+    assert_eq!(fs::read(extracted.join("maidata.txt"))?, b"not a chart");
+    assert_eq!(fs::read(extracted.join("C/track.ogg"))?, b"last track");
+    Ok(())
+}
+
+#[test]
+fn a_failed_level_change_can_continue_or_go_back_without_reusing_the_old_output() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("collection.adx");
+    adx_collection(&source)?;
+    let mut input = Input::selected(&[source])?;
+    input.level = Some("A".into());
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--temporary", "--convert"])?)?;
+    model.studio.select(input, None)?;
+    wait(&mut model.studio)?;
+    model.studio.run()?;
+    wait(&mut model.studio)?;
+    assert!(model.studio.product.is_some());
+    for (reverse, expected) in [(false, "C/"), (true, "A/")] {
+        model.apply(Action::Convert(Command::Change(Choice::Level)), reverse, None)?;
+        assert!(wait(&mut model.studio).is_err());
+        assert!(model.studio.loaded.is_none() && model.studio.product.is_none());
+        assert!(model.studio.preview(Preview::File).is_err());
+        assert_eq!(model.studio.level_folder(), Some("B/"));
+        level_control(&mut model)?;
+        model.apply(Action::Convert(Command::Change(Choice::Level)), reverse, None)?;
+        wait(&mut model.studio)?;
+        let loaded = model.studio.loaded.as_ref().context("recovered chart")?;
+        assert_eq!(loaded.source.inspection.info.package_level.as_deref(), Some(expected));
+    }
+    // The top-level selector is an empty string. Switching readers must not carry a failed ADX directory over.
+    model.studio.change(Choice::Level, true)?;
+    assert!(wait(&mut model.studio).is_err());
+    assert_eq!(model.studio.level_folder(), Some("."));
+    model.studio.change(Choice::Reader, false)?;
+    assert!(wait(&mut model.studio).is_err());
+    assert_eq!(model.studio.level_folder(), None);
+    model.studio.change(Choice::Reader, false)?;
+    assert!(wait(&mut model.studio).is_err());
+    assert_eq!(model.studio.level_folder(), Some("."));
+    model.apply(Action::Convert(Command::Demo(Sample::Pez)), false, None)?;
+    wait(&mut model.studio)?;
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1440.0, 900.0])?;
+    assert!(
+        ui.hits
+            .iter()
+            .all(|hit| hit.action != Action::Convert(Command::Change(Choice::Level)))
+    );
+    Ok(())
+}
+
+fn level_control(model: &mut Model) -> Result<()> {
+    let mut ui = Ui::default();
+    ui.render(model, [1440.0, 900.0])?;
+    let action = Action::Convert(Command::Change(Choice::Level));
+    assert!(ui.hits.iter().any(|hit| hit.action == action), "missing level picker");
+    Ok(())
+}
+
+fn adx_collection(path: &std::path::Path) -> Result<()> {
+    use std::io::Write;
+
+    let mut zip = zip::ZipWriter::new(fs::File::create(path)?);
+    for (name, bytes) in [
+        ("maidata.txt", b"not a chart".as_slice()),
+        ("A/MAIDATA.TXT", b"&title=First\n&inote_3=(120){4}1,E\n"),
+        ("A/track.ogg", b"first track"),
+        ("B/maidata.txt", b"also not a chart"),
+        ("C/maidata.txt", b"&title=Last\n&inote_5=(120){4}2,E\n"),
+        ("C/track.ogg", b"last track"),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(bytes)?;
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+#[test]
 fn failed_reader_still_allows_reinterpretation_and_extraction() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;

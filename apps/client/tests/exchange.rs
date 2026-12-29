@@ -2,13 +2,47 @@
 
 use serde_json::{from_value, json};
 use urg_client::Player;
-use urg_client::exchange::{Error, Inspection, PickedFiles, Request, archive, html_report};
+use urg_client::exchange::{Error, Inspection, PickedFiles, Request, archive, html_report, retry_levels};
 use urg_converter::Target;
 use urg_wasm::{Chart, Format};
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
 const SONG: &[u8] = b"&title=Pulse\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(180){4}1-5[4:2],,3h[4:2],,4b,E\n";
+
+#[test]
+fn failed_adx_reads_offer_only_real_alternate_levels_for_the_selected_reader() -> Result {
+    let mut entries = vec![("maidata.txt", b"broken".as_slice()), ("__MACOSX/maidata.txt", SONG)];
+    let package = |files: &[(&str, &[u8])]| {
+        let mut data = std::io::Cursor::new(Vec::new());
+        urg_urc::package::write_entries(files.iter().copied(), &mut data).map(|_| data.into_inner())
+    };
+    let single = package(&entries)?;
+    assert!(retry_levels(&single, "single.adx", None, None).is_none());
+    assert!(retry_levels(b"PK\x03\x04", "broken.adx", Some(Format::Adx), None).is_none());
+    entries.push(("Group/B/MAIDATA.TXT", SONG));
+    let bytes = package(&entries)?;
+    assert!(Chart::read_as_written(&bytes, None, None, true).is_err());
+    let pick = |level| retry_levels(&bytes, "songs.zip", None, level);
+    let first = pick(None).ok_or("missing default ADX folder")?;
+    assert_eq!(first.levels, ["", "Group/B/"]);
+    assert_eq!(first.root, "");
+    assert_eq!(pick(Some("")), Some(first));
+    let other = pick(Some("Group/B")).ok_or("missing nested ADX folder")?;
+    assert_eq!(other.root, "Group/B/");
+    let chart = Chart::read_as_written(&bytes, None, Some(&other.root), true)?;
+    assert_eq!(chart.package(), Some(&other));
+    assert_eq!(pick(Some("Group/B/")), Some(other));
+    assert_eq!(pick(Some("missing")), None);
+    assert!(retry_levels(&bytes, "songs.adx", Some(Format::Pez), None).is_none());
+
+    // Automatic detection respects an explicit URC marker. A manual ADX choice can override it.
+    entries.push(("urc.json", b"{}"));
+    let mixed = package(&entries)?;
+    assert!(retry_levels(&mixed, "songs.adx", None, None).is_none());
+    assert!(retry_levels(&mixed, "songs.adx", Some(Format::Adx), None).is_some());
+    Ok(())
+}
 
 #[test]
 fn conversion_verifies_the_written_pez_when_it_holds_a_restorable_original() -> Result {

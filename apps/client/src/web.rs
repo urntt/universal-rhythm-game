@@ -434,6 +434,14 @@ pub struct WebDocument {
 
 #[wasm_bindgen]
 impl WebDocument {
+    /// List other selectable ADX folders after a failed import, without opening their charts or media.
+    #[wasm_bindgen(js_name = retryLevels)]
+    pub fn retry_levels(bytes: &[u8], name: &str, format: Option<String>, level: Option<String>) -> Option<String> {
+        let format = format.as_deref().map(Format::parse).transpose().ok()?;
+        let package = crate::exchange::retry_levels(bytes, name, format, level.as_deref())?;
+        Some(json!({ "root": package.root, "levels": package.levels }).to_string())
+    }
+
     /// The player always reads as written. The converter can opt into restoring the embedded original.
     /// Set `catalog` to false to use a file name for detection without hashing the input for the library.
     #[wasm_bindgen(constructor)]

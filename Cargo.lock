@@ -4124,6 +4124,7 @@ dependencies = [
  "urg-audio",
  "urg-converter",
  "urg-core",
+ "urg-format-adx",
  "urg-format-pez",
  "urg-format-simai",
  "urg-gameplay",

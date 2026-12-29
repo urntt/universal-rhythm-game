@@ -13,9 +13,9 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use urg_client::exchange::{Error, Inspection, Readback};
+use urg_client::exchange::{Error, Inspection, Readback, retry_levels};
 use urg_converter::{FileReport, Target};
-use urg_wasm::{Chart, Format};
+use urg_wasm::{Chart, Format, Package};
 
 pub use files::FileKind;
 pub use form::{Choice, Destination, Form, InvalidWidth};
@@ -118,6 +118,7 @@ impl Source {
 enum Response {
     Files(Input),
     Loaded(Loaded),
+    FailedLevel(Package, anyhow::Error),
     Product(Arc<Product>),
     Finished(Done),
 }
@@ -139,6 +140,7 @@ pub struct Studio {
     pub done: Option<Done>,
     pub scroll: f32,
     pub reveal_output: bool,
+    failed_package: Option<Package>,
     input_index: usize,
     change_index: usize,
     diagnostic_index: usize,
@@ -195,6 +197,11 @@ impl Studio {
         {
             Ok(Response::Files(input)) => self.select(input, None)?,
             Ok(Response::Loaded(loaded)) => self.loaded = Some(loaded),
+            Ok(Response::FailedLevel(package, error)) => {
+                self.failed_package = Some(package);
+                self.error = Some(error);
+                self.reveal_output = true;
+            }
             Ok(Response::Product(product)) => {
                 self.product = Some(product);
                 self.reveal_output = true;
@@ -233,7 +240,13 @@ impl Studio {
     fn inspect(&mut self, input: Input, restore: bool, id: Option<String>) -> Result<()> {
         let selected = input.clone();
         self.spawn(Task::Reading, move || {
-            let chart = input.read(restore)?;
+            let chart = match input.read(restore) {
+                Ok(chart) => chart,
+                Err(error) => match retry_levels(&input.bytes, &input.name, input.format, input.level.as_deref()) {
+                    Some(package) => return Ok(Response::FailedLevel(package, error)),
+                    None => return Err(error),
+                },
+            };
             let inspection = Inspection::new(&chart);
             if let Some(id) = &id {
                 ensure!(
@@ -248,6 +261,7 @@ impl Studio {
         // A reader can fail on valid file bytes. Keep those bytes available for a different reader.
         self.invalidate();
         self.loaded = None;
+        self.failed_package = None;
         self.width_editor = None;
         self.input_index = 0;
         self.input = Some(selected);
@@ -289,19 +303,15 @@ impl Studio {
             }
             Choice::Restore => return self.inspect(input.clone(), !self.restore, None),
             Choice::Level => {
-                let loaded = self.loaded.as_ref().context("choose a chart")?;
-                let info = &loaded.source.inspection.info;
-                let levels = &info.package_levels;
-                if levels.len() > 1 {
-                    let current = levels
-                        .iter()
-                        .position(|v| Some(v) == info.package_level.as_ref())
-                        .unwrap_or(0);
-                    let level = &levels[cycle(current, levels.len(), reverse)];
-                    let mut input = input.clone();
-                    input.level = Some(if level == "." { String::new() } else { level.clone() });
-                    return self.inspect(input, self.restore, None);
-                }
+                let package = self.levels().context("choose a multi-level ADX package")?;
+                let levels = &package.levels;
+                let current = levels
+                    .iter()
+                    .position(|level| level == &package.root)
+                    .context("unknown level")?;
+                let mut input = input.clone();
+                input.level = Some(levels[cycle(current, levels.len(), reverse)].clone());
+                return self.inspect(input, self.restore, None);
             }
             _ => {
                 let loaded = self.loaded.as_mut().context("choose a chart")?;
@@ -416,6 +426,20 @@ impl Studio {
 
     pub fn has_package(&self) -> bool {
         self.input.as_ref().is_some_and(|file| file.bytes.starts_with(b"PK"))
+    }
+
+    fn levels(&self) -> Option<&Package> {
+        self.loaded
+            .as_ref()
+            .and_then(|loaded| loaded.source.chart.package())
+            .or(self.failed_package.as_ref())
+            .filter(|package| package.levels.len() > 1)
+    }
+
+    /// Display the top level as a dot, retaining the reader's empty-string selector internally.
+    pub fn level_folder(&self) -> Option<&str> {
+        let root = &self.levels()?.root;
+        Some(if root.is_empty() { "." } else { root })
     }
 
     pub fn can_restore(&self) -> bool {

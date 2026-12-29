@@ -20,6 +20,7 @@ let open;
 let worker;
 let source;
 let checked;
+let failedLevel;
 let selection;
 let options;
 let result;
@@ -104,11 +105,16 @@ export function load(input, prefs = {}) {
         source = next;
         selection = { format: next.format, level: next.level, restore: false, ...prefs };
         invalidate();
-        checked = undefined;
+        checked = failedLevel = undefined;
         worker?.dispose();
         worker = new Client();
         await run(t("正在校验…", "Validating…"), async () => {
-            checked = await worker.call("inspect", { files: next.files, ...selection });
+            const reply = await worker.call("inspect", { files: next.files, ...selection, recoverLevels: true });
+            if (reply.failedLevel) {
+                failedLevel = reply.failedLevel;
+                throw Error(reply.message);
+            }
+            checked = reply;
             const id = next === host.source ? host.info.id : next.id;
             options = initial(checked.info, id);
         }, "checked");
@@ -118,7 +124,7 @@ export function load(input, prefs = {}) {
 function close() {
     cancelSelection();
     worker?.dispose();
-    source = checked = result = extracted = failure = worker = returnFocus = undefined;
+    source = checked = failedLevel = result = extracted = failure = worker = returnFocus = undefined;
     repaint();
 }
 
@@ -326,9 +332,11 @@ function inputPanel() {
     column.append(choice(t("输入格式", "Source format"), [
         ["", t("自动识别", "Auto-detect")], ...names,
     ], selection.format ?? "", (v) => load(source, { format: v || undefined, level: undefined })));
-    if (info?.package_levels?.length > 1) {
-        const levels = info.package_levels.map((name) => [name === "." ? "" : name, name]);
-        column.append(choice(t("曲目目录", "Level folder"), levels, info.package_level === "." ? "" : info.package_level,
+    const folders = info?.package_levels ?? failedLevel?.levels;
+    if (folders?.length > 1) {
+        const selected = info?.package_level ?? failedLevel?.root;
+        const levels = folders.map((name) => [name === "." ? "" : name, name || "."]);
+        column.append(choice(t("曲目目录", "Level folder"), levels, selected === "." ? "" : selected,
             (level) => reload({ level })));
     }
     if (selection.restore || ["pez", "adx"].includes(info?.source_format ?? selection.format)) {

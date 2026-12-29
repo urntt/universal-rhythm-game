@@ -143,6 +143,9 @@ impl Pane {
             |f| choices::format(f).to_owned(),
         );
         pane.set(model.t("读取格式", "Read as"), reader, Choice::Reader);
+        if let Some(level) = studio.level_folder() {
+            pane.set(model.t("曲目目录", "Level folder"), level, Choice::Level);
+        }
         if studio.can_restore() {
             pane.set(
                 model.t("恢复原谱", "Restore source"),
@@ -183,13 +186,6 @@ impl Pane {
                 pane.message(text, tone);
             }
             let info = &source.inspection.info;
-            if info.package_levels.len() > 1 {
-                pane.set(
-                    model.t("曲目目录", "Level folder"),
-                    info.package_level.as_deref().unwrap_or("."),
-                    Choice::Level,
-                );
-            }
             let label = format!("{}  ·  {}", info.title, info.artist);
             if !info.title.is_empty() || !info.artist.is_empty() {
                 pane.text(label, Tone::Normal);

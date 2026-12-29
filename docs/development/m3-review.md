@@ -2852,6 +2852,12 @@ Linux 临时配置、Xvfb 1,280 × 800、软件 OpenGL、开发构建。从转�
 
 另以 120 个单点音符的短谱生成 PEZ，逐个点击“打开成品”“定位起点”“定位终点”。每次等播放器出现后分别按 Esc、C、Esc，均能回到保留成品和时间对照的转换页。
 
+### 多曲目 ADX 的错误恢复
+
+合成一个四曲包，顶层与 `B/` 的谱面无法解析，`A/MAIDATA.TXT` 和 `C/maidata.txt` 分别有独立的歌曲和同名音乐文件。旧版的[桌面场景](../../apps/client/src/desktop/convert/tests.rs)与 [Chromium 转换页](../../apps/client/tests/browser_check.py)均提示读取失败，但无法再选择目录。按 [D763](../decisions/701-800.md#d763) 修复后从顶层换到 `A/`，实际保存并重读 URC，只有第一首歌的音乐。桌面用 CLI 指定 `--as-written --level A --chart advanced --to urc` 对照，归档内路径和文件内容逐一相同。
+
+从 `A/` 切到 `B/`，旧成品和导出入口均消失，仍可解包输入。再切到 `C/` 能读到另一首歌。另测返回顶层、改用 PEZ 读取器和移除输入。Windows x64 上的 Chromium 141、Firefox 153 和 WebKit 26.5 均通过实际表单、下载和解包检查。[共用测试](../../apps/client/tests/exchange.rs)另查错误的压缩包、单曲、`__MACOSX`、嵌套路径、不存在的目录和同时带有 `urc.json` 的输入。
+
 ### 转换页读取原件
 
 按 [D568](../decisions/501-600.md#d568)，[窗口测试](../../apps/client/src/desktop/window/tests/queued.rs)在修改前新增四项失败。原先选取路径后就会在窗口线程读取全部文件。改成后台读取后，文件没读齐时仍能换页，返回时沿用已开始的任务。选取中缺少一个附件，仍可另存旧成品，两次保存的内容逐字节一致。改选成功后不显示被替代的读取错误。若文件可读但解析失败，界面可重新选取读取格式，旧成品不再可用。

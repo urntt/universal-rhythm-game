@@ -64,6 +64,7 @@ thiserror.workspace = true
 time.workspace = true
 urg-converter.workspace = true
 urg-core.workspace = true
+urg-format-adx.workspace = true
 urg-format-pez.workspace = true
 urg-format-simai.workspace = true
 urg-gameplay.workspace = true
