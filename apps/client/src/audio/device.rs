@@ -620,6 +620,21 @@ impl Output {
     ///
     /// Fails on mixer errors, output loss or failure to reopen the same endpoint.
     pub fn retry_current_track(mut self) -> Result<Self> {
+        let track = self.finish_track()?;
+        self.reopen(track)
+    }
+
+    /// Close this device and recover the music cursor for a later, explicit play.
+    /// No queued output, gains, voice state or hardware timestamps are retained.
+    ///
+    /// # Errors
+    ///
+    /// Returns a device or decoding failure instead of handing back a broken cursor.
+    pub fn into_track(mut self) -> Result<Option<Track>> {
+        self.finish_track()
+    }
+
+    fn finish_track(&mut self) -> Result<Option<Track>> {
         self.check()?;
         let track = self.stop_mixer().map_err(|_| anyhow!("audio mixer stopped"))?;
         // A source read or a route change can fail while the worker finishes
@@ -630,7 +645,7 @@ impl Output {
         if self.shared.interrupted_at().is_finite() {
             return Err(OutputInterrupted.into());
         }
-        self.reopen(track)
+        Ok(track)
     }
 
     fn reopen(self, track: Option<Track>) -> Result<Self> {

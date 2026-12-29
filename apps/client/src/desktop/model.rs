@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
-use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan};
+use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan, Track};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
@@ -292,6 +292,8 @@ pub struct Model {
     pub active_sync: Option<VSync>,
     pub settings_scroll: f32,
     output: Option<Output>,
+    // Kept only while visiting the output settings for the current song.
+    device_track: Option<Track>,
     // Capture the old clock before a real short-period recovery replaces the stream.
     #[cfg(all(test, target_os = "linux"))]
     pub(super) buffer_retry: Option<(f64, urg_playback::Playhead)>,
@@ -364,6 +366,7 @@ impl Model {
             settings_scroll: 0.0,
             outputs: Outputs::default(),
             output: None,
+            device_track: None,
             #[cfg(all(test, target_os = "linux"))]
             buffer_retry: None,
             plan: None,
@@ -594,6 +597,23 @@ impl Model {
     }
 
     pub fn pause(&mut self) {
+        self.pause_sources();
+        self.close_output();
+    }
+
+    fn pause_for_devices(&mut self) {
+        let at = self.pause_sources();
+        // Moving between the list and details may stop a sound test. It must
+        // neither replace the song cursor nor bring the old stream back to life.
+        if let Some(output) = self.take_output() {
+            match output.into_track() {
+                Ok(track) => self.device_track = track,
+                Err(error) => self.output_failure(at, error.context(OutputInterrupted)),
+            }
+        }
+    }
+
+    fn pause_sources(&mut self) -> f64 {
         self.stop_output_test();
         self.clear_monitor();
         self.calibration.stop();
@@ -601,12 +621,11 @@ impl Model {
         if let Some(song) = &mut self.song {
             song.player.pause(at);
         }
-        self.close_output();
+        at
     }
 
     fn take_output(&mut self) -> Option<Output> {
-        // A same-device retry consumes the stream. Save its final callback data before a
-        // potentially failing reopen, just as we do on pause or device loss.
+        // Save the final callback data even if reopening the device later fails.
         self.audio_reading = None;
         let output = self.output.take()?;
         self.outputs.remember(&output);
@@ -614,6 +633,7 @@ impl Model {
     }
 
     fn close_output(&mut self) {
+        self.device_track = None;
         drop(self.take_output());
     }
 
@@ -1071,7 +1091,10 @@ impl Model {
         }
         let Some(song) = &mut self.song else { return Ok(()) };
         if start && self.output.is_none() {
-            let track = song.track()?;
+            let track = match self.device_track.take() {
+                Some(track) => Some(track),
+                None => song.track()?,
+            };
             self.output = Some(Output::open_with_profile(self.origin, track, preferred, |endpoint| {
                 Ok(self.profile.tuning(endpoint.key).profile())
             })?);
@@ -1297,18 +1320,15 @@ impl Model {
                 } else if self.page == Page::Diagnostics {
                     self.logs.reset();
                 }
-                if matches!(
-                    page,
+                match page {
+                    Page::Outputs | Page::Device(_) => self.pause_for_devices(),
                     Page::Library
-                        | Page::Convert
-                        | Page::Backups
-                        | Page::Calibration
-                        | Page::Sync
-                        | Page::Diagnostics
-                        | Page::Outputs
-                        | Page::Device(_)
-                ) {
-                    self.pause();
+                    | Page::Convert
+                    | Page::Backups
+                    | Page::Calibration
+                    | Page::Sync
+                    | Page::Diagnostics => self.pause(),
+                    _ => {}
                 }
                 self.sync_report = if page == Page::Sync {
                     self.sync_history.report()
@@ -1697,6 +1717,28 @@ mod tests {
             model.notice.as_ref().context("retained warning")?.0,
             "Independent warning"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn leaving_device_setup_for_the_library_or_another_song_releases_the_music_cursor() -> Result<()> {
+        let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+        let song = model.song.as_ref().context("demo")?;
+        model.device_track = song.track()?;
+        let input = song.input.clone();
+        assert!(model.device_track.is_some());
+        model.apply(Action::Page(Page::Library), false, None)?;
+        assert!(model.device_track.is_none());
+
+        model.device_track = model.song.as_ref().context("demo")?.track()?;
+        assert!(model.device_track.is_some());
+        model.open(input, None, None)?;
+        assert!(model.device_track.is_none());
+
+        model.device_track = model.song.as_ref().context("demo")?.track()?;
+        assert!(model.device_track.is_some());
+        model.pause();
+        assert!(model.device_track.is_none());
         Ok(())
     }
 

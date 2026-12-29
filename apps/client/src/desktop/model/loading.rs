@@ -58,6 +58,8 @@ impl Model {
             Setting::MusicCache => value.cache_mib = next(&BUDGETS, value.cache_mib, reverse),
             _ => return,
         }
+        // A closed stream has no worker to apply a new retention policy.
+        self.device_track = None;
         if let Some(song) = &mut self.song
             && song.set_loading(value.options())
         {
