@@ -19,6 +19,7 @@ use crate::Language;
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(14);
 const MAX_LAG: f64 = 0.1;
+const PREROLL_SECONDS: f64 = 0.5;
 const LOOKAHEAD: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,7 +371,14 @@ impl Movie {
         if self.failed {
             return Ok(None);
         }
-        let Some(index) = Grid::default().frame_at(seconds) else {
+        // Prepare frame zero during the final part of the lead-in. A loop
+        // ending before the video starts must not spin up an unused decoder.
+        let preparing = playing
+            && !self.sync
+            && (-PREROLL_SECONDS..0.0).contains(&seconds)
+            && range.is_none_or(|r| r.end() > 0.0 || seconds >= r.end());
+        let time = if preparing { 0.0 } else { seconds };
+        let Some(index) = Grid::default().frame_at(time) else {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
@@ -394,7 +402,7 @@ impl Movie {
             self.session = None;
             self.failed = true;
         }
-        result
+        result.map(|frame| if preparing { None } else { frame })
     }
 
     pub(super) fn pending(&self) -> bool {

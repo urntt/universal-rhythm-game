@@ -1485,6 +1485,19 @@ impl Model {
         if let Some(event) = event {
             self.logs.record(event);
         }
+        // Overlap cold video startup with output setup. The next draw still
+        // samples the actual audio clock and any newly selected device offset.
+        if start
+            && !self.scan_sync
+            && self.page == Page::Player
+            && self.settings.video_enabled()
+            && let Some(song) = &self.song
+            && song.movie.is_some()
+        {
+            let offset = f64::from(self.visual_offset_ms()) / 1000.0;
+            let visual = song.player.sample(at, None, offset).visual;
+            let _ = self.movie_frame(visual, true);
+        }
         let mix_only = matches!(action, Action::Adjust(_));
         if let Err(error) = self.sync(at, start, mix_only) {
             self.output_failure(at, error);

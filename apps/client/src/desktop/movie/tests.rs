@@ -434,6 +434,55 @@ fn a_seek_beyond_a_subsecond_clip_still_finds_its_last_frame() -> anyhow::Result
     Ok(())
 }
 
+fn ready_slot(movie: &Movie) -> anyhow::Result<MutexGuard<'_, Slot>> {
+    let shared = &movie
+        .session
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("no video session"))?
+        .shared;
+    let (slot, _) = shared
+        .wake
+        .wait_timeout_while(shared.lock(), SNAPSHOT_TIMEOUT, |s| s.pending())
+        .map_err(|_| anyhow::anyhow!("worker stopped"))?;
+    assert!(!slot.pending());
+    assert_eq!(slot.issue, None);
+    Ok(slot)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn preroll_prepares_the_first_image_but_never_draws_it_early() -> anyhow::Result<()> {
+    let bytes = numbered_clip(false)?;
+    let mut snapshot = Movie::new(bytes.clone(), true);
+    assert_eq!(snapshot.frame(-0.1, true, true, None), Ok(None));
+    assert!(snapshot.session.is_none());
+
+    let mut movie = Movie::new(bytes, false);
+    let negative = Some(LoopRange::new(-0.6, -0.1)?);
+    for (seconds, playing, range) in [
+        (-0.501, true, None),
+        (-0.2, false, None),
+        (-0.2, true, negative),
+        (f64::NAN, true, None),
+    ] {
+        assert_eq!(movie.frame(seconds, playing, true, range), Ok(None));
+        assert!(movie.session.is_none());
+    }
+    assert_eq!(movie.frame(-0.5, true, true, None), Ok(None));
+    let ready = ready_slot(&movie)?
+        .visible(0, false)
+        .ok_or_else(|| anyhow::anyhow!("no first frame"))?;
+    assert_eq!(movie.frame(-0.1, true, true, None), Ok(None));
+    assert_eq!(movie.frame(-0.01, false, true, None), Ok(None));
+    let image = movie
+        .frame(0.0, true, true, None)
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?
+        .ok_or_else(|| anyhow::anyhow!("missing frame at zero"))?;
+    assert!(Arc::ptr_eq(&ready.image, &image));
+    assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(0));
+    Ok(())
+}
+
 fn partial_loop() -> anyhow::Result<(Session, Option<LoopRange>)> {
     let session = Session {
         shared: Arc::new(Shared::default()),
@@ -577,17 +626,7 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         // Do not drive the worker with extra draws. The entire window should
         // arrive even if the UI is busy or displaying at a lower frame rate.
-        let shared = &movie
-            .session
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("no video session"))?
-            .shared;
-        let (slot, _) = shared
-            .wake
-            .wait_timeout_while(shared.lock(), SNAPSHOT_TIMEOUT, |s| s.pending())
-            .map_err(|_| anyhow::anyhow!("worker stopped"))?;
-        assert!(!slot.pending());
-        assert_eq!(slot.issue, None);
+        let slot = ready_slot(&movie)?;
         for index in first..=first + LOOKAHEAD as u64 {
             let sample = slot
                 .visible(index, false)

@@ -148,7 +148,16 @@ fn preview(options: &Options, clip: Arc<[u8]>, looping: bool) -> Result<()> {
         song.player.seek(0.0, 0.0)?;
     }
     let mut ui = Ui::default();
+    let request = Instant::now();
     model.apply(Action::Toggle, false, None)?;
+    let elapsed = request.elapsed().as_secs_f64() * 1000.;
+    println!("Play request with loop={looping} returned after {elapsed:.2}ms");
+    let video = model
+        .song
+        .as_ref()
+        .and_then(|song| song.movie.as_ref())
+        .context("missing movie")?;
+    ensure!(video.session.is_some(), "video worker waits for the first draw");
     if !looping {
         // Stay inside the numbered source, including the time spent opening it.
         observe(&mut model, &mut ui, 2.3, false)?;

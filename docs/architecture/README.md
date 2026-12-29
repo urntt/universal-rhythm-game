@@ -293,6 +293,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 - 按 [D707](../decisions/701-800.md#d707)，[场景](../../apps/client/src/desktop/scene.rs)标明哪些图片来自视频。[绘制器](../../apps/client/src/desktop/draw.rs)按当前视频层检查纹理尺寸和图像引用，只复用相同尺寸的可用槽位。未命中视频而退回曲绘时，曲绘仍按普通图片处理。
 - 按 [D708](../decisions/701-800.md#d708)，[桌面视频线程](../../apps/client/src/desktop/movie.rs)在普通顺播时记录最近一次绘制请求的帧号。后台交付一帧后自主检查是否还能向前读，复用循环播放时保留最近两帧的槽位。图像尚未到达时只请求所需位置，暂停或定位会替换原目标。
 - 按 [D709](../decisions/701-800.md#d709)，[视频解码线程](../../apps/client/src/desktop/movie/decoder.rs)在绘制锁外比较相邻的 RGBA 图像。相同时沿用同一个 `Arc`。[循环缓存](../../apps/client/src/desktop/movie/cache.rs)插入和淘汰时只比较引用，在首次保留与最后一项移除时更新字节数。绘制器按 [D707](../decisions/701-800.md#d707) 复用仍显示同一张图像的纹理。
+- 按 [D710](../decisions/701-800.md#d710)，[桌面模型](../../apps/client/src/desktop/model.rs)在交互预览开始播放时先发出视频请求，再同步音频设备。[视频会话](../../apps/client/src/desktop/movie.rs)在视觉时间从 −0.5 秒至零秒之前可以准备第零帧，但仍返回无画面。播放位置尚在完全位于负时间的循环内时跳过准备。
 
 ### urg-library
 
