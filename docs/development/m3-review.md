@@ -2936,6 +2936,12 @@ Windows x64 用 FFmpeg 7.1、9.1 分别运行 75 项视频及索引检查，包�
 
 按 [D788](../decisions/701-800.md#d788) 继续保存上述无曲名谱面的 PEC。Chromium、Firefox、WebKit 的成品标题和实际下载名均为 `close.pec`，修复前为 `close.pec.pec`。[共享命名测试](../../crates/wasm/tests/converter.test.mjs)还覆盖复合扩展名、曲名自带点号、空白名称、目录分隔符、保留设备名和解包文件。
 
+### 独立转换器从磁盘启动
+
+按 [D789](../decisions/701-800.md#d789) 在 Windows x64 上核对独立转换工具。原版从 `file:` 打开时，Chromium 141 显示 `Worker stopped`，将模块 Worker 缩小到一次 `postMessage` 仍能复现。即使只阻止 HTTP 和 HTTPS 而不切断模拟网络，结果也相同。WebKit 26.5 的 Worker 可以启动，但原有 Blob 流在读取压缩数据时失败。Firefox 153 原先能启动。
+
+[单文件回归](../../crates/wasm/tests/offline_converter.py)直接打开构建产物。三个引擎均能在阻止网络访问时自动转换内置 Simai 样谱，再选择本地 PEC 文件，验证严格停止后旧成品不可下载。切换策略后下载 `close.pec`，核对字节中保留 `64.000001`。Chromium 和 Firefox 另开离线模拟。Windows WebKit 的离线模拟连本地 HTML 也会阻止，测试改为拦截 HTTP 和 HTTPS 并统计请求。
+
 ### 实际转换界面对照
 
 - 2026-12-26 在 Linux 上用 Chromium 156 通过网页文件输入依次选择 Simai、MajSimai、MA2、RPE、官方 JSON、PEC、PBC 的 `features` 样谱和《Unary》的 ADX、PEZ 原包。另外用 CLI 将 Simai 打为 URC 包、把 RPE 导出为 `urc.json`，两者都作为新输入。选择表单初始难度和默认尽力还原策略，圆环转 PEZ，下落转 ADX。各组均下载成品和 JSON 报告，在页面解包并重新预览，核对难度、原生玩法和时间范围。

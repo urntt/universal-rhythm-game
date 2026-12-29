@@ -51,7 +51,7 @@ PEZ 读取时跳过的缺失媒体会列入 `missingResources()`。文件选择�
 
 ### 本地运行
 
-可以按[单文件离线版](../../../../docs/development/README.md#单文件离线版)生成 `URG-Converter.html`。此文件内含全部脚本、样谱、Wasm 与许可说明，使用时无需开发工具。若浏览器限制本地文件的 Worker，请通过下面的开发服务器运行。
+可以按[单文件离线版](../../../../docs/development/README.md#单文件离线版)生成 `URG-Converter.html`。此文件内含全部脚本、样谱、Wasm 与许可说明，使用时无需开发工具。直接打开时由经典 Worker 动态导入内嵌模块，压缩字节在内存中解压。启动后应能下载试用样谱的转换结果。若浏览器限制本地文件的 Worker，请通过下面的开发服务器运行。
 
 构建、生成试用样谱、测试与启动本地服务器的命令见[开发指南](../../../../docs/development/README.md#网页转换示例)。直接打开源码目录的 `index.html` 无法加载模块 Worker。生成的 `pkg/` 不提交到仓库。实际操作见[中文手册](../../../../docs/user-guide.md#在浏览器中转换谱面)和 [English guide](../../../../docs/user-guide.md#convert-charts-in-the-browser)。
 

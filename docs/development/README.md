@@ -371,7 +371,7 @@ python -B -m unittest discover -s crates/wasm/examples/worker
 python -B crates/wasm/examples/worker/bundle.py URG-Converter.html
 ```
 
-生成器在编译时映射源码、用户目录、Cargo 缓存和工具链的路径，打包前检查原始 Wasm、绑定和许可说明。它只收录列出的静态模块、样谱、音频、网格和许可正文。运行时使用支持模块 Worker、WebAssembly 和 `DecompressionStream` 的浏览器。单文件版内嵌全部资产，通过内容安全策略禁用网络请求。在“帮助”中下载 `URG-NOTICES.txt` 查看许可证。
+生成器在编译时映射源码、用户目录、Cargo 缓存和工具链的路径，打包前检查原始 Wasm、绑定和许可说明。它只收录列出的静态模块、样谱、音频、网格和许可正文。单文件版需要浏览器支持经典 Worker 内的动态导入、WebAssembly 和 `DecompressionStream`。分文件示例需要模块 Worker。[浏览器回归测试](../../crates/wasm/tests/offline_converter.py)在 Chromium、Firefox、WebKit 中从磁盘直接打开生成的 HTML，阻止网络访问并核对实际下载。单文件版内嵌全部资产，通过内容安全策略禁用网络请求。在“帮助”中下载 `URG-NOTICES.txt` 查看许可证。
 
 ### 本地 npm 包
 

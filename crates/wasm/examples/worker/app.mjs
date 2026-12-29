@@ -10,7 +10,9 @@ const form = $("form");
 const include = (id) => $(id)?.textContent.trim();
 const embedded = include("workerSource");
 const script = embedded ? URL.createObjectURL(new Blob([embedded], { type: "text/javascript" })) : "./worker.mjs";
-const worker = client(() => new Worker(script, { type: "module" }));
+// A file: page has an opaque origin. Chromium can reject even an empty module worker
+// at a blob:null URL. The embedded script loads its data URL modules dynamically.
+const worker = client(() => embedded ? new Worker(script) : new Worker(script, { type: "module" }));
 const samples = document.querySelectorAll("[data-sample]");
 const urls = new Map();
 

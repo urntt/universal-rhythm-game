@@ -1,5 +1,5 @@
 // Loading inside the worker makes errors observable on the first request, including in the standalone page.
-// In some browsers a module worker started from a blob cannot start with static imports of embedded data URLs.
+// Dynamic imports work in both the site's module worker and the standalone page's classic worker.
 const compressedWasm = "";
 
 async function load() {
@@ -12,8 +12,9 @@ async function load() {
         if (typeof DecompressionStream === "undefined") {
             throw new Error("This browser cannot decompress the offline module");
         }
-        const data = new Blob([bytesFromBase64(compressedWasm)]);
-        const stream = data.stream().pipeThrough(new DecompressionStream("gzip"));
+        // Reading a worker-owned Blob may go through a blob:null URL under file: in WebKit.
+        const data = new Response(bytesFromBase64(compressedWasm));
+        const stream = data.body.pipeThrough(new DecompressionStream("gzip"));
         const module = new Response(stream, { headers: { "Content-Type": "application/wasm" } });
         await urg.default({ module_or_path: module });
     } else {

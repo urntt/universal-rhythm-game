@@ -214,7 +214,7 @@
 
 ## 在浏览器中转换谱面
 
-打开[单文件离线版](development/README.md#单文件离线版) `URG-Converter.html`，或按[网页转换示例的说明](../crates/wasm/examples/worker/README.md#本地运行)启动本地页面。单文件版在“帮助”里提供许可证。浏览器限制本地 Worker 时可以改用本地服务器。文件在浏览器中读取和转换，页面不上传谱面、媒体文件或诊断。可以先点 Simai 或 RPE 试用自带的样谱。页面会自动转换样谱，自己的文件需要手动点击“转换谱面”。
+打开[单文件离线版](development/README.md#单文件离线版) `URG-Converter.html`，或按[网页转换示例的说明](../crates/wasm/examples/worker/README.md#本地运行)启动本地页面。单文件版可直接从磁盘打开。启动后应看到 Simai 样谱生成的 `URG Sample Features.pez`，无需联网。许可证在“帮助”里。如果浏览器限制本地 Worker，可通过本地服务器运行分文件版。文件在浏览器中读取和转换，页面不上传谱面、媒体文件或诊断。可以先点 Simai 或 RPE 试用自带的样谱。页面会自动转换样谱，自己的文件需要手动点击“转换谱面”。
 
 要在自己的网页里调用转换功能，可按[本地开发包说明](../crates/wasm/release/README.md#中文)安装谱面库。包中只提供编程接口，网页界面需自行实现。
 
@@ -1125,7 +1125,7 @@ When you switch difficulties, pending bookmarks and offsets still save to their 
 
 ## Convert charts in the browser
 
-Open the [standalone build](development/README.md#单文件离线版) `URG-Converter.html` or start the [example converter](../crates/wasm/examples/worker/README.md#本地运行) locally. The standalone file includes notices under **Help**. Use a local server if your browser restricts workers in local files. Files are processed in the browser. The page does not upload charts, media or diagnostics. Try the built-in Simai or RPE sample first. The page automatically converts samples. For your own files, select **Convert chart** when ready.
+Open the [standalone build](development/README.md#单文件离线版) `URG-Converter.html` or start the [example converter](../crates/wasm/examples/worker/README.md#本地运行) locally. Open the standalone file directly from disk. The built-in Simai sample should produce `URG Sample Features.pez` without a network connection. Notices are under **Help**. If your browser restricts workers in local files, run the multi-file version on a local server. Files are processed in the browser. The page does not upload charts, media or diagnostics. Try the built-in Simai or RPE sample first. The page automatically converts samples. For your own files, select **Convert chart** when ready.
 
 To use conversion in your own web page, follow the [local package instructions](../crates/wasm/release/README.md#english). The package provides the API. You supply the interface.
 

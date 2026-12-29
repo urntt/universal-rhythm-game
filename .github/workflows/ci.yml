@@ -259,6 +259,12 @@ jobs:
               --no-save --no-package-lock typescript@5.9.3
           python3 -B crates/wasm/release/check_install.py target/urg-wasm.tgz \
               --tsc target/sdk-tools/node_modules/typescript/bin/tsc
+      - name: Open the standalone converter from disk and download a chart offline
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
+          python3 -B crates/wasm/examples/worker/bundle.py "$RUNNER_TEMP/URG-Converter.html"
+          python3 -B crates/wasm/tests/offline_converter.py "$RUNNER_TEMP/URG-Converter.html" \
+            --browser "$(command -v google-chrome)"
       - name: Report final WebAssembly job build size and free space
         if: always()
         run: *build-space
