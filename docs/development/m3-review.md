@@ -30,6 +30,8 @@
 
 按 [D690](../decisions/601-700.md#d690) 对照 [WebAssembly 绑定](../../apps/client/tests/browser.mjs)的首次说明和音乐时长回读。MajSimai 样谱原长 12.55 秒，音乐扩展到 16 秒时原先没有返回新标记。修正后增加第 13.75 和 15.35 秒两条小节线。重复报告 16 秒和普通状态请求均不再发送数组。改成四秒音乐后仍可预览完整谱面，恢复原来的九条小节线。
 
+[换难度时的延迟测试](../../apps/client/tests/player.test.mjs)把音乐时长通知放在 Worker 处理切换请求期间。用 3 秒的 Simai 谱面和 20 秒静音 WAV 在 Chromium 复现，时间轴有 20 秒，最后一条小节线却停在第 2 秒。按 [D770](../decisions/701-800.md#d770) 修复后，Chromium 和 Firefox 均能显示到第 18 秒的小节线。切换失败时原谱仍能收到最新时长。
+
 2026-12-29 [播放器](../../apps/client/tests/player.test.mjs)和[时间轴](../../apps/client/tests/timeline.test.mjs)分别复现旧位置、旧视图和已替换的说明影响新范围。修正后 66 项播放器和 22 项时间轴检查通过，另通过网页 25 个测试文件、实际绑定、格式和 WebAssembly 目标 Clippy。Chromium、Firefox、WebKit 在断网重启后使用真实 Worker，核对 16 秒的滑块终点、两倍放大时 15.35 秒处的小节线像素与缩短后的原网格。
 
 ### 时间轴的小节线与变速点

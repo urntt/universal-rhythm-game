@@ -145,13 +145,17 @@ export class Player {
         choice.done = this.#replace(async () => {
             while (choice.id !== this.info.id) {
                 const target = choice.id;
+                const pending = choice.pending = {};
                 let data;
                 try {
                     data = await this.#client.call("select", { id: target, reusable: this.mixer.reusable });
                 } catch (error) {
+                    if (pending.duration != null) this.control("audio", pending.duration).catch(report);
                     if (target === choice.id) throw error;
                     logEvent("loadFailed");
                     continue;
+                } finally {
+                    choice.pending = undefined;
                 }
                 await this.#present(data, this.source);
                 if (target === choice.id) break;
@@ -211,7 +215,11 @@ export class Player {
         this.#loopNotice = undefined;
         this.timeline.set(info);
         await this.mixer.load(info, media, (duration) => {
-            if (generation === this.#song) this.control("audio", duration).catch(report);
+            if (generation !== this.#song) return;
+            // An audio command queued behind select would extend the next chart and discard
+            // its new grid with the old reply. A retained decoder reports again on success.
+            if (this.#choice?.pending) this.#choice.pending.duration = duration;
+            else this.control("audio", duration).catch(report);
         }, (peaks) => {
             this.timeline.audio = peaks;
             this.invalidate();

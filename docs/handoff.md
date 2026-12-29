@@ -161,6 +161,7 @@
 - 按 [D767](decisions/701-800.md#d767) 改进[网页转换列表的分页](development/m3-review.md#网页转换列表的分页)。触屏和键盘都能从第一条新增结果继续浏览。
 - 按 [D768](decisions/701-800.md#d768) 修复 [PBC 长按尾秒](development/m3-review.md#pbc-长按尾秒与高度)。《Unary》五个难度 172 个 Hold 转换后都能还原尾秒，异常变速不再写出错误时刻。
 - 按 [D769](decisions/701-800.md#d769) 处理[完全静音后已预混的提示音](development/m3-review.md#桌面预混后的音量调整)，补测虚拟输出从 8,192 Hz 切换到 48 kHz。
+- 按 [D770](decisions/701-800.md#d770) 修复[网页切换难度时迟到的音乐时长](development/m3-review.md#网页曲尾的小节线)，保留成功和失败两种情况下的时间轴范围。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。

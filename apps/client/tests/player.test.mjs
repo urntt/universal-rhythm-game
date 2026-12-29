@@ -428,6 +428,51 @@ test("a selection can return to the original level before making a worker reques
     assert.equal(player.openingChart, false);
 });
 
+async function selectWithLateDuration(test) {
+    const { player, calls } = selectablePlayer(test);
+    const control = player.control.bind(player);
+    test.mock.method(player, "control", (command, a) => {
+        if (command === "audio") return control(command, a);
+    });
+    const first = player.select("normal");
+    await new Promise(setImmediate);
+    calls.shift().resolve({ info: { id: "normal", sounds: [] }, media: {} });
+    await first;
+    const duration = player.mixer.load.mock.calls[0].arguments[2];
+    const change = player.select("hard");
+    await new Promise(setImmediate);
+    const selection = calls.shift();
+    assert.equal(selection.id, "hard");
+    duration(20);
+    return { player, calls, change, selection, duration };
+}
+
+test("a difficulty change keeps extended measure marks when shared music metadata arrives late", async (test) => {
+    const { player, calls, change, selection } = await selectWithLateDuration(test);
+    assert.equal(calls.length, 0);
+    // A retained decoder reports during load. Only the first command extending this chart gets a grid.
+    player.mixer.load.mock.mockImplementation((_info, _media, duration) => duration(20));
+    selection.resolve({ info: { id: "hard", sounds: [], bars: [0, 2], end: 3 }, media: {} });
+    await change;
+    assert.deepEqual(calls.map(({ command, a }) => [command, a]), [["audio", 20]]);
+    const grid = { bars: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18], tempo: [[0, 120]] };
+    calls[0].resolve({ ...frame, playing: false, end: 20, grid });
+    await new Promise(setImmediate);
+    assert.deepEqual(player.timeline.info.bars, grid.bars);
+});
+
+test("a rejected difficulty applies the latest pending music duration to the original chart", async (test) => {
+    const { player, calls, change, selection, duration } = await selectWithLateDuration(test);
+    duration(23);
+    selection.reject(Error("missing chart"));
+    await assert.rejects(change, /missing chart/);
+    assert.equal(player.info.id, "normal");
+    assert.deepEqual(calls.map(({ command, a }) => [command, a]), [["audio", 23]]);
+    calls[0].resolve({ ...frame, playing: false, end: 23 });
+    await new Promise(setImmediate);
+    assert.equal(player.state.end, 23);
+});
+
 test("a failed final choice keeps the last accepted chart and releases a waiting file", async (test) => {
     const { player, calls } = selectablePlayer(test);
     test.mock.method(player, "control", () => {});
