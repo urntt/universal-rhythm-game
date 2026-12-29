@@ -1,6 +1,8 @@
 import { Client } from "./client.mjs";
 import { journal } from "./journal.mjs";
-import { $, act, button, choice, download, el, onPanelClose, panel, row, t, toggle } from "./ui.mjs";
+import {
+    $, act, button as makeButton, choice, download, el, onPanelClose, panel, row, t, toggle as makeToggle,
+} from "./ui.mjs";
 
 const levelName = (value) => value ? value[0].toUpperCase() + value.slice(1) : t("关闭", "Off");
 const hint = (message) => el("p", message, "hint");
@@ -56,6 +58,20 @@ export async function diagnostics(player) {
     };
     onPanelClose(finish);
 
+    // The dialog is reused. A queued action must still belong to the visible preview or confirmation.
+    const current = (node) => !closed && dialog.open && dialog.contains(node);
+    const button = (label, action, icon, style) => {
+        const node = makeButton(label, (...args) => {
+            if (current(node) && !node.disabled) return action(...args);
+        }, icon, style);
+        return node;
+    };
+    const toggle = (label, checked, change) => {
+        const node = makeToggle(label, checked, (value) => {
+            if (current(node)) return change(value);
+        });
+        return node;
+    };
     const show = (heading, ...rows) => {
         if (closed || !dialog.open) return;
         panel(heading, rows);
@@ -114,8 +130,9 @@ export async function diagnostics(player) {
         const copy = button(t("复制", "Copy"), async () => {
             try {
                 await navigator.clipboard.writeText(text);
-                status.textContent = t("已复制", "Copied");
+                if (current(preview)) status.textContent = t("已复制", "Copied");
             } catch {
+                if (!current(preview)) return;
                 preview.focus();
                 preview.select();
                 status.textContent = t("请手动复制所选内容。", "Copy the selected text manually.");
@@ -135,7 +152,9 @@ export async function diagnostics(player) {
             const node = textArea(name, draft[key], true);
             node.maxLength = options.maxText;
             node.placeholder = name;
-            node.oninput = () => { draft[key] = node.value; };
+            node.oninput = () => {
+                if (current(node)) draft[key] = node.value;
+            };
             return node;
         };
         const count = source?.count ?? Math.min(options.maxAttached, page.count);
@@ -284,12 +303,13 @@ export async function diagnostics(player) {
         ), group(apply, reset));
         controls.onsubmit = act((event) => {
             event.preventDefault();
+            if (!current(controls)) return;
             if (pending.from && pending.to && new Date(pending.from) >= new Date(pending.to)) {
                 lock();
                 changed.textContent = t("结束时间必须晚于开始时间。", "End must be later than start.");
                 return;
             }
-            filter = pending;
+            filter = { ...pending };
             return run(search);
         });
         const go = (offset) => run(async () => {

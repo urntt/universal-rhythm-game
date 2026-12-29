@@ -1,40 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { content, dialog, nodes } from "./panel-fixture.mjs";
+
 // Drive the dialog with a manual frame clock. The real worker and Rust estimator have their
 // own numerical tests. Here the contract under test is which operations may change preferences.
-class Element extends EventTarget {
-    children = [];
-    dataset = {};
-    classList = { add() {} };
-    constructor(tag) { super(); this.tagName = tag.toUpperCase(); }
-    append(...items) { this.children.push(...items); }
-    prepend(...items) { this.children.unshift(...items); }
-    replaceChildren(...items) { this.children = items; }
-    querySelector() { return null; }
-    contains(item) { return this === item || this.children.includes(item); }
-    setAttribute(key, value) { this[key] = value; }
-    focus() { document.activeElement = this; }
-    select() { this.selected = this.value; }
-    scrollIntoView() { this.revealed = true; }
-    showModal() { this.open = true; }
-    close() {
-        this.open = false;
-        this.dispatchEvent(new Event("close"));
-    }
-}
-
-const dialog = new Element("dialog");
-const content = new Element("div");
-const nodes = { panel: dialog, panelContent: content, panelTitle: new Element("h2"), close: new Element("button") };
-globalThis.window = new EventTarget();
-globalThis.document = Object.assign(new EventTarget(), {
-    documentElement: { lang: "en" },
-    createElement: (tag) => new Element(tag),
-    createElementNS: (_, tag) => new Element(tag),
-    getElementById: (id) => nodes[id],
-});
-
 const pattern = { beats: [], duration: 8, warmup: 0, required: 6, maxFrames: 4, maxTaps: 4 };
 const stats = { count: 6, medianMs: 25, spreadMs: 6 };
 let calls;

@@ -3005,6 +3005,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             assert not errors, errors
             return
 
+        import diagnostics_case
         import library_case
 
         with loopback(www, NoStore) as origin, launch("large") as context:
@@ -3047,6 +3048,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 playback_notices(page)
                 compact_keyboard(page)
                 reopen_dialogs(page)
+                diagnostics_case.run(page)
                 library_keyboard(page)
             except Exception:
                 print("Music playback (event, UI flags, ready, network, error, preload)", progress[-20:])

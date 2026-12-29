@@ -191,7 +191,7 @@
 打开“设置 → 日志与诊断”。日志内容使用英文。首次使用播放器模块后，浏览器按当前级别把事件时间与代码存入独立的 IndexedDB。离线使用前需下载播放器模块。日志和记录策略不随曲库备份迁移。
 
 1. 输入关键词或选择级别、模块与本地起止时间，点“筛选”。包括更严重的事件，不含截止时间。画面按 UTC 从新到旧排列，点“刷新日志”读取最新记录。“导出筛选结果”和“导出全部”按时间正序提供文本预览、复制及下载。
-2. 点“生成诊断报告”。可补充问题描述、复现步骤，选择是否附上运行环境与最近 500 条匹配日志。检查脱敏后的预览，必要时点“修改内容”。导出仅生成本地文本，分享前请自行复核。
+2. 点“生成诊断报告”。可补充问题描述、复现步骤，选择是否附上运行环境与最近 500 条匹配日志。检查脱敏后的预览，必要时点“修改内容”。修改后请重新生成预览再复制或下载。浏览器拒绝写入剪贴板时，可手动复制选中的预览文字。导出仅生成本地文本，分享前请自行复核。
 3. 在“日志设置”里调整记录级别、保留时间和容量，点“应用设置”。默认最多 14 天、100 MB，降低上限时会清理超出的旧日志。关闭记录保留已有内容，清除运行日志需再次确认。存储不可用时，记录默认关闭，手动开启只对本次页面有效。
 4. 选择“当前运行环境”可单独导出版本、平台、构建目标和绘制接口。“崩溃历史”列出未上传的本地报告。打开后可省略堆栈和运行环境，复制或下载预览，也可据此生成诊断报告。默认不附日志。手动开启后仅取故障时及以前的匹配记录，可能来自本站点的其他标签页。
 
@@ -1090,7 +1090,7 @@ The number next to Library shows how many packages match your filters. Large lib
 Open Settings → Logs & diagnostics. Log messages are in English. Once the player module loads, the browser stores event times and codes in a separate IndexedDB according to your log level. Download the player module before going offline. Library backups omit logs and recording preferences.
 
 1. Enter search text or select severity, module and local start and end times. Choose Filter. This includes more severe events and excludes the end time. The viewer shows UTC, newest first. Use Refresh logs to get newer entries. Export matches and Export all provide chronological text for preview, copying or download.
-2. Choose Create report. Add an optional description and steps to reproduce. Choose whether to attach runtime information and up to 500 recent matching events. Check the redacted preview and use Edit report to revise it. Export stays local. Review the text before sharing.
+2. Choose Create report. Add an optional description and steps to reproduce. Choose whether to attach runtime information and up to 500 recent matching events. Check the redacted preview and use Edit report to revise it. Generate a new preview after editing, then copy or download it. If the browser blocks clipboard access, copy the selected preview text manually. Export stays local. Review the text before sharing.
 3. In Log settings choose the level, retention time and capacity, then Apply settings. The defaults are 14 days and 100 MB. Lower limits prune older events. Off keeps existing logs. Clearing requires confirmation. If storage is unavailable, logging defaults to Off and enabling it only affects the current page.
 4. Choose Environment to export just the version, platform, target and renderer. Crash history lists local reports with their upload status. You can omit the stack and runtime environment, copy or download the preview, or create a diagnostic report from it. Attaching logs is off by default. If enabled, only matches up to the failure time are included. They may come from other tabs on this site.
 
