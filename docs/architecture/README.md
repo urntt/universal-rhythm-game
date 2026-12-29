@@ -289,6 +289,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 - 按 [D675](../decisions/601-700.md#d675)，[播放窗口](../../apps/client/src/desktop/ui/player.rs)用同一次 `Player::sample` 的 `visual` 生成谱面和视频，用 `at` 生成进度、波形和拍位。两种布局的监视器和播放按钮也共用本帧状态。
 - 按 [D704](../decisions/701-800.md#d704)，[桌面视频缓存](../../apps/client/src/desktop/movie/cache.rs)以 `Grid` 的帧号划分半开循环，和解码线程共用同一份图像。后台依次记住区间内的帧，按帧号从后往前淘汰。绘制优先取当前帧号完全匹配的图像，未命中时沿用播放中最多落后 100 毫秒、暂停时必须匹配的规则。同步截图独立解码。
 - 按 [D705](../decisions/701-800.md#d705)，[桌面视频解码器](../../apps/client/src/desktop/movie/decoder.rs)沿用 `Grid::read` 的整秒起点。[FFmpeg 过滤器](../../apps/client/src/desktop/movie/ffmpeg.rs)用 `fps` 对齐时间网格，按尚需的第一帧设置 `trim=start_frame`，再缩放。连续读取仍沿用打开的管道。越过片尾且没有取得帧时，单独读取尾部，即使整段短于一秒也保持最后一帧。
+- 按 [D706](../decisions/701-800.md#d706)，[桌面视频会话](../../apps/client/src/desktop/movie.rs)在循环中分开记录绘制帧和解码目标，连续读取时交付中间帧。管道的两帧队列移到绘制侧，保留最近替换的两帧。切换循环边界时清空这两帧，循环开头的缓存仍单独限制在 32 MiB 和 300 帧以内。
 
 ### urg-library
 

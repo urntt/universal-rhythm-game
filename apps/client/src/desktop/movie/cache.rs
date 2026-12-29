@@ -18,18 +18,24 @@ pub(super) struct LoopFrames {
 }
 
 impl LoopFrames {
-    pub(super) fn select(&mut self, range: Option<LoopRange>) {
+    pub(super) fn select(&mut self, range: Option<LoopRange>) -> bool {
         let bounds = range.and_then(|range| {
             let grid = Grid::default();
             let first = grid.frame_at(range.start().max(0.0))?;
             let last = grid.frame_at(range.end().next_down())?;
             Some((first, last))
         });
-        if self.bounds != bounds {
-            self.frames.clear();
-            self.bytes = 0;
-            self.bounds = bounds;
+        if self.bounds == bounds {
+            return false;
         }
+        self.frames.clear();
+        self.bytes = 0;
+        self.bounds = bounds;
+        true
+    }
+
+    pub(super) fn end_frame(&self) -> Option<u64> {
+        self.bounds.map(|(_, last)| last)
     }
 
     pub(super) fn first_needed(&self, target: u64) -> Option<u64> {

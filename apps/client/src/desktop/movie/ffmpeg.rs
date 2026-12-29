@@ -174,7 +174,9 @@ impl Source {
 
     pub(super) fn open(&self, start: Start, hardware: bool) -> Result<Stream, Issue> {
         let mut child = self.command(start, hardware).spawn().map_err(|_| Issue::Missing)?;
-        let (send, receive) = mpsc::sync_channel(2);
+        // Keep decoded lookahead on the presentation side, where a wrap can
+        // use it. The reader can still prepare the next image during a draw.
+        let (send, receive) = mpsc::sync_channel(0);
         let stdout = child.stdout.take();
         let mut stream = Stream {
             child,

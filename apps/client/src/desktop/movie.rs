@@ -19,6 +19,7 @@ use crate::Language;
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(14);
 const MAX_LAG: f64 = 0.1;
+const LOOKAHEAD: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Issue {
@@ -85,6 +86,8 @@ impl Sample {
 struct Slot {
     target: Option<u64>,
     sample: Option<Sample>,
+    // Keep drawable frames here instead of queuing them in the pipe.
+    recent: [Option<Sample>; LOOKAHEAD],
     cache: cache::LoopFrames,
     stopped: bool,
     issue: Option<Issue>,
@@ -93,12 +96,70 @@ struct Slot {
 
 impl Slot {
     fn select_loop(&mut self, range: Option<LoopRange>) {
-        self.cache.select(range);
+        if self.cache.select(range) {
+            self.recent.fill(None);
+        }
         // Setting A while paused can leave the current frame unchanged, so
         // there may be no new decoder result to seed the beginning of the lap.
         if let Some(current) = &self.sample {
             self.cache.insert(current);
         }
+    }
+
+    fn visible(&self, index: u64, playing: bool) -> Option<Sample> {
+        self.cache.get(index).or_else(|| {
+            self.sample
+                .iter()
+                .chain(self.recent.iter().flatten())
+                .filter(|s| s.visible(index, playing))
+                .max_by_key(|s| s.index)
+                .cloned()
+        })
+    }
+
+    fn request_index(&self, index: u64) -> u64 {
+        let Some(next) = self.cache.first_needed(index) else {
+            return index;
+        };
+        if next > index {
+            return next;
+        }
+        let Some(end) = self.cache.end_frame() else {
+            return index;
+        };
+        // Wait for an exact frame after a seek, even when the old decoder
+        // position is only one or two frames ahead of the new target.
+        if self.visible(index, false).is_none() {
+            return index;
+        }
+        // Both final images can remain on screen while FFmpeg gets a head
+        // start on the next lap. Do not rewind until the tail is available.
+        if index + 1 >= end && next < index && self.visible(end, false).is_some() {
+            return next;
+        }
+        let ahead = (index + LOOKAHEAD as u64).min(end);
+        if self
+            .sample
+            .as_ref()
+            .is_some_and(|s| !s.last && (index..=ahead).contains(&s.index))
+        {
+            return ahead;
+        }
+        index
+    }
+
+    fn publish(&mut self, sample: Sample) -> bool {
+        // A scrub back to an existing image can supersede an in-flight read.
+        if !self.pending() || self.target.is_none_or(|target| sample.index > target) {
+            return false;
+        }
+        if self.cache.end_frame().is_some() && self.sample.as_ref().is_some_and(|s| s.index != sample.index) {
+            self.recent.rotate_right(1);
+            self.recent[0] = self.sample.take();
+        }
+        self.sample = Some(sample);
+        self.changed = true;
+        true
     }
 
     fn pending(&self) -> bool {
@@ -147,16 +208,16 @@ impl Shared {
             };
             let retain = |sample: &Sample| {
                 if retain_from.is_some() {
-                    self.lock().cache.insert(sample);
+                    let mut slot = self.lock();
+                    slot.cache.insert(sample);
+                    if sample.index != target && slot.publish(sample.clone()) {
+                        self.wake.notify_all();
+                    }
                 }
             };
             match decoder.read(target, retain_from, cancelled, retain) {
                 Ok(sample) => {
-                    let mut slot = self.lock();
-                    // A scrub back to the existing image can supersede an in-flight read.
-                    if slot.pending() && slot.target.is_some_and(|now| sample.index <= now) {
-                        slot.sample = Some(sample);
-                        slot.changed = true;
+                    if self.lock().publish(sample) {
                         self.wake.notify_all();
                     }
                 }
@@ -204,16 +265,12 @@ impl Session {
         let mut slot = self.shared.lock();
         slot.changed = false;
         slot.select_loop(range);
-        let cached = slot.cache.get(target);
-        // While presenting the cached prefix, give the worker the first
-        // missing frame. The decoder can restart before the prefix runs out.
-        let mut requested = target;
-        if let Some(sample) = &cached {
-            if playing && let Some(next) = slot.cache.first_needed(target) {
-                requested = target.max(next);
-            } else {
-                slot.sample = Some(sample.clone());
-            }
+        let playing = playing && !sync;
+        let requested = if playing { slot.request_index(target) } else { target };
+        if requested == target
+            && let Some(hit) = slot.visible(target, false)
+        {
+            slot.sample = Some(hit);
         }
         if slot.target != Some(requested) {
             slot.target = Some(requested);
@@ -234,11 +291,7 @@ impl Session {
         if let Some(issue) = slot.issue {
             return Err(issue);
         }
-        if let Some(sample) = cached {
-            return Ok(Some(sample.image));
-        }
-        let sample = slot.sample.as_ref().filter(|s| s.visible(target, playing && !sync));
-        Ok(sample.map(|s| s.image.clone()))
+        Ok(slot.visible(target, playing).map(|s| s.image))
     }
 }
 
@@ -288,7 +341,7 @@ impl Movie {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
-                slot.cache.select(range);
+                slot.select_loop(range);
                 slot.changed = false;
             }
             return Ok(None);

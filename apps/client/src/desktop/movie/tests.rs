@@ -433,3 +433,94 @@ fn a_seek_beyond_a_subsecond_clip_still_finds_its_last_frame() -> anyhow::Result
     }
     Ok(())
 }
+
+fn partial_loop() -> anyhow::Result<(Session, Option<LoopRange>)> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let range = Some(LoopRange::new(0.5, 1.5)?);
+    let prefix = Arc::new(RgbaImage::new(1280, 720));
+    {
+        let mut slot = session.shared.lock();
+        slot.select_loop(range);
+        for index in 15..24 {
+            slot.cache.insert(&Sample {
+                index,
+                image: prefix.clone(),
+                last: false,
+            });
+        }
+        assert_eq!(slot.cache.first_needed(15), Some(24));
+    }
+    Ok((session, range))
+}
+
+fn sample(index: u64) -> Sample {
+    Sample {
+        index,
+        image: Arc::new(RgbaImage::new(1280, 720)),
+        last: false,
+    }
+}
+
+#[test]
+fn the_worker_can_restart_before_the_last_loop_frame_leaves_the_screen() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    let draw = |index, playing| {
+        session
+            .request(index, playing, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    let a = sample(43);
+    let b = sample(44);
+    let next = sample(24);
+    {
+        let mut slot = session.shared.lock();
+        slot.sample = Some(a.clone());
+        slot.target = Some(44);
+        assert!(slot.publish(b.clone()));
+    }
+    assert!(draw(43, true)?.is_some_and(|image| Arc::ptr_eq(&image, &a.image)));
+    {
+        let mut slot = session.shared.lock();
+        assert_eq!(slot.target, Some(24), "restart before the visible wrap");
+        assert!(slot.pending());
+        assert!(slot.publish(next.clone()));
+    }
+    for frame in [&a, &b] {
+        assert!(draw(frame.index, true)?.is_some_and(|image| Arc::ptr_eq(&image, &frame.image)));
+    }
+    assert!(draw(15, true)?.is_some_and(|image| !Arc::ptr_eq(&image, &next.image)));
+    assert!(draw(24, true)?.is_some_and(|image| Arc::ptr_eq(&image, &next.image)));
+    {
+        let mut slot = session.shared.lock();
+        assert_eq!(slot.target, Some(26));
+        assert!(slot.publish(sample(25)));
+        assert!(slot.publish(sample(26)));
+    }
+    assert!(draw(24, true)?.is_some_and(|image| Arc::ptr_eq(&image, &next.image)));
+    assert!(draw(24, false)?.is_some_and(|image| Arc::ptr_eq(&image, &next.image)));
+    assert!(!session.shared.lock().pending());
+    assert!(draw(31, false)?.is_none());
+    assert!(session.shared.lock().pending());
+    Ok(())
+}
+
+#[test]
+fn a_small_backward_seek_needs_an_exact_frame_before_looking_ahead() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    session.shared.lock().sample = Some(sample(28));
+    let image = session
+        .request(26, true, false, range)
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    assert!(image.is_none());
+    let mut slot = session.shared.lock();
+    assert_eq!(slot.target, Some(26));
+    assert!(slot.pending());
+    assert!(slot.publish(sample(26)));
+    assert!(slot.visible(28, false).is_some());
+    slot.select_loop(None);
+    assert!(slot.visible(28, false).is_none());
+    Ok(())
+}
