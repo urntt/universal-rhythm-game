@@ -607,6 +607,135 @@ mod integration {
     }
 
     #[test]
+    fn a_locked_visit_reads_committed_marks_and_offsets_for_the_open_difficulty() -> Result<()> {
+        let root = tempdir()?;
+        let path = root.path().join("levels.txt");
+        std::fs::write(&path, b"&inote_3=(120){4}1,E\n&inote_5=(120){4}3,E\n")?;
+        let mut player = load(root.path())?;
+        player.open_and_wait(std::slice::from_ref(&path))?;
+        let seed = selected(&player)?.clone();
+        let mut marks = Bookmarks::new();
+        marks.add(0.125, "Pickup")?;
+        let store = Store::new(root.path());
+        let committed = store.edit(&seed, |entry| {
+            entry.set_bookmarks(&marks);
+            entry.set_visual_offset_ms(-31)?;
+            entry.selected = entry.ids[1].clone();
+            entry.set_visual_offset_ms(46)?;
+            entry.last_opened = None;
+            Ok(())
+        })?;
+        assert_ne!(seed.selected, committed.selected);
+        let mut db = rusqlite::Connection::open(root.path().join("library.sqlite3"))?;
+        let writer = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        writer.execute("DELETE FROM packages", [])?;
+        player.open_and_wait(std::slice::from_ref(&path))?;
+        assert!(
+            player
+                .notice
+                .as_ref()
+                .is_some_and(|(msg, _)| msg.contains("Recent item not saved"))
+        );
+        assert_eq!(selected(&player)?.selected, seed.selected);
+        assert_eq!(*player.song.as_ref().context("song")?.player.bookmarks(), marks);
+        assert_eq!(player.visual_offset_ms(), -31);
+        assert!(!player.library.temporary());
+        assert_eq!(store.load()?, std::slice::from_ref(&committed));
+        writer.rollback()?;
+
+        player.apply(Action::Mark, false, None)?;
+        let saved = store.load()?.pop().context("edited row")?;
+        assert_eq!(saved.selected, committed.selected);
+        assert_eq!(saved.visual_offsets_ms, committed.visual_offsets_ms);
+        assert_eq!(saved.marks[&seed.selected].len(), 2);
+        assert_eq!(saved.marks[&seed.selected][1].label, "Pickup");
+        assert_eq!(saved.last_opened, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_locked_visit_does_not_restore_personal_data_cleared_by_another_window() -> Result<()> {
+        let root = tempdir()?;
+        let path = source(root.path())?;
+        let mut player = load(root.path())?;
+        player.open_and_wait(std::slice::from_ref(&path))?;
+        player.apply(Action::Mark, false, None)?;
+        player.apply(Action::Adjust(Setting::ChartOffset), false, Some(0.7))?;
+        let store = Store::new(root.path());
+        store.edit(selected(&player)?, |entry| {
+            entry.set_bookmarks(&Bookmarks::new());
+            entry.set_visual_offset_ms(0)?;
+            Ok(())
+        })?;
+        assert!(store.clear_recent()?.is_empty());
+        let mut db = rusqlite::Connection::open(root.path().join("library.sqlite3"))?;
+        let writer = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        player.open_and_wait(std::slice::from_ref(&path))?;
+        assert!(
+            player
+                .notice
+                .as_ref()
+                .is_some_and(|(msg, _)| msg.contains("Recent item not saved"))
+        );
+        assert!(
+            player
+                .song
+                .as_ref()
+                .context("song")?
+                .player
+                .bookmarks()
+                .list()
+                .is_empty()
+        );
+        assert_eq!(player.visual_offset_ms(), 0);
+        assert!(store.load()?.is_empty());
+        writer.rollback()?;
+        player.open_and_wait(&[path])?;
+        assert!(store.load()?[0].last_opened.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn an_exclusive_lock_keeps_the_last_preview_until_an_edit_can_be_retried() -> Result<()> {
+        let root = tempdir()?;
+        let path = source(root.path())?;
+        let mut player = load(root.path())?;
+        player.open_and_wait(std::slice::from_ref(&path))?;
+        player.apply(Action::Mark, false, None)?;
+        player.apply(Action::Adjust(Setting::ChartOffset), false, Some(0.6))?;
+        let saved = selected(&player)?.clone();
+        let mut db = rusqlite::Connection::open(root.path().join("library.sqlite3"))?;
+        let writer = db.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
+        let store = Store::new(root.path());
+        assert!(store.lookup(&saved.card.id).is_err());
+        player.open_and_wait(&[path])?;
+        assert!(
+            player
+                .notice
+                .as_ref()
+                .is_some_and(|(msg, _)| msg.contains("Recent item not saved"))
+        );
+        assert_eq!(
+            *player.song.as_ref().context("song")?.player.bookmarks(),
+            saved.bookmarks()?
+        );
+        assert_eq!(player.visual_offset_ms(), 100);
+        player.apply(Action::Mark, false, None)?;
+        assert!(
+            player
+                .notice
+                .as_ref()
+                .is_some_and(|(msg, _)| msg.contains("Bookmark not saved"))
+        );
+        assert_eq!(selected(&player)?.bookmarks()?, saved.bookmarks()?);
+        writer.rollback()?;
+        assert_eq!(store.load()?, [saved]);
+        player.apply(Action::Mark, false, None)?;
+        assert!(store.load()?[0].bookmarks()?.list().is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn an_external_index_writer_prevents_a_false_favorite_and_the_stored_files_can_be_retried() -> Result<()> {
         let root = tempdir()?;
         let path = source(root.path())?;

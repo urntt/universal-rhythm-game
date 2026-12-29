@@ -1472,6 +1472,12 @@ Linux Xvfb 窗口用 GTK 途径和关闭门户后的 Zenity 分别实测。以 `
 - [存储测试](../../apps/client/tests/storage.mjs)在真实数据库中只拦截一份测试原件的写入。改动前 Chromium 在第 61 项之后因模拟的 `DataCloneError` 失败。按 [D514](../decisions/501-600.md#d514) 改用二进制副本重试，核对所选字节区间和写入标识。等待复制期间模拟另一写入者修复原件，旧请求不会替换新映射。额度和权限错误均只尝试一次。
 - 用 Chromium 156、Firefox 153、WebKit 26.5 分别检查临时上下文、新建的持久目录和禁用 OPFS 的临时上下文。九组各通过 86 项，包括旧版收藏迁移、原件回读、完整与增量恢复。WebKit 临时会话写入 `ArrayBuffer`，仍须在关闭会话前导出需要保留的数据。 [离线检查](../../apps/client/tests/browser_check.py)已固定覆盖三个引擎的持久目录与 WebKit 额外的临时会话，随后各自验证关服重开、播放、转换与缺件恢复。
 
+### 桌面曲库写入冲突后的预览
+
+用两个连接打开同一个[临时曲库](../../apps/client/src/desktop/library/tests.rs)。另一个窗口已给当前难度添加 0.125 秒的书签和 −31 毫秒画面校正，另一难度为 +46 毫秒。在持有 `BEGIN IMMEDIATE` 的事务里删除整行但不提交，此时重开原谱，旧实现看不到书签。另测其他窗口确实已删除记录，旧实现仍展示原书签。
+
+按 [D761](../decisions/701-800.md#d761) 修复后，上述两项均能区分已提交的记录和未提交的删除。解锁后编辑不会覆盖另一难度的选择和校正。再用 `BEGIN EXCLUSIVE` 同时阻止读写，保留本窗口缓存并提示无法保存，解锁后可重试。Windows 的桌面曲库与备份测试共 46 项通过，未访问真实曲库。
+
 ### 桌面原件修复
 
 2026-12-26 在 Debian 13 用真实 SQLite、临时数据目录和播放器导出的完整 ZIP 复现。翻转本机已收藏 `maidata.txt` 的首字节，保留备份原样。改动前，[桌面恢复测试](../../apps/client/src/desktop/backups/tests.rs)在读取备份时收到提示 `Check the full backup and all increments.`。这是本机原件与索引不符，备份链本身仍然完整。

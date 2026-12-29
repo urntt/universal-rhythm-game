@@ -74,6 +74,11 @@ impl Store {
         read_all(&self.connect(false)?)
     }
 
+    /// A reserved SQLite write lock can still allow a committed, read-only snapshot.
+    pub fn lookup(&self, id: &str) -> Result<Option<Entry>> {
+        read_one(&self.connect(false)?, id)
+    }
+
     /// An edit can outlive the row: another window may have removed the final mark and cleared history.
     /// In that case only the package description and the difficulty being edited are still authoritative.
     pub fn edit(&self, active: &Entry, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<Entry> {
@@ -108,15 +113,7 @@ impl Store {
     ) -> Result<Entry> {
         let mut db = self.connect(true)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let row = tx
-            .query_row("SELECT record FROM packages WHERE id = ?1", [id], |r| {
-                r.get::<_, String>(0)
-            })
-            .optional()?;
-        let mut entry = match row {
-            Some(row) => decode(id, &row)?,
-            None => missing(),
-        };
+        let mut entry = read_one(&tx, id)?.unwrap_or_else(missing);
         update(&mut entry)?;
         ensure!(entry.card.id == id, "library key changed");
         write(&tx, &entry)?;
@@ -338,6 +335,15 @@ fn decode(id: &str, data: &str) -> Result<Entry> {
     ensure!(entry.card.id == id, "library key mismatch");
     encode_entry(&entry)?;
     Ok(entry)
+}
+
+fn read_one(db: &Connection, id: &str) -> Result<Option<Entry>> {
+    let row = db
+        .query_row("SELECT record FROM packages WHERE id = ?1", [id], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?;
+    row.as_deref().map(|data| decode(id, data)).transpose()
 }
 
 fn write(db: &Connection, entry: &Entry) -> Result<()> {

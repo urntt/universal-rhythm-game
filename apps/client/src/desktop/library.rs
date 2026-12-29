@@ -193,34 +193,43 @@ impl Library {
             "local"
         };
         let mut seed = song.catalog.opened(package, source, player.id(), now)?;
-        let result = self.store.as_ref().map(|store| {
-            store.change(&seed, |entry| {
-                entry.selected.clone_from(&seed.selected);
-                entry.last_opened = Some(now);
-                Ok(())
-            })
-        });
-        // In-memory visits and locked databases can use the previous view. A missing row in a successful
-        // transaction must start from the fresh chart, even when this window has a cached copy.
-        let status = match result {
-            Some(Ok(saved)) => {
-                seed = saved;
-                Ok(())
-            }
-            other => {
-                if let Some(saved) = self.entries.iter().find(|e| e.card.id == seed.card.id) {
-                    seed.card.added_at = saved.card.added_at;
-                    seed.card.favorite = saved.card.favorite;
-                    seed.managed = saved.managed;
-                    seed.marks.clone_from(&saved.marks);
-                    seed.visual_offsets_ms.clone_from(&saved.visual_offsets_ms);
-                }
-                other.transpose().map(|_| ())
-            }
-        };
+        let status = self.record_visit(&mut seed);
         *player.bookmarks_mut() = seed.bookmarks()?;
         self.active = Some(seed.clone());
         self.insert(seed);
+        status
+    }
+
+    fn record_visit(&self, seed: &mut Entry) -> Result<()> {
+        let cached = || self.entries.iter().find(|e| e.card.id == seed.card.id).cloned();
+        let (previous, status) = if let Some(store) = &self.store {
+            let result = store.change(seed, |entry| {
+                entry.selected.clone_from(&seed.selected);
+                entry.last_opened = seed.last_opened;
+                Ok(())
+            });
+            match result {
+                Ok(saved) => {
+                    *seed = saved;
+                    return Ok(());
+                }
+                // A failed visit must still report the write error. Prefer the last committed row
+                // to stale window state, including a confirmed removal by a different window.
+                Err(write) => match store.lookup(&seed.card.id) {
+                    Ok(saved) => (saved, Err(write)),
+                    Err(read) => (cached(), Err(write.context(format!("library refresh failed: {read}")))),
+                },
+            }
+        } else {
+            (cached(), Ok(()))
+        };
+        if let Some(saved) = previous {
+            seed.card.added_at = saved.card.added_at;
+            seed.card.favorite = saved.card.favorite;
+            seed.managed = saved.managed;
+            seed.marks = saved.marks;
+            seed.visual_offsets_ms = saved.visual_offsets_ms;
+        }
         status
     }
 
