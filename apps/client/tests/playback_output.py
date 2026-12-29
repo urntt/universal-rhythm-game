@@ -85,11 +85,14 @@ def compare(reference, data: bytes, *, circular=True):
     # Ignore silence outside the first and last signal. A quiet interval alone cannot diagnose an underrun.
     active = np.flatnonzero(np.any(np.abs(stereo) > QUIET_LEVEL, axis=1))
     gaps = np.diff(active) - 1
-    quiet = gaps[gaps >= QUIET_FRAMES]
+    quiet = np.flatnonzero(gaps >= QUIET_FRAMES)
+    # Store only frame boundaries, not the recording. A run may span multiple comparison windows.
+    intervals = [[int(active[i]) + 1, int(active[i + 1])] for i in quiet]
     result = {
         "matches": len(matches), "forwardWindows": forward_windows(matches, len(ref) if circular else None),
         "windows": len(scores), "best": round(max(scores), 4),
-        "quietRuns": len(quiet), "quietFrames": int(quiet.sum()),
+        "unmatchedWindows": [i for i, score in enumerate(scores) if score < MATCH_THRESHOLD],
+        "quietRuns": len(quiet), "quietFrames": int(gaps[quiet].sum()), "quietIntervals": intervals,
     }
     if result["forwardWindows"] < MIN_FORWARD_WINDOWS:
         raise AssertionError(f"Could not identify loop music on the private output: {result}")

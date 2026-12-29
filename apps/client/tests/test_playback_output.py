@@ -269,6 +269,8 @@ class LoopOutput(unittest.TestCase):
         self.assertEqual(result["matches"], output.WINDOWS)
         self.assertEqual(result["forwardWindows"], output.WINDOWS)
         self.assertEqual(result["quietFrames"], 0)
+        self.assertEqual(result["quietIntervals"], [])
+        self.assertEqual(result["unmatchedWindows"], [])
 
     def test_a_quiet_interval_is_measured_separately_from_matching_the_music(self):
         actual = self.signal()
@@ -279,8 +281,26 @@ class LoopOutput(unittest.TestCase):
         result = output.compare(self.ref, self.stereo(actual))
         self.assertEqual(result["quietFrames"], output.WINDOW)
         self.assertEqual(result["quietRuns"], 1)
-        self.assertLess(result["matches"], output.WINDOWS)
-        self.assertGreater(result["matches"], 1)
+        self.assertEqual(result["quietIntervals"], [[output.WINDOW, 2 * output.WINDOW]])
+        self.assertEqual(result["unmatchedWindows"], [1])
+        self.assertEqual(result["matches"], output.WINDOWS - 1)
+
+    def test_quiet_intervals_can_cross_a_window_or_leave_only_one_active_channel(self):
+        signal = self.signal()
+        exact = output.QUIET_FRAMES
+        a, b = output.WINDOW - 12, 5 * output.WINDOW + 19
+        signal[:2 * exact] = 0
+        signal[-exact:] = 0
+        for start, size in [(a, exact), (b, exact + 1), (b + 3 * exact, exact - 1), (b + 6 * exact, exact)]:
+            signal[start:start + size] = 0
+            signal[start - 1] = signal[start + size] = 0.25
+        stereo = bytearray(self.stereo(signal))
+        for frame in range(b + 6 * exact, b + 7 * exact):
+            stereo[frame * 4:frame * 4 + 2] = b"\x00\x20"
+        result = output.compare(self.ref, stereo)
+        self.assertEqual(result["quietIntervals"], [[a, a + exact], [b, b + exact + 1]])
+        self.assertEqual(result["quietRuns"], 2)
+        self.assertEqual(result["quietFrames"], 2 * exact + 1)
 
     def test_a_running_clock_with_silence_or_another_track_is_not_a_match(self):
         actual = self.signal()
