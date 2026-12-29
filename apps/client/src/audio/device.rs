@@ -20,7 +20,7 @@ use crossbeam_queue::ArrayQueue;
 use urg_audio::devices::{BUFFER_FRAMES, Profile};
 
 use clock::{Clock, Delivery, History};
-use faders::Faders;
+use faders::{Faders, Ramps};
 
 use super::mixer::Layers;
 use super::{Controls, Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
@@ -278,6 +278,7 @@ struct Reader {
     shared: Arc<Shared>,
     block: Option<Block>,
     levels: Option<(u64, Controls)>,
+    ramps: Ramps,
     index: usize,
     rate: f64,
     channels: usize,
@@ -337,6 +338,7 @@ impl Reader {
             }
             let Some(block) = self.block.as_ref() else { break };
             let revision = block.revision;
+            let mut first_block = false;
             if delivered.is_none_or(|span| span.revision != revision) {
                 if !self.shared.ready(revision, total - written) {
                     break;
@@ -350,8 +352,10 @@ impl Reader {
                 if self.shared.current() != revision {
                     continue;
                 }
+                first_block = self.levels.is_none_or(|(last, _)| last != revision);
                 self.levels = Some((revision, levels));
             }
+            self.ramps.prepare(levels, block.levels, first_block);
             // Timestamps describe the first device frame. A seek may start the new revision
             // inside the callback, and a callback can pick up a partially consumed mixer block.
             let first = block.first_time + self.index as f64 / self.rate;
@@ -360,7 +364,7 @@ impl Reader {
             let destination = &mut data[written * self.channels..(written + count) * self.channels];
             let frames = &block.samples[self.index..self.index + count];
             for (frame, layers) in destination.chunks_exact_mut(self.channels).zip(frames) {
-                let [left, right] = layers.mix(levels);
+                let [left, right] = layers.mix(self.ramps.advance());
                 if self.channels == 1 {
                     frame[0] = T::from_sample((left + right) * 0.5);
                 } else {
@@ -596,7 +600,7 @@ impl Output {
         self.send(revision, plan, Some(now))
     }
 
-    /// Apply accepted gain changes to queued layers at the next callback without resetting the clock.
+    /// Smooth accepted gain changes over two milliseconds from the next callback without resetting the clock.
     /// Previously muted layers, new cues and pitch changes take effect as new blocks are prepared.
     /// Playback timing, rate, loops and seeks are only changed by [`Self::apply`].
     ///
@@ -750,6 +754,7 @@ fn start_stream(
         shared: shared.clone(),
         block: None,
         levels: None,
+        ramps: Ramps::new(rate),
         index: 0,
         rate: f64::from(rate),
         channels: usize::from(config.channels),
@@ -823,6 +828,7 @@ mod tests {
             shared,
             block: None,
             levels: None,
+            ramps: Ramps::new(rate),
             index: 0,
             rate: f64::from(rate),
             channels,
