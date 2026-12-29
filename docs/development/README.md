@@ -99,7 +99,7 @@ cargo run --locked -p urg-client --features desktop --bin urg-player -- --safe-m
 
 最后七条命令分别渲染播放器、转换检查页、设置页、离线备份页、音画校准页、日志页和安全模式设置页，只向新路径写入 PNG，不打开窗口和声卡。设置页示例只读 `profile/settings.json`，不存在时采用默认值。其他六张快照不接触本机设置。快照中的备份按钮禁用。日志快照只在显式指定配置目录时查阅已有的 `diagnostics.sqlite3`。`--calibrate` 只打开校准页，测试需手动启动。省略 `--snapshot` 及文件名即可打开窗口。`--renderer` 可指定首选后端，`--compatibility` 暂停视频、打击特效和触点轨迹。`--software` 只尝试系统软件适配器。后端不可用时，截图会在标准错误中给出回退原因，成功时在标准输出给出实际接口和设备类别。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
 
-背景视频使用可选的 FFmpeg 程序，可通过 `URG_FFMPEG` 指定绝对路径。没有安装时仍可构建，预览使用曲绘。用 `--no-video` 单次禁用，`--software` 也会关闭硬件视频解码。下列测试需要软件适配器及带 libx264rgb 和 libvpx-vp9 编码器的 FFmpeg。已在 Windows DX12 软件设备和 FFmpeg 9.0.2 上用干净副本验证，窗口呈现测试在 Windows 和 Linux 上还需要显示环境。Linux CI 使用 Xvfb、Mesa 的 Vulkan 驱动及 FFmpeg。测试会临时合成视频，检查[变速和回绕后的帧号与时间轴](m3-review.md#桌面视频与时间轴取样)、暂停定位、纹理复用、着色器、曲绘、文字、像素回读、视图切换和四种垂直同步模式。窗口呈现测试创建隐藏窗口，不打开声卡。Linux 上这组测试还会检查[设备选择与回调](m3-review.md#桌面设备参数与实际回调)和[播放与校准中断](m3-review.md#桌面播放和校准中断)，需安装下文[虚拟音频输出](#m3-桌面音频)所列的 PulseAudio 及 ALSA 插件。
+背景视频使用可选的 FFmpeg 程序，可通过 `URG_FFMPEG` 指定绝对路径。没有安装时仍可构建，预览使用曲绘。用 `--no-video` 单次禁用，`--software` 也会关闭硬件视频解码。下列测试需要软件适配器及带 libx264rgb 和 libvpx-vp9 编码器的 FFmpeg。检查[桌面视频的最后一帧](m3-review.md#桌面视频的最后一帧)还要用 FFmpeg 的 `select` 滤镜、`lavfi` 输入、`anullsrc` 和 AAC 编码器。已在 Windows DX12 软件设备和 FFmpeg 9.0.2 上用干净副本验证，窗口呈现测试在 Windows 和 Linux 上还需要显示环境。Linux CI 使用 Xvfb、Mesa 的 Vulkan 驱动及 FFmpeg。测试会临时合成视频，检查[变速和回绕后的帧号与时间轴](m3-review.md#桌面视频与时间轴取样)、暂停定位、纹理复用、着色器、曲绘、文字、像素回读、视图切换和四种垂直同步模式。窗口呈现测试创建隐藏窗口，不打开声卡。Linux 上这组测试还会检查[设备选择与回调](m3-review.md#桌面设备参数与实际回调)和[播放与校准中断](m3-review.md#桌面播放和校准中断)，需安装下文[虚拟音频输出](#m3-桌面音频)所列的 PulseAudio 及 ALSA 插件。
 
 ```sh
 cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only

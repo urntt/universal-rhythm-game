@@ -127,29 +127,30 @@ impl Source {
         if hardware {
             cmd.args(["-hwaccel", "auto"]);
         }
-        let fps = Grid::default().fps();
-        let (phase, skip) = match start {
+        let timing = match start {
             Start::At { second, skip } => {
                 // Include keyframe preroll in the fps filter so the first slot is not filled
                 // from a later source frame when the requested second falls between samples.
                 cmd.arg("-ss").arg(second.to_string()).arg("-noaccurate_seek");
-                (":start_time=0", skip)
+                // Trim after fps and before scaling. Seeking to a fractional time would
+                // change the phase for sources such as 24 fps on a 30 Hz grid.
+                let fps = Grid::default().fps();
+                let mut grid = format!("fps={fps}:round=up:start_time=0:eof_action=pass");
+                if skip != 0 {
+                    grid.push_str(&format!(",trim=start_frame={skip}"));
+                }
+                grid
             }
             Start::Tail => {
-                cmd.args(["-sseof", "-1", "-copyts", "-start_at_zero"]);
-                ("", 0)
+                // Keep preroll even when the container ends with audio alone. Give every
+                // image the same half-second timestamp. fps rounds all of them down to slot
+                // zero and EOF up to one, so only the last image survives, even above 30 Hz.
+                cmd.args(["-sseof", "-1", "-noaccurate_seek"]);
+                String::from("settb=1/2,setpts=1,fps=1:round=down:eof_action=pass")
             }
         };
-        // Trim grid frames after fps. Seeking the input to a fractional time
-        // would change the phase for sources such as 24 fps on a 30 Hz grid.
-        let trim = if skip == 0 {
-            String::new()
-        } else {
-            format!(",trim=start_frame={skip}")
-        };
-        // Do not scale and convert the discarded preroll to RGBA.
         let filter = format!(
-            "fps={fps}:round=up{phase}:eof_action=pass{trim},\
+            "{timing},\
              scale=w='max(1,min(iw*sar,min({WIDTH},{HEIGHT}*dar)))':\
              h='max(1,min(ih,min({HEIGHT},{WIDTH}/dar)))':flags=bilinear,setsar=1"
         );
@@ -166,7 +167,7 @@ impl Source {
                 "passthrough",
             ]);
         if matches!(start, Start::Tail) {
-            cmd.arg("-frames:v").arg((fps * 2).to_string());
+            cmd.args(["-frames:v", "1"]);
         }
         cmd.args(["-f", "image2pipe", "pipe:1"]);
         cmd

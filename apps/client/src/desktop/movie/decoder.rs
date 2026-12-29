@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use image::RgbaImage;
 use urg_video::grid::Grid;
 
 use super::ffmpeg::{Source, Start, Stream};
@@ -14,6 +15,7 @@ pub(super) struct Decoder {
     source: Source,
     hardware: bool,
     previous: Option<Sample>,
+    tail: Option<Sample>,
 }
 
 impl Decoder {
@@ -23,6 +25,7 @@ impl Decoder {
             hardware,
             stream: None,
             previous: None,
+            tail: None,
         }
     }
 
@@ -38,9 +41,19 @@ impl Decoder {
         cancelled: impl Fn() -> bool,
         retain: impl Fn(&Sample),
     ) -> Result<Sample, Issue> {
-        if let Some(last) = &self.previous
-            && last.matches(target)
+        if let Some(current) = &self.previous
+            && current.matches(target)
         {
+            retain(current);
+            return Ok(current.clone());
+        }
+        if let Some(last) = &self.tail
+            && last.matches(target)
+            && retain_from.is_none_or(|first| first >= last.index)
+        {
+            // A jump back to the known end can leave a pre-rewind process blocked on stdout.
+            self.stream = None;
+            self.previous = None;
             retain(last);
             return Ok(last.clone());
         }
@@ -80,40 +93,22 @@ impl Decoder {
             self.stream = Some(self.source.open(Start::At { second, skip }, self.hardware)?);
             first += skip;
         }
-        let stream = self.stream.as_mut().ok_or(Issue::Decode)?;
         for index in first..=target {
+            let stream = self.stream.as_mut().ok_or(Issue::Decode)?;
             let Some(frame) = stream.next(cancelled)? else {
                 self.stream = None;
-                if let Some(sample) = &mut self.previous {
-                    sample.last = true;
-                    return Ok(sample.clone());
-                }
                 if cancelled() {
                     return Err(Issue::Stopped);
                 }
-                if plan.restart == Some(0) && first == 0 {
+                if self.previous.is_none() && plan.restart == Some(0) && first == 0 {
                     return Err(Issue::Decode);
                 }
-                // No frames after the requested second. Decode the tail with the original
-                // timestamps. Its exact duration is unknown, so a backwards seek must recheck.
-                let mut tail = self.source.open(Start::Tail, self.hardware)?;
-                let mut image = None;
-                while let Some(frame) = tail.next(cancelled)? {
-                    image = Some(frame);
-                }
-                self.previous = Some(Sample {
-                    index: target,
-                    image: Arc::new(image.ok_or(Issue::Decode)?),
-                    last: true,
-                });
-                break;
+                let last = self.last_frame(index, cancelled)?;
+                self.previous = None;
+                retain(&last);
+                return Ok(last);
             };
-            // Adjacent grid slots often represent the same source frame.
-            // Compare on the decoder thread, outside the presentation lock.
-            let image = match &self.previous {
-                Some(prior) if prior.image.as_ref() == &frame => prior.image.clone(),
-                _ => Arc::new(frame),
-            };
+            let image = self.share(frame);
             let decoded = Sample {
                 index,
                 image,
@@ -124,5 +119,35 @@ impl Decoder {
             self.previous = Some(decoded);
         }
         self.previous.clone().ok_or(Issue::Decode)
+    }
+
+    // The final source frame can start between the last grid slot and EOF. Read it once
+    // per clip, including across rewinds. A seek only establishes an upper bound on the
+    // first empty slot, so a later lookup can move the bound earlier.
+    fn last_frame(&mut self, index: u64, cancelled: &impl Fn() -> bool) -> Result<Sample, Issue> {
+        if let Some(last) = &mut self.tail {
+            last.index = last.index.min(index);
+            return Ok(last.clone());
+        }
+        let mut stream = self.source.open(Start::Tail, self.hardware)?;
+        let frame = stream.next(cancelled)?.ok_or(Issue::Decode)?;
+        if stream.next(cancelled)?.is_some() {
+            return Err(Issue::Decode);
+        }
+        let sample = Sample {
+            index,
+            image: self.share(frame),
+            last: true,
+        };
+        self.tail = Some(sample.clone());
+        Ok(sample)
+    }
+
+    // Compare adjacent slots on the decoder thread, outside the presentation lock.
+    fn share(&self, frame: RgbaImage) -> Arc<RgbaImage> {
+        match &self.previous {
+            Some(prior) if prior.image.as_ref() == &frame => prior.image.clone(),
+            _ => Arc::new(frame),
+        }
     }
 }

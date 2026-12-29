@@ -32,7 +32,17 @@ fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
     encode_numbers(webm, (64, 36), 90)
 }
 
-fn encode_numbers(webm: bool, (w, h): (u32, u32), frames: u8) -> anyhow::Result<Arc<[u8]>> {
+fn encode_numbers(webm: bool, size: (u32, u32), frames: u8) -> anyhow::Result<Arc<[u8]>> {
+    encode_at_rate(webm, size, frames, 24, &["-an"])
+}
+
+fn encode_at_rate(
+    webm: bool,
+    (w, h): (u32, u32),
+    frames: u8,
+    rate: u32,
+    options: &[&str],
+) -> anyhow::Result<Arc<[u8]>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -44,9 +54,21 @@ fn encode_numbers(webm: bool, (w, h): (u32, u32), frames: u8) -> anyhow::Result<
         .stdout(Stdio::null())
         .env_remove("FFREPORT")
         .args([
-            "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", "24", "-pix_fmt", "rgb24", "-i", "pipe:0",
+            "-v",
+            "error",
+            "-f",
+            "rawvideo",
+            "-s",
+            "64x36",
+            "-r",
+            &rate.to_string(),
+            "-pix_fmt",
+            "rgb24",
+            "-i",
+            "pipe:0",
         ])
-        .args(["-an", "-threads", "1", "-g", "30"]);
+        .args(options)
+        .args(["-threads", "1", "-g", "30"]);
     if (w, h) != (64, 36) {
         cmd.args(["-filter_threads", "1", "-vf"])
             .arg(format!("scale={w}:{h}:flags=neighbor"));
@@ -115,6 +137,92 @@ fn seeks_match_sequential_mp4_and_hold_the_last_frame() -> anyhow::Result<()> {
 #[ignore = "requires FFmpeg with libvpx-vp9"]
 fn seeks_match_sequential_webm_and_hold_the_last_frame() -> anyhow::Result<()> {
     check_grid(numbered_clip(true)?);
+    Ok(())
+}
+
+fn check_final_grid(webm: bool) -> anyhow::Result<()> {
+    // Encode just these source times. Some fall between slots and some on exact boundaries.
+    let frames = [
+        0_u8, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179,
+    ];
+    let keep = frames.map(|n| format!("eq(n,{n})")).join("+");
+    let filter = format!("select='{keep}'");
+    let bytes = encode_at_rate(
+        webm,
+        (64, 36),
+        180,
+        60,
+        &["-an", "-vf", &filter, "-fps_mode", "passthrough"],
+    )?;
+    let grid = Grid::default();
+    let check = |movie: &mut Movie, index| {
+        let image = movie
+            .frame(grid.time(index), false, true, None)
+            .expect("request")
+            .expect("image");
+        let frame = frames
+            .into_iter()
+            .rev()
+            .find(|&n| {
+                // WebM rounds timestamps to the nearest millisecond. MP4 keeps 1/60 s exactly.
+                let millis = (u64::from(n) * 1000 + 30) / 60;
+                if webm {
+                    millis * 30 <= index * 1000
+                } else {
+                    u64::from(n) <= index * 2
+                }
+            })
+            .expect("initial frame");
+        assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame), "grid slot {index}");
+        image
+    };
+    let mut movie = Movie::new(bytes.clone(), true);
+    for index in 0..=90 {
+        check(&mut movie, index);
+    }
+    // The last source image falls *after* slot 89. Rewinding to it must restore the earlier image.
+    for index in [89, 90, 31, 87, 91, 29, 60, 30, 89, 90] {
+        check(&mut movie, index);
+    }
+    let mut jump = Movie::new(bytes, true);
+    let end = check(&mut jump, 3600);
+    assert!(Arc::ptr_eq(&end, &check(&mut jump, 3700)));
+    check(&mut jump, 89);
+    // The first empty slot can now be established more precisely, with no second tail decode.
+    assert!(Arc::ptr_eq(&end, &check(&mut jump, 90)));
+    check(&mut jump, 60);
+    assert!(Arc::ptr_eq(&end, &check(&mut jump, 120)));
+    check(&mut jump, 0);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn variable_rate_mp4_preserves_the_last_image_and_earlier_slots() -> anyhow::Result<()> {
+    check_final_grid(false)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libvpx-vp9"]
+fn variable_rate_webm_preserves_the_last_image_and_earlier_slots() -> anyhow::Result<()> {
+    check_final_grid(true)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb and AAC"]
+fn the_last_image_survives_a_longer_audio_track() -> anyhow::Result<()> {
+    let bytes = encode_at_rate(
+        false,
+        (64, 36),
+        180,
+        60,
+        &["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", "aac"],
+    )?;
+    let mut movie = Movie::new(bytes, true);
+    for (time, frame) in [(8.0, 179), (120.0, 179), (2.5, 150), (3.0, 179), (0.0, 0)] {
+        let image = movie.frame(time, false, true, None).expect("request").expect("image");
+        assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame), "time {time}");
+    }
     Ok(())
 }
 
