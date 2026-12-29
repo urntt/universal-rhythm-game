@@ -3,6 +3,46 @@
 from playwright.sync_api import Page, expect
 
 
+def check_crash(page: Page, button, export, timestamp: int, expected_times: list[int]):
+    dialog = page.locator("#panel")
+    saved = button(page.evaluate("value => new Date(value).toISOString()", timestamp))
+    saved.tap()
+    expect(dialog.get_by_text("Local only · Not uploaded", exact=True)).to_be_visible()
+    full = export("Crash report", "urg-crash.txt")
+    assert "Uncaught error in a player script." in full
+    assert "platform: web" in full and "[stack]" in full
+    assert "player.mjs:80:12" in full and "client.mjs:14:3" in full and "private" not in full
+    dialog.get_by_label("Stack", exact=True).uncheck()
+    expect(dialog.get_by_label("Stack", exact=True)).not_to_be_checked()
+    dialog.get_by_label("Runtime environment").uncheck()
+    reduced = export("Crash report", "urg-crash.txt")
+    assert "[stack]" not in reduced and "[environment]" not in reduced and "player.mjs" not in reduced
+    assert "Uncaught error in a player script." in reduced
+
+    button("Create report").tap()
+    expect(dialog.get_by_label("Stack", exact=True)).not_to_be_checked()
+    expect(dialog.get_by_label("Runtime environment")).not_to_be_checked()
+    attach = dialog.get_by_label("Latest matching events")
+    expect(attach).not_to_be_checked()
+    dialog.get_by_role("textbox", name="Problem description").fill("Offline check test@example.com")
+    attach.check()
+    button("Preview report").tap()
+    annotated = export("Diagnostic report", "urg-diagnostic.txt")
+    assert "Uncaught error in a player script." in annotated
+    assert "Offline check" in annotated and "example.com" not in annotated
+    assert "[stack]" not in annotated and "[environment]" not in annotated and "private" not in annotated
+    # Other offline checks can have recorded the same event before the crash. Compare actual times.
+    attached = annotated.split("\n[log]\n", 1)[1].splitlines()
+    assert [int(line.split()[0]) for line in attached] == expected_times
+    assert "Audio output unavailable." in annotated and "Backup operation failed." in annotated
+    button("Back to logs").tap()
+    button("Crash history · 1").tap()
+    saved.tap()
+    expect(dialog.get_by_role("textbox", name="Crash report", exact=True)).to_have_value(full)
+    button("Crash history").tap()
+    print("Verified original and reduced crash downloads, redaction and the cutoff for attached events.")
+
+
 def run(page: Page):
     dialog = page.locator("#panel")
     content = page.locator("#panelContent")
@@ -133,12 +173,31 @@ def run(page: Page):
 
         # Use only this offline profile. Clearing either table must leave the other one intact.
         page.set_viewport_size({"width": 540, "height": 350})
-        page.evaluate("""async () => {
+        timestamp, expected_times = page.evaluate("""async () => {
             const { journal } = await import("./journal.mjs");
-            const filename = new URL("./player.mjs", location).href;
-            journal.fault("script", { filename, lineno: 80, colno: 12 });
-            await journal.read();
+            const filename = new URL("./player.mjs?sample=private-url", location).href;
+            const next = new URL("./client.mjs", location).href;
+            const error = {
+                message: "private-message",
+                stack: "private-stack\\n    at private-name (" + next + ":14:3)\\n    at file:///private.js:2:3",
+            };
+            journal.record("backupFailed");
+            journal.fault("script", { filename, lineno: 80, colno: 12, error });
+            const { crashes } = await journal.history();
+            if (crashes.length !== 1 || crashes[0].text.includes("private")) throw Error("Unexpected crash record");
+            const { records } = await journal.read();
+            const events = records.filter(row => row.at <= crashes[0].at).slice(-journal.options.maxAttached);
+            return [crashes[0].at, events.map(row => row.at)];
         }""")
+        page.wait_for_function("timestamp => Date.now() > timestamp", arg=timestamp)
+        page.evaluate("""async timestamp => {
+            const { journal } = await import("./journal.mjs");
+            journal.record("backupFailed");
+            const { records } = await journal.read();
+            if (!records.some(row => row.event === "backupFailed" && row.at > timestamp)) {
+                throw Error("Missing later event");
+            }
+        }""", timestamp)
         assert records() == [1, True, 90]
         open_logs()
         button("Log settings").tap()
@@ -149,6 +208,7 @@ def run(page: Page):
         assert records() == [1, True, 90]
         button("Back to logs").tap()
         button("Crash history · 1").tap()
+        check_crash(page, button, export, timestamp, expected_times)
         confirm("Clear crash history", cancel=True)
         expect(button("Clear crash history")).to_be_visible()
         assert records() == [1, True, 90]
