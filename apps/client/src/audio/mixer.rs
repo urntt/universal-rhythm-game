@@ -364,6 +364,12 @@ impl Mixer {
         })
     }
 
+    // A buffer retry can reuse source-rate samples. Never carry the old
+    // output rate, time stretcher, playing cues or transport into the new stream.
+    pub(super) fn into_track(self) -> Option<Track> {
+        self.track
+    }
+
     /// Start producing samples at the supplied transport time. A seek or rate change discards old grains.
     ///
     /// # Errors

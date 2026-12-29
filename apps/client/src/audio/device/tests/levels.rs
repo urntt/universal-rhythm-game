@@ -336,7 +336,9 @@ fn rejected_gains_do_not_reach_the_callback() -> Result<()> {
         restart: None,
     })?;
     drop(tx);
-    let error = produce(Mixer::new(None, 8192)?, rx, reader.shared.clone()).expect_err("invalid update");
+    let error = produce(Mixer::new(None, 8192)?, rx, reader.shared.clone())
+        .err()
+        .context("invalid update was accepted")?;
     assert!(error.to_string().contains("invalid volume"));
     assert_eq!(reader.shared.faders.read(), Some(before));
     Ok(())

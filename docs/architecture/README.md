@@ -616,6 +616,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D713](../decisions/701-800.md#d713)，[设备详情](../../apps/client/src/desktop/ui/tuning.rs)按两次输出中可用的间隔确定摘要行数，均用毫秒显示。小窗口有八到九行读数时收窄提示周围的留白，保留缓冲选择器、键盘焦点和底部读数。
 
+按 [D714](../decisions/701-800.md#d714)，[混音线程](../../apps/client/src/audio/device.rs)退出时交还可选的 `Track`。`Output::retry_current_track` 使旧队列失效，等待线程退出并检查收尾错误和设备状态，在同一端点按默认缓冲打开新输出。[模型](../../apps/client/src/desktop/model.rs)从原可听位置重置播放计划。显式传入替换音轨的 `retry_default_buffer` 仍沿用原有语义。
+
 按 [D609](../decisions/601-700.md#d609)，[播放](../../apps/client/src/desktop/model.rs)和[校准](../../apps/client/src/desktop/calibrate.rs)共用[回退提示](../../apps/client/src/desktop/outputs.rs)。用实际端点的 `Tuning` 对照开流返回的 `StreamFormat`。提示记录到期时间和是否随输出更改而失效，重试成功时无需匹配界面语言或提示文字。
 
 按 [D526](../decisions/501-600.md#d526)，[桌面小窗布局](../../apps/client/src/desktop/ui/player/compact.rs)先分配演示成绩、曲目信息和操作区域，只把中间的可用宽高交给盘面绘制。背景仍铺满预览区。两种玩法沿用同一组坐标，按钮的点击位置与键盘顺序仍由播放器页面登记。

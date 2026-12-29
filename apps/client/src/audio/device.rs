@@ -429,24 +429,24 @@ struct Change {
     restart: Option<f64>,
 }
 
-fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> Result<()> {
+fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> Result<Option<Track>> {
     let mut revision = 0;
     let mut levels = Controls::default();
     loop {
         let change = if mixer.next_time().is_none() {
-            let Ok(change) = changes.recv() else { return Ok(()) };
+            let Ok(change) = changes.recv() else { break };
             Some(change)
         } else if shared.prefetched() {
             match changes.recv_timeout(REFILL) {
                 Ok(change) => Some(change),
                 Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(RecvTimeoutError::Disconnected) => break,
             }
         } else {
             match changes.try_recv() {
                 Ok(change) => Some(change),
                 Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => return Ok(()),
+                Err(TryRecvError::Disconnected) => break,
             }
         };
         if let Some(change) = change {
@@ -490,6 +490,7 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
             }
         }
     }
+    Ok(mixer.into_track())
 }
 
 /// The audio output for one song. Use the same monotonic origin as the player's transport.
@@ -497,7 +498,7 @@ pub struct Output {
     _stream: cpal::Stream,
     endpoint: Endpoint,
     origin: Instant,
-    worker: Option<JoinHandle<()>>,
+    worker: Option<JoinHandle<Option<Track>>>,
     sender: Option<Sender<Change>>,
     errors: Receiver<anyhow::Error>,
     shared: Arc<Shared>,
@@ -550,11 +551,16 @@ impl Output {
         let (fail, errors) = channel();
         let (sender, changes) = channel();
         let queue = shared.clone();
-        let worker = thread::Builder::new().name("urg-mixer".into()).spawn(move || {
-            if let Err(error) = produce(mixer, changes, queue) {
-                let _ = fail.send(error);
-            }
-        })?;
+        let worker =
+            thread::Builder::new()
+                .name("urg-mixer".into())
+                .spawn(move || match produce(mixer, changes, queue) {
+                    Ok(track) => track,
+                    Err(error) => {
+                        let _ = fail.send(error);
+                        None
+                    }
+                })?;
         Ok(Self {
             _stream: stream,
             endpoint,
@@ -589,6 +595,30 @@ impl Output {
     /// cannot be reopened. A substitute device must never receive an automatic retry.
     pub fn retry_default_buffer(self, track: Option<Track>) -> Result<Self> {
         self.check()?;
+        self.reopen(track)
+    }
+
+    /// Retry with the default buffer, moving the current source and its decoded
+    /// samples to the new mixer. Apply a new plan at the last audible position.
+    ///
+    /// # Errors
+    ///
+    /// Fails on mixer errors, output loss or failure to reopen the same endpoint.
+    pub fn retry_current_track(mut self) -> Result<Self> {
+        self.check()?;
+        let track = self.stop_mixer().map_err(|_| anyhow!("audio mixer stopped"))?;
+        // A source read or a route change can fail while the worker finishes
+        // the block it was already decoding. Never resume without that source.
+        if let Ok(error) = self.errors.try_recv() {
+            return Err(error);
+        }
+        if self.shared.interrupted_at().is_finite() {
+            return Err(OutputInterrupted.into());
+        }
+        self.reopen(track)
+    }
+
+    fn reopen(self, track: Option<Track>) -> Result<Self> {
         let key = self.endpoint.key.context(OutputInterrupted)?;
         let rate = self.format.sample_rate;
         let origin = self.origin;
@@ -751,13 +781,20 @@ impl Output {
     pub fn last_underrun_callback_gap(&self) -> Option<Duration> {
         self.shared.last_underrun_callback_gap()
     }
+
+    fn stop_mixer(&mut self) -> thread::Result<Option<Track>> {
+        let Some(worker) = self.worker.take() else {
+            return Ok(None);
+        };
+        self.shared.revision.fetch_add(1, Ordering::AcqRel);
+        drop(self.sender.take());
+        worker.join()
+    }
 }
 
 impl Drop for Output {
     fn drop(&mut self) {
-        self.shared.revision.fetch_add(1, Ordering::AcqRel);
-        drop(self.sender.take());
-        if self.worker.take().is_some_and(|worker| worker.join().is_err()) {
+        if self.stop_mixer().is_err() {
             eprintln!("The audio worker terminated unexpectedly.");
         }
     }

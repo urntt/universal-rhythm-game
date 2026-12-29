@@ -105,6 +105,47 @@ fn aac_noise_substitution_restarts_on_repeated_seeks_and_cache_eviction() -> Res
 }
 
 #[test]
+fn retry_uses_the_warm_source_but_rebuilds_the_mix_at_the_audible_sample() -> Result<()> {
+    use crate::Player;
+    use crate::audio::{Controls, Mixer, Plan};
+
+    let recording = Arc::new(Recording::open(unary()?, Loading::default())?);
+    let mut player = Player::read(b"&first=68.25\n&inote_5=(120){1}1,2,3,4,E\n", None, None)?;
+    player.set_loop(0.0, Some((68.25, 72.25)))?;
+    player.seek(0.0, 68.25)?;
+    player.set_rate(0.0, 1.5)?;
+    player.play(0.0);
+
+    let mut old = Mixer::new(Some(recording.track()?), 48_000)?;
+    old.apply(Plan::new(&player, Controls::default()), 0.0)?;
+    old.render(&mut [[0.0; 2]; 2560])?;
+    let mut current = old.into_track().context("missing playback cursor")?;
+    let warm = work(&current);
+    assert!(warm.frames > 0 && warm.seeks > 0);
+
+    // Resume inside the prefetched audio. Include a rate fallback and keep
+    // the same source cursor, without the old output clock, cues or grains.
+    for rate in [48_000, 44_100] {
+        player.seek(0.0, 68.255)?;
+        let render = |track| -> Result<_> {
+            let mut next = Mixer::new(Some(track), rate)?;
+            next.apply(Plan::new(&player, Controls::default()), 0.0)?;
+            let mut frames = [[0.0; 2]; 512];
+            next.render(&mut frames)?;
+            Ok((next.into_track().context("missing source after retry")?, frames))
+        };
+        let (resumed, actual) = render(current)?;
+        assert_eq!(work(&resumed), warm);
+        let (fresh, reference) = render(recording.track()?)?;
+        assert!(work(&fresh).frames > 0);
+        assert!(reference.iter().any(|f| *f != [0.0; 2]));
+        assert_eq!(actual, reference);
+        current = resumed;
+    }
+    Ok(())
+}
+
+#[test]
 fn automatic_playback_keeps_a_warmed_practice_loop_without_redecoding_it() -> Result<()> {
     let source = unary()?;
     let recording = Arc::new(Recording::open(source.clone(), Loading::default())?);

@@ -3,6 +3,7 @@
 #[path = "private.rs"]
 mod private;
 
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -92,7 +93,10 @@ fn play(origin: Instant, preferred: Option<OutputKey>, actual: OutputKey, profil
 }
 
 fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()> {
-    let track = Track::open(super::wave(8000).into())?;
+    // Force a streaming cursor so its lifetime can be checked across a retry.
+    let bytes: Arc<[u8]> = super::wave(8000).into();
+    let source = Arc::downgrade(&bytes);
+    let track = Track::cached(bytes, 0)?;
     let mut output = Output::open_with_profile(origin, Some(track), Some(key), |endpoint| {
         ensure!(endpoint.key == Some(key), "unexpected loop output");
         Ok(profile)
@@ -165,6 +169,26 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
         }
     }
     ensure!(paired > 0, "no delivered period observed");
+
+    // The new output starts in silence. Only the source survives, not the
+    // previous clock or queue. Explicitly replacing it must still release it.
+    let mut resumed = output.retry_current_track()?;
+    assert!(source.upgrade().is_some());
+    assert_eq!(resumed.endpoint().key, Some(key));
+    assert_eq!(resumed.format().buffer_frames, None);
+    assert_eq!(resumed.delay(), None);
+    assert_eq!(resumed.queued_frames(), None);
+    let start = now();
+    player.play(start);
+    resumed.apply(Plan::new(&player, controls), start)?;
+    while resumed.delay().is_none() {
+        resumed.check()?;
+        ensure!(now() - start < 5.0, "no delivery after resuming the current track");
+        thread::sleep(POLL);
+    }
+    let replaced = resumed.retry_default_buffer(None)?;
+    assert!(source.upgrade().is_none());
+    assert_eq!(replaced.endpoint().key, Some(key));
     println!("Loop playback sampled {predicted} positive callback predictions and {paired} delivered positions.");
     Ok(())
 }
