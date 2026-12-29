@@ -5,10 +5,11 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use urg_client::audio::{Output, OutputKey, Plan, StreamFormat};
 use urg_client::calibration::{Assessment, Trial, assess, pattern};
-use urg_client::choices::CHOICES;
+use urg_client::choices::{CHOICES, OutputGroup};
 
 use crate::model::{Model, Page};
 use crate::outputs::{MissingOutput, check_route};
+use crate::worker::{Wake, Worker};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Command {
@@ -61,8 +62,19 @@ pub struct Frame {
     pub taps: usize,
 }
 
+// Resolving an output can block on the host. The calibration owns the
+// receiver so leaving the page or starting another trial retires the result.
+struct Confirmation {
+    output: Worker<Option<OutputKey>>,
+    preferred: Option<OutputKey>,
+    group: OutputGroup,
+    offset: i32,
+    suggestion: i32,
+}
+
 #[derive(Default)]
 pub struct Calibration {
+    confirmation: Option<Confirmation>,
     running: Option<Run>,
     sound: Trial,
     measured: Option<Route>,
@@ -71,6 +83,10 @@ pub struct Calibration {
 }
 
 impl Calibration {
+    pub fn checking(&self) -> bool {
+        self.confirmation.is_some()
+    }
+
     pub fn active(&self) -> bool {
         self.running.is_some()
     }
@@ -126,6 +142,7 @@ impl Calibration {
     }
 
     pub fn stop(&mut self) {
+        self.confirmation = None;
         self.running = None;
     }
 
@@ -213,6 +230,79 @@ impl Model {
         error.context(message)
     }
 
+    fn check_suggestion(
+        &mut self,
+        suggestion: i32,
+        resolve: impl FnOnce(Option<OutputKey>) -> Result<Option<OutputKey>> + Send + 'static,
+    ) -> Result<()> {
+        if self.calibration.checking() {
+            return Ok(());
+        }
+        let preferred = self.settings.preferred_output;
+        let output = Wake::Manual
+            .spawn("urg-calibration-output", move || resolve(preferred))
+            .map_err(|error| self.verification_failure(error.into()))?;
+        self.calibration.confirmation = Some(Confirmation {
+            output,
+            preferred,
+            group: self.settings.outputs.group,
+            offset: self.settings.output_offset_ms(),
+            suggestion,
+        });
+        self.notice = None;
+        Ok(())
+    }
+
+    fn verification_failure(&mut self, error: anyhow::Error) -> anyhow::Error {
+        self.calibration.invalidate_sound();
+        error.context(self.t(
+            "无法核对输出，请检查设备并重测声音",
+            "Cannot verify the output. Check the device and repeat Listen.",
+        ))
+    }
+
+    fn poll_confirmation(&mut self) -> bool {
+        let Some(check) = self.calibration.confirmation.as_ref() else {
+            return false;
+        };
+        let Some(result) = check.output.poll() else {
+            return false;
+        };
+        let Some(check) = self.calibration.confirmation.take() else {
+            return false;
+        };
+        if self.page != Page::Calibration
+            || self.settings.outputs.group != check.group
+            || self.settings.output_offset_ms() != check.offset
+            || self.settings.preferred_output != check.preferred
+            || self.calibration.result().suggested_ms != Some(check.suggestion)
+        {
+            return true;
+        }
+        match result {
+            Err(error) => {
+                let message = self.verification_failure(error).to_string();
+                self.tell_output(message);
+            }
+            Ok(actual)
+                if check_route(check.preferred, actual).is_err()
+                    || self.calibration.measured.is_none_or(|route| route.key != actual) =>
+            {
+                self.calibration.invalidate_sound();
+                self.tell_output(self.t(
+                    "声音输出已更换或离线，请重测声音",
+                    "Output changed or disconnected. Repeat Listen.",
+                ));
+            }
+            Ok(_) => {
+                self.settings.set_output_offset(check.suggestion);
+                self.logs.record(urg_client::diagnostics::Event::Calibrated);
+                self.tell(self.t("已采用画面校正", "Visual offset applied."));
+            }
+        }
+        true
+    }
+
     pub fn calibrate(&mut self, command: Command) -> Result<()> {
         self.calibrate_with(command, Self::calibration_output)
     }
@@ -231,6 +321,9 @@ impl Model {
         if self.calibration.active() {
             return Ok(());
         }
+        if command != Command::Apply {
+            self.calibration.confirmation = None;
+        }
         let mode = match command {
             Command::Listen => Mode::Sound,
             Command::Watch => Mode::Sight,
@@ -241,10 +334,7 @@ impl Model {
                     return Ok(());
                 };
                 if command == Command::Apply {
-                    self.settings.set_output_offset(ms);
-                    self.logs.record(urg_client::diagnostics::Event::Calibrated);
-                    self.tell(self.t("已采用画面校正", "Visual offset applied."));
-                    return Ok(());
+                    return self.check_suggestion(ms, urg_client::audio::resolve_output_key);
                 }
                 Mode::Preview(ms)
             }
@@ -282,6 +372,9 @@ impl Model {
     }
 
     pub fn poll_calibration(&mut self) -> bool {
+        if self.calibration.checking() {
+            return self.poll_confirmation();
+        }
         let now = self.clock();
         if self.calibration.running.as_ref().is_some_and(Run::failed) {
             self.calibration.stop();

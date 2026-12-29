@@ -9,7 +9,7 @@ mod track;
 pub use device::{FRAMES as MIX_BLOCK_FRAMES, Output, OutputInterrupted, UnderrunCounts};
 pub use formats::{OutputFormats, StreamFormat, low_latency_buffer};
 pub use mixer::{Controls, Mixer, Plan};
-pub use routes::{Endpoint, OutputKey, available_outputs};
+pub use routes::{Endpoint, OutputKey, available_outputs, resolve_output_key};
 pub use track::{LoadStatus, Loading, Recording, Track, Window};
 
 /// Highest source and device sample rate accepted by the desktop mixer, in Hz.

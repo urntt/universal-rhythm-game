@@ -948,8 +948,12 @@ impl Model {
         changed |= self.poll_output_test();
         changed |= self.poll_logs();
         changed |= self.poll_backup();
-        if self.calibration.active() {
+        if self.calibration.active() || self.calibration.checking() {
+            let before = self.settings;
             changed |= self.poll_calibration();
+            if before != self.settings {
+                self.settings_changed(before);
+            }
         }
         let update = self.poll_library();
         changed |= self.poll_layout();
@@ -1256,13 +1260,7 @@ impl Model {
             self.logs.record(Event::ActionFailed);
         }
         if before != self.settings {
-            if !self.settings.monitor {
-                self.clear_sync();
-            } else if (before.controls.music > 0.0) != (self.settings.controls.music > 0.0) {
-                self.sync_history.finish();
-            }
-            self.logs.record(Event::SettingsChanged);
-            self.profile.update(before, self.settings, Instant::now());
+            self.settings_changed(before);
             if self.profile.safe_mode()
                 && let Action::Adjust(control) = action
             {
@@ -1270,6 +1268,16 @@ impl Model {
             }
         }
         result
+    }
+
+    fn settings_changed(&mut self, before: Settings) {
+        if !self.settings.monitor {
+            self.clear_sync();
+        } else if (before.controls.music > 0.0) != (self.settings.controls.music > 0.0) {
+            self.sync_history.finish();
+        }
+        self.logs.record(Event::SettingsChanged);
+        self.profile.update(before, self.settings, Instant::now());
     }
 
     fn perform(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {

@@ -1431,6 +1431,32 @@ fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<
 }
 
 #[test]
+fn escape_or_focus_loss_cancels_pending_output_verification_without_discarding_the_trials() -> Result<()> {
+    let mut app = settings()?;
+    app.key(KeyCode::KeyK, false);
+    let offset = app.model.settings.output_offset_ms();
+    for interrupt in [false, true] {
+        app.model.simulate_pending_calibration()?;
+        app.ui.render(&mut app.model, SMALL)?;
+        let apply = Action::Calibrate(Calibrate::Apply);
+        assert!(control(&app, apply).is_err());
+        if interrupt {
+            app.interrupted();
+        } else {
+            app.key(KeyCode::Escape, false);
+        }
+        assert_eq!(app.model.page, Page::Calibration);
+        assert!(!app.model.calibration.checking());
+        app.poll_model();
+        assert_eq!(app.model.settings.output_offset_ms(), offset);
+        assert_eq!(app.model.calibration.result().suggested_ms, Some(40));
+        app.ui.render(&mut app.model, SMALL)?;
+        control(&app, apply)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn backup_close_disarms_review_hits_before_redraw() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut app = App::new(crate::backups::backup_review(root.path())?, [320, 280]);

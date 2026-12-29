@@ -169,6 +169,18 @@ pub fn available_outputs() -> Result<Vec<Endpoint>> {
     Ok(scan(true)?.list())
 }
 
+/// Resolve the current playback route without opening a stream. May block on the host.
+///
+/// This uses the same fallback as playback. A missing key means the chosen device has no
+/// stable identifier. Neither a successful query nor a matching key verifies the format.
+///
+/// # Errors
+///
+/// Returns an error if the host cannot supply a playback device.
+pub fn resolve_output_key(preferred: Option<OutputKey>) -> Result<Option<OutputKey>> {
+    resolve(preferred).map(|(endpoint, _)| endpoint.key)
+}
+
 pub(super) fn resolve(preferred: Option<OutputKey>) -> Result<(Endpoint, cpal::Device)> {
     let devices = match scan(preferred.is_some()) {
         Ok(devices) => devices,

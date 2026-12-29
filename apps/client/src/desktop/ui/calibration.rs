@@ -76,7 +76,12 @@ impl Ui {
         }
         let row = y + h;
         let controls = Rect::new(left, (bottom - 44.0).min(row + 108.0), width, 44.0);
-        let prompt = if result.unsteady {
+        let checking = model.calibration.checking();
+        let prompt = if checking {
+            model
+                .t("正在核对输出，Esc 取消", "Checking output. Esc cancels.")
+                .to_owned()
+        } else if result.unsteady {
             model
                 .t("偏差波动较大，建议重测", "Large variation. Try again.")
                 .to_owned()
@@ -120,7 +125,7 @@ impl Ui {
         let w = (width - gap * 2.0) / 3.0;
         for (i, (cmd, label, value)) in buttons.into_iter().enumerate() {
             let r = Rect::new(left + (w + gap) * i as f32, controls.y, w, controls.h);
-            let active = value.is_some();
+            let active = value.is_some() && !(checking && cmd == Command::Apply);
             let primary = cmd == Command::Apply && active;
             let text = if primary {
                 INK

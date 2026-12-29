@@ -763,7 +763,7 @@ impl App {
             KeyCode::Escape if self.model.testing_output() => {
                 self.dispatch(Action::StopOutputTest, false, None);
             }
-            KeyCode::Escape if self.model.calibration.active() => {
+            KeyCode::Escape if self.model.calibration.active() || self.model.calibration.checking() => {
                 self.dispatch(Action::Calibrate(Calibrate::Stop), false, None);
             }
             KeyCode::Escape if self.model.library.opening() || self.dropped.is_some() => {
@@ -1126,6 +1126,7 @@ impl ApplicationHandler for App {
         if self.model.studio.task().is_some()
             || self.model.backups.task().is_some()
             || self.model.outputs.busy()
+            || self.model.calibration.checking()
             || self.model.artwork.busy()
             || self.model.layout_busy()
             || self.model.library.busy()
