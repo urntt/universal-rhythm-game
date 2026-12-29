@@ -359,26 +359,38 @@ impl Ui {
             Order::Length => model.t("时长", "Length"),
             Order::Bpm => "BPM",
         };
-        let clear = if browser.confirming {
-            (Command::Confirm, model.t("确认清除", "Confirm"))
-        } else if w < 108.0 {
-            (Command::Clear, model.t("清除最近", "Clear recent"))
-        } else {
-            (Command::Clear, model.t("清除最近记录", "Clear recent"))
-        };
+        let clear = model.t(
+            if w < 108.0 {
+                "清除最近"
+            } else {
+                "清除最近记录"
+            },
+            "Clear recent",
+        );
         let x = if inline { search.right() + 8.0 } else { bar.x };
         let y = if inline { bar.y } else { bar.bottom() + 8.0 };
-        for (i, (command, label)) in [(Command::Filter, filter), (Command::Order, order), clear]
-            .into_iter()
-            .enumerate()
-        {
+        // The entire former Clear button lies inside Cancel. A double click must never clear visits.
+        let tools: &[_] = if browser.confirming {
+            &[
+                (Command::Confirm, model.t("确认清除最近记录", "Clear recent visits")),
+                (Command::Cancel, model.t("取消", "Cancel")),
+            ]
+        } else {
+            &[
+                (Command::Filter, filter),
+                (Command::Order, order),
+                (Command::Clear, clear),
+            ]
+        };
+        let w = 3.0 * (w + 8.0) / tools.len() as f32 - 8.0;
+        for (i, &(command, label)) in tools.iter().enumerate() {
             let r = Rect::new(x + i as f32 * (w + 8.0), y, w, bar.h);
             let accent = command == Command::Confirm || command == Command::Filter && browser.filter != Filter::All;
             let ink = if accent { INK } else { c.text };
             self.scene
                 .panel(r, 10.0, Paint::hex(if accent { PINK } else { c.raised }));
             let mut title = r;
-            if i != 2 {
+            if matches!(command, Command::Filter | Command::Order) {
                 self.scene.icon(Icon::Down, r.right() - 16.0, r.cy(), 14.0, ink);
                 title.w -= 19.0;
             }

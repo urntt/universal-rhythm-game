@@ -305,6 +305,8 @@ impl Library {
     }
 
     pub fn clear_recent(&mut self) -> Result<()> {
+        // A failed attempt must be confirmed again, even if the busy worker finishes on the next event.
+        self.browser.blur();
         ensure!(!self.busy(), "library busy");
         let kept = if let Some(store) = &self.store {
             store.clear_recent()?
@@ -316,7 +318,6 @@ impl Library {
         if let Some(active) = &mut self.active {
             active.last_opened = None;
         }
-        self.browser.blur();
         self.browser.scroll = 0.0;
         self.replace(kept);
         Ok(())

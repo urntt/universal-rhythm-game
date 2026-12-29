@@ -433,6 +433,7 @@ impl App {
         if !matches!(action, Action::Browse(Browse::Confirm)) {
             self.blur_search();
         }
+        let clearing = self.model.library.browser.confirming;
         match action {
             Action::Browse(Browse::Pick(card, level)) if self.model.library.needs_files(card) => {
                 let title = self
@@ -519,6 +520,9 @@ impl App {
                     self.refresh_sync();
                 }
             }
+        }
+        if clearing != self.model.library.browser.confirming {
+            self.history_prompt_changed();
         }
         // Restore and Confirm share neither a pointer target nor a keyboard activation. A
         // second Enter cancels unless the user explicitly moves to Confirm.
@@ -695,6 +699,20 @@ impl App {
         }
     }
 
+    fn history_prompt_changed(&mut self) {
+        self.ui.retire_controls();
+        if matches!(
+            self.ui.focus,
+            Some(Action::Browse(Browse::Clear | Browse::Cancel | Browse::Confirm))
+        ) {
+            self.ui.focus = Some(Action::Browse(if self.model.library.browser.confirming {
+                Browse::Cancel
+            } else {
+                Browse::Clear
+            }));
+        }
+    }
+
     fn blur_search(&mut self) {
         self.stop_text_drag();
         if (self.model.library.browser.editing || self.model.logs.fields.active.is_some())
@@ -702,7 +720,11 @@ impl App {
         {
             screen.window.set_ime_allowed(false);
         }
+        let clearing = self.model.library.browser.confirming;
         self.model.library.browser.blur();
+        if clearing {
+            self.history_prompt_changed();
+        }
         self.model.logs.fields.blur();
     }
 
@@ -935,6 +957,9 @@ impl App {
 
     fn interrupted(&mut self) {
         self.discard_frame();
+        if self.model.library.browser.confirming {
+            self.ui.focus = None;
+        }
         if self.model.backups.confirming {
             self.model.backups.confirming = false;
             self.ui.focus = None;

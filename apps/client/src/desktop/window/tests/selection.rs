@@ -231,6 +231,139 @@ fn saving_a_favorite_updates_tab_order_even_if_the_empty_list_has_not_redrawn() 
     Ok(())
 }
 
+fn history() -> Result<App> {
+    let mut app = library()?;
+    let dir = tempfile::tempdir()?;
+    app.selected(&[chart(dir.path(), "Orbit")?]);
+    drain(&mut app);
+    app.dispatch(Action::Page(Page::Library), false, None);
+    app.model.notice = None;
+    assert!(visited(&app)?);
+    Ok(app)
+}
+
+fn visited(app: &App) -> Result<bool> {
+    Ok(app
+        .model
+        .library
+        .active()
+        .context("active chart")?
+        .last_opened
+        .is_some())
+}
+
+#[test]
+fn a_second_click_on_clear_recent_after_redraw_never_confirms_it() -> Result<()> {
+    let mut app = history()?;
+    for size in [SMALL, [620.0, 470.0], [1280.0, 800.0]] {
+        for touch in [false, true] {
+            app.ui.render(&mut app.model, size)?;
+            let clear = control(&app, Action::Browse(Browse::Clear))?.area;
+            let point = [clear.cx(), clear.cy()];
+            for _ in 0..2 {
+                if touch {
+                    app.touch(1, Started, point);
+                    app.touch(1, Ended, point);
+                } else {
+                    app.ui.mouse = Some(point);
+                    app.press(false);
+                    app.end_drag();
+                }
+                app.ui.render(&mut app.model, size)?;
+            }
+            assert!(visited(&app)?);
+            assert!(!app.model.library.browser.confirming);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn clearing_visits_requires_moving_to_confirm_and_cannot_reuse_a_cancelled_target() -> Result<()> {
+    let mut app = history()?;
+    for size in [SMALL, [1280.0, 800.0]] {
+        app.ui.render(&mut app.model, size)?;
+        let clear = control(&app, Action::Browse(Browse::Clear))?.area;
+        app.ui.mouse = Some([clear.cx(), clear.cy()]);
+        app.press(false);
+        app.ui.render(&mut app.model, size)?;
+        let confirm = control(&app, Action::Browse(Browse::Confirm))?.area;
+        assert!(confirm.right() <= clear.x);
+        app.key(KeyCode::Escape, false);
+        let point = [confirm.cx(), confirm.cy()];
+        assert!(app.ui.hit(point).is_none());
+        app.touch(8, Started, point);
+        app.touch(8, Ended, point);
+        assert!(visited(&app)?);
+        assert!(!app.model.library.browser.confirming);
+    }
+    app.ui.render(&mut app.model, SMALL)?;
+    app.dispatch(Action::Browse(Browse::Clear), false, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    let confirm = control(&app, Action::Browse(Browse::Confirm))?.area;
+    app.ui.mouse = Some([confirm.cx(), confirm.cy()]);
+    app.press(false);
+    assert!(!visited(&app)?);
+    Ok(())
+}
+
+#[test]
+fn the_history_prompt_defaults_to_cancel_even_before_the_first_draw() -> Result<()> {
+    let mut app = history()?;
+    let clear = Action::Browse(Browse::Clear);
+    let confirm = Action::Browse(Browse::Confirm);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.ui.focus = Some(clear);
+    for paint in [false, true] {
+        app.key(KeyCode::Enter, false);
+        if paint {
+            app.ui.render(&mut app.model, SMALL)?;
+        }
+        assert!(app.model.library.browser.confirming);
+        app.key(KeyCode::Enter, false);
+        assert!(!app.model.library.browser.confirming);
+        assert!(visited(&app)?);
+        assert_eq!(app.ui.focus, Some(clear));
+    }
+    for interrupt in [true, false] {
+        app.ui.focus = Some(clear);
+        app.key(KeyCode::Space, false);
+        app.modifiers = ModifiersState::SHIFT;
+        app.key(KeyCode::Tab, false);
+        app.modifiers = ModifiersState::empty();
+        assert_eq!(app.ui.focus, Some(confirm));
+        if interrupt {
+            app.interrupted();
+            assert_eq!(app.ui.focus, None);
+            app.key(KeyCode::Enter, false);
+            assert!(!app.model.library.browser.confirming);
+            assert!(visited(&app)?);
+        } else {
+            app.key(KeyCode::Enter, false);
+            assert!(!visited(&app)?);
+            assert_eq!(app.ui.focus, Some(clear));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn clearing_visits_while_opening_a_file_requires_a_new_confirmation_after_retry() -> Result<()> {
+    let mut app = history()?;
+    let dir = tempfile::tempdir()?;
+    app.selected(&[chart(dir.path(), "Another")?]);
+    assert!(app.model.library.opening());
+    app.dispatch(Action::Browse(Browse::Clear), false, None);
+    app.dispatch(Action::Browse(Browse::Confirm), false, None);
+    assert!(app.model.notice.is_some());
+    assert!(!app.model.library.browser.confirming);
+    app.key(KeyCode::Escape, false);
+    assert!(!app.model.library.opening());
+    app.dispatch(Action::Browse(Browse::Confirm), false, None);
+    assert!(visited(&app)?);
+    Ok(())
+}
+
 #[test]
 fn sorting_an_empty_list_retires_the_previous_reset_button() -> Result<()> {
     let mut app = library()?;

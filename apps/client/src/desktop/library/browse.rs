@@ -17,6 +17,7 @@ pub enum Command {
     Order,
     Pick(usize, usize),
     Clear,
+    Cancel,
     Confirm,
 }
 
@@ -152,7 +153,7 @@ impl Browser {
                 self.confirming = true;
                 return;
             }
-            Command::Confirm | Command::Pick(..) => return,
+            Command::Cancel | Command::Confirm | Command::Pick(..) => return,
         }
         self.scroll = 0.0;
         self.reorder(entries);
