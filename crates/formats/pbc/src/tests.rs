@@ -719,6 +719,155 @@ fn writes_charts_that_read_back_the_same() {
     assert_eq!(after.extensions, before.extensions);
 }
 
+fn holds_document(holds: &[(u32, f32, bool)]) -> ImportOutput {
+    let bytes = one_line(plain_object(), &empty(), |writer| {
+        for &(start, end_time, fake) in holds {
+            let kind = NoteKind::Hold {
+                end_time,
+                end_height: 0.0,
+            };
+            note(writer, plain_object(), kind, start, 1.0, !fake, fake);
+        }
+        holds.len()
+    });
+    imported(&bytes)
+}
+
+#[test]
+fn hold_tails_keep_all_decimal_digits_needed_to_recover_the_stored_float() {
+    let holds = [
+        (10_000, 10.234_567_f32, false),
+        (10_000_001, 10_000.002_f32, true),
+        (12_345_678, 12_345.681_f32, false),
+    ];
+    let read = holds_document(&holds);
+    assert!(codes(&read).is_empty(), "{:?}", codes(&read));
+    let notes = &lines(&read)[0].notes;
+    assert_eq!(notes.len(), holds.len());
+    assert_eq!(notes[1].end_beat, seconds(10_000_002).unwrap());
+    for (note, (start, end, fake)) in notes.iter().zip(holds) {
+        assert_eq!(note.beat, seconds(start).unwrap());
+        assert_eq!(note.end_beat, Rational::parse_decimal(&end.to_string()).unwrap());
+        assert_eq!(note.kind, LineNoteKind::Hold);
+        assert_eq!(note.is_fake, fake);
+        assert_eq!(note.side == LineSide::Below, fake);
+    }
+    let written = exported(&read.document);
+    let decoded = decode::chart(&written.bytes).unwrap();
+    for (note, (_, end, _)) in decoded.lines[0].notes.iter().zip(holds) {
+        let NoteKind::Hold { end_time, .. } = note.kind else {
+            panic!("lost hold")
+        };
+        assert_eq!(end_time.to_bits(), end.to_bits());
+    }
+}
+
+#[test]
+fn hold_tails_cannot_precede_their_encoded_millisecond_heads() {
+    let times = [
+        ("-2", "-1", false),
+        ("1.0006", "1.0008", false),
+        ("1.0006", "1.0008", true),
+        ("2.0004", "2.00045", false),
+        ("32768.001", "32768.0011", false),
+    ];
+    let mut document = holds_document(&times.map(|(_, _, fake)| (0, 1.0, fake))).document;
+    let notes = &mut document.charts[0].lines.as_mut().unwrap().lines[0].notes;
+    for (note, (start, end, _)) in notes.iter_mut().zip(times) {
+        note.beat = Rational::parse_decimal(start).unwrap();
+        note.end_beat = Rational::parse_decimal(end).unwrap();
+    }
+    let written = exported(&document);
+    assert_eq!(
+        export_codes(&written),
+        ["pbc.export.time_range", "pbc.export.time_rounded"]
+    );
+    let read = imported(&written.bytes);
+    assert!(codes(&read).is_empty(), "{:?}", codes(&read));
+    let notes = &lines(&read)[0].notes;
+    assert_eq!(notes.len(), times.len());
+    assert_eq!(notes[0].end_beat, Rational::ZERO);
+    for note in &notes[1..3] {
+        assert_eq!(note.beat, seconds(1001).unwrap());
+        assert_eq!(note.end_beat, note.beat);
+    }
+    assert!(!notes[1].is_fake && notes[2].is_fake);
+    assert_eq!(notes[3].end_beat, Rational::parse_decimal("2.00045").unwrap());
+    assert_eq!(notes[4].end_beat, seconds(32_768_004).unwrap());
+    assert_eq!(exported(&read.document).bytes, written.bytes);
+}
+
+#[test]
+fn hold_height_and_last_speed_use_the_stored_end_second() {
+    let mut document = holds_document(&[(1000, 2.0, false)]).document;
+    let line = &mut document.charts[0].lines.as_mut().unwrap().lines[0];
+    line.layers[0].speed = vec![event(0, 0, number(10.0), number(10.0), Easing::LINEAR)];
+    // Just under a millisecond boundary, but stored as 10.2345 seconds in single precision.
+    line.notes[0].end_beat = Rational::parse_decimal("10.23449999").unwrap();
+    let written = exported(&document);
+    let decoded = decode::chart(&written.bytes).unwrap();
+    let line = &decoded.lines[0];
+    let heights = line.height[0].as_ref().unwrap();
+    assert_eq!(heights.last().unwrap().time, 11_235);
+    let NoteKind::Hold { end_time, end_height } = line.notes[0].kind else {
+        panic!("lost hold")
+    };
+    assert_eq!(end_time, 10.2345);
+    assert!((f64::from(end_height) - 10.235 * 10.0 * SPEED_RATIO).abs() < 1e-5);
+    let read = imported(&written.bytes);
+    assert_eq!(exported(&read.document).bytes, written.bytes);
+}
+
+#[test]
+fn a_tail_past_the_millisecond_limit_keeps_its_seconds_and_clamps_only_the_height_sample() {
+    let mut document = holds_document(&[(1000, 5_000_000.0, false)]).document;
+    let line = &mut document.charts[0].lines.as_mut().unwrap().lines[0];
+    line.layers[0].speed = vec![event(0, 0, number(1.0), number(1.0), Easing::LINEAR)];
+    let written = exported(&document);
+    assert_eq!(export_codes(&written), ["pbc.export.time_range"]);
+    let raw = decode::chart(&written.bytes).unwrap();
+    let last = raw.lines[0].height[0].as_ref().unwrap().last().unwrap();
+    assert_eq!(last.time, u32::MAX);
+    let NoteKind::Hold { end_time, end_height } = raw.lines[0].notes[0].kind else {
+        panic!("lost hold")
+    };
+    assert_eq!(end_time, 5_000_000.0);
+    assert_eq!(end_height, last.value);
+    let read = imported(&written.bytes);
+    assert_eq!(lines(&read)[0].notes[0].end_beat, Rational::from_integer(5_000_000));
+    let message = &written.diagnostics[0].message;
+    assert!(
+        message.contains("height samples") && message.contains("seconds"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_tempo_overflow_cannot_move_a_hold_head_past_its_tail() {
+    let mut document = holds_document(&[(1000, 2.0, false)]).document;
+    let chart = &mut document.charts[0];
+    chart.timing.tempo = TempoMap::new(vec![
+        TempoChange {
+            beat: Rational::ZERO,
+            bpm: Rational::from_integer(120),
+        },
+        TempoChange {
+            beat: Rational::ONE,
+            bpm: Rational::from_integer(240),
+        },
+    ])
+    .unwrap();
+    let hold = &mut chart.lines.as_mut().unwrap().lines[0].notes[0];
+    // About 625 to 650 ms. Using the beat as seconds on overflow moves the head to 1500 ms.
+    hold.beat = Rational::new(15 * 10i128.pow(37) + 1, 10i128.pow(38)).unwrap();
+    hold.end_beat = Rational::new(8, 5).unwrap();
+    assert!(chart.timing.tempo.seconds_at(hold.beat).is_err());
+    assert!(matches!(
+        Pbc.export(&document, &ExportOptions::default()),
+        Err(FormatError::Overflow(_))
+    ));
+}
+
 #[test]
 fn writes_rpe_charts_with_their_losses() {
     let rpe = std::fs::read(

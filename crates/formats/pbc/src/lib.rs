@@ -179,6 +179,12 @@ fn seconds(milliseconds: u32) -> Result<Rational, FormatError> {
     Rational::new(i128::from(milliseconds), 1000).map_err(overflow("time"))
 }
 
+/// Hold ends are stored directly as f32 seconds. Their shortest decimal round-trips
+/// the stored value, whereas seven significant digits can erase a short hold.
+fn hold_seconds(value: f32) -> Result<Rational, FormatError> {
+    Rational::parse_decimal(&value.to_string()).map_err(overflow("hold end"))
+}
+
 /// Rounds to `digits` significant digits, which drops the noise that single precision adds to a decimal.
 fn rounded(value: f64, digits: usize) -> f64 {
     if value == 0.0 || !value.is_finite() {
@@ -243,13 +249,17 @@ impl Converter {
         }
     }
 
-    /// Converts a number to URC units.
-    fn number(&mut self, value: f32, factor: f64, path: &str) -> f64 {
+    fn finite(&mut self, value: f32, path: &str) -> f32 {
         if !value.is_finite() {
             self.warn("pbc.invalid_number", "a number is not finite; 0 is used instead", path);
             return 0.0;
         }
-        rounded(f64::from(value) * factor, F32_DIGITS)
+        value
+    }
+
+    /// Converts a number to URC units.
+    fn number(&mut self, value: f32, factor: f64, path: &str) -> f64 {
+        rounded(f64::from(self.finite(value, path)) * factor, F32_DIGITS)
     }
 
     fn shape(&mut self, tween: Tween, path: &str) -> Shape {
@@ -571,12 +581,7 @@ impl Converter {
                 path,
             );
         }
-        let speed = if note.speed.is_finite() {
-            rounded(f64::from(note.speed), F32_DIGITS)
-        } else {
-            self.warn("pbc.invalid_number", "a number is not finite; 0 is used instead", path);
-            0.0
-        };
+        let speed = self.number(note.speed, 1.0, path);
         // Phira moves a note away from the line by its offset times its speed.
         let y_offset = self.number(y.unwrap_or(0.0), HALF_HEIGHT, path);
         let y_offset = if speed == 0.0 {
@@ -589,7 +594,7 @@ impl Converter {
             NoteKind::Flick => (LineNoteKind::Flick, beat),
             NoteKind::Drag => (LineNoteKind::Drag, beat),
             NoteKind::Hold { end_time, .. } => {
-                let end = Rational::from_f64_decimal(self.number(end_time, 1.0, path)).map_err(overflow("hold end"))?;
+                let end = hold_seconds(self.finite(end_time, path))?;
                 if end < beat {
                     self.warn(
                         "pbc.reversed_hold",

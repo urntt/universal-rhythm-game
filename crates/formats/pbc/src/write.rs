@@ -66,11 +66,16 @@ impl Losses {
 fn loss_message(code: &str, count: usize) -> String {
     match code {
         "pbc.export.time_rounded" => {
-            format!("{count} time(s) are not whole milliseconds and were rounded; write RPE to keep them exact")
+            format!(
+                "{count} time(s) were rounded to milliseconds or single-precision hold ends; \
+                 write RPE to keep them exact"
+            )
         }
-        "pbc.export.time_range" => {
-            format!("{count} time(s) are before 0 seconds or too late for the format and were moved to its limits")
-        }
+        "pbc.export.time_range" => format!(
+            "{count} time(s) fell outside the millisecond range. Note starts, animation keys and height samples \
+             are limited to 0 through {} ms. Hold ends use separate seconds and cannot precede their starts",
+            u32::MAX
+        ),
         "pbc.export.easing" => format!(
             "{count} curved event(s) cross a BPM change or use a cut Bézier curve, which PBC cannot hold, so each \
              became {PIECES} linear pieces"
@@ -90,39 +95,79 @@ fn loss_message(code: &str, count: usize) -> String {
     }
 }
 
+/// Resolve the two time representations once, before computing the last speed key
+/// and note heights. The head is integer milliseconds, the hold tail is f32 seconds.
+#[derive(Clone, Copy)]
+struct NoteTime {
+    start: u32,
+    end: u32,
+    end_time: f32,
+}
+
 /// Turns beats into Phira's milliseconds.
 struct Clock<'a> {
     tempo: &'a TempoMap,
     losses: Losses,
     /// The object the times belong to, for the report.
     object: Option<u64>,
+    /// If exact tempo conversion failed, do not encode the partially built chart.
+    overflow: Option<Rational>,
 }
 
 impl Clock<'_> {
-    fn seconds(&self, beat: Rational) -> f64 {
-        self.tempo
-            .seconds_at(beat)
-            .map_or_else(|_| beat.to_f64(), Rational::to_f64)
+    fn seconds(&mut self, beat: Rational) -> Rational {
+        self.tempo.seconds_at(beat).unwrap_or_else(|_| {
+            // The beat number alone is not a usable approximation for seconds.
+            self.overflow.get_or_insert(beat);
+            Rational::ZERO
+        })
     }
 
     /// Milliseconds at `beat`, rounded like Phira rounds its times.
     fn ms(&mut self, beat: Rational) -> u32 {
-        let exact = self
-            .tempo
-            .seconds_at(beat)
-            .ok()
-            .and_then(|seconds| seconds.checked_mul(Rational::from_integer(1000)).ok());
+        let seconds = self.seconds(beat);
+        self.milliseconds(seconds, false)
+    }
+
+    fn milliseconds(&mut self, seconds: Rational, was_rounded: bool) -> u32 {
+        let exact = seconds.checked_mul(Rational::from_integer(1000)).ok();
+        if was_rounded || !exact.is_some_and(Rational::is_integer) {
+            self.losses.add("pbc.export.time_rounded", self.object);
+        }
         match exact {
             Some(ms) if ms.is_integer() => self.whole(ms.numer()),
-            Some(ms) => {
-                self.losses.add("pbc.export.time_rounded", self.object);
-                self.whole(ms.round_to(1).map_or(ms.floor(), Rational::numer))
-            }
-            None => {
-                self.losses.add("pbc.export.time_rounded", self.object);
-                self.seconds_ms(self.seconds(beat))
-            }
+            Some(ms) => self.whole(ms.round_to(1).map_or(ms.floor(), Rational::numer)),
+            None => self.seconds_ms(seconds.to_f64()),
         }
+    }
+
+    fn note_time(&mut self, note: &LineNote) -> Result<NoteTime, FormatError> {
+        self.object = Some(note.id.0);
+        let start = self.ms(note.beat);
+        if note.kind != LineNoteKind::Hold {
+            return Ok(NoteTime {
+                start,
+                end: start,
+                end_time: 0.0,
+            });
+        }
+        let head = crate::seconds(start)?;
+        let tail = self.seconds(note.end_beat);
+        let mut end_time = single(tail.max(head).to_f64());
+        let mut stored = crate::hold_seconds(end_time)?;
+        if stored < head {
+            // At very late times adjacent floats can be several milliseconds apart.
+            // Choose the first one that is not before the encoded millisecond head.
+            end_time = end_time.next_up();
+            stored = crate::hold_seconds(end_time)?;
+        }
+        if tail.is_negative() {
+            self.losses.add("pbc.export.time_range", self.object);
+        }
+        let end = self
+            .milliseconds(stored, !tail.is_negative() && stored != tail)
+            .max(start);
+        Ok(NoteTime { start, end, end_time })
     }
 
     fn whole(&mut self, ms: i128) -> u32 {
@@ -619,7 +664,7 @@ fn anim_value(anim: &Anim<f32>, time: u32) -> f64 {
         .sum()
 }
 
-fn note(note: &LineNote, height: &Anim<f32>, clock: &mut Clock<'_>) -> decode::Note {
+fn note(note: &LineNote, timing: NoteTime, height: &Anim<f32>, clock: &mut Clock<'_>) -> decode::Note {
     clock.object = Some(note.id.0);
     if note.judge_area != 1.0
         || note.hitsound.is_some()
@@ -629,8 +674,8 @@ fn note(note: &LineNote, height: &Anim<f32>, clock: &mut Clock<'_>) -> decode::N
     {
         clock.losses.add("pbc.export.note_looks", clock.object);
     }
-    let time = clock.ms(note.beat);
-    let seconds = clock.seconds(note.beat);
+    let time = timing.start;
+    let seconds = clock.seconds(note.beat).to_f64();
     let alpha = note.alpha.min(ALPHA) / ALPHA;
     let alpha = if note.visible_time >= seconds {
         if note.alpha >= ALPHA {
@@ -657,13 +702,10 @@ fn note(note: &LineNote, height: &Anim<f32>, clock: &mut Clock<'_>) -> decode::N
         LineNoteKind::Tap => NoteKind::Tap,
         LineNoteKind::Flick => NoteKind::Flick,
         LineNoteKind::Drag => NoteKind::Drag,
-        LineNoteKind::Hold => {
-            let end = clock.ms(note.end_beat).max(time);
-            NoteKind::Hold {
-                end_time: single(clock.seconds(note.end_beat).max(seconds)),
-                end_height: single(anim_value(height, end)),
-            }
-        }
+        LineNoteKind::Hold => NoteKind::Hold {
+            end_time: timing.end_time,
+            end_height: single(anim_value(height, timing.end)),
+        },
     };
     decode::Note {
         object: Object {
@@ -711,12 +753,10 @@ fn controls(points: &[ControlPoint], clock: &mut Clock<'_>) -> Anim<f32> {
 }
 
 /// The last moment, in milliseconds, that any line's notes or motion reach, as Phira measures it for the speed.
-fn last_time(lines: &[JudgeLine], clock: &mut Clock<'_>) -> u32 {
-    let mut last = 0;
+fn last_time(lines: &[JudgeLine], times: &[Vec<NoteTime>], clock: &mut Clock<'_>) -> u32 {
+    let mut last = times.iter().flatten().map(|time| time.end).max().unwrap_or(0);
     for line in lines {
-        for note in &line.notes {
-            last = last.max(clock.ms(note.end_beat.max(note.beat)));
-        }
+        clock.object = Some(line.id.0);
         let motion = line.layers.iter().flat_map(|layer| {
             layer
                 .alpha
@@ -737,7 +777,14 @@ fn last_time(lines: &[JudgeLine], clock: &mut Clock<'_>) -> u32 {
     last.saturating_add(TAIL)
 }
 
-fn line(line: &JudgeLine, lines: &[JudgeLine], changes: &[Rational], end: u32, clock: &mut Clock<'_>) -> decode::Line {
+fn line(
+    line: &JudgeLine,
+    times: &[NoteTime],
+    lines: &[JudgeLine],
+    changes: &[Rational],
+    end: u32,
+    clock: &mut Clock<'_>,
+) -> decode::Line {
     clock.object = Some(line.id.0);
     let has_other_extensions = line.extensions.0.keys().any(|key| key != FORMAT_ID);
     if !line.name.is_empty() || line.bpm_factor != 1.0 || has_other_extensions {
@@ -794,7 +841,12 @@ fn line(line: &JudgeLine, lines: &[JudgeLine], changes: &[Rational], end: u32, c
         x: layered(layers, |layer| &layer.move_x, 1.0 / HALF_WIDTH, changes, clock),
         y: layered(layers, |layer| &layer.move_y, 1.0 / HALF_HEIGHT, changes, clock),
     };
-    let mut notes: Vec<_> = line.notes.iter().map(|note| self::note(note, &height, clock)).collect();
+    let mut notes: Vec<_> = line
+        .notes
+        .iter()
+        .zip(times)
+        .map(|(note, time)| self::note(note, *time, &height, clock))
+        .collect();
     notes.sort_by_key(|note| note.time);
     clock.object = Some(line.id.0);
     let attach_ui = line
@@ -863,13 +915,30 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         tempo,
         losses: Losses::default(),
         object: None,
+        overflow: None,
     };
-    let end = last_time(&playfield.lines, &mut clock);
+    let times = playfield
+        .lines
+        .iter()
+        .map(|line| {
+            line.notes
+                .iter()
+                .map(|note| clock.note_time(note))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let end = last_time(&playfield.lines, &times, &mut clock);
     let lines = playfield
         .lines
         .iter()
-        .map(|judge_line| line(judge_line, &playfield.lines, &changes, end, &mut clock))
+        .zip(times)
+        .map(|(judge_line, times)| line(judge_line, &times, &playfield.lines, &changes, end, &mut clock))
         .collect();
+    if let Some(beat) = clock.overflow {
+        return Err(FormatError::Overflow(format!(
+            "cannot convert beat {beat} to seconds with the chart's tempo map"
+        )));
+    }
     let raw = decode::Chart {
         offset: single(chart.timing.offset.to_f64()),
         lines,

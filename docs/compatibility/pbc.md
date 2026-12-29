@@ -26,7 +26,7 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 | 层级 | `z_index` | `z_order` |
 | 附着的界面元素 | `attach_ui` | URC 判定线的 `attach_ui`（D330）：`pause`、`combo_number`、`combo`、`score`、`bar`、`name`、`level`，对应 1 到 7 |
 | 音符控制曲线 | 不透明度、大小、位置、y 四条 | `controls`，距离为关键帧时间 / 1000 |
-| 音符 | Tap、Hold、Flick、Drag，上方或下方，是否假音符，流速 | 同名种类和字段；Hold 的结束时间直接是秒 |
+| 音符 | Tap、Hold、Flick、Drag，上方或下方，是否假音符，流速 | 同名种类和字段。起点用整数毫秒。Hold 的结束时间是单精度秒，按能还原该值的最短十进制小数读取，保留超过 7 位有效数字的时刻（[D768](../decisions/701-800.md#d768)） |
 | 音符位置与大小 | 音符自身的 `translation` 与 `scale` | x 乘以 675；`y_offset` = y × 450 / 流速（Phira 读入时乘上了流速）；大小取 `scale.x` |
 | 音符提前出现 | 不透明度动画“从 0 开始、在 `time − visibleTime` 变为可见” | `visible_time` |
 | 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | `line_length_scale` 读成 URC 的判定线长度 `line_length`（D333）：Phira 把判定线画到中心两侧各 6 × `line_length_scale` 个半屏宽，`line_reference_y_axis` 开启时改为半屏高，所以长度 = `line_length_scale` × 8100 个画布单位，开启时 × 5400。其余三项与默认值不同时写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`）。`peAlphaExtension` 开启时，渲染把负的判定线不透明度按 PhiEditor 的代码读取（D314），读入的 PEC 谱面用到这些代码时也会记下它；`holdPartialCover` 开启时，从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），[谱面包](pez.md#信息文件)使用包的设置，省略时按关闭处理。独立 PBC 仍用自己的值（D396）。写出时 `line_length_scale` 由 `line_length` 换算；长度为 RPE 的 4000 且没有开启 `lineReferenceYAxis` 时写 Phira 给 RPE 谱面用的 4000 / 1350 / 6 |
@@ -68,16 +68,20 @@ PBC 的事件时间是无符号毫秒。按 [D744](../decisions/701-800.md#d744)
 | 移动、旋转、不透明度 | 换算单位后每个事件层写成动画的一段，各段相加；中间没有事件的层写成一个 0，因为 Phira 不接受中间的空段 |
 | 缓动 | 写成同号的 Phira 缓动，截取区间写成 Clamped，整段贝塞尔写成 Bezier。跨过 BPM 变化的事件在变化处切开，每一段用截取区间保留曲线对应的部分，所以按拍计算的数值不变 |
 | 流速 | 与 Phira 读 RPE 时一样，换算成音符已经走过的高度：恒定流速写成线性，线性变化的流速写成 quadIn 或 quadOut 的截取区间，流速经过 0 时在该处切开。曲线变化的流速切成 16 段直线。最后一个流速延续到最后一个音符或动画结束后 1 秒 |
-| 音符 | 时间、高度、流速、上下方、假音符、位置、大小和提前出现时间；Hold 的结束时间以秒写出，并附上结束时的高度 |
+| 音符 | 时间、高度、流速、上下方、假音符、位置、大小和提前出现时间。Hold 的结束时间用单精度秒写出，并附上该时刻的高度 |
 | 缩放、颜色、倾斜、文字、控制曲线 | 只有一层，取 URC 中的扩展事件和 `controls` |
 | 图片线、文字线、父线、随父线旋转、显示线下方的音符、层级、附着的界面元素、谱面设置 | 写回对应字段；谱面设置取扩展字段 `pbc` 和判定线长度，没有时用 Phira 给 RPE 谱面的值。URC 中沿屏幕坐标轴跟随父线的子线（`offset_axes: screen`，D226）按父线坐标轴写出，并给出 `pbc.export.offset_axes` 警告 |
+
+按 [D768](../decisions/701-800.md#d768)，Hold 的起点先按整数毫秒写出，终点保留单精度秒。若起点进位后超过原终点，就把终点移到写出的起点。假如单精度数无法准确表示这个起点，选不早于起点的最近可表示值。例如起止为 1.0006 和 1.0008 秒时，写出后均为 1.001 秒。起点为 2.0004 秒、终点为 2.00045 秒时，起点写成 2 秒，终点仍为 2.00045 秒。真假 Hold 采用相同规则。
+
+结束高度和末段流速使用实际写出的尾秒，取最近的毫秒采样。毫秒字段和高度采样位置限于 0 至 4,294,967,295 毫秒。结束时间超过上限时，只把采样位置移到上限，独立存储的尾秒仍可更晚。若 BPM 表换算超出有理数范围，写出返回 `format.overflow`，避免把拍数当作秒数。
 
 PBC 表达不了的内容每种只报告一次：
 
 | 代码 | 含义 |
 | --- | --- |
-| `pbc.export.time_rounded` | 有不是整毫秒的时间，已四舍五入 |
-| `pbc.export.time_range` | 有早于 0 秒或超出格式范围的时间，已移到边界 |
+| `pbc.export.time_rounded` | 有时间取整到毫秒，或 Hold 终点受单精度与写出的起点限制而调整 |
+| `pbc.export.time_range` | 有时刻超出无符号毫秒范围，音符起点、动画关键帧和高度采样限于边界，Hold 尾秒单独存储 |
 | `pbc.export.easing` | 跨过 BPM 变化的事件用了贝塞尔，或用了截取区间的贝塞尔，切成 16 段直线 |
 | `pbc.export.speed_curve` | 流速按曲线变化，切成 16 段直线 |
 | `pbc.export.skew` | 判定线有 `skew` 控制曲线，PBC 没有，丢弃 |
