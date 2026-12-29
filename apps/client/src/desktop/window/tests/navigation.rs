@@ -78,3 +78,76 @@ fn changing_log_views_or_cancelling_confirmation_retires_their_controls_immediat
     control(&app, show)?;
     Ok(())
 }
+
+#[test]
+fn resizing_invalidates_hit_regions_until_the_new_layout_is_drawn() -> Result<()> {
+    let mut app = settings()?;
+    let old = center(&app, Setting::Theme)?;
+    assert!(app.ui.scroll_limit > 0.0);
+    let large = LogicalSize::new(1180.0, 800.0);
+    app.touch(1, Started, old);
+    app.resized(large);
+    app.touch(1, Ended, old);
+    assert!(!app.model.settings.light);
+    app.ui.mouse = Some(old);
+    app.press(false);
+    assert!(!app.model.settings.light, "mouse hit a button from the old layout");
+    app.touch(2, Started, old);
+    app.touch(2, Ended, old);
+    assert!(!app.model.settings.light, "touch hit a button from the old layout");
+    assert_eq!(app.ui.scroll_limit, 0.0);
+    app.ui.render(&mut app.model, large.into())?;
+    let new = center(&app, Setting::Theme)?;
+    assert_ne!(new, old);
+    app.touch(3, Started, new);
+    app.touch(3, Ended, new);
+    assert!(app.model.settings.light);
+    Ok(())
+}
+
+#[test]
+fn tab_between_resize_and_redraw_uses_the_latest_logical_dimensions() -> Result<()> {
+    let mut app = settings()?;
+    let mut shown = settings()?;
+    let old = center(&app, Setting::Theme)?;
+    app.resized(LogicalSize::new(720.0, 400.0));
+    let target = LogicalSize::new(1024.0, 640.0);
+    app.resized(target);
+    shown.ui.render(&mut shown.model, target.into())?;
+    for modifiers in [ModifiersState::SHIFT, ModifiersState::SHIFT, ModifiersState::empty()] {
+        for window in [&mut app, &mut shown] {
+            window.modifiers = modifiers;
+            window.key(KeyCode::Tab, false);
+        }
+        assert_eq!(app.ui.scene.size, shown.ui.scene.size);
+        assert_eq!(app.ui.focus, shown.ui.focus);
+        assert!(app.ui.hit(old).is_none());
+        assert!(app.ui.hits.is_empty());
+    }
+    app.ui.render(&mut app.model, target.into())?;
+    control(&app, app.ui.focus.context("focused after resizing")?)?;
+    Ok(())
+}
+
+#[test]
+fn input_before_a_resize_frame_cannot_scroll_to_the_top_or_blur_a_keyboard_choice() -> Result<()> {
+    let mut app = settings()?;
+    let old = center(&app, Setting::Theme)?;
+    app.scroll(80.0);
+    let offset = app.model.settings_scroll;
+    assert!(offset > 0.0);
+    app.resized(LogicalSize::new(340.0, 300.0));
+    app.scroll(36.0);
+    assert_eq!(app.model.settings_scroll, offset);
+    app.key(KeyCode::Tab, false);
+    let choice = app.ui.focus.context("new keyboard selection")?;
+    app.touch(2, Started, old);
+    assert!(app.finger.is_none());
+    app.ui.mouse = Some(old);
+    app.press(false);
+    assert_eq!(app.ui.focus, Some(choice));
+    app.ui.render(&mut app.model, [340.0, 300.0])?;
+    app.scroll(36.0);
+    assert!(app.ui.focus.is_none());
+    Ok(())
+}

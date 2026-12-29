@@ -643,6 +643,10 @@ impl App {
     }
 
     fn scroll(&mut self, delta: f32) {
+        // Until layout is visible, a zero scroll limit means unknown, not the top of the page.
+        if self.ui.hits.is_empty() {
+            return;
+        }
         if self.model.scroll_by(delta, self.ui.scroll_limit) {
             self.ui.focus = None;
             self.redraw();
@@ -804,6 +808,9 @@ impl App {
     }
 
     fn touch(&mut self, id: u64, phase: TouchPhase, coords: [f32; 2]) {
+        if phase == TouchPhase::Started && self.ui.hits.is_empty() {
+            return;
+        }
         let over = self.ui.hit(coords);
         if phase == TouchPhase::Started && self.finger.is_none() {
             self.drag = None;
@@ -843,6 +850,9 @@ impl App {
     }
 
     fn press(&mut self, reverse: bool) {
+        if self.ui.hits.is_empty() {
+            return;
+        }
         self.drag = None;
         self.ui.chart_drag = None;
         let Some(position) = self.ui.mouse else { return };
@@ -860,6 +870,14 @@ impl App {
             self.blur_search();
             self.redraw();
         }
+    }
+
+    fn resized(&mut self, size: LogicalSize<f32>) {
+        // A new pointer may arrive before RedrawRequested. Retire the old targets immediately
+        // and use the new logical viewport for any intervening Tab navigation.
+        self.ui.retire_controls();
+        self.ui.scene.begin(size.into(), self.ui.scene.clear);
+        self.cancel_input();
     }
 
     fn cancel_input(&mut self) {
@@ -934,7 +952,10 @@ impl ApplicationHandler for App {
                     events.exit();
                 }
             }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.cancel_input(),
+            WindowEvent::Resized(size) => self.resized(size.to_logical(screen.window.scale_factor())),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.resized(screen.window.inner_size().to_logical(scale_factor));
+            }
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.paint() {
                     self.failure = Cause::Graphics;

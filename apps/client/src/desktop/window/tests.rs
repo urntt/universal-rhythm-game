@@ -1114,6 +1114,17 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
             app.dispatch(Action::Adjust(Setting::Vsync), false, None);
         }
         assert_eq!(app.model.active_sync, Some(VSync::On));
+        let window = &app.screen.as_ref().context("window")?.window;
+        let id = window.id();
+        let next = LogicalSize::new(980.0, 620.0).to_physical(window.scale_factor());
+        assert!(!app.ui.hits.is_empty());
+        app.window_event(events, id, WindowEvent::Resized(next));
+        assert!(app.ui.hits.is_empty());
+        app.key(KeyCode::Tab, false);
+        assert!(app.ui.hits.is_empty());
+        assert!(app.ui.focus.is_some());
+        assert!(app.paint()?);
+        assert!(!app.ui.hits.is_empty());
         let deadline = Instant::now() + Duration::from_secs(5);
         while app.model.logs.busy() {
             app.model.poll_logs();
