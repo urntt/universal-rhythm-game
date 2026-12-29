@@ -1041,6 +1041,51 @@ test("a rejected play retries the intact decoder only on a new unmuted gesture",
     assert.deepEqual(durations, [10, 11]);
 });
 
+test("retrying the music keeps the artwork warning and the original dismissal timer", async (test) => {
+    const { mixer } = mediaTest(test);
+    const media = { music: "private.ogg", illustration: "private.png" };
+    await mixer.load({ media }, { music: new Uint8Array(4) }, () => {}, () => {});
+    music.duration = 10;
+    music.onloadedmetadata();
+    test.mock.method(music, "play", () => Promise.reject(Error("denied")), { times: 1 });
+    mixer.sync(frame, true);
+    await new Promise(setImmediate);
+    assert.match(elements.notice.textContent, /Music unavailable.*Artwork unavailable/);
+    const dismiss = elements.notice.onclick;
+    mixer.unlock();
+    assert.equal(elements.notice.hidden, false);
+    assert.equal(elements.notice.textContent, "Artwork unavailable.");
+    assert.equal(elements.notice.onclick, dismiss);
+    dismiss();
+    assert.equal(elements.notice.hidden, true);
+    document.documentElement.lang = "zh-CN";
+    assert.equal(mixer.mediaStatus, "曲绘不可用。");
+    mixer.clear();
+    assert.equal(mixer.mediaStatus, "");
+});
+
+for (const state of ["visible", "dismissed", "superseded"]) {
+    test(`retrying cues respects a ${state} media warning`, async (test) => {
+        const { mixer } = mediaTest(test);
+        const { notice } = await import("../web/ui.mjs");
+        await mixer.load({ media: { video: "private.mp4" } }, {});
+        const create = test.mock.method(globalThis, "AudioContext", function () { throw Error("No output"); });
+        mixer.unlock();
+        assert.match(elements.notice.textContent, /Hit sounds/);
+        if (state === "dismissed") elements.notice.onclick();
+        if (state === "superseded") notice("Another action");
+        create.mock.mockImplementation(Audio);
+        mixer.unlock();
+        assert.equal(elements.notice.hidden, state === "dismissed");
+        if (state === "visible") {
+            assert.match(elements.notice.textContent, /Music unavailable.*Video unavailable/);
+            assert.doesNotMatch(elements.notice.textContent, /Hit sounds|play again/);
+        } else if (state === "superseded") {
+            assert.equal(elements.notice.textContent, "Another action");
+        }
+    });
+}
+
 test("cue failure and decoder failure both remain visible before a retry", async (test) => {
     const { mixer } = mediaTest(test);
     await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) }, () => {}, () => {});

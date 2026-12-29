@@ -185,6 +185,12 @@ export function notice(text, duration = 4200) {
         node.hidden = true;
         currentNotice = undefined;
     };
+    // A retry can resolve one part of a warning. Keep the deadline and never replace a newer message.
+    dismiss.update = (text) => {
+        if (currentNotice !== token) return;
+        if (text) node.textContent = text;
+        else dismiss();
+    };
     const token = { timer: setTimeout(dismiss, duration) };
     currentNotice = token;
     node.onclick = dismiss;

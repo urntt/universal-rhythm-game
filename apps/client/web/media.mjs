@@ -286,7 +286,7 @@ export class Mixer extends EventTarget {
     }
 
     unlock() {
-        if (this.#issues.delete("tones")) this.#dismissNotice?.();
+        this.#resolveIssue("tones");
         this.#toneFailure = false;
         this.#retryMusic();
         if (!window.AudioContext) {
@@ -314,8 +314,7 @@ export class Mixer extends EventTarget {
             return;
         }
         this.#muted.delete(music);
-        this.#issues.delete("music");
-        this.#dismissNotice?.();
+        this.#resolveIssue("music");
         // An intact decoder will not send another header after a rejected
         // play request. Reattach its duration observer without reloading.
         if (!music.error && Number.isFinite(music.duration) && music.duration > 0) {
@@ -647,6 +646,10 @@ export class Mixer extends EventTarget {
         this.#showMovie(false);
     }
 
+    #resolveIssue(kind) {
+        if (this.#issues.delete(kind)) this.#dismissNotice?.update(this.mediaStatus);
+    }
+
     #mediaNotice(kind) {
         // Audio decoding and waveform analysis can fail in either order. Do not let
         // a secondary waveform error hide why the music is unavailable.
@@ -665,6 +668,11 @@ export class Mixer extends EventTarget {
         else if (kind === "shortMusic") logEvent("musicShort");
         else if (kind === "seekMusic") logEvent("musicSeekFallback");
         else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
+        this.#dismissNotice = notice(this.mediaStatus);
+    }
+
+    get mediaStatus() {
+        const issues = this.#issues;
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
         if (issues.has("tones")) messages.push(t("提示音不可用。", "Hit sounds unavailable."));
@@ -694,7 +702,7 @@ export class Mixer extends EventTarget {
         if (issues.has("waveform")) messages.push(t(
             "无法生成波形，已保留音符密度。", "Waveform unavailable. Note density is still shown.",
         ));
-        this.#dismissNotice = notice(messages.join(t("", " ")));
+        return messages.join(t("", " "));
     }
 
     async load(info, media, duration, peaks, retained = []) {

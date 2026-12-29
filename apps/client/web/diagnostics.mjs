@@ -356,8 +356,11 @@ export async function diagnostics(player) {
         };
         changed.hidden = true;
         controls.oninput = controls.onchange = lock;
+        // Read directly from the current chart, independently of filters and exported log records.
+        const media = player.mixer.mediaStatus;
         const rows = [
             ...storage(), ...(message ? [warning(message)] : []),
+            ...(media ? [el("strong", t("当前谱面媒体", "Current chart media")), hint(media)] : []),
             group(create, button(t("日志设置", "Log settings"), () => settings(), "sliders")),
             group(crashes, button(environmentTitle(), environment)),
             controls, changed,

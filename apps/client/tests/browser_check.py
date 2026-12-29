@@ -2214,7 +2214,19 @@ def damaged_media(page: Page):
     wait_for_player(page)
     page.locator("#seek").tap()
     page.wait_for_function("() => document.getElementById('seek').valueAsNumber > 2")
-    print("Verified missing artwork and simultaneous audio, video and cover failures.")
+    notice.evaluate("node => node.click()")
+    page.locator("#settings").press("Enter")
+    button(page, "Logs & diagnostics").tap()
+    panel = page.locator("#panelContent")
+    expect(panel).to_contain_text("Current chart media")
+    for message in ["Music unavailable", "Video unavailable", "Artwork unavailable"]:
+        expect(panel).to_contain_text(message)
+    expect(panel).not_to_contain_text("track.ogg")
+    expect(panel).not_to_contain_text("bg.png")
+    expect(panel).not_to_contain_text("pv.mp4")
+    page.keyboard.press("Escape")
+    expect(page.locator("#panel")).to_be_hidden()
+    print("Verified simultaneous media failures remain readable in diagnostics after dismissal.")
 
 
 def damaged_package(page: Page):

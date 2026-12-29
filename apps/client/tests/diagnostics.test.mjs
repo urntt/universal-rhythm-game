@@ -15,7 +15,7 @@ function find(label, node = content) {
 }
 
 // Only the UI owns the lifetime of these controls. Storage and redaction are tested with real data separately.
-async function open(t) {
+async function open(t, mixer = { mediaStatus: "" }) {
     const policy = { level: "info", days: 14, capacity: 100, crashDays: 90 };
     const state = { policy, records: [], crashCount: 0 };
     const options = {
@@ -32,9 +32,24 @@ async function open(t) {
     });
     dialog.open = true;
     t.after(() => dialog.close());
-    await diagnostics({ backend: "Canvas 2D" });
+    await diagnostics({ backend: "Canvas 2D", mixer });
     return clear;
 }
+
+test("current media issues refresh separately from the events returned for export", async (t) => {
+    const mixer = { mediaStatus: "Artwork unavailable." };
+    await open(t, mixer);
+    const rows = () => content.children.map((node) => node.textContent);
+    assert.ok(rows().includes("Current chart media"));
+    assert.ok(rows().includes(mixer.mediaStatus));
+    await find("Export matches").onclick();
+    const output = content.children.find((node) => node.tagName === "TEXTAREA");
+    assert.equal(output.value, "selected events");
+    mixer.mediaStatus = "";
+    await find("Back to logs").onclick();
+    assert.ok(!rows().includes("Current chart media"));
+    assert.ok(!rows().includes("Artwork unavailable."));
+});
 
 test("a cancelled clear cannot be confirmed later by its old button", async (t) => {
     const clear = await open(t);

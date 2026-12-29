@@ -566,6 +566,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D693](../decisions/601-700.md#d693)，桌面 [Model](../../apps/client/src/desktop/model.rs) 将当前谱面的媒体提示与其他消息分开。[播放器](../../apps/client/src/desktop/ui/player.rs)在普通和紧凑布局中分别利用曲名区显示完整或简短消息。登记关闭区域后，页面跳过浮层。[日志页](../../apps/client/src/desktop/ui/diagnostics.rs)直接从 `MediaIssues` 生成完整说明，独立于历史事件、筛选和导出。
 
+按 [D694](../decisions/601-700.md#d694)，网页混音器的 `mediaStatus` 按当前语言从尚存的问题生成用户说明。`notice` 返回的关闭函数带有 `update` 方法，只修改仍由自己控制的那条消息，不延长显示时间。[日志页](../../apps/client/web/diagnostics.mjs)刷新时从混音器读取说明，日志和导出的数据仍由 Worker 提供。
+
 按 [D524](../decisions/501-600.md#d524)，[桌面界面](../../apps/client/src/desktop/ui.rs)先登记可见控件与 Tab 顺序，完成当前页布局后给焦点动作的首个命中区画内外两圈轮廓。两圈使用不同的主题色。提示仍按原命中区和留白选择位置。
 
 按 [D529](../decisions/501-600.md#d529)，[窗口键盘事件](../../apps/client/src/desktop/window.rs)在完成页面切换后，将设备详情、输出列表和设置工具页映射回各自的入口动作。设备设置按当前的端点和本机参数核对是否仍可打开，离线记录被删除时回到设置入口。后续布局负责把该动作滚动到可见区域。
