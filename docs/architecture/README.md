@@ -444,6 +444,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D652](../decisions/601-700.md#d652)，[SyncReadings](../../apps/client/web/sync-readings.mjs)在检查单次读数有效性之前比较音乐时钟。即使切换时的首帧无法配对，也不再沿用前一段统计。最后一次成功配对时只复制时钟种类、音乐缓冲和 Web Audio 延迟的数值。[自检页](../../apps/client/web/sync-view.mjs)与实时监视共用读数标签，传给统计 Worker 的数据结构和导出的 JSON 不变。
 
+按 [D660](../decisions/601-700.md#d660)，Web Audio 循环把同一次渲染时钟读数用于提前量和时长计算。仅在监视器采样时按需分配一组与自检数对对齐的时钟值，环形覆盖时同步替换。首末值之差和相对于页面计时的差值只在自检页展示。普通播放不借用提示音的音频上下文。
+
 [短循环起播](../../apps/client/web/media.mjs)按 [D619](../decisions/601-700.md#d619) 在片段就绪后保留起播请求的时刻。等待标记区分准备中与已经通知宿主，收到匹配的播放状态后才结束等待，开始用实际音源的时间推进。
 
 按 [D505](../decisions/501-600.md#d505) 在生成帧报告时启动[进程采样](../../apps/client/src/desktop/model/memory.rs)，只在监视期间持有请求通道。画面提交不等系统调用返回。用 [wgpu 计数器](../../apps/client/src/desktop/gpu.rs)分别读取缓冲区和纹理分配，缺项时返回[绘制资源](../../apps/client/src/desktop/draw.rs)的逻辑字节数。桌面图像由上传槽计数，保留的视频帧存储仍占空间。网页 [Worker](../../apps/client/web/worker.mjs) 在抽样帧绘制完成后读取当时的 `memory.buffer.byteLength`，[WebGL](../../apps/client/web/draw.mjs) 取保留的实例缓冲容量，加上当前固定图层的 RGBA8 存储。两端都不读取像素来统计占用。

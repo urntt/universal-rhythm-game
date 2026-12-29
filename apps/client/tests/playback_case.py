@@ -105,8 +105,9 @@ def sync_review(page: Page):
     def button(name):
         return panel.get_by_role("button", name=name, exact=True)
 
-    samples = page.evaluate("() => playback.leads()")
-    assert samples, "no valid submission and music pairs after seek"
+    measured = page.evaluate("() => playback.sync()")
+    samples = measured["leads"]
+    assert len(samples) > 1, "need two submission and music pairs after seek"
     page.locator("#audio").tap()
     button("Timing calibration").tap()
     button("Sync test").press("Enter")
@@ -128,6 +129,13 @@ def sync_review(page: Page):
     assert abs(min(samples) - report["minLeadMs"]) < 1e-6
     assert abs(max(samples) - report["maxLeadMs"]) < 1e-6
     assert report["maxLeadMs"] <= CASE["offset_ms"] + 0.1
+    rows = stats.locator("dt, dd").all_text_contents()
+    values = dict(zip(rows[::2], rows[1::2]))
+    span = measured["span"]
+    difference = (span - report["spanSeconds"]) * 1000
+    assert abs(float(values["Audio elapsed"].removesuffix(" s")) - span) <= 0.000501
+    assert abs(float(values["Audio minus page"].removesuffix(" ms")) - difference) <= 0.0501
+    print(f"Paired loop time {span:.3f} s, audio minus page {difference:+.1f} ms.", flush=True)
     short = report["spanSeconds"] < report["minimumDriftSeconds"]
     assert (report["driftMsPerMinute"] is None) == short
     assert (report["residualMs"] is None) == short
@@ -171,6 +179,8 @@ def music_review(page: Page):
     for text in ["1×", "Media element", "Cue processing", "Cue output"]:
         expect(stats).to_contain_text(text)
     expect(stats).not_to_contain_text("Web Audio loop")
+    expect(stats).not_to_contain_text("Audio elapsed")
+    expect(stats).not_to_contain_text("Audio minus page")
     expect(button("Export")).to_be_enabled()
     page.locator("#close").tap()
     page.locator("#settings").tap()

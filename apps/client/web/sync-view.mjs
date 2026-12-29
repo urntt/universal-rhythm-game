@@ -14,10 +14,15 @@ function statistics(report, audio) {
     add(t("最小提前量", "Minimum lead"), signed(report.minLeadMs));
     add(t("最大提前量", "Maximum lead"), signed(report.maxLeadMs));
     add(t("标准差", "Std. deviation"), report.jitterMs.toFixed(1) + " ms");
-    add(t("时长与样本数", "Time / samples"), report.spanSeconds.toFixed(1) + " s · " + report.count);
+    const precision = audio.spanSeconds === undefined ? 1 : 3;
+    add(t("页面时长与样本数", "Page time / samples"), report.spanSeconds.toFixed(precision) + " s · " + report.count);
     add(t("倍速与画面偏移", "Speed / offset"), report.rate + "× · " + signed(report.offsetMs, 0));
     const details = audioDetails(audio);
     add(t("音乐时钟", "Music clock"), audio.loopAudio ? t("循环音乐", "Web Audio loop") : t("普通播放", "Media element"));
+    if (audio.spanSeconds !== undefined) {
+        add(t("音频时长", "Audio elapsed"), audio.spanSeconds.toFixed(3) + " s");
+        add(t("时长差（音频 - 页面）", "Audio minus page"), signed((audio.spanSeconds - report.spanSeconds) * 1000));
+    }
     add(t("音乐已缓冲", "Music buffered"), details.buffer);
     add(details.baseLabel, details.base);
     add(details.outputLabel, details.output);
@@ -104,9 +109,13 @@ export async function playbackSync(player, client, set, minimum, active, back) {
         hint(t("软件估计值，正值表示画面提前。包含画面偏移。",
             "Software estimate including the offset. Positive means the picture leads.")),
         statistics(report, audio),
-        hint(t("音频读数来自最后一对有效样本，仅在本机显示。",
-            "Audio readings are from the last valid sample and stay out of the export.")),
     ];
+    if (audio.spanSeconds !== undefined) {
+        notes.push(hint(t("时长差小于 0 表示同一段内音频时钟记录的时间比页面少。差值不含画面偏移。",
+            "A negative difference means the audio clock advanced less than the page clock. It excludes the offset.")));
+    }
+    notes.push(hint(t("缓冲与延迟来自最后一对有效样本。音频读数仅在本机显示。",
+        "Buffer and latency use the last valid sample. Audio readings stay out of the export.")));
     if (report.driftMsPerMinute == null) {
         notes.push(hint(t(`计算变化至少需要 ${report.minimumDriftSeconds} s`,
             `Minimum span for a trend ${report.minimumDriftSeconds} s`)));

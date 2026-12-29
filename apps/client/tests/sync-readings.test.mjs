@@ -104,3 +104,46 @@ test("the circular buffer keeps full pairs in submission order on each lap", () 
         assert.equal(samples[2 * i + 1], -index);
     }
 });
+
+test("compare both clocks at exactly the first and last retained loop submissions, independent of tempo", () => {
+    const series = new SyncReadings();
+    const loop = (clockSeconds) => ({ loopAudio: true, leadMs: 30, clockSeconds });
+    const observe = (at, clock) => series.observe(at, frame, 0.03, loop(clock));
+    observe(0, 3);
+    assert.equal(series.snapshot().audio.spanSeconds, undefined);
+    observe(1000, 3);
+    assert.equal(series.snapshot().audio.spanSeconds, 0);
+    observe(2000, 4.75);
+    observe(2000, 0);
+    series.observe(2050, { ...frame, resync: true }, 0.03, loop(1));
+    series.observe(2070, frame, 0.03, { ...loop(7), leadMs: undefined });
+    assert.deepEqual([...series.snapshot().samples], [0, 30, 1000, 30, 2000, 30]);
+    assert.equal(series.snapshot().audio.spanSeconds, 1.75);
+    for (let i = 3; i < options.syncSamples * 2 + 11; i++) {
+        observe(1000 * i, 4 + i * 0.5);
+        if ([options.syncSamples, options.syncSamples * 2 + 10].includes(i)) {
+            const saved = series.snapshot();
+            assert.equal(saved.samples.at(-2) - saved.samples[0], (options.syncSamples - 1) * 1000);
+            const first = i === options.syncSamples ? 3 : 4 + (i - options.syncSamples + 1) * 0.5;
+            assert.equal(saved.audio.spanSeconds, 4 + i * 0.5 - first);
+            assert.equal(saved.audio.clockSeconds, undefined);
+        }
+    }
+    series.finish();
+    assert.equal(series.snapshot().audio.spanSeconds, (options.syncSamples - 1) * 0.5);
+    observe(1, 1);
+    assert.equal(series.snapshot().audio.spanSeconds, undefined);
+    observe(2, 2);
+    assert.equal(series.snapshot().audio.spanSeconds, 1);
+    observe(3, 0);
+    assert.deepEqual([...series.snapshot().samples], [3, 30]);
+    assert.equal(series.snapshot().audio.spanSeconds, undefined);
+    observe(4, 0.25);
+    series.observe(5, frame, 0.03, sample(20));
+    series.observe(6, frame, 0.03, sample(19));
+    assert.deepEqual(series.snapshot().audio, media);
+    series.clear();
+    observe(7, 6);
+    observe(8, Infinity);
+    assert.equal(series.snapshot().audio.spanSeconds, undefined);
+});

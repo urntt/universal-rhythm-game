@@ -418,6 +418,8 @@ test("a short sync review uses a dash and clears its snapshot before returning",
     assert.equal(reading("Music buffered"), "4.0 s");
     assert.equal(reading("Loop processing"), "≈11.6 ms");
     assert.equal(reading("Loop output"), "—");
+    assert.ok(!values.includes("Audio minus page"));
+    assert.ok(!values.includes("Audio elapsed"));
     assert.match(find("Minimum span").textContent, /10 s/);
     const actions = content.children.find((node) => node.className === "log-actions");
     // No clipboard permission in this harness. Fall back to a selected local, read-only copy.
@@ -434,5 +436,34 @@ test("a short sync review uses a dash and clears its snapshot before returning",
     assert.equal(preview.selected, undefined);
     assert.equal(readings.snapshot(), undefined);
     assert.ok(find("No sync readings"));
+    assert.deepEqual(events, ["pause"]);
+});
+
+test("loop time and its difference from the page stay local even with a constant lead", async (test) => {
+    const { events, readings } = await open(test, { monitor: true, offset: 30 });
+    const audio = { leadMs: 30, loopAudio: true, buffered: 4 };
+    readings.observe(4000, { rate: 1.5 }, 0.03, { ...audio, clockSeconds: 12 });
+    readings.observe(6000, { rate: 1.5 }, 0.03, { ...audio, clockSeconds: 13.875 });
+    test.mock.method(Worker.prototype, "postMessage", function({ serial, type, requestLogOptions, ...params }) {
+        assert.equal(type, "syncReport");
+        assert.deepEqual(Object.keys(params).sort(), ["offsetMs", "rate", "samples"]);
+        assert.deepEqual([...params.samples], [4000, 30, 6000, 30]);
+        const value = {
+            medianLeadMs: 30, minLeadMs: 30, maxLeadMs: 30, jitterMs: 0, rate: 1.5, offsetMs: 30, count: 2,
+            spanSeconds: 2, minimumDriftSeconds: 10, driftMsPerMinute: null,
+        };
+        queueMicrotask(() => this.onmessage({ data: { serial, value } }));
+    });
+    await find("Sync test").onclick();
+    const table = content.children.find((node) => node.tagName === "DL");
+    const values = table.children.map((node) => node.textContent);
+    const reading = (key) => values[values.indexOf(key) + 1];
+    assert.equal(reading("Median lead"), "+30.0 ms");
+    assert.equal(reading("Audio elapsed"), "1.875 s");
+    assert.equal(reading("Audio minus page"), "-125.0 ms");
+    assert.ok(find("A negative difference"));
+    const preview = content.children.find((node) => node.tagName === "TEXTAREA");
+    assert.equal(JSON.parse(preview.value).spanSeconds, 2);
+    assert.ok(!preview.value.includes("1.875"));
     assert.deepEqual(events, ["pause"]);
 });

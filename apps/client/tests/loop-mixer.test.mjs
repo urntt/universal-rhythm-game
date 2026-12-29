@@ -127,6 +127,7 @@ test("loop latency remains visible with cues off and belongs only to the running
     assert.equal(read().outputMs, 32);
     assert.equal(read().loopAudio, true);
     assert.equal(read().leadMs, 0);
+    assert.equal(read().clockSeconds, sample.now);
     assert.equal(mixer.frameAudio({ ...section, resync: true }, sample).leadMs, undefined);
     assert.equal(mixer.frameAudio({ ...section, laps: 1 }, sample).leadMs, undefined);
     assert.equal(mixer.frameAudio(section, { ...sample, now: 1 }).leadMs, undefined);
@@ -141,6 +142,7 @@ test("loop latency remains visible with cues off and belongs only to the running
     mixer.volume();
     assert.ok(sources[0].stopped);
     assert.equal(read().loopAudio, undefined);
+    assert.equal(read().clockSeconds, undefined);
     assert.equal(read().baseMs, undefined);
 });
 
@@ -169,6 +171,7 @@ test("the same source spans a late lap reply and both clocks stay on the rendere
     const report = mixer.frameAudio(frame, sample);
     assert.equal(report.buffered, 0.25);
     assert.equal(report.leadMs, -15.625);
+    assert.equal(report.clockSeconds, sample.now + 0.015625);
     mixer.syncFrame(frame, sample);
     assert.equal(mixer.elapsed, 0.015625);
     audio.currentTime += 0.125;

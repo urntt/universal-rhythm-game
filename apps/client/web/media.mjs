@@ -1023,13 +1023,16 @@ export class Mixer extends EventTarget {
     frameAudio(state, sample) {
         const running = this.#audio?.state === "running";
         if (this.#loop.active) {
-            const elapsed = this.#loop.time - sample.now;
+            // One render-clock reading for both the lead and elapsed audio, including complete laps.
+            const clockSeconds = this.#loop.time;
+            const elapsed = clockSeconds - sample.now;
             const end = loopEnd(state);
             const same = running && !state.resync && elapsed >= 0 && this.#laps === state.laps &&
                 state.position + elapsed * state.rate < end;
             const leadMs = same ? ((state.visual - state.position) / state.rate - elapsed) * 1000 : undefined;
             // Loop music itself uses Web Audio, even with both kinds of cue turned off.
-            return { buffered: end - state.loop[0], leadMs, loopAudio: true, ...this.#latency(running) };
+            const buffered = end - state.loop[0];
+            return { buffered, leadMs, loopAudio: true, clockSeconds, ...this.#latency(running) };
         }
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
         const cursor = present ? music.currentTime : undefined;

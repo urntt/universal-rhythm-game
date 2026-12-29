@@ -50,14 +50,14 @@ async (test) => {
 
     // Count every usable paired observation on the live output, independently of report collection.
     // A layout change must preserve these, and the deliberate seek must discard the first run.
-    const leads = [];
+    const pairs = [];
     const readAudio = Mixer.prototype.frameAudio;
     Mixer.prototype.frameAudio = function(state, sample) {
         const reading = readAudio.call(this, state, sample);
         if (active && Number.isFinite(reading.leadMs) && !state.resync &&
             state.visual === state.at + state.rate * (test.offset_ms / 1000)) {
-            if (leads.length === options.syncSamples) leads.shift();
-            leads.push(reading.leadMs);
+            if (pairs.length === options.syncSamples) pairs.shift();
+            pairs.push([reading.leadMs, reading.clockSeconds]);
         }
         return reading;
     };
@@ -132,7 +132,7 @@ async (test) => {
             scheduled = undefined;
             seeking = false;
             stats.starts++;
-            leads.length = 0;
+            pairs.length = 0;
             active = {
                 now, position: state.position, laps: state.laps, last: now, previous: state.laps,
                 audio, audioStart, wallStart,
@@ -200,7 +200,10 @@ async (test) => {
         read: () => ({
             ...stats, ...elapsed(), view, online: navigator.onLine, nodes: document.querySelectorAll("*").length,
         }),
-        leads: () => leads,
+        sync: () => ({
+            leads: pairs.map(([lead]) => lead),
+            span: pairs.at(-1)?.[1] - pairs[0]?.[1],
+        }),
         // Read the prepared samples only after pausing. Transfer one mono period, not the whole song.
         reference() {
             const buffer = clip.buffer;

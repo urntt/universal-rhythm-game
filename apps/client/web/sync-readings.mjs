@@ -7,6 +7,7 @@ export class SyncReadings {
     #offsetMs;
     #audio;
     #data;
+    #clocks;
     #length = 0;
     #next = 0;
 
@@ -16,7 +17,7 @@ export class SyncReadings {
 
     clear() {
         this.finish();
-        this.#audio = this.#data = undefined;
+        this.#audio = this.#data = this.#clocks = undefined;
         this.#length = this.#next = 0;
     }
 
@@ -39,7 +40,16 @@ export class SyncReadings {
             return;
         }
         if (hud.visualClipped || hud.resync || !Number.isFinite(audio?.leadMs)) return;
-        const { leadMs, buffered, baseMs, outputMs } = audio;
+        const { leadMs, buffered, baseMs, outputMs, clockSeconds } = audio;
+        // The loop clock advances in real seconds, including across A–B boundaries at any tempo.
+        // Align its endpoints with the same retained samples even when the ring wraps.
+        if (loopAudio) {
+            this.#clocks ??= new Float64Array(options.syncSamples);
+            if (this.#length && clockSeconds < this.#clocks.at(this.#next / 2 - 1)) {
+                this.#length = this.#next = 0;
+            }
+            this.#clocks[this.#next / 2] = clockSeconds;
+        }
         this.#audio = { loopAudio, buffered, baseMs, outputMs };
         this.#data ??= new Float64Array(options.syncSamples * 2);
         this.#data[this.#next++] = at;
@@ -55,6 +65,12 @@ export class SyncReadings {
         const tail = this.#data.subarray(this.#next, this.#length);
         samples.set(tail);
         samples.set(this.#data.subarray(0, this.#next), tail.length);
-        return { samples, rate: this.#rate, offsetMs: this.#offsetMs, audio: { ...this.#audio } };
+        const audio = { ...this.#audio };
+        if (audio.loopAudio && this.#length > 2) {
+            const first = this.#clocks[(this.#next % this.#length) / 2];
+            const span = this.#clocks.at(this.#next / 2 - 1) - first;
+            if (Number.isFinite(span) && span >= 0) audio.spanSeconds = span;
+        }
+        return { samples, rate: this.#rate, offsetMs: this.#offsetMs, audio };
     }
 }
