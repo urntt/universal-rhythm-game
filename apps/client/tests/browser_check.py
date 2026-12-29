@@ -18,7 +18,7 @@ from zipfile import ZipFile
 from playwright.sync_api import Page, expect, sync_playwright
 
 from playback_output import Output, PRIVATE_SINK
-from storage_server import Handler, loopback, storage_case, video_case
+from storage_server import SPARSE_FRAMES, Handler, loopback, storage_case, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
 
@@ -2991,7 +2991,7 @@ def open_video(page: Page, url: str, clip: Path):
     chart = SAMPLES / "simai" / "features" / "maidata.txt"
     data = chart.read_bytes()
     if clip.suffix == ".mp4":
-        # Give the second difficulty the same delayed video and music.
+        # Give the second difficulty the same video and music.
         data += b"\n&lv_5=8\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n"
     with video_startup(page) as mark:
         page.locator("#files").set_input_files([
@@ -3006,7 +3006,7 @@ def open_video(page: Page, url: str, clip: Path):
         mark("ready")
 
 
-def sparse_video_seeks(page: Page, url: str, clip: Path):
+def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = False):
     open_video(page, url, clip)
     mp4 = clip.suffix == ".mp4"
     page.evaluate("""mp4 => {
@@ -3028,13 +3028,20 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
     # Three seconds of pictures with a four-second WAV and nine seconds of muted Opus or AAC.
     # Start in the tail so a decoder retaining the *previous* picture cannot pass.
     samples = [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]
-    if mp4:
+    if delayed:
         # Also approach frame 174 from its immediate predecessor. A delayed
         # callback for 161 must not satisfy the new seek after seeked.
         samples.extend([(2.695, 161), (2.966, 174)])
+        # Check every picture, including samples wholly covered by another
+        # sample's decode interval. A correct mediaTime alone is insufficient.
+        samples.extend(((frame + 0.75) / 60, frame) for frame in SPARSE_FRAMES)
         samples = [(seconds + 0.25, frame) for seconds, frame in samples] + [(0.125, None), (0.28, 1)]
         original = page.locator("#movie").get_attribute("src")
         assert original
+    elif mp4:
+        # Without an empty edit FFmpeg can include decode lead-in in mdhd.
+        # Seek backwards as well, including the first picture.
+        samples = [(3.6, 179)] + [((frame + 0.75) / 60, frame) for frame in reversed(SPARSE_FRAMES)]
     for seconds, expected in samples:
         page.locator("#seek").evaluate("""(node, target) => {
             node.valueAsNumber = target;
@@ -3065,7 +3072,7 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
             color = [expected, 250 - expected, 65 + 16 * (expected % 4), 255]
             assert all(abs(a - b) <= 1 for a, b in zip(pixel, color, strict=True)), (seconds, expected, pixel)
     page.evaluate("() => window.stopSeekWatch()")
-    kind = "MP4" if mp4 else "WebM"
+    kind = "MP4 with a leading wait" if delayed else "MP4" if mp4 else "WebM"
     print(f"Verified {len(samples)} paused seeks in variable-rate {kind}, including the embedded audio tail.")
 
 
@@ -3724,7 +3731,8 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 video_loop(context.pages[0])
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.webm")
                 sparse_video_loop(context.pages[0])
-                sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.mp4")
+                sparse_video_seeks(context.pages[0], origin, www / "player" / "immediate.mp4")
+                sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.mp4", delayed=True)
                 sparse_video_loop(context.pages[0], delayed=True)
             assert not errors, errors
             return

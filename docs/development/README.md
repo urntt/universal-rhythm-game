@@ -229,7 +229,7 @@ python -B apps/client/tests/browser_check.py dist/player --engine webkit
 
 常规浏览器检查另用独立临时资料运行[曲库长列表用例](../../apps/client/tests/library_case.py)。合成 512 个本地谱包，与两套内置样谱一起验证多列与单列切换、长标签、过滤和清空、滚到底、跨组切换焦点及预览后返回。合成数据只写入临时资料。 另对照收藏前后的结果数，清除最近记录后检查临时条目移除与收藏保留。
 
-在同一环境安装有 libvpx-vp9、libopus、libx264 和 AAC 编码器的 FFmpeg 后，可分别自动检查真实的视频解码、变速同步、定位和暂停。每次生成带帧序号的固定帧率 WebM、[带静音长音轨的可变帧率 WebM](m3-review.md#网页可变帧率视频的暂停定位与片尾)和[延迟出现画面的 MP4](m3-review.md#网页-mp4-的可变帧率和起播延迟)，核对解码像素。浏览器须能播放 VP9、Opus、H.264 和 AAC。测试只用临时目录和本机回环地址，无需准备音频设备。结果和测试范围见[网页视频定位](m3-review.md#网页视频定位)。
+在同一环境安装有 libvpx-vp9、libopus、libx264 和 AAC 编码器的 FFmpeg 后，可分别自动检查真实的视频解码、变速同步、定位和暂停。每次生成带帧序号的固定帧率 WebM、[带静音长音轨的可变帧率 WebM](m3-review.md#网页可变帧率视频的暂停定位与片尾)和[延迟出现画面的 MP4](m3-review.md#网页-mp4-的可变帧率和起播延迟)，另生成同一段无等待的 MP4。[逐张核对两份 MP4 的解码像素](m3-review.md#网页暂停定位与重叠的解码时长)，包括完全落在另一帧解码时长内的画面。浏览器须能播放 VP9、Opus、H.264 和 AAC。测试只用临时目录和本机回环地址，无需准备音频设备。结果和测试范围见[网页视频定位](m3-review.md#网页视频定位)。
 
 ```bash
 python -B apps/client/tests/browser_check.py dist/player --engine chromium --video-only

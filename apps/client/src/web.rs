@@ -519,7 +519,7 @@ impl WebDocument {
 pub struct WebVideoTiming {
     frames: Vec<f64>,
     replacement: Vec<u8>,
-    /// Offset of the edit list within the disposable preview copy.
+    /// Byte offset of the optional timing patch in the disposable preview copy. Zero if unchanged.
     #[wasm_bindgen(readonly)]
     pub at: usize,
     /// Initial wait handled by the song clock, in seconds.
@@ -541,7 +541,7 @@ pub struct WebVideoTiming {
 
 #[wasm_bindgen]
 impl WebVideoTiming {
-    /// Take the same-length replacement for the edit list in a delayed preview.
+    /// Take the same-length timing patch for a delayed or reordered preview.
     pub fn replacement(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.replacement)
     }

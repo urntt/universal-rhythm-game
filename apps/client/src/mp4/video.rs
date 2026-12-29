@@ -2,6 +2,8 @@
 
 use super::{boxes, media_ticks, next_box, read, scale};
 
+mod preview;
+
 const MAX_SIBLINGS: usize = 4096;
 const MAX_TRACKS: usize = 32;
 
@@ -32,7 +34,9 @@ fn runs(table: &[u8]) -> Option<&[[u8; 8]]> {
     (word(table, 4)? as usize == entries.len() && extra.is_empty()).then_some(entries)
 }
 
-struct Samples {
+struct Samples<'a> {
+    span: u64,
+    avc: Option<preview::Tables<'a>>,
     points: Vec<i64>,
     shortest: u32,
     is_vp9: bool,
@@ -41,7 +45,14 @@ struct Samples {
 
 // The decoding order is not necessarily the display order. Compose in
 // integer media ticks, including signed offsets for version 1 of ctts.
-fn timestamps(table: &[u8], duration: u64, limit: usize) -> Option<Samples> {
+fn timestamps<'a>(
+    table: &'a [u8],
+    duration: u64,
+    limit: usize,
+    edit: &Edit,
+    rate: u128,
+    movie_rate: u128,
+) -> Option<Samples<'a>> {
     let [sizes, decoding, offsets, description] = fields(table, [b"stsz", b"stts", b"ctts", b"stsd"])?;
     let sizes = sizes?;
     let count = word(sizes, 8)? as usize;
@@ -82,6 +93,16 @@ fn timestamps(table: &[u8], duration: u64, limit: usize) -> Option<Samples> {
         return None;
     }
     let final_delta = current.checked_sub(*points.last()?)?;
+    let codec = description.and_then(|data| {
+        if data.get(..8)? != [0, 0, 0, 0, 0, 0, 0, 1] {
+            return None;
+        }
+        let mut entries = &data[8..];
+        let (kind, _) = next_box(&mut entries)?;
+        entries.is_empty().then_some(kind)
+    });
+    let mut avc = None;
+    let mut earliest = edit.start;
     if let Some(offsets) = offsets {
         let signed = match word(offsets, 0)? {
             0 => false,
@@ -99,6 +120,9 @@ fn timestamps(table: &[u8], duration: u64, limit: usize) -> Option<Samples> {
             } else {
                 i64::from(word(run, 4)?)
             };
+            if points[first] <= edit.start {
+                earliest = earliest.min(offset);
+            }
             for point in &mut points[first..first + len] {
                 *point = point.checked_add(offset)?;
             }
@@ -108,6 +132,14 @@ fn timestamps(table: &[u8], duration: u64, limit: usize) -> Option<Samples> {
             return None;
         }
         let last = *points.last()?;
+        // Retain decode order only for variable-rate AVC with a composition table.
+        if matches!(codec.as_ref(), Some(b"avc1" | b"avc3")) && runs(decoding)?.len() > 1 {
+            avc = Some(preview::Tables {
+                decoding,
+                offsets,
+                order: points.clone(),
+            });
+        }
         points.sort_unstable();
         if final_delta == 0 && last != *points.last()? {
             return None;
@@ -116,20 +148,28 @@ fn timestamps(table: &[u8], duration: u64, limit: usize) -> Option<Samples> {
     // FFmpeg can store the presentation span in mdhd when composition
     // offsets change the final timestamp of a variable-rate stream.
     let span = points.last()?.checked_sub(*points.first()?)?.checked_add(final_delta)?;
-    if u64::try_from(current).ok()? != duration && u64::try_from(span).ok()? != duration {
-        return None;
-    }
-    let is_vp9 = description.is_some_and(|data| {
-        if data.get(..8) != Some(&[0, 0, 0, 0, 0, 0, 0, 1]) {
-            return false;
+    let span = u64::try_from(span).ok()?;
+    if u64::try_from(current).ok()? != duration && span != duration {
+        // FFmpeg 8 can include decode lead-in in mdhd. It takes the
+        // smallest composition offset among samples decoded by time zero.
+        // Require the full edit to independently confirm the visible span.
+        let lead = u64::try_from(edit.start.checked_sub(earliest)?).ok()?;
+        if edit.delay != 0
+            || earliest < 0
+            || avc.as_ref()?.order.first()? != &edit.start
+            || points.first()? != &edit.start
+            || duration != span.checked_add(lead)?
+            || u128::from(edit.duration?) != (u128::from(span) * movie_rate).div_ceil(rate)
+        {
+            return None;
         }
-        let mut entries = &data[8..];
-        next_box(&mut entries).is_some_and(|(kind, _)| kind == *b"vp09" && entries.is_empty())
-    });
+    }
     Some(Samples {
+        span,
         points,
         shortest,
-        is_vp9,
+        avc,
+        is_vp9: codec.as_ref() == Some(b"vp09"),
         open_end: final_delta == 0,
     })
 }
@@ -233,16 +273,19 @@ pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
     let (header, info, edits) = selected?;
     let rate = u128::from(scale(header)?.get());
     let [table] = fields(info, [b"stbl"])?;
-    let Samples {
-        points,
-        shortest,
-        is_vp9,
-        open_end,
-    } = timestamps(table?, media_ticks(header)?, limit.min(bytes.len()))?;
-    let edit = match edits {
+    let mut edit = match edits {
         Some(edits) => edit(bytes, edits)?,
         None => Edit::default(),
     };
+    let samples = timestamps(
+        table?,
+        media_ticks(header)?,
+        limit.min(bytes.len()),
+        &edit,
+        rate,
+        movie_rate,
+    )?;
+    let points = &samples.points;
     if points.windows(2).any(|pair| pair[0] >= pair[1]) {
         return None;
     }
@@ -251,11 +294,11 @@ pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
     let first = points.binary_search(&edit.start).ok()?;
     let end = match edit.duration {
         Some(duration) => duration as f64 / movie_rate as f64,
-        None if open_end => return None,
+        None if samples.open_end => return None,
         None => f64::INFINITY,
     };
     let mut times = Vec::with_capacity(points.len() - first);
-    let mut period = f64::from(shortest) / rate as f64;
+    let mut period = f64::from(samples.shortest) / rate as f64;
     for point in &points[first..] {
         let elapsed = u128::try_from(point - edit.start).ok()?;
         if edit
@@ -273,12 +316,21 @@ pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
         }
         times.push(seconds);
     }
-    // A decoder's frame callback may use the original media clock. Keep
-    // the exact edit shift to recognize both that clock and the movie clock.
-    let offset = edit.start as f64 / rate as f64;
-    if *times.last()? >= end || (open_end && first + times.len() != points.len()) {
+    if *times.last()? >= end || (samples.open_end && first + times.len() != points.len()) {
         return None;
     }
+    // Leave cuts and unsupported tables on the original clock. A failed
+    // normalization must not lose the index or a leading empty edit.
+    if first == 0
+        && times.len() == points.len()
+        && let Some(data) = edits
+        && let Some(patch) = preview::normalize(bytes, header, data, &edit, &samples)
+    {
+        edit.start = patch.start;
+        edit.replacement = Some((patch.at, patch.bytes));
+    }
+    // A decoder's frame callback may use the preview's media clock.
+    let offset = edit.start as f64 / rate as f64;
     Some(VideoTiming {
         frames: times,
         delay: edit.delay as f64 / movie_rate as f64,
@@ -286,7 +338,7 @@ pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
         end,
         period,
         offset,
-        is_vp9,
+        is_vp9: samples.is_vp9,
     })
 }
 
@@ -304,11 +356,15 @@ mod tests {
     }
 
     fn clip(table: &[u8], duration: u32, edits: &[u8], tracks: usize) -> Vec<u8> {
+        clip_with_header(table, &words(&[0, 0, 0, 600, duration]), edits, tracks)
+    }
+
+    fn clip_with_header(table: &[u8], header: &[u8], edits: &[u8], tracks: usize) -> Vec<u8> {
         let media = atom(
             b"mdia",
             &[
                 atom(b"hdlr", b"\0\0\0\0\0\0\0\0vide"),
-                atom(b"mdhd", &words(&[0, 0, 0, 600, duration])),
+                atom(b"mdhd", header),
                 atom(b"minf", &atom(b"stbl", table)),
             ]
             .concat(),
@@ -425,6 +481,154 @@ mod tests {
         ]
         .concat();
         assert_eq!(video_frames(&clip(&table, 180, &[], 1), 3).unwrap(), [0.0, 0.1, 0.2]);
+    }
+
+    fn reordered_table(last: u32, codec: &[u8; 4]) -> Vec<u8> {
+        // Presentation ticks in decode order are [11, 61, 21, 51, 121].
+        // The fourth sample's duration of 25 would cover the second picture at 61.
+        [
+            atom(b"stsd", &[words(&[0, 1]), atom(codec, &[])].concat()),
+            atom(b"stsz", &words(&[0, 9, 5])),
+            atom(b"stts", &words(&[0, 4, 2, 10, 1, 28, 1, 25, 1, last])),
+            atom(b"stss", &words(&[0, 1, 1])),
+            atom(b"ctts", &words(&[0, 5, 1, 11, 1, 51, 1, 1, 1, 3, 1, 48])),
+        ]
+        .concat()
+    }
+
+    fn reordered_track(last: u32, delay: bool, codec: &[u8; 4]) -> Vec<u8> {
+        let table = reordered_table(last, codec);
+        let mut list = vec![0, if delay { 2 } else { 1 }];
+        if delay {
+            list.extend([250, u32::MAX, 1 << 16]);
+        }
+        list.extend([if last == 0 { 184 } else { 200 }, 11, 1 << 16]);
+        let edits = atom(b"edts", &atom(b"elst", &words(&list)));
+        let file = clip(&table, 110 + last, &edits, 1);
+        [file, atom(b"mdat", &[9; 45])].concat()
+    }
+
+    #[test]
+    fn preview_holds_reordered_avc_pictures_until_the_next_presentation_time() {
+        for (last, delay) in [(10, false), (10, true), (0, true)] {
+            let original = reordered_track(last, delay, b"avc1");
+            let timing = video_timing(&original, 5).unwrap();
+            assert_eq!(
+                timing.frames,
+                [0.0, 10.0 / 600.0, 40.0 / 600.0, 50.0 / 600.0, 110.0 / 600.0]
+            );
+            assert_eq!(timing.delay, if delay { 0.25 } else { 0.0 });
+            let (at, patch) = timing.replacement.unwrap();
+            let mut preview = original.clone();
+            preview[at..at + patch.len()].copy_from_slice(&patch);
+            let modified = video_timing(&preview, 5).unwrap();
+            assert_eq!(modified.delay, 0.0);
+            assert_eq!(modified.end, timing.end);
+            assert_eq!(modified.frames, timing.frames);
+            assert_eq!(modified.offset, 0.1);
+            assert_eq!(modified.offset, timing.offset);
+            assert!(modified.replacement.is_none());
+            // New DTS [0, 10, 70, 100, 110]. All offsets are nonnegative.
+            let tables = [
+                atom(b"stts", &words(&[0, 4, 1, 10, 1, 60, 1, 30, 2, 10])),
+                atom(b"stss", &words(&[0, 1, 1])),
+                atom(b"ctts", &words(&[0, 4, 1, 60, 1, 100, 2, 0, 1, 60])),
+                atom(b"free", &[]),
+            ]
+            .concat();
+            assert!(preview.windows(tables.len()).any(|bytes| bytes == tables));
+            assert_eq!(preview.len(), original.len());
+            assert_eq!(&preview[preview.len() - 53..], &original[original.len() - 53..]);
+            assert_eq!(original, reordered_track(last, delay, b"avc1"));
+        }
+    }
+
+    #[test]
+    fn a_wide_edit_and_media_header_preserve_the_original_presentation_clock() {
+        let table = reordered_table(0, b"avc3");
+        let list = [1 << 24, 2, 0, 250, u32::MAX, u32::MAX, 1 << 16, 0, 184, 0, 11, 1 << 16];
+        let edits = atom(b"edts", &atom(b"elst", &words(&list)));
+        let header = words(&[1 << 24, 0, 0, 0, 0, 600, 0, 110]);
+        let mut file = clip_with_header(&table, &header, &edits, 1);
+        let timing = video_timing(&file, 5).unwrap();
+        let (at, patch) = timing.replacement.unwrap();
+        file[at..at + patch.len()].copy_from_slice(&patch);
+        let restored = video_timing(&file, 5).unwrap();
+        assert_eq!(restored.offset, 0.1);
+        assert_eq!(restored.delay, 0.0);
+        assert_eq!(restored.end, 0.184);
+        assert_eq!(restored.frames, timing.frames);
+        assert!(restored.replacement.is_none());
+    }
+
+    #[test]
+    fn unsupported_timing_repairs_keep_the_index_and_only_remove_a_leading_wait() {
+        // The corrected tables need eight runs but only six fit in the source.
+        let small = [
+            atom(b"stsd", &[words(&[0, 1]), atom(b"avc1", &[])].concat()),
+            atom(b"stsz", &words(&[0, 9, 5])),
+            atom(b"stts", &words(&[0, 2, 4, 10, 1, 20])),
+            atom(b"ctts", &words(&[0, 4, 1, 10, 1, 5, 1, 25, 2, 10])),
+        ]
+        .concat();
+        let edits = |start| {
+            atom(
+                b"edts",
+                &atom(b"elst", &words(&[0, 2, 250, u32::MAX, 1 << 16, 200, start, 1 << 16])),
+            )
+        };
+        for file in [
+            clip(&small, 60, &edits(10), 1),
+            reordered_track(10, true, b"av01"),
+            clip(&reordered_table(10, b"avc1"), 120, &edits(21), 1),
+        ] {
+            let timing = video_timing(&file, 5).unwrap();
+            assert!(timing.frames.len() >= 3);
+            let (at, patch) = timing.replacement.unwrap();
+            assert_eq!(patch.len(), 40);
+            assert_eq!(&file[at + 4..at + 8], b"elst");
+            let mut preview = file;
+            preview[at..at + patch.len()].copy_from_slice(&patch);
+            let restored = video_timing(&preview, 5).unwrap();
+            assert_eq!(restored.frames, timing.frames);
+            assert_eq!(restored.offset, timing.offset);
+            assert!(restored.replacement.is_none());
+        }
+        assert!(
+            video_timing(&reordered_track(10, false, b"av01"), 5)
+                .unwrap()
+                .replacement
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_smaller_composition_offset_during_decode_lead_in_can_extend_only_the_media_header() {
+        // DTS [0, 10, 20, 48, 73]. The first three samples decode by
+        // the edit start at 21, with offsets [21, 61, 11]. Some muxers
+        // count ten ticks of this lead-in in mdhd but not in elst.
+        let table = [
+            atom(b"stsd", &[words(&[0, 1]), atom(b"avc1", &[])].concat()),
+            atom(b"stsz", &words(&[0, 9, 5])),
+            atom(b"stts", &words(&[0, 4, 2, 10, 1, 28, 1, 25, 1, 10])),
+            atom(b"ctts", &words(&[0, 5, 1, 21, 1, 61, 1, 11, 1, 13, 1, 58])),
+        ]
+        .concat();
+        let build = |header, length| {
+            let list = [0, 1, length, 21, 1 << 16];
+            clip(&table, header, &atom(b"edts", &atom(b"elst", &words(&list))), 1)
+        };
+        let expected = video_timing(&build(120, 200), 5).unwrap();
+        let mut file = build(130, 200);
+        let timing = video_timing(&file, 5).unwrap();
+        assert_eq!(timing.frames, expected.frames);
+        assert_eq!(timing.offset, expected.offset);
+        let (at, patch) = timing.replacement.unwrap();
+        file[at..at + patch.len()].copy_from_slice(&patch);
+        assert_eq!(video_frames(&file, 5).unwrap(), expected.frames);
+        for (duration, edit) in [(129, 200), (131, 200), (130, 199), (130, 201)] {
+            assert!(video_timing(&build(duration, edit), 5).is_none());
+        }
     }
 
     #[test]

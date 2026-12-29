@@ -13,6 +13,9 @@ from pathlib import Path
 from threading import Thread
 
 
+SPARSE_FRAMES = (0, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179)
+
+
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
@@ -77,13 +80,15 @@ def video_case(output: Path, *, sparse: bool = False) -> None:
     encode("numbered.webm", 24, 90, "-an")
     if sparse:
         # Use the irregular source frames from desktop/movie/tests.rs with an audio-only tail.
-        keep = (0, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179)
-        select = "+".join(f"eq(n,{frame})" for frame in keep)
-        for suffix, audio in (("webm", "libopus"), ("mp4", "aac")):
-            # The 15-tick delay puts the first MP4 picture at 250 ms, after the song has started.
-            select_frames = f"select='{select}'" + (",setpts=PTS+15" if suffix == "mp4" else "")
+        select = "+".join(f"eq(n,{frame})" for frame in SPARSE_FRAMES)
+        for name, audio, delay in (
+            ("sparse.webm", "libopus", 0),
+            ("immediate.mp4", "aac", 0),
+            ("sparse.mp4", "aac", 15),  # Start the picture track at 250 ms.
+        ):
+            select_frames = f"select='{select}'" + (f",setpts=PTS+{delay}" if delay else "")
             encode(
-                f"sparse.{suffix}", 60, 180, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", audio,
+                name, 60, 180, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", audio,
                 "-vf", select_frames, "-fps_mode", "passthrough",
             )
     for name in ("video.html", "video.mjs"):

@@ -24,7 +24,7 @@ function videoTiming(current, bytes, name) {
     if (!timing) return;
     const { period, offset, vp9, end, delay, at } = timing;
     // resource() returns a disposable copy. Exports still read the original.
-    if (delay) bytes.set(timing.replacement(), at);
+    if (at) bytes.set(timing.replacement(), at);
     return { period, offset, vp9, end, delay, frames: timing.frames() };
 }
 
