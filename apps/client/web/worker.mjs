@@ -234,7 +234,8 @@ self.onmessage = async ({ data }) => {
         if (error instanceof WebAssembly.RuntimeError) {
             self.postMessage({ serial, trap: true, recording });
         } else {
-            self.postMessage({ serial, error: error.message || String(error), recording });
+            const strictCode = data.type === "write" ? error.strictCode : undefined;
+            self.postMessage({ serial, error: error.message || String(error), strictCode, recording });
         }
     }
 };

@@ -85,11 +85,19 @@ class StaticDistribution(unittest.TestCase):
         messages = json.loads((HERE / "diagnostics.zh-CN.json").read_bytes())
         source = files["messages.mjs"].decode().removeprefix("export const explanations = ").removesuffix(";\n")
         self.assertEqual(json.loads(source), messages)
+        converter = ROOT / "crates" / "converter" / "src"
         for direction in ("lines_to_ring", "ring_to_lines"):
-            implementation = ROOT / "crates" / "converter" / "src" / f"{direction}.rs"
+            implementation = converter / f"{direction}.rs"
             codes = set(re.findall(r'"(convert\.[a-z_]+)"', implementation.read_text(encoding="utf-8")))
             self.assertTrue(codes)
             self.assertTrue(codes.issubset(messages), codes - messages.keys())
+        strategy = (converter / "lib.rs").read_text(encoding="utf-8")
+        check_export = strategy.split("pub fn check_export(", 1)[1].split("\n    }", 1)[0]
+        codes = set(re.findall(r'"([a-z0-9_]+\.export\.[a-z0-9_]+)"', check_export))
+        self.assertTrue(codes)
+        self.assertTrue(codes.issubset(messages), codes - messages.keys())
+        for code in codes:
+            self.assertRegex(messages[code], r"[\u4e00-\u9fff]", code)
 
     def test_static_build_embeds_shared_options_without_browser_json_imports(self):
         files, assets = assemble(bindings())

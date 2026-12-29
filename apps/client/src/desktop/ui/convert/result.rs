@@ -8,9 +8,15 @@ impl Pane {
         let mut pane = Self::new(Icon::Pulse, model.t("成品与检查", "Output and checks"), width);
         let studio = &model.studio;
         if let Some(error) = &studio.error {
-            pane.text(model.t("操作未完成", "Could not finish"), Tone::Alert);
-            let message = model.media_problem(error).unwrap_or_else(|| error.to_string());
-            pane.message(&message, Tone::Normal);
+            use urg_client::exchange::Error;
+            if let Some(item) = error.downcast_ref::<Error>().and_then(Error::strict_diagnostic) {
+                pane.text(model.t("严格转换已停止", "Strict conversion stopped"), Tone::Alert);
+                pane.diagnostic(model, item);
+            } else {
+                pane.text(model.t("操作未完成", "Could not finish"), Tone::Alert);
+                let message = model.media_problem(error).unwrap_or_else(|| error.to_string());
+                pane.message(&message, Tone::Normal);
+            }
         }
         if let Some(message) = model.saved_message() {
             pane.text(message, Tone::Good);

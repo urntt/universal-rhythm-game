@@ -278,6 +278,38 @@ fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_resu
 }
 
 #[test]
+fn strict_export_explains_the_failure_without_hiding_the_original_beats() -> Result<()> {
+    let mut model = app("pez")?;
+    let pec = b"150\nbp 0 120\nbp 64 0.00012\nbp 64.000001 120\nn1 0 65 0 1 0\n";
+    let chart = urg_wasm::Chart::read(pec, Some(urg_wasm::Format::Pec))?;
+    let request: urg_client::exchange::Request =
+        serde_json::from_str(r#"{"to":"pec","options":{"strategy":"strict"}}"#)?;
+    let Err(issue) = request.write(&chart) else {
+        bail!("strict export accepted colliding tempo keys");
+    };
+    model.studio.error = Some(issue.into());
+    for (language, heading) in [
+        (crate::Language::Chinese, "严格转换已停止"),
+        (crate::Language::English, "Strict conversion stopped"),
+    ] {
+        model.settings.language = language;
+        let mut ui = Ui::default();
+        ui.render(&mut model, [1440.0, 1080.0])?;
+        let rows = ui
+            .scene
+            .words
+            .iter()
+            .map(|text| text.value.as_str())
+            .collect::<String>();
+        assert!(rows.contains(heading), "{rows}");
+        assert!(rows.contains("pec.export.phira_beat_collision"));
+        assert!(rows.contains("64.000001"));
+        assert_eq!(rows.contains("不同拍位"), language == crate::Language::Chinese);
+    }
+    Ok(())
+}
+
+#[test]
 fn pgr_readback_shows_removed_fakes_and_nonzero_sub_microsecond_shifts() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;

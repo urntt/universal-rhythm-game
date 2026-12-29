@@ -14,7 +14,8 @@ function stopped() {
         "A player module stopped unexpectedly. Reopen the chart or reload the page."));
 }
 
-function workerError(message) {
+function workerError(message, strictCode) {
+    if (strictCode) return Object.assign(Error(message), { strictCode });
     const ambiguous = "ambiguous resource name: ";
     if (message.startsWith(ambiguous)) {
         const hint = t(
@@ -50,7 +51,7 @@ export class Client {
             if (!request) return;
             this.#waiting.delete(data.serial);
             if (data.unavailable) request.reject(unavailable());
-            else if (data.error) request.reject(workerError(data.error));
+            else if (data.error) request.reject(workerError(data.error, data.strictCode));
             else request.resolve(data.value);
         };
         this.#worker.onerror = (event) => {

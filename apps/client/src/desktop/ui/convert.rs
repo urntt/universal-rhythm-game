@@ -76,11 +76,16 @@ impl Pane {
     }
 
     fn diagnostic(&mut self, model: &Model, item: &urg_core::Diagnostic) {
-        self.text(&item.code, Tone::Alert);
+        self.message(&item.code, Tone::Alert);
         if let Some(location) = &item.location {
-            self.text(location.to_string(), Tone::Muted);
+            self.message(&location.to_string(), Tone::Muted);
         }
-        self.message(model.explain(item), Tone::Normal);
+        let explanation = model.explain(item);
+        self.message(explanation, Tone::Normal);
+        if explanation != item.message {
+            // Static translations cannot reproduce the chart's exact beats, paths or object IDs.
+            self.message(&item.message, Tone::Muted);
+        }
     }
 
     fn set(&mut self, title: &'static str, value: impl Into<String>, choice: Choice) {

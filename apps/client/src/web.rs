@@ -133,6 +133,24 @@ fn error(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "Error")]
+    type WriteError;
+
+    #[wasm_bindgen(method, structural, setter = strictCode)]
+    fn set_strict_code(this: &WriteError, code: &str);
+}
+
+fn write_error(issue: crate::exchange::Error) -> JsValue {
+    let exception: JsValue = error(&issue).into();
+    if let Some(item) = issue.strict_diagnostic() {
+        // Preserve the normal exception message for callers that do not localize reports.
+        exception.unchecked_ref::<WriteError>().set_strict_code(&item.code);
+    }
+    exception
+}
+
 fn field_name(field: PlayfieldKind) -> &'static str {
     match field {
         PlayfieldKind::Ring => "ring",
@@ -512,9 +530,9 @@ impl WebDocument {
     }
 
     /// Convert, encode and verify an independent copy. No filesystem or network access is required.
-    pub fn write(&self, settings: &str) -> Result<WebOutput, JsError> {
+    pub fn write(&self, settings: &str) -> Result<WebOutput, JsValue> {
         let request: Request = serde_json::from_str(settings).map_err(error)?;
-        let output = request.write(&self.chart).map_err(error)?;
+        let output = request.write(&self.chart).map_err(write_error)?;
         let check = match &output.readback {
             Ok(checked) => json!(checked),
             Err(problem) => json!({ "error": problem.to_string() }),

@@ -47,6 +47,18 @@ pub enum Error {
     MissingChart(String),
 }
 
+impl Error {
+    /// Returns the original diagnostic when strict conversion stopped before producing a file.
+    pub fn strict_diagnostic(&self) -> Option<&Diagnostic> {
+        match self {
+            Self::Chart(ApiError::Conversion(urg_converter::ConversionError::NotExact(entry))) => {
+                Some(&entry.diagnostic)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Tracks sidecars selected together with one input document.
 #[derive(Debug, Default)]
 pub struct PickedFiles {

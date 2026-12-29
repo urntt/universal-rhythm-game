@@ -305,7 +305,11 @@ const precise = new WebDocument(closeKeys, "pec");
 try {
     for (const settings of [{ to: "pec" }, { to: "pez", pez_format: "pec", keep_source: true }]) {
         const strict = { ...settings, options: { strategy: "strict" } };
-        assert.throws(() => precise.write(JSON.stringify(strict)), /pec\.export\.phira_beat_collision/);
+        assert.throws(() => precise.write(JSON.stringify(strict)), (error) => {
+            assert.equal(error.strictCode, "pec.export.phira_beat_collision");
+            assert.match(error.message, /pec\.export\.phira_beat_collision.*64.*64\.000001/);
+            return true;
+        });
         const output = precise.write(JSON.stringify(settings));
         const { report, check } = JSON.parse(output.details());
         assert.ok(report.diagnostics.some(item => item.code === "pec.export.phira_beat_collision"));

@@ -75,7 +75,7 @@ async function perform(work, destination) {
     try {
         await work();
     } catch (error) {
-        failure = error.message;
+        failure = error;
         logEvent("conversionFailed");
     } finally {
         busy = undefined;
@@ -407,7 +407,10 @@ export function render(player, launch) {
     for (const node of [bar, work]) node.inert = Boolean(busy);
     root.replaceChildren(title, bar);
     if (busy || failure) {
-        const status = el("p", busy?.label ?? t("操作未完成。", "Could not finish. ") + failure, "job-state");
+        const code = failure?.strictCode;
+        const hint = code && Object.hasOwn(explanations, code) && t(explanations[code], "");
+        const reason = hint ? hint + " " + failure.message : failure?.message;
+        const status = el("p", busy?.label ?? t("操作未完成。", "Could not finish. ") + reason, "job-state");
         status.id = "job-state";
         status.setAttribute("role", busy ? "status" : "alert");
         root.append(status);

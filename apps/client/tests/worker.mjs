@@ -31,8 +31,9 @@ async function exercise(offline = false, compiled) {
         }
         const handler = pending.get(data.serial);
         pending.delete(data.serial);
-        if (data.error || data.unavailable) handler.reject(Error(data.error ?? "offline"));
-        else handler.resolve(data.value);
+        if (data.error || data.unavailable) {
+            handler.reject(Object.assign(Error(data.error ?? "offline"), { strictCode: data.strictCode }));
+        } else handler.resolve(data.value);
     });
     thread.on("error", (error) => {
         for (const handler of pending.values()) handler.reject(error);
@@ -149,7 +150,11 @@ async function exercise(offline = false, compiled) {
         const input = await call("inspect", { files });
         assert.equal(input.info.charts.length, 5);
         const settings = { chart: "remaster", to: "pez", options: { strategy: "strict" } };
-        await assert.rejects(call("write", { settings }), /strict/);
+        await assert.rejects(call("write", { settings }), (error) => {
+            assert.match(error.message, /strict/);
+            assert.ok(error.strictCode && error.message.includes("[" + error.strictCode + "]"));
+            return true;
+        });
         settings.options.strategy = "presentation";
         const output = await call("write", { settings });
         const timing = output.check.charts[0].timing;

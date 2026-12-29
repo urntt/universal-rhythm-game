@@ -2806,6 +2806,40 @@ def pez_without_info(page: Page):
     print("Verified PEZ detection without metadata, manual override and URC download.")
 
 
+def strict_export_diagnostics(page: Page):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    source = b"150\nbp 0 120\nbp 64 0.00012\nbp 64.000001 120\nn1 0 65 0 1 0\n"
+    page.locator("#files").set_input_files({"name": "close.pec", "mimeType": "text/plain", "buffer": source})
+    expect(page.locator("#checked")).to_contain_text("close.pec")
+    page.get_by_role("combobox", name="Format", exact=True).select_option("pec")
+    policy = page.get_by_role("combobox", name="Strategy", exact=True)
+    policy.select_option("strict")
+    button(page, "Convert and check").tap()
+    alert = page.locator("#job-state[role=alert]")
+    expect(alert).to_contain_text("pec.export.phira_beat_collision")
+    expect(alert).to_contain_text("64 and 64.000001")
+    expect(page.locator("#converted")).to_have_count(0)
+    for language, code in [("Language", "zh-CN"), ("语言", "en")]:
+        page.locator("#settings").tap()
+        page.get_by_role("combobox", name=language, exact=True).select_option(code)
+        page.locator("#close").tap()
+        expect(alert).to_contain_text("64 and 64.000001")
+        expect(alert).to_contain_text("pec.export.phira_beat_collision")
+        if code == "zh-CN":
+            expect(alert).to_contain_text("不同拍位")
+        else:
+            expect(alert).not_to_contain_text("不同拍位")
+    policy.select_option("best_effort")
+    expect(alert).to_have_count(0)
+    button(page, "Convert and check").tap()
+    expect(page.locator("#converted")).to_be_visible()
+    button(page, "Remove").tap()
+    page.locator('nav a[href="#library"]').tap()
+    page.locator("#library").wait_for()
+    print("Verified both languages and a clean retry after a strict PEC export failure.")
+
+
 def timing_links(page: Page):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -3948,6 +3982,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             damaged_package(page)
             missing_pez_media(page)
             pez_without_info(page)
+            strict_export_diagnostics(page)
             timing_links(page)
             chart_selection(page, url)
             remove_samples(page, url)
