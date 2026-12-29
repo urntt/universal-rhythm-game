@@ -25,6 +25,7 @@ use super::{Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track
 /// Frames in each block sent by the mixing thread to the output queue.
 pub const FRAMES: usize = 256;
 const PREFETCH: f64 = 0.050;
+const RECOVERY_PREFETCH: f64 = 0.100;
 const REFILL: Duration = Duration::from_millis(1);
 const STALL_LIMIT: f64 = 3.0;
 const XRUN_WINDOW_MS: u64 = 250;
@@ -63,6 +64,7 @@ struct Shared {
     queue: ArrayQueue<Block>,
     history: History,
     prefetch: AtomicUsize,
+    recovery_limit: usize,
     callback_frames: AtomicUsize,
     callback_latency_ns: AtomicU64,
     revision: AtomicU64,
@@ -88,13 +90,15 @@ struct Shared {
 
 impl Shared {
     fn new(rate: u32) -> Self {
-        let blocks = ((PREFETCH * f64::from(rate) / FRAMES as f64).ceil() as usize).max(4);
+        let blocks_for = |seconds: f64| (seconds * f64::from(rate) / FRAMES as f64).ceil() as usize;
+        let blocks = blocks_for(PREFETCH).max(4);
         // Reserve space for two maximum periods. Only mix ahead that far when the device needs it.
         let capacity = blocks.max(2 * (*BUFFER_FRAMES.end() as usize).div_ceil(FRAMES));
         Self {
             queue: ArrayQueue::new(capacity),
             history: History::default(),
             prefetch: AtomicUsize::new(blocks),
+            recovery_limit: blocks_for(RECOVERY_PREFETCH).min(capacity),
             callback_frames: AtomicUsize::new(0),
             callback_latency_ns: AtomicU64::new(0),
             revision: AtomicU64::new(0),
@@ -123,6 +127,16 @@ impl Shared {
         let blocks = (2 * frames.div_ceil(FRAMES)).min(self.queue.capacity());
         if blocks > self.prefetch.load(Ordering::Relaxed) {
             self.prefetch.fetch_max(blocks, Ordering::Relaxed);
+        }
+    }
+
+    fn recover_short_period(&self, frames: usize) {
+        // Give the producer one more callback of headroom after starvation. Cap the extra
+        // lookahead so mix edits stay responsive. Large device periods take precedence.
+        let blocks = self.prefetch.load(Ordering::Relaxed);
+        if blocks < self.recovery_limit {
+            let target = (blocks + frames.div_ceil(FRAMES)).min(self.recovery_limit);
+            self.prefetch.fetch_max(target, Ordering::Relaxed);
         }
     }
 
@@ -309,6 +323,7 @@ impl Reader {
                         .mixer_padding_frames
                         .fetch_add((total - written) as u64, Ordering::Relaxed);
                     self.shared.mixer_underruns.fetch_add(1, Ordering::Relaxed);
+                    self.shared.recover_short_period(total);
                 }
                 break;
             }
@@ -767,13 +782,17 @@ mod tests {
     use cpal::Sample;
 
     fn reader(channels: usize) -> Reader {
-        let shared = Arc::new(Shared::new(8192));
+        reader_at(channels, 8192)
+    }
+
+    fn reader_at(channels: usize, rate: u32) -> Reader {
+        let shared = Arc::new(Shared::new(rate));
         shared.revision.store(1, Ordering::Release);
         Reader {
             shared,
             block: None,
             index: 0,
-            rate: 8192.0,
+            rate: f64::from(rate),
             channels,
         }
     }
@@ -1023,7 +1042,61 @@ mod tests {
     }
 
     #[test]
-    fn prefetch_is_bounded_and_only_grows_for_larger_periods() {
+    fn a_second_producer_stall_can_use_extra_audio_without_delaying_a_seek() {
+        // Four periods at the observed 44.1 kHz callback size outlast a full 50 ms mix queue.
+        const PERIOD: usize = 682;
+        let mut output = reader_at(1, 44_100);
+        let shared = output.shared.clone();
+        let mut data = [0.0f32; PERIOD];
+        let mut written = 0;
+        for stall in 0..2 {
+            while !shared.prefetched() {
+                push(&shared, 1, written as f64 / output.rate, [0.5; 2]);
+                written += FRAMES;
+            }
+            for step in 0..4 {
+                output.fill(&mut data, f64::from(4 * stall + step) * PERIOD as f64 / output.rate);
+            }
+            assert_eq!(shared.mixer_padding_frames.load(Ordering::Relaxed), 424);
+            assert_eq!(shared.underruns().mixer, 1);
+        }
+        assert_eq!(data, [0.5; PERIOD]);
+
+        // Even with a larger refill target, one fresh period is enough to resume at a new position.
+        shared.revision.store(2, Ordering::Release);
+        for i in 0..PERIOD.div_ceil(FRAMES) {
+            push(&shared, 2, 1.0 + (i * FRAMES) as f64 / output.rate, [-0.5; 2]);
+        }
+        output.fill(&mut data, 1.125);
+        assert_eq!(data, [-0.5; PERIOD]);
+        assert_eq!(shared.delay(), Some(0.125));
+        assert_eq!(shared.underruns().mixer, 1);
+    }
+
+    #[test]
+    fn extra_prefetch_requires_mixer_starvation_and_respects_larger_periods() {
+        let mut output = reader_at(1, 48_000);
+        let shared = output.shared.clone();
+        let blocks = || shared.prefetch.load(Ordering::Relaxed);
+        let mut data = [0.0f32; FRAMES];
+        output.fill(&mut data, 0.0);
+        push(&shared, 1, 0.0, [0.0; 2]);
+        output.fill(&mut data, 0.125);
+        shared.event(ErrorKind::Xrun, 0.15);
+        assert_eq!(blocks(), 10);
+        output.fill(&mut data, 0.25);
+        assert_eq!(blocks(), 11);
+        for i in 1..=20 {
+            output.fill(&mut data, 0.25 + f64::from(i) * 0.125);
+        }
+        assert_eq!(blocks(), 19);
+        output.fill(&mut [0.0f32; 4_096], 3.0);
+        output.fill(&mut data, 3.125);
+        assert_eq!(blocks(), 32);
+    }
+
+    #[test]
+    fn prefetch_before_playback_is_bounded_and_tracks_the_largest_period() {
         let mut reader = reader(6);
         let queue = reader.shared.clone();
         assert_eq!(queue.prefetch.load(Ordering::Relaxed), 4);
