@@ -133,7 +133,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         "lost output"
     );
     app.model.pause();
-    let recent = app.model.outputs.recent.context("missing output summary")?;
+    let recent = app.model.outputs.reading(output).context("missing output summary")?;
     ensure!(recent.key == output, "wrong output summary");
     println!(
         "Last queue at backend underrun in frames: {:?}",

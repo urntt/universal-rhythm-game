@@ -122,7 +122,7 @@ impl Model {
         }
         match result {
             Ok(Some(stream)) => {
-                self.outputs.recent = Some(stream);
+                self.outputs.record(stream);
                 self.report_fallback(false, stream.format, self.profile.tuning(Some(stream.key)));
             }
             Ok(None) => {}

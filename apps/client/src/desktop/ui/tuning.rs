@@ -86,7 +86,7 @@ impl Ui {
             Align::Left,
         );
         let start = top + 67.0;
-        let recent = model.outputs.recent.filter(|stream| stream.key == key);
+        let recent = model.outputs.reading(key);
         let controls = [
             Control::Audio,
             Control::Hits,

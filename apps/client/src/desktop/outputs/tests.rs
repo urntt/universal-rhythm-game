@@ -69,7 +69,7 @@ fn pin(model: &mut Model, key: OutputKey) -> Result<Tuning> {
 
 fn check_readings(model: &mut Model, key: OutputKey) -> Result<()> {
     visit(model, Page::Device(key))?;
-    let recent = model.outputs.recent.context("missing callback readings")?;
+    let recent = model.outputs.reading(key).context("missing callback readings")?;
     let rate = recent.format.sample_rate;
     let period = recent
         .format
@@ -116,7 +116,7 @@ fn play(model: &mut Model, key: OutputKey, tuning: Tuning) -> Result<()> {
     }
     visit(model, Page::Outputs)?;
     assert!(!model.is_playing() && model.live_output().is_none());
-    let recent = model.outputs.recent.context("missing callback readings")?;
+    let recent = model.outputs.reading(key).context("missing callback readings")?;
     assert_eq!(recent.key, key);
     assert!(!recent.format.differs_from(tuning.profile()));
     assert!(recent.frames.is_some_and(|frames| frames > 0));
@@ -162,7 +162,10 @@ fn exercise(root: &Path) -> Result<()> {
     private::configure(root, true)?;
     visit(&mut model, Page::Outputs)?;
     assert!(model.outputs.find(headphones).is_some());
+    // The fallback stream must not erase the earlier measurements for the reconnected output.
+    check_readings(&mut model, headphones)?;
     play(&mut model, headphones, tuning)?;
+    check_readings(&mut model, primary)?;
     Ok(())
 }
 
@@ -242,7 +245,7 @@ fn interrupt(root: &Path) -> Result<()> {
     assert!(!model.is_playing());
     let (message, _) = model.notice.as_ref().context("missing interruption notice")?;
     assert!(message.contains("Audio interrupted"), "{message}");
-    assert_eq!(model.outputs.recent.map(|stream| stream.key), Some(pin));
+    assert_eq!(model.outputs.reading(pin).map(|stream| stream.key), Some(pin));
 
     // The server returns with only a fallback endpoint. Neither playback nor
     // a calibration trial may start on that endpoint without the user's choice.
@@ -369,7 +372,7 @@ fn exercise_test(root: &Path) -> Result<()> {
         assert!(model.song.is_none() && !model.calibration.active() && model.live_output().is_none());
         wait_for_test(&mut model)
     })?;
-    let stream = model.outputs.recent.context("missing test results")?;
+    let stream = model.outputs.reading(key).context("missing test results")?;
     assert!(stream.is_test);
     assert_eq!(stream.key, key);
     assert_eq!(stream.format.sample_rate, 44_100);
@@ -389,7 +392,7 @@ fn exercise_test(root: &Path) -> Result<()> {
         );
     }
 
-    model.outputs.recent = None;
+    assert!(model.outputs.reading(primary).is_none());
     for stop in [
         Action::StopOutputTest,
         Action::Tune(Control::Voices),
@@ -399,7 +402,7 @@ fn exercise_test(root: &Path) -> Result<()> {
         model.apply(stop, false, None)?;
         assert!(!model.testing_output());
         wait_for_test(&mut model)?;
-        assert!(model.outputs.recent.is_none());
+        assert_eq!(model.outputs.reading(key), Some(stream));
     }
     assert_eq!(model.page, Page::Outputs);
     assert!(model.apply(action, false, None).is_err());
@@ -409,7 +412,7 @@ fn exercise_test(root: &Path) -> Result<()> {
     private::configure(root, false)?;
     model.apply(action, false, None)?;
     wait_for_test(&mut model)?;
-    assert!(model.outputs.recent.is_none());
+    assert_eq!(model.outputs.reading(key), Some(stream));
     let warning = &model.notice.as_ref().context("missing disconnect message")?.0;
     assert!(warning.contains("Selected device offline"), "{warning}");
     assert_eq!(model.settings.preferred_output, Some(primary));

@@ -11,7 +11,7 @@ use super::{DEBOUNCE, Issue, Profile};
 
 // Leave room for every other setting, including a pinned output, in the 64 KiB preferences file.
 // A regression test fills the entire map and checks the size of the formatted document.
-pub(super) const MAX_RECORDS: usize = 256;
+pub(crate) const MAX_RECORDS: usize = 256;
 
 // Retain the numeric wire format for existing manual preferences. The short
 // preset is mutually exclusive with a fixed size and takes no more space.

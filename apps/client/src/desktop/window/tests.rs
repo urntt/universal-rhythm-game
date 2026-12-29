@@ -1508,7 +1508,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     assert!(app.model.apply(rate, false, None).is_err());
     assert!(app.model.apply(buffer, false, None).is_err());
     app.model.outputs.probe.simulate(key);
-    app.model.outputs.recent = Some(RecentStream {
+    app.model.outputs.record(RecentStream {
         key,
         format: StreamFormat {
             sample_rate: 48000,
@@ -1561,10 +1561,11 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .find(|item| item.value == "Mix shortfall  ·  682 frames  ·  14.2 ms")
         .context("mixer shortfall uses the stream rate and fits below the queue")?;
     assert!(padding.area.y >= queue.area.bottom() && padding.area.bottom() <= SMALL[1]);
-    let recent = app.model.outputs.recent.as_mut().context("last stream")?;
+    let mut recent = app.model.outputs.reading(key).context("last stream")?;
     recent.underruns = 1;
     recent.mixer_padding_frames = 0;
     recent.last_underrun_queue = Some(0);
+    app.model.outputs.record(recent);
     app.ui.render(&mut app.model, SMALL)?;
     assert!(
         app.ui
@@ -1660,7 +1661,8 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .iter()
             .any(|item| item.value.contains("Last callback"))
     );
-    app.model.outputs.recent.as_mut().context("recent stream")?.latency = Some(std::time::Duration::from_micros(21));
+    recent.latency = Some(std::time::Duration::from_micros(21));
+    app.model.outputs.record(recent);
     app.ui.render(&mut app.model, medium)?;
     assert!(
         app.ui
@@ -1669,7 +1671,8 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .iter()
             .any(|item| item.value.contains("Output latency <0.1 ms"))
     );
-    app.model.outputs.recent.as_mut().context("recent stream")?.latency = None;
+    recent.latency = None;
+    app.model.outputs.record(recent);
     app.ui.render(&mut app.model, [390.0, 844.0])?;
     assert!(
         app.ui
@@ -1681,12 +1684,8 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     assert_eq!(app.model.settings_scroll, 0.0);
     assert!(control(&app, rate)?.area.bottom() < control(&app, buffer)?.area.y);
 
-    app.model
-        .outputs
-        .recent
-        .as_mut()
-        .context("recent stream")?
-        .last_underrun_queue = None;
+    recent.last_underrun_queue = None;
+    app.model.outputs.record(recent);
     app.ui.render(&mut app.model, SMALL)?;
     assert!(
         app.ui
@@ -1735,7 +1734,7 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
             sample_rate: 48000,
             buffer_frames: Some(1024),
         };
-        app.model.outputs.recent = Some(RecentStream {
+        app.model.outputs.record(RecentStream {
             key,
             format: actual,
             frames: Some(682),
@@ -1957,7 +1956,7 @@ fn sound_test_stops_on_escape_touch_and_focus_loss_without_leaving_the_device() 
                     assert_eq!(app.ui.focus, Some(test));
                 }
                 assert_eq!(app.model.page, Page::Device(key));
-                assert!(app.model.outputs.recent.is_none());
+                assert!(app.model.outputs.reading(key).is_none());
                 assert!(app.model.notice.is_none());
                 control(&app, test)?;
             }

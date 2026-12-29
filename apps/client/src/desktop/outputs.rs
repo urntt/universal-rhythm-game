@@ -5,6 +5,7 @@ mod probe;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
+use std::collections::VecDeque;
 use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use urg_client::audio::{Endpoint, Output, OutputKey, StreamFormat, available_out
 use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page, offset_at};
-use crate::profile::devices::{Buffer, Tuning};
+use crate::profile::devices::{Buffer, MAX_RECORDS, Tuning};
 
 #[derive(Debug, thiserror::Error)]
 #[error("selected output unavailable for a sound test")]
@@ -84,7 +85,7 @@ impl Control {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecentStream {
     pub key: OutputKey,
     pub format: StreamFormat,
@@ -112,7 +113,7 @@ pub struct Outputs {
     pub failed: bool,
     pub scanned: bool,
     pub probe: probe::Probe,
-    pub recent: Option<RecentStream>,
+    recent: VecDeque<RecentStream>,
     task: Option<JoinHandle<Result<Vec<Endpoint>>>>,
     test: Option<check::Check>,
 }
@@ -127,7 +128,23 @@ impl Outputs {
     }
 
     pub fn remember(&mut self, output: &Output) {
-        self.recent = RecentStream::read(output, false);
+        if let Some(reading) = RecentStream::read(output, false) {
+            self.record(reading);
+        }
+    }
+
+    // Only the last stream per device is useful for comparison. Keep this session-only list
+    // bounded even if the OS assigns a new identifier on every reconnect.
+    pub fn record(&mut self, reading: RecentStream) {
+        self.recent.retain(|previous| previous.key != reading.key);
+        if self.recent.len() == MAX_RECORDS {
+            self.recent.pop_back();
+        }
+        self.recent.push_front(reading);
+    }
+
+    pub fn reading(&self, key: OutputKey) -> Option<RecentStream> {
+        self.recent.iter().find(|item| item.key == key).copied()
     }
 }
 
@@ -347,4 +364,46 @@ fn refreshing_preserves_keyboard_focus_without_enabling_another_scan() -> Result
         }
     }
     Ok(())
+}
+
+#[test]
+fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_expires() {
+    let entry = |index: usize| RecentStream {
+        key: OutputKey::from_identifier(&format!("device-{index}")),
+        format: StreamFormat {
+            sample_rate: 48_000,
+            buffer_frames: None,
+        },
+        frames: Some(512),
+        latency: None,
+        underruns: 0,
+        mixer_padding_frames: 0,
+        last_underrun_queue: None,
+        recovered: false,
+        is_test: false,
+    };
+    let mut outputs = Outputs::default();
+    let original = entry(0);
+    assert!(outputs.reading(original.key).is_none());
+    for index in 0..MAX_RECORDS {
+        outputs.record(entry(index));
+    }
+    let trial = RecentStream {
+        frames: Some(1024),
+        is_test: true,
+        ..original
+    };
+    outputs.record(trial);
+    assert_eq!(outputs.reading(original.key), Some(trial));
+    assert_eq!(outputs.reading(entry(1).key), Some(entry(1)));
+    let extra = entry(MAX_RECORDS);
+    outputs.record(extra);
+    assert_eq!(outputs.recent.len(), MAX_RECORDS);
+    assert_eq!(outputs.reading(extra.key), Some(extra));
+    assert!(outputs.reading(entry(1).key).is_none());
+    assert_eq!(outputs.reading(original.key), Some(trial));
+    outputs.record(original);
+    assert_eq!(outputs.reading(original.key), Some(original));
+    assert_eq!(outputs.recent.len(), MAX_RECORDS);
+    assert!(Outputs::default().reading(original.key).is_none());
 }
