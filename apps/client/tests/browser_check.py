@@ -1702,7 +1702,15 @@ def lane_width(page: Page):
 def strategy_defaults(page: Page):
     form = page.locator("#convert")
     details = form.get_by_text("Mapping details", exact=True)
-    details.tap()
+    # Toggle events are queued. Changing an option before the event arrives must keep the panel open.
+    details.evaluate("""summary => {
+        summary.click();
+        const select = summary.closest("details").querySelector("select");
+        select.focus();
+        select.value = "line";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+    }""")
+    expect(form.get_by_role("combobox", name="Lane source", exact=True)).to_be_focused(timeout=3000)
 
     def field(label):
         return form.get_by_role("combobox", name=label, exact=True)

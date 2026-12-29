@@ -784,7 +784,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D648](../decisions/601-700.md#d648)，[网页转换页](../../apps/client/web/convert.mjs)保留轨道宽度文本，用 `inputmode="decimal"` 提示移动键盘。提交时与[转换选项](../../crates/wasm/examples/worker/model.mjs)共用 `validLaneWidth`。仅圆环式目标读取该项。无效输入在调用 Worker 前返回表单，修改后清除失效的成品和错误状态。
 
-按 [D649](../decisions/601-700.md#d649)，网页表单把自定义映射保存在 `options.rules`。换策略时清空该对象，写出前才与导出选择合并并按目标玩法过滤。两端采用 `urg_converter::Options` 提供的策略默认值。桌面在切换时调用 `Options::from`，网页省略未覆盖的字段，由 Rust 反序列化时补全。
+按 [D649](../decisions/601-700.md#d649)，网页表单把自定义映射保存在 `options.rules`。换策略时清空该对象，写出前才与导出选择合并并按目标玩法过滤。两端采用 `urg_converter::Options` 提供的策略默认值。桌面在切换时调用 `Options::from`，网页省略未覆盖的字段，由 Rust 反序列化时补全。 重绘前直接读取原有“映射细节”面板的展开状态，避免异步 `toggle` 事件晚到。新输入从收起状态开始。
 
 按 [D650](../decisions/601-700.md#d650)，[离线页面检查](../../apps/client/tests/browser_check.py)从同一份静态目录准备完整应用与样例，关闭服务器与浏览器，再从 Service Worker 导航到转换页。[对照脚本](../../apps/client/tests/conversion_case.py)只在测试时运行显式提供的 CLI，校验包内文件、逐项下载和报告，最后从曲库重新打开下载的成品。
 

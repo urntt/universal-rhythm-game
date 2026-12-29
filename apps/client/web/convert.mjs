@@ -153,8 +153,8 @@ function checkWidth(input) {
 
 function extra(field, updateHint) {
     const box = el("details");
-    box.open = options.expanded ?? false;
-    box.ontoggle = () => { if (box.isConnected) options.expanded = box.open; };
+    box.id = "mappingDetails";
+    box.open = options.expanded;
     box.append(el("summary", t("映射细节", "Mapping details")));
     const preset = ["", t("跟随策略", "Default")];
     const add = (key, label, ...choices) => box.append(select(key, label, [preset, ...choices], options.rules));
@@ -225,6 +225,10 @@ function execute() {
 }
 
 function configure() {
+    // A change may rebuild the form before the details toggle event runs. Read the old panel directly,
+    // but never inherit the panel from a different input on the first render.
+    if (options.expanded === undefined) options.expanded = false;
+    else options.expanded = $("mappingDetails")?.open ?? options.expanded;
     const column = el("section", undefined, "surface job");
     column.append(el("h2", t("输出", "Output")), select("to", t("格式", "Format"), formats));
     const format = describe(options.to, options.field);
