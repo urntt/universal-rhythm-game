@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 
 import { pausedVideoTime } from "../web/video-sync.mjs";
-import { webmTiming } from "../web/webm.mjs";
 
 function element(id, ...parts) {
     const bytes = [];
@@ -26,7 +24,36 @@ const block = (delta, track = 1, flags = 0x80) => element(0xa3, 0x80 | track, de
 const initial = cluster(0, block(0), block(40));
 const file = (...parts) => Uint8Array.from([...header, ...element(0x18538067, ...parts)]);
 
-test("a WebM index uses the declared scale and signed offsets, ignoring a later soundtrack", () => {
+// Read the index through the deployed player binding, as the browser worker does.
+export function checkWebm(WebDocument) {
+    function webmTiming(bytes, limit = 131_072) {
+        if (!bytes?.length) return;
+        const source = new TextEncoder().encode("&inote_1=(120){4}1,E\n");
+        const document = new WebDocument(source, "simai", undefined, false, "maidata.txt");
+        document.attach("bg.webm", bytes);
+        const player = document.preview();
+        try {
+            const timing = player.videoTiming("bg.webm", limit);
+            if (!timing) return;
+            assert.equal(timing.at, 0);
+            assert.equal(timing.delay, 0);
+            const period = timing.period;
+            return { frames: timing.frames(), period };
+        } finally {
+            player.free();
+        }
+    }
+    signedOffsets(webmTiming);
+    shortFrames(webmTiming);
+    ambiguousTimelines(webmTiming);
+    invalidContainers(webmTiming);
+    const delayed = file(tracks, cluster(250, block(0), block(17)));
+    assert.deepEqual(webmTiming(delayed, 2).frames, Float64Array.of(0.25, 0.267));
+    assert.equal(webmTiming(delayed, 1), undefined);
+    console.log("Verified WebM timestamps, late starts, frame limits and decoder fallback.");
+}
+
+function signedOffsets(webmTiming) {
     const group = element(0xa0, element(0xa1, 0x81, 0, 50, 0, 4));
     const data = file(scale, tracks, initial, cluster(2000, block(-4), group), cluster(8000, block(3, 2, 2)));
     const padded = new Uint8Array(data.length + 2);
@@ -40,17 +67,17 @@ test("a WebM index uses the declared scale and signed offsets, ignoring a later 
         const target = pausedVideoTime(timing, time);
         assert.ok(start < target && target < start + timing.period, { time, target });
     }
-});
+}
 
-test("short WebM frames cannot be skipped by the seek margin", () => {
+function shortFrames(webmTiming) {
     const timing = webmTiming(file(tracks, cluster(0, block(0), block(1), block(2))));
     assert.equal(pausedVideoTime(timing, 0.001), 0.00125);
     assert.equal(pausedVideoTime(timing, 0.001999), 0.00175);
     assert.equal(pausedVideoTime(undefined, 1.3), 1.3);
     assert.equal(pausedVideoTime(timing, -0.3), -0.3);
-});
+}
 
-test("ambiguous timelines discard the entire WebM index, including good earlier frames", () => {
+function ambiguousTimelines(webmTiming) {
     const bad = [
         file(tracks, initial, cluster(41, block(0, 1, 2))),
         file(tracks, initial, cluster(41, block(0, 1, 8))),
@@ -69,9 +96,9 @@ test("ambiguous timelines discard the entire WebM index, including good earlier 
         file(tracks, initial, [0]),
     ];
     for (const sample of bad) assert.equal(webmTiming(sample), undefined);
-});
+}
 
-test("a truncated, indefinite or non-WebM container keeps the browser timeline", () => {
+function invalidContainers(webmTiming) {
     const data = file(tracks, initial);
     assert.equal(webmTiming(), undefined);
     for (let length = 0; length < data.length; ++length) {
@@ -82,4 +109,4 @@ test("a truncated, indefinite or non-WebM container keeps the browser timeline",
     assert.equal(webmTiming(unknown), undefined);
     data[header.length - 1] = 0;
     assert.equal(webmTiming(data), undefined);
-});
+}

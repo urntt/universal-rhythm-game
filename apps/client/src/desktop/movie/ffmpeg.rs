@@ -161,7 +161,7 @@ impl Source {
         }
         let timing = match start {
             Start::At { second, skip, .. } => {
-                // A video-only MP4 can start at its first picture, whereas an
+                // A video-only MP4 or WebM can start at its first picture, whereas an
                 // accompanying audio track can put the container start at zero.
                 // Seek and sample on the movie clock in both cases.
                 let origin = if self.preserve_timestamps {

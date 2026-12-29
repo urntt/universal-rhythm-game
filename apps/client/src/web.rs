@@ -166,11 +166,23 @@ impl WebPlayer {
         self.player.source().file_bytes(name).map(<[u8]>::to_vec)
     }
 
-    /// Get bounded MP4 presentation timestamps without copying the packed video back into Wasm.
+    /// Get bounded WebM or MP4 presentation timestamps without copying the packed video back into Wasm.
     /// Unknown or ambiguous layouts leave seeking to the native browser decoder.
     #[wasm_bindgen(js_name = videoTiming)]
     pub fn video_timing(&self, name: &str, limit: u32) -> Option<WebVideoTiming> {
         let bytes = self.player.source().file_bytes(name)?;
+        if let Some((frames, period)) = crate::webm::presentation_times(bytes, limit as usize) {
+            return Some(WebVideoTiming {
+                frames,
+                period,
+                delay: 0.0,
+                offset: 0.0,
+                end: f64::INFINITY,
+                vp9: false,
+                at: 0,
+                replacement: Vec::new(),
+            });
+        }
         let timing = crate::mp4::video_timing(bytes, limit as usize)?;
         let (at, replacement) = timing.replacement.unwrap_or_default();
         Some(WebVideoTiming {
@@ -522,7 +534,7 @@ impl WebDocument {
     }
 }
 
-/// MP4 picture times and the relation between the movie and media clocks.
+/// Picture times and the relation between the movie and media clocks.
 #[wasm_bindgen]
 pub struct WebVideoTiming {
     frames: Vec<f64>,
@@ -533,7 +545,7 @@ pub struct WebVideoTiming {
     /// Initial wait handled by the song clock, in seconds.
     #[wasm_bindgen(readonly)]
     pub delay: f64,
-    /// Shortest sample interval in seconds, including the final sample.
+    /// WebM default frame duration or shortest MP4 sample interval, in seconds.
     #[wasm_bindgen(readonly)]
     pub period: f64,
     /// End of the visible edit in movie seconds, or infinity without a cut.
@@ -542,7 +554,7 @@ pub struct WebVideoTiming {
     /// Seconds to add to a movie timestamp to obtain the media timestamp.
     #[wasm_bindgen(readonly)]
     pub offset: f64,
-    /// True for a single VP9 sample description.
+    /// True for an MP4 with a single VP9 sample description.
     #[wasm_bindgen(readonly)]
     pub vp9: bool,
 }

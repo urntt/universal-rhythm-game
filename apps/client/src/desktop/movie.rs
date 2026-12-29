@@ -444,7 +444,9 @@ pub(super) struct Movie {
 
 impl Movie {
     pub(super) fn new(bytes: Arc<[u8]>, sync: bool) -> Self {
-        let start = urg_client::mp4_video_delay(&bytes).unwrap_or(0.0);
+        let start = urg_client::webm_video_delay(&bytes)
+            .or_else(|| urg_client::mp4_video_delay(&bytes))
+            .unwrap_or(0.0);
         Self {
             clip: Clip { bytes, start },
             session: None,
@@ -468,7 +470,7 @@ impl Movie {
         if self.failed {
             return Ok(None);
         }
-        // An empty edit can end between two grid ticks. Compare the original
+        // The first picture can start between two grid ticks. Compare the original
         // clock first, including on a rewind into the same slot as picture zero.
         let start = self.clip.start;
         let preparing = playing
@@ -476,7 +478,7 @@ impl Movie {
             && (start - PREROLL_SECONDS..start).contains(&seconds)
             && range.is_none_or(|r| r.end() > start || seconds >= r.end());
         // Cache only the part that can be displayed. Keep both the playhead
-        // and the loop on the song grid, so fractional edits do not shift it.
+        // and the loop on the song grid, so fractional delays do not shift it.
         let range = range.and_then(|r| LoopRange::new(r.start().max(start), r.end()).ok());
         let time = if preparing { start } else { seconds };
         let Some(index) = Grid::default().frame_at(time).filter(|_| time >= start) else {

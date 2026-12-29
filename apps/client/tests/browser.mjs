@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkWebm } from "./webm-cases.mjs";
 
 const pkg = resolve(process.argv[2]);
 const { loopEnd, MediaClock } = await import(pathToFileURL(resolve(pkg, "../media-clock.mjs")));
@@ -12,6 +13,7 @@ const { default: init, WebDocument, WebArchive, WebBackupFiles, WebBackupWriter 
 await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
 const song = (file) => readFile(new URL("../../../assets/songs/unary/" + file, import.meta.url));
 await backupVector();
+checkWebm(WebDocument);
 
 async function backupVector() {
     const vector = JSON.parse(await readFile(new URL("./backup-vector.json", import.meta.url)));

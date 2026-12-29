@@ -46,7 +46,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "ui.mjs",
     "video-sync.mjs",
     "vorbis.mjs",
-    "webm.mjs",
+    "webm.mjs", // Earlier offline players logged this module before WebM indexing moved into Wasm.
     "worker.mjs",
 ];
 

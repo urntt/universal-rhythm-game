@@ -5,8 +5,8 @@ import init, {
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
 import options from "./options.mjs";
-import { MAX_FRAMES, webmTiming } from "./webm.mjs";
 
+const MAX_FRAMES = 131_072; // At most 1 MiB of timestamps sent to the player.
 const archives = new Archives();
 const downloads = new ArchiveDownloads();
 
@@ -18,8 +18,6 @@ const buffers = (media) => Object.values(media).filter(Boolean).map((bytes) => b
 
 function videoTiming(current, bytes, name) {
     if (!bytes) return;
-    const webm = webmTiming(bytes);
-    if (webm) return webm;
     const timing = current.videoTiming(name, MAX_FRAMES);
     if (!timing) return;
     const { period, offset, vp9, end, delay, at } = timing;

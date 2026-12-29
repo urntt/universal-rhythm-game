@@ -17,6 +17,8 @@ pub mod stage;
 mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
+mod webm;
 
 use std::sync::{Arc, Weak};
 
@@ -29,6 +31,8 @@ use urg_wasm::{ApiError, Chart, Format};
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub use mp4::mp4_video_delay;
 pub use view::{Cue, Frame, Picture, Scene, View};
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+pub use webm::webm_video_delay;
 
 /// How long to keep a silent chart open after the last note, including its release effects.
 const TAIL_SECONDS: f64 = 2.0;

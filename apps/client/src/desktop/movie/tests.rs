@@ -213,22 +213,33 @@ fn variable_rate_webm_preserves_the_last_image_and_earlier_slots() -> anyhow::Re
     check_final_grid(true)
 }
 
-fn delayed_mp4(audio: bool, wait: u32) -> anyhow::Result<Arc<[u8]>> {
+fn delayed_clip(webm: bool, audio: bool, wait: u32) -> anyhow::Result<Arc<[u8]>> {
     let keep = VARIABLE_FRAMES.map(|n| format!("eq(n,{n})")).join("+");
     let filter = format!("select='{keep}',setpts=PTS+{wait}");
     let mut options = Vec::new();
     if audio {
-        options.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", "aac"]);
+        let codec = if webm { "libopus" } else { "aac" };
+        options.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", codec]);
     }
     options.extend(["-vf", &filter, "-fps_mode", "passthrough"]);
-    encode_at_rate(false, (64, 36), 180, 60, &options)
+    encode_at_rate(webm, (64, 36), 180, 60, &options)
 }
 
 #[test]
 #[ignore = "requires FFmpeg with libx264rgb and AAC"]
 fn delayed_mp4_waits_for_the_first_picture_after_a_rewind_with_or_without_audio() -> anyhow::Result<()> {
+    check_delayed_clip(false)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libvpx-vp9 and libopus"]
+fn delayed_webm_respects_the_first_block_with_or_without_audio() -> anyhow::Result<()> {
+    check_delayed_clip(true)
+}
+
+fn check_delayed_clip(webm: bool) -> anyhow::Result<()> {
     for audio in [true, false] {
-        let bytes = delayed_mp4(audio, 15)?;
+        let bytes = delayed_clip(webm, audio, 15)?;
         let mut movie = Movie::new(bytes.clone(), true);
         for seconds in [0.0, 0.125, 0.25_f64.next_down()] {
             assert!(matches!(movie.frame(seconds, false, true, None), Ok(None)), "{seconds}");
@@ -245,8 +256,10 @@ fn delayed_mp4_waits_for_the_first_picture_after_a_rewind_with_or_without_audio(
                 "{seconds}, audio {audio}"
             );
         };
-        // The first picture is between grid slots 7 and 8. Slot 8 already contains picture 1.
-        for (seconds, frame) in [(0.25, 0), (0.28, 1), (1.55, 67), (3.85, 179)] {
+        // Slot 8 is exactly 8/30 s. WebM's millisecond timestamps place picture 1 at 267 ms,
+        // just after that boundary, whereas this MP4 has picture 1 exactly on it.
+        let eighth = if webm { 0 } else { 1 };
+        for (seconds, frame) in [(0.25, 0), (0.28, eighth), (0.3, 1), (1.55, 67), (3.85, 179)] {
             check(&mut movie, seconds, frame);
         }
         assert_eq!(movie.frame(0.125, false, true, None), Ok(None));
@@ -254,7 +267,8 @@ fn delayed_mp4_waits_for_the_first_picture_after_a_rewind_with_or_without_audio(
         check(&mut movie, 0.25, 0);
         let mut direct = Movie::new(bytes, true);
         check(&mut direct, 1.55, 67);
-        check(&mut direct, 0.28, 1);
+        check(&mut direct, 0.3, 1);
+        check(&mut direct, 0.28, eighth);
     }
     Ok(())
 }
@@ -262,7 +276,17 @@ fn delayed_mp4_waits_for_the_first_picture_after_a_rewind_with_or_without_audio(
 #[test]
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn delayed_mp4_prepares_only_the_visible_part_of_a_loop() -> anyhow::Result<()> {
-    let bytes = delayed_mp4(false, 75)?;
+    check_delayed_loop(false)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libvpx-vp9"]
+fn delayed_webm_prepares_only_the_visible_part_of_a_loop() -> anyhow::Result<()> {
+    check_delayed_loop(true)
+}
+
+fn check_delayed_loop(webm: bool) -> anyhow::Result<()> {
+    let bytes = delayed_clip(webm, false, 75)?;
     let mut movie = Movie::new(bytes, false);
     let before = Some(LoopRange::new(0.8, 1.25)?);
     for (seconds, playing, range) in [(0.74, true, None), (1.2, false, None), (1.2, true, before)] {
@@ -277,7 +301,7 @@ fn delayed_mp4_prepares_only_the_visible_part_of_a_loop() -> anyhow::Result<()> 
         assert!(slot.cache.get(37).is_some());
         assert_eq!(slot.cache.end_frame(), Some(38));
     }
-    for (seconds, frame) in [(1.25, 0), (1.28, 1)] {
+    for (seconds, frame) in [(1.25, 0), (1.28, if webm { 0 } else { 1 })] {
         let _ = movie.frame(seconds, true, true, crossing).expect("play");
         drop(ready_slot(&movie)?);
         let image = movie
