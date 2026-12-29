@@ -23,7 +23,8 @@ export class Transfer {
     #local;
     #session;
     #candidates = [];
-    #retained = [];
+    #companions = [];
+    #retained = new Set();
     #closed = false;
     #latest;
 
@@ -49,15 +50,22 @@ export class Transfer {
 
     async inspect(files) {
         this.#latest = undefined;
-        const { depth, available: categories, candidates } = await this.#run("inspect", { files });
+        const { depth, available: categories, candidates, companions } =
+            await this.#run("inspect", { files, local: this.#local.entries });
         let damaged = 0;
-        this.#retained = await available(candidates, () => ++damaged);
+        const unique = new Map([...candidates, ...companions].map(file => [file.hash, file]));
+        const copies = await available([...unique.values()], () => ++damaged);
+        this.#retained = new Set(copies.map(file => file.hash));
         this.#candidates = candidates;
+        this.#companions = companions;
         return { depth, categories, damaged };
     }
 
     async preview(selected) {
-        const params = this.#latest ? {} : { local: this.#local.entries, retained: this.#retained };
+        const intact = file => this.#retained.has(file.hash);
+        const params = this.#latest ? {} : {
+            retained: this.#candidates.filter(intact), companions: this.#companions.filter(intact),
+        };
         const summary = await this.#run("preview", { selected, ...params });
         this.#latest = { ...selected };
         return summary;
@@ -91,11 +99,13 @@ export class Transfer {
             throw Error(t("请选择要恢复的内容并重新预览", "Select data and preview again."));
         }
         const data = await this.#run("restore", { selected });
-        if (selected.library) {
+        if (selected.library || selected.originals) {
             // A repaired file can invalidate a missing-file preview just as a lost one can.
-            const current = await available(this.#candidates);
-            if (current.length !== this.#retained.length ||
-                current.some((file, i) => file.hash !== this.#retained[i].hash)) {
+            const checks = new Map();
+            if (selected.library) for (const file of this.#candidates) checks.set(file.hash, file);
+            if (selected.originals) for (const file of this.#companions) checks.set(file.hash, file);
+            const current = new Set((await available([...checks.values()])).map(file => file.hash));
+            if ([...checks.keys()].some(hash => current.has(hash) !== this.#retained.has(hash))) {
                 throw Error(t("原件已变动，请重新读取备份", "Originals changed. Inspect the backup again."));
             }
         }

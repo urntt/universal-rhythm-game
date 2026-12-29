@@ -11,7 +11,9 @@ use wasm_bindgen::prelude::*;
 
 use super::error;
 use super::transport::{BackupSource, FileSink, MAX_SAFE, Stream};
-use crate::backup::{Chain, Export, MAX_CHAIN, Original, Preferences, Selection, Writer, merge};
+use crate::backup::{
+    Chain, Export, MAX_CHAIN, Original, Preferences, Selection, Writer, companion_files, merge_with_companions,
+};
 
 pub(super) fn timestamp(value: f64) -> Result<i64, JsError> {
     if !value.is_finite() || value.fract() != 0.0 || value.abs() > MAX_SAFE as f64 {
@@ -148,12 +150,24 @@ struct Inputs {
     local: Vec<Entry>,
     incoming: Vec<Entry>,
     originals: Vec<Original>,
+    #[serde(default)]
+    companions: Vec<Original>,
+}
+
+/// Return the additional local media to verify for a partial restore of loose files.
+#[wasm_bindgen(js_name = backupCompanions)]
+pub fn backup_companions(local: &str, originals: &str) -> Result<String, JsError> {
+    let local: Vec<Entry> = serde_json::from_str(local).map_err(error)?;
+    let originals: Vec<Original> = serde_json::from_str(originals).map_err(error)?;
+    let files = companion_files(&local, &originals).map_err(error)?;
+    serde_json::to_string(&files).map_err(error)
 }
 
 /// Check and merge portable records using the desktop conflict rules. No files are modified.
 #[wasm_bindgen(js_name = mergeLibrary)]
 pub fn merge_library(request: &str) -> Result<String, JsError> {
     let input: Inputs = serde_json::from_str(request).map_err(error)?;
-    let result = merge(&input.local, &input.incoming, &input.originals).map_err(error)?;
+    let result =
+        merge_with_companions(&input.local, &input.incoming, &input.originals, &input.companions).map_err(error)?;
     serde_json::to_string(&result).map_err(error)
 }

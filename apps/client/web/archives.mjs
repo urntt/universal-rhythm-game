@@ -1,5 +1,5 @@
 // Run in a separate worker. Never read an entire multi-volume chain into WebAssembly memory.
-import { WebArchive, WebBackupFiles, WebBackupWriter, mergeLibrary } from "./pkg/urg_client.js";
+import { WebArchive, WebBackupFiles, WebBackupWriter, backupCompanions, mergeLibrary } from "./pkg/urg_client.js";
 import options from "./options.mjs";
 
 const pageSize = 1024 * 1024;
@@ -108,13 +108,16 @@ function selectedFiles(entries) {
     return [...originals.values()];
 }
 
-function merge(snapshot, selected, local, retained) {
+function merge(snapshot, selected, local, retained, companions) {
     const incoming = selected.library ? snapshot.entries : [];
     const originals = selected.originals ? snapshot.originals : [];
     if (selected.library && !incoming || selected.settings && !snapshot.preferences) {
         throw Error("Missing backup data");
     }
-    const request = { local, incoming, originals: selected.library ? originals.concat(retained) : originals };
+    const request = {
+        local, incoming, originals: selected.library ? originals.concat(retained) : originals,
+        companions: selected.originals ? companions : [],
+    };
     const { entries, ...summary } = JSON.parse(mergeLibrary(JSON.stringify(request)));
     summary.originals = originals.length;
     summary.bytes = originals.reduce((total, file) => total + file.bytes, 0);
@@ -129,6 +132,7 @@ export class Archives {
     #pages;
     #local;
     #retained;
+    #companions;
 
     async #open(files) {
         const chain = await read(files);
@@ -144,7 +148,7 @@ export class Archives {
         }
     }
 
-    async #inspect(files) {
+    async #inspect(files, local = []) {
         this.#source?.free();
         this.#source = null;
         this.#review = null;
@@ -152,9 +156,13 @@ export class Archives {
         chain.free();
         this.#files = files;
         this.#review = { ids, available, snapshot };
-        this.#local = null;
+        this.#local = local;
         this.#retained = [];
-        return [{ depth: ids.length, available, candidates: selectedFiles(snapshot.entries) }];
+        this.#companions = [];
+        const pending = local.filter(entry => !entry.managed && entry.package.files.length > 1);
+        const companions = pending.length && snapshot.originals.length ?
+            JSON.parse(backupCompanions(JSON.stringify(pending), JSON.stringify(snapshot.originals))) : [];
+        return [{ depth: ids.length, available, candidates: selectedFiles(snapshot.entries), companions }];
     }
 
     #check(selected) {
@@ -163,11 +171,12 @@ export class Archives {
         }
     }
 
-    #reviewSelection({ selected, local, retained }) {
+    #reviewSelection({ selected, local, retained, companions }) {
         this.#check(selected);
         if (local) this.#local = local;
         if (retained) this.#retained = retained;
-        const result = merge(this.#review.snapshot, selected, this.#local, this.#retained);
+        if (companions) this.#companions = companions;
+        const result = merge(this.#review.snapshot, selected, this.#local, this.#retained, this.#companions);
         return [result.summary];
     }
 
@@ -178,7 +187,7 @@ export class Archives {
         this.#source?.free();
         this.#source = selected.originals ? chain : null;
         if (!this.#source) chain.free();
-        const result = merge(snapshot, selected, this.#local, this.#retained);
+        const result = merge(snapshot, selected, this.#local, this.#retained, this.#companions);
         return [{ ...result, entries: selected.library || selected.originals ? result.entries : null }];
     }
 
@@ -213,7 +222,7 @@ export class Archives {
 
     async run(request) {
         switch (request.action) {
-            case "inspect": return this.#inspect(request.files);
+            case "inspect": return this.#inspect(request.files, request.local);
             case "preview": return this.#reviewSelection(request);
             case "restore": return this.#restore(request);
             case "original": {

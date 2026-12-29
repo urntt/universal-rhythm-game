@@ -23,6 +23,59 @@ pub struct Merge {
     pub offsets: usize,
 }
 
+fn sizes(files: &[Original]) -> Result<BTreeMap<&String, u64>, Error> {
+    let mut sizes = BTreeMap::new();
+    for file in files {
+        if !file.valid()
+            || sizes
+                .insert(&file.hash, file.bytes)
+                .is_some_and(|old| old != file.bytes)
+        {
+            return Err(Error::Integrity);
+        }
+    }
+    Ok(sizes)
+}
+
+/// Local files to check when a restore supplies only part of a package awaiting reselection.
+/// Never scan the contents of unrelated packages or count these files as restored bytes.
+///
+/// # Errors
+///
+/// Returns an error for inconsistent sizes or invalid file metadata.
+pub fn companion_files(local: &[Entry], originals: &[Original]) -> Result<Vec<Original>, Error> {
+    if originals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let supplied = sizes(originals)?;
+    let mut needed = BTreeMap::new();
+    for entry in local.iter().filter(|entry| !entry.managed) {
+        let files = &entry.package.files;
+        if !files.iter().any(|file| supplied.contains_key(&file.hash)) {
+            continue;
+        }
+        for file in files {
+            let known = supplied
+                .get(&file.hash)
+                .copied()
+                .or_else(|| needed.insert(&file.hash, file.bytes));
+            if known.is_some_and(|size| size != file.bytes) {
+                return Err(Error::Integrity);
+            }
+        }
+    }
+    needed
+        .into_iter()
+        .map(|(hash, bytes)| {
+            let file = Original {
+                hash: hash.clone(),
+                bytes,
+            };
+            file.valid().then_some(file).ok_or(Error::Integrity)
+        })
+        .collect()
+}
+
 /// Combine the selected backup index with the current local index. Keep existing card metadata, visits,
 /// selected difficulties and non-empty bookmark labels on conflicts. Fill unnamed positions from the backup.
 /// Favorites and distinct positions are combined. Keep each local visual correction, filling only absent ones.
@@ -34,19 +87,25 @@ pub struct Merge {
 ///
 /// Returns an error for invalid or incompatible metadata, conflicting file sizes or an oversized merged record.
 pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Result<Merge, Error> {
+    merge_with_companions(local, incoming, originals, &[])
+}
+
+/// Like [`merge`], also accepting verified [`companion_files`] for incomplete local packages.
+/// A companion alone cannot promote a different temporary preview to a retained package.
+///
+/// # Errors
+///
+/// Returns the same errors as [`merge`], including inconsistent sizes for a companion.
+pub fn merge_with_companions(
+    local: &[Entry],
+    incoming: &[Entry],
+    originals: &[Original],
+    companions: &[Original],
+) -> Result<Merge, Error> {
     validate_entries(local)?;
     validate_entries(incoming)?;
-    let mut retained = BTreeMap::new();
-    for original in originals {
-        if !digest(&original.hash)
-            || original.bytes > CHOICES.max_open_bytes()
-            || retained
-                .insert(&original.hash, original.bytes)
-                .is_some_and(|old| old != original.bytes)
-        {
-            return Err(Error::Integrity);
-        }
-    }
+    let retained = sizes(originals)?;
+    let extra = sizes(companions)?;
     let mut entries = local.to_vec();
     let known: BTreeMap<_, _> = local.iter().enumerate().map(|(i, entry)| (&entry.card.id, i)).collect();
     let mut bookmarks = 0;
@@ -85,14 +144,21 @@ pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Res
         .filter(|entry| entry.managed)
         .map(|entry| &entry.card.id)
         .collect();
-    for entry in &mut entries {
+    for (index, entry) in entries.iter_mut().enumerate() {
         // The local index can outlive a file. Hosts check the local copies named by incoming managed
         // entries. We have no such inventory for unrelated or preview-only entries.
         let verify = requested.contains(&entry.card.id);
         if !entry.managed || verify {
+            let reconnect = index < local.len()
+                && !verify
+                && !extra.is_empty()
+                && entry.package.files.iter().any(|file| retained.contains_key(&file.hash));
             let mut complete = true;
             for file in &entry.package.files {
-                match retained.get(&file.hash) {
+                let size = retained
+                    .get(&file.hash)
+                    .or_else(|| if reconnect { extra.get(&file.hash) } else { None });
+                match size {
                     Some(&size) if size != file.bytes => return Err(Error::Integrity),
                     Some(_) => {}
                     None => complete = false,

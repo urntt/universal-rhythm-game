@@ -177,6 +177,57 @@ fn restoring_library_and_originals_in_either_order_reconnects_verified_files() -
 }
 
 #[test]
+fn restoring_a_loose_chart_reconnects_its_verified_local_media() -> Result<()> {
+    let root = tempdir()?;
+    let (source, zip) = full(root.path())?;
+    let from = source.library.backend().context("source")?;
+    let mut entry = from.load()?.remove(0);
+    let mut input = from.reopen(&entry)?;
+    input
+        .attachments
+        .push(("track.mp3".into(), Arc::from(b"retained music".as_slice())));
+    entry.package = input.package()?;
+    entry.card.id = entry.package.key()?;
+    let path = root.path().join("with-media");
+    let mut dest = load(&path)?;
+    let store = dest.library.backend().context("destination")?;
+    let saved = store.collect(&entry, &input)?;
+    let chart = path.join("originals").join(&saved.package.files[0].hash);
+    let music = path.join("originals").join(&saved.package.files[1].hash);
+    let combined = root.path().join("combined.zip");
+    run(&mut dest, Task::Export, &[&combined])?;
+    std::fs::remove_file(&chart)?;
+    run(&mut dest, Task::Inspect, &[&combined])?;
+    command(&mut dest, Command::Originals)?;
+    assert_eq!(dest.backups.summary.missing, 1);
+    restore(&mut dest)?;
+    assert!(!store.load()?[0].managed);
+
+    // The other ZIP contains the chart alone. Do not import its extra library entry.
+    run(&mut dest, Task::Inspect, &[&zip])?;
+    command(&mut dest, Command::Library)?;
+    assert_eq!(dest.backups.summary.originals, 1);
+    command(&mut dest, Command::Arm)?;
+    let media = std::fs::read(&music)?;
+    std::fs::write(&music, vec![0u8; media.len()])?;
+    command(&mut dest, Command::Apply)?;
+    drain(&mut dest);
+    assert!(dest.backups.error.is_some());
+    assert!(!chart.exists() && !store.load()?[0].managed);
+    std::fs::write(&music, media)?;
+
+    run(&mut dest, Task::Inspect, &[&zip])?;
+    command(&mut dest, Command::Library)?;
+    restore(&mut dest)?;
+    let entries = store.load()?;
+    assert_eq!(entries.len(), 1);
+    assert!(chart.is_file() && music.is_file());
+    assert!(entries[0].managed, "all files of the package are now available");
+    assert_eq!(store.reopen(&entries[0])?.package()?, saved.package);
+    Ok(())
+}
+
+#[test]
 fn an_existing_index_cannot_prove_that_originals_are_still_present() -> Result<()> {
     let root = tempdir()?;
     let (mut model, zip) = full(root.path())?;

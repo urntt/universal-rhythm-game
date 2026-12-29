@@ -206,6 +206,45 @@ async function backupChecks(library, saved, id, player) {
     }
 }
 
+async function reconnectMedia(library, saved, client, chart) {
+    const onlyFiles = { library: false, settings: false, originals: true };
+    const { record } = await client.call("catalog", { files: [chart] });
+    const op = (action, params) => client.call("backup", { ...params, action });
+    const start = await op("save", { selected: onlyFiles, entries: [{ ...record, managed: true }] });
+    const { blob } = await op("append", { bytes: await original(start.next) });
+    const archive = new File([blob], "chart-only.zip");
+    const file = saved.package.files[0];
+    const broken = { buffer: new ArrayBuffer(file.bytes), token: "damaged-chart" };
+    check(await db.publish(file.hash, broken, await db.object(file.hash)), "Damage just the loose chart");
+    await db.update(saved, entry => ({ ...entry, managed: false }));
+    const flow = new Transfer();
+    try {
+        await flow.load(library);
+        await flow.inspect([archive]);
+        const summary = await flow.preview(onlyFiles);
+        check(summary.originals === 1 && !summary.added, "The second ZIP has no index, cover or music");
+        const media = saved.package.files[1];
+        const intact = await original(media);
+        const previous = await db.object(media.hash);
+        const damage = { buffer: new ArrayBuffer(media.bytes), token: "damaged-cover" };
+        check(await db.publish(media.hash, damage, previous), "Damage a companion after preview");
+        await rejects(() => flow.restore(onlyFiles, () => {}), "Changed local media stops a partial restore");
+        check((await db.object(file.hash)).token === broken.token, "No chart published after a stale preview");
+        await retain(media, intact);
+        check((await original(media)).length === media.bytes, "Put back the local companion");
+        await flow.inspect([archive]);
+        await flow.preview(onlyFiles);
+        await flow.restore(onlyFiles, () => {});
+        const { entries } = await db.snapshot();
+        const result = entries.find(e => e.card.id === saved.card.id);
+        check((await reopen(result)).length === 3, "All three original files are intact");
+        check(result.managed, "Restoring just the chart reconnects the existing music and cover");
+        check(!entries.some(e => e.card.id === record.card.id), "The chart alone is not a new library entry");
+    } finally {
+        flow.close();
+    }
+}
+
 async function offsetChecks(record, bookmarkTolerance) {
     const make = (id) => ({
         source: {}, info: { record, id, bookmarkTolerance }, chartSession: {}, timeline: {}, invalidate() {},
@@ -933,9 +972,10 @@ async function run() {
     await db.clearRecent();
     const cleared = await db.snapshot();
     check(cleared.entries.length === 2 && cleared.entries.every((e) => !e.last_opened), "Clear preserves marks");
-    client.dispose();
     await backupReads(library, saved);
     await backupChecks(library, saved, id, player);
+    await reconnectMedia(library, saved, client, files[0]);
+    client.dispose();
     await offsetChecks(adx, tolerance);
     await failedVisit(tolerance);
     await failedSwitch(adx, tolerance);

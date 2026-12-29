@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
 use tempfile::NamedTempFile;
-use urg_client::backup::{Chain, Export, Merge, Original, Selection, Snapshot, merge};
+use urg_client::backup::{Chain, Export, Merge, Original, Selection, Snapshot, companion_files, merge_with_companions};
 use urg_library::local::Entry;
 use urg_storage::backup::Manifest;
 
@@ -38,6 +38,7 @@ pub(super) struct Review {
     pub current: Settings,
     pub snapshot: Snapshot,
     local: Vec<Entry>,
+    companions: Vec<Original>,
     copies: BTreeMap<String, LocalCopy>,
     summaries: [Summary; 4],
 }
@@ -82,10 +83,14 @@ fn referenced(entries: &[Entry]) -> impl Iterator<Item = (&String, u64)> {
 }
 
 // An originals-only restore may install files without their index. Check only referenced digests.
-fn inventory(snapshot: &Snapshot, store: &Store) -> Result<BTreeMap<String, LocalCopy>> {
+fn inventory(snapshot: &Snapshot, companions: &[Original], store: &Store) -> Result<BTreeMap<String, LocalCopy>> {
     let mut candidates = BTreeMap::new();
     let entries = snapshot.entries.as_deref().unwrap_or_default();
-    let files = snapshot.originals.iter().map(|file| (&file.hash, file.bytes));
+    let files = snapshot
+        .originals
+        .iter()
+        .chain(companions)
+        .map(|file| (&file.hash, file.bytes));
     for (hash, bytes) in referenced(entries).chain(files) {
         if let Some(previous) = candidates.insert(hash, bytes) {
             ensure!(previous == bytes, "inconsistent original size");
@@ -120,7 +125,8 @@ impl Review {
         } else {
             Vec::new()
         };
-        let copies = inventory(&snapshot, store)?;
+        let companions = companion_files(&local, &snapshot.originals)?;
+        let copies = inventory(&snapshot, &companions, store)?;
         let mut review = Self {
             paths,
             manifests: chain.manifests().to_vec(),
@@ -128,6 +134,7 @@ impl Review {
             current,
             snapshot,
             local,
+            companions,
             copies,
             summaries: [Summary::default(); 4],
         };
@@ -161,10 +168,16 @@ impl Review {
             }
         }
         let mut originals: Vec<_> = retained.into_values().cloned().collect();
+        let mut verified = Vec::new();
         if selected.originals {
             originals.extend_from_slice(&self.snapshot.originals);
+            for file in &self.companions {
+                if let Some(LocalCopy::Verified(copy)) = self.copies.get(&file.hash) {
+                    verified.push(copy.clone());
+                }
+            }
         }
-        Ok(merge(&self.local, entries, &originals)?)
+        Ok(merge_with_companions(&self.local, entries, &originals, &verified)?)
     }
 
     fn damaged(&self, object: &Original) -> Option<&Original> {
@@ -220,7 +233,12 @@ impl Review {
         let entries = if selected.library || selected.originals {
             let candidate = self.candidate(selected)?;
             let mut staged = Vec::new();
-            for (hash, copy) in inventory(&snapshot, store)? {
+            let companions = if selected.originals {
+                self.companions.as_slice()
+            } else {
+                &[]
+            };
+            for (hash, copy) in inventory(&snapshot, companions, store)? {
                 ensure!(self.copies.get(&hash) == Some(&copy), "originals changed since preview");
             }
             // Do not publish any of the staged files until every selected content digest has matched.

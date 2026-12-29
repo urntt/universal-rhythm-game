@@ -21,7 +21,7 @@ use crate::choices::CHOICES;
 
 pub use export::{Export, Writer};
 pub use import::{Chain, Snapshot};
-pub use merge::{Merge, merge};
+pub use merge::{Merge, companion_files, merge, merge_with_companions};
 pub use preferences::{Preferences, VerticalSync};
 
 const FORMAT: &str = "urg-player-backup";

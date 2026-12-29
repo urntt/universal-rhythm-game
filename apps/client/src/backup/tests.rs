@@ -161,6 +161,50 @@ fn index_only_archive_excludes_originals_and_files_only_reconnects_them() {
 }
 
 #[test]
+fn companion_files_only_reconnect_local_packages_touched_by_an_original() {
+    let mut first = entry("one.txt");
+    first.managed = false;
+    let mut second = entry("two.txt");
+    second.managed = false;
+    let mut unrelated = entry("other.txt");
+    unrelated.managed = false;
+    unrelated.package.files = vec![File::describe("other.txt", MUSIC)];
+    unrelated.card.id = unrelated.package.key().unwrap();
+    let local = [first, second, unrelated];
+    let chart = Original {
+        hash: sha256_hex(CHART),
+        bytes: CHART.len() as u64,
+    };
+    let music = Original {
+        hash: sha256_hex(MUSIC),
+        bytes: MUSIC.len() as u64,
+    };
+    let supplied = std::slice::from_ref(&chart);
+    let companions = companion_files(&local, supplied).unwrap();
+    assert_eq!(companions, std::slice::from_ref(&music));
+    assert!(companion_files(&local, &[]).unwrap().is_empty());
+    assert!(companion_files(&[entry("saved.txt")], supplied).unwrap().is_empty());
+    let files = merge_with_companions(&local, &[], supplied, &companions).unwrap();
+    assert_eq!(
+        files.entries.iter().map(|e| e.managed).collect::<Vec<_>>(),
+        [true, true, false]
+    );
+    let empty = merge_with_companions(&local, &[], &[], &companions).unwrap();
+    assert_eq!(empty.entries, local);
+    let incomplete = merge_with_companions(&[], &local, supplied, &companions).unwrap();
+    assert_eq!(incomplete.entries, local);
+    let mut damaged = music;
+    damaged.bytes += 1;
+    assert!(matches!(
+        merge_with_companions(&local, &[], supplied, &[damaged]),
+        Err(Error::Integrity)
+    ));
+    let mut conflict = local;
+    conflict[0].package.files[1].bytes += 1;
+    assert!(matches!(companion_files(&conflict, supplied), Err(Error::Integrity)));
+}
+
+#[test]
 fn increment_chain_is_order_independent_and_carries_unselected_categories_forward() {
     let mut records = [entry("song.txt")];
     let base = full(&records);
