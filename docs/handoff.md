@@ -418,7 +418,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `d7d06d0` 的[辅助线与前奏回归](https://github.com/urntt/universal-rhythm-game/actions/runs/52583734276)在 Linux 和 Windows 上发现客户端仍用旧的开场装饰数量。已把 CLI 和客户端预览改为共用原谱基准，后续检查包括客户端 `preview` 测试。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `f7c7ae8` 的[共享预览基准与跨平台复测](https://github.com/urntt/universal-rhythm-game/actions/runs/52585357725)六项通过。macOS 首次排队被取消，单独补跑通过。此前失败的客户端预览已在三个桌面系统通过。
 
 ### 其他跟进事项
 
