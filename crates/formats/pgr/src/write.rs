@@ -6,7 +6,7 @@
 //! pieces, and gradual speed changes become their average speed; both are reported. Every line gets the chart's
 //! first BPM, and times are measured in 1/32 of its beat, so charts with BPM changes keep their timing in seconds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value, json};
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap};
@@ -22,7 +22,7 @@ const START_TIME: f64 = -999_999.0;
 const PIECES: i64 = 16;
 /// Digits after the decimal point kept in values, enough to stay within a millionth of an RPE unit.
 const VALUE_DECIMALS: i32 = 10;
-/// Digits after the decimal point kept in times that are not exact decimals.
+/// Default digits after the decimal point kept in times that are not exact decimals.
 const TIME_DECIMALS: i32 = 6;
 /// Seconds in one time unit at 1 BPM: 60 / 32.
 const SECONDS_PER_UNIT_BPM: f64 = 60.0 / 32.0;
@@ -53,6 +53,30 @@ fn is_linear(event: &Event) -> bool {
     event.easing.curve == EasingCurve::Linear && event.easing.bezier.is_none()
 }
 
+fn curve_breaks(event: &Event) -> impl Iterator<Item = Rational> + '_ {
+    let length = event.end.checked_sub(event.start).unwrap_or(Rational::ZERO);
+    (1..PIECES).filter_map(move |piece| {
+        Rational::new(i128::from(piece), i128::from(PIECES))
+            .and_then(|share| length.checked_mul(share))
+            .and_then(|offset| event.start.checked_add(offset))
+            .ok()
+    })
+}
+
+/// Includes generated curve keys and both endpoints of a hold. All properties on all
+/// lines must agree on one timestamp even if only one of them has a nearby key.
+fn line_times(line: &ExportLine<'_>) -> impl Iterator<Item = Rational> {
+    let events = line.layers.iter().flat_map(EventLayer::events).flat_map(|event| {
+        let curve = (event.from != event.to && !is_linear(event)).then(|| curve_breaks(event));
+        [event.start, event.end].into_iter().chain(curve.into_iter().flatten())
+    });
+    let notes =
+        line.notes.iter().filter(|note| !note.is_fake).flat_map(|note| {
+            std::iter::once(note.beat).chain((note.kind == LineNoteKind::Hold).then_some(note.end_beat))
+        });
+    events.filter(|time| !time.is_negative()).chain(notes)
+}
+
 /// Turns the summed event lists of each property into linear segments covering the whole chart.
 ///
 /// `properties[i]` holds the event lists, one per layer, whose values add up to property `i`, which is 0 where it
@@ -74,15 +98,7 @@ fn sample(properties: &[Vec<&[Event]>], changes: &[TempoChange]) -> Segments {
         motion = Some((first.min(event.start), last.max(event.end)));
         if !is_linear(event) {
             approximated = true;
-            let length = event.end.checked_sub(event.start).unwrap_or(Rational::ZERO);
-            for piece in 1..PIECES {
-                let point = Rational::new(i128::from(piece), i128::from(PIECES))
-                    .and_then(|share| length.checked_mul(share))
-                    .and_then(|offset| event.start.checked_add(offset));
-                if let Ok(point) = point {
-                    breaks.push(point);
-                }
-            }
+            breaks.extend(curve_breaks(event));
         }
     }
     // A split helper may move for only a fraction of a second. Do not resample its constant
@@ -208,8 +224,8 @@ fn loss_message(code: &str, count: usize) -> String {
              and keep their timing in seconds"
         ),
         "pgr.export.time_rounded" => format!(
-            "{count} time(s) are not exact decimals in 1/32 beats and were rounded to {TIME_DECIMALS} digits; write \
-             RPE to keep them exact"
+            "{count} time(s) were rounded in 1/32 beats, normally to {TIME_DECIMALS} decimal places, with more \
+             precision for nearby times; write RPE to keep them exact"
         ),
         "pgr.export.offset_rounded" => format!(
             "the offset is not an exact decimal and was rounded to {TIME_DECIMALS} digits of a second; write RPE to \
@@ -261,64 +277,137 @@ struct Clock<'a> {
     losses: Losses,
     /// The object the times belong to, for the report.
     object: Option<u64>,
-    /// The first object, if any, with a time too large for the reader to take back.
+    /// The first object, if any, with a time beyond the reader's range or precision.
     unreadable: Option<Option<u64>>,
+    /// Smallest gap between distinct keys sharing a six-decimal time, keyed by that time's bits.
+    gaps: HashMap<u64, f64>,
+    /// In a group with a zero gap, reject only collisions between keys actually written.
+    written: HashMap<u64, Rational>,
 }
 
 impl Clock<'_> {
     /// Seconds × BPM / 60 × 32, which is beat × 32 when the BPM never changes.
     fn exact(&self, beat: Rational) -> Option<Rational> {
-        self.tempo
-            .seconds_at(beat)
-            .ok()
-            .and_then(|seconds| seconds.checked_mul(self.bpm).ok())
-            .and_then(|value| value.checked_mul(Rational::from_integer(UNITS_PER_BEAT)).ok())
-            .and_then(|value| value.checked_div(Rational::from_integer(60)).ok())
-    }
-
-    /// Writes an exact time, rounding and reporting it when it has no short decimal.
-    fn write(&mut self, exact: Option<Rational>, fallback: f64) -> f64 {
-        let Some(exact) = exact else {
-            self.losses.add("pgr.export.time_rounded", self.object);
-            let value = round(fallback, TIME_DECIMALS);
-            self.check(value);
-            return value;
-        };
-        let value = exact.to_f64();
-        let value = if Rational::from_f64_decimal(value).is_ok_and(|read| read == exact) {
-            value
+        let units = Rational::from_integer(UNITS_PER_BEAT);
+        if self.tempo.changes().len() == 1 {
+            beat.checked_mul(units).ok()
         } else {
-            self.losses.add("pgr.export.time_rounded", self.object);
-            round(value, TIME_DECIMALS)
-        };
-        self.check(value);
-        value
-    }
-
-    /// Notes the current object when the reader could not turn `units` back into beats: a time past about 10^38
-    /// units, which only a crafted chart reaches, has no exact decimal that fits the reader's numbers.
-    fn check(&mut self, units: f64) {
-        let readable = Rational::from_f64_decimal(units)
-            .and_then(|units| units.checked_div(Rational::from_integer(UNITS_PER_BEAT)))
-            .is_ok();
-        if !readable && self.unreadable.is_none() {
-            self.unreadable = Some(self.object);
+            self.tempo
+                .seconds_at(beat)
+                .ok()
+                .and_then(|seconds| seconds.checked_mul(self.bpm).ok())
+                .and_then(|value| value.checked_mul(units).ok())
+                .and_then(|value| value.checked_div(Rational::from_integer(60)).ok())
         }
     }
 
-    fn units(&mut self, beat: Rational) -> f64 {
-        let exact = self.exact(beat);
-        self.write(exact, beat.to_f64() * UNITS_PER_BEAT as f64)
+    /// Bound the rounding error across all lines. Keeping exact decimals while rounding
+    /// their neighbors independently could otherwise put a later key before an earlier one.
+    fn find_crowded_times(&mut self, lines: &[ExportLine<'_>]) {
+        // A chart on the usual constant-BPM grid needs no working set or sort.
+        let grid = i128::from(UNITS_PER_BEAT) * 10i128.pow(TIME_DECIMALS as u32);
+        let times = || lines.iter().flat_map(line_times);
+        if self.tempo.changes().len() == 1
+            && times().all(|beat| grid % beat.denom() == 0 && beat.to_f64().abs() * UNITS_PER_BEAT as f64 <= END_TIME)
+        {
+            return;
+        }
+        let mut beats: Vec<_> = times()
+            .chain(self.tempo.changes().iter().map(|change| change.beat))
+            .collect();
+        beats.sort_unstable();
+        beats.dedup();
+        let mut previous = None;
+        for beat in beats {
+            let Some(exact) = self.exact(beat) else {
+                // Unused keys need not be encodable. Check them when actually written.
+                continue;
+            };
+            let value = exact.to_f64();
+            let key = round(value, TIME_DECIMALS).to_bits();
+            if let Some((last_key, last_value)) = previous
+                && key == last_key
+            {
+                let gap = value - last_value;
+                let smallest = self.gaps.entry(key).or_insert(gap);
+                *smallest = smallest.min(gap);
+            }
+            previous = Some((key, value));
+        }
     }
 
-    /// The length from `start` to `end` in time units, computed exactly so that `start + length` reads as `end`.
-    fn length(&mut self, start: Rational, end: Rational) -> f64 {
-        let exact = self
-            .exact(start)
-            .zip(self.exact(end))
-            .and_then(|(start, end)| end.checked_sub(start).ok());
-        let fallback = (end.to_f64() - start.to_f64()) * UNITS_PER_BEAT as f64;
-        self.write(exact, fallback).max(0.0)
+    fn rounded(value: f64, rounded: f64, gap: f64) -> f64 {
+        // Each neighbor can move by strictly less than half the gap. Use the fewest
+        // additional digits needed so other formats can still store the resulting fractions.
+        for decimals in TIME_DECIMALS + 1..=i128::MAX.ilog10() as i32 {
+            let candidate = round(value, decimals);
+            if (candidate - value).abs() < gap / 2.0 && round(candidate, TIME_DECIMALS) == rounded {
+                return candidate;
+            }
+        }
+        value
+    }
+
+    fn read_beat(units: f64) -> Option<Rational> {
+        Rational::from_f64_decimal(units)
+            .and_then(|units| units.checked_div(Rational::from_integer(UNITS_PER_BEAT)))
+            .ok()
+    }
+
+    fn units(&mut self, beat: Rational) -> f64 {
+        let Some(exact) = self.exact(beat) else {
+            // Falling back to beat * 32 here would silently discard tempo changes.
+            self.unreadable.get_or_insert(self.object);
+            return 0.0;
+        };
+        let value = exact.to_f64();
+        // Integer ticks in the normal chart range already round-trip through JSON.
+        if self.gaps.is_empty() && exact.is_integer() && value.abs() <= END_TIME {
+            return value;
+        }
+        let rounded = round(value, TIME_DECIMALS);
+        let gap = self.gaps.get(&rounded.to_bits()).copied();
+        if gap == Some(0.0) && *self.written.entry(value.to_bits()).or_insert(beat) != beat {
+            self.unreadable.get_or_insert(self.object);
+        }
+        let (value, readable) = if Rational::from_f64_decimal(value).is_ok_and(|read| read == exact) {
+            (value, exact.checked_div(Rational::from_integer(UNITS_PER_BEAT)).is_ok())
+        } else {
+            self.losses.add("pgr.export.time_rounded", self.object);
+            let encoded = match gap {
+                Some(0.0) => value,
+                Some(gap) => Self::rounded(value, rounded, gap),
+                None => rounded,
+            };
+            (encoded, Self::read_beat(encoded).is_some())
+        };
+        if !readable {
+            self.unreadable.get_or_insert(self.object);
+        }
+        value
+    }
+
+    /// Subtract the encoded endpoints as decimals, just as the reader adds them (D385).
+    fn length(&mut self, start: f64, end: Rational) -> f64 {
+        let end = self.units(end);
+        let length =
+            Rational::from_f64_decimal(start).and_then(|start| Rational::from_f64_decimal(end)?.checked_sub(start));
+        let Ok(length) = length else {
+            self.unreadable.get_or_insert(self.object);
+            return 0.0;
+        };
+        let value = length.to_f64();
+        if !Rational::from_f64_decimal(value).is_ok_and(|read| read == length) {
+            self.losses.add("pgr.export.time_rounded", self.object);
+        }
+        let value = value.max(0.0);
+        let tail = Self::read_beat(start)
+            .zip(Self::read_beat(value))
+            .and_then(|(head, duration)| head.checked_add(duration).ok());
+        if tail.is_none() {
+            self.unreadable.get_or_insert(self.object);
+        }
+        value
     }
 }
 
@@ -333,7 +422,7 @@ fn events(
     segments
         .iter()
         .enumerate()
-        .map(|(index, segment)| {
+        .map_while(|(index, segment)| {
             let start = if index == 0 && from_start && segment.is_constant() {
                 START_TIME
             } else {
@@ -344,11 +433,17 @@ fn events(
             } else {
                 clock.units(segment.end)
             };
+            // Only the fixed end marker means "hold through the end" (D723). Moving it
+            // beyond a late key would change how the last event is read.
+            if start > end {
+                clock.unreadable.get_or_insert(clock.object);
+                return None;
+            }
             let mut object = Map::new();
             object.insert("startTime".into(), json!(start));
             object.insert("endTime".into(), json!(end));
             fields(segment, &mut object);
-            Value::Object(object)
+            Some(Value::Object(object))
         })
         .collect()
 }
@@ -431,8 +526,7 @@ impl Speeds {
                 .last()
                 .map_or(0.0, |span| self.floor(span.units_before + span.units_until(time)));
         }
-        // Very close times can reverse when one is exactly representable and the other is
-        // rounded to six decimals. Preserve the file-order sum when the index cannot apply.
+        // Preserve the file-order sum if a span is out of order or overlaps its neighbor.
         self.floor(
             self.spans
                 .iter()
@@ -565,13 +659,10 @@ fn write_line(prepared: &ExportLine<'_>, clock: &mut Clock<'_>, bpm: f64) -> Val
         };
         let time = clock.units(note.beat);
         let hold_time = if note.kind == LineNoteKind::Hold {
-            clock.length(note.beat, note.end_beat)
+            clock.length(time, note.end_beat)
         } else {
             0.0
         };
-        // The reader adds the two, and a sum too large for its numbers is as unreadable.
-        clock.check(hold_time);
-        clock.check(time + hold_time);
         let speed = if note.kind == LineNoteKind::Hold {
             1.0
         } else {
@@ -624,6 +715,8 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         losses: Losses::default(),
         object: None,
         unreadable: None,
+        gaps: HashMap::new(),
+        written: HashMap::new(),
     };
     let changes = tempo.changes().len() - 1;
     for _ in 0..changes {
@@ -634,6 +727,7 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
     }
     let bpm_value = bpm.to_f64();
     let (prepared, appearance) = appearance_lines(chart, crate::FORMAT_ID, crate::MAX_LINES, false);
+    clock.find_crowded_times(&prepared);
     let lines: Vec<Value> = prepared
         .iter()
         .map(|line| write_line(line, &mut clock, bpm_value))
@@ -645,7 +739,7 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
     if let Some(object) = clock.unreadable {
         let at = object.map_or_else(String::new, |id| format!(" (object {id})"));
         return Err(FormatError::Overflow(format!(
-            "a time{at} is too far into the chart for an official chart to hold"
+            "a time{at} exceeds the range or precision of an official chart"
         )));
     }
     let offset = offset(chart.timing.offset, &mut clock.losses);
@@ -994,6 +1088,195 @@ mod tests {
     }
 
     #[test]
+    fn nearby_keys_keep_their_order_across_tracks_notes_and_hold_ends() {
+        let first = Rational::new(1, 100_000_000).unwrap();
+        let second = Rational::new(1, 90_000_000).unwrap();
+        let steps = || {
+            [(beat(0), 4.5), (first, 9.0), (second, 13.5)]
+                .map(|(at, value)| Event {
+                    start: at,
+                    end: at,
+                    ..event(0, 0, value, value, EasingCurve::Linear)
+                })
+                .to_vec()
+        };
+        let layer = EventLayer {
+            move_x: steps(),
+            move_y: steps(),
+            rotate: steps(),
+            alpha: steps(),
+            speed: steps(),
+        };
+        let hold = LineNote {
+            beat: first,
+            end_beat: second,
+            ..note(LineNoteKind::Hold, 0, 0)
+        };
+        let tap = LineNote {
+            beat: second,
+            end_beat: second,
+            ..note(LineNoteKind::Tap, 0, 0)
+        };
+        let below = LineNote {
+            side: LineSide::Below,
+            ..tap.clone()
+        };
+        let chart = chart(vec![line(Vec::new(), vec![below]), line(vec![layer], vec![tap, hold])]);
+        let (bytes, diagnostics) = write_chart(&chart).unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "pgr.export.time_rounded");
+        let read = Pgr.import(&bytes).unwrap();
+        assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
+        let written: Value = serde_json::from_slice(&bytes).unwrap();
+        let lines = &written["judgeLineList"];
+        let time = lines[0]["notesBelow"][0]["time"].as_f64().unwrap();
+        assert_eq!(time, 3.6e-7);
+        let line = &lines[1];
+        assert_eq!(line["notesAbove"][0]["time"], 3.2e-7);
+        assert_eq!(line["notesAbove"][1]["time"], time);
+        for key in [
+            "speedEvents",
+            "judgeLineMoveEvents",
+            "judgeLineRotateEvents",
+            "judgeLineDisappearEvents",
+        ] {
+            let events = line[key].as_array().unwrap();
+            assert_eq!(events.len(), 3);
+            assert_eq!(events[0]["endTime"], 3.2e-7);
+            assert_eq!(events[1]["startTime"], 3.2e-7);
+            assert_eq!(events[1]["endTime"], time);
+            assert_eq!(events[2]["startTime"], time);
+        }
+        let floor = round(
+            (3.2e-7 + 2.0 * (time - 3.2e-7)) * SECONDS_PER_UNIT_BPM / 120.0,
+            VALUE_DECIMALS,
+        );
+        assert_eq!(line["notesAbove"][1]["floorPosition"], floor);
+        assert_eq!(line["speedEvents"][2]["floorPosition"], floor);
+        let lines = &read.document.charts[0].lines.as_ref().unwrap().lines;
+        assert_eq!(lines[1].layers[0].speed.len(), 3);
+        assert_eq!(lines[1].notes[0].beat, first);
+        assert_eq!(lines[1].notes[0].end_beat, lines[1].notes[1].beat);
+        assert_eq!(lines[0].notes[0].beat, lines[1].notes[1].beat);
+        assert_eq!(write_chart(&read.document.charts[0]).unwrap().0, bytes);
+    }
+
+    #[test]
+    fn rounding_up_cannot_overtake_an_exact_key_on_another_line() {
+        let at = |beat| LineNote {
+            beat,
+            end_beat: beat,
+            ..note(LineNoteKind::Tap, 0, 0)
+        };
+        let chart = chart(vec![
+            line(Vec::new(), vec![at(Rational::new(1, 50_000_001).unwrap())]),
+            line(Vec::new(), vec![at(Rational::new(1, 50_000_000).unwrap())]),
+            line(Vec::new(), vec![at(Rational::new(1, 3).unwrap())]),
+        ]);
+        let (written, codes) = write(&chart);
+        assert_eq!(codes, ["pgr.export.time_rounded"]);
+        let time = |i: usize| written["judgeLineList"][i]["notesAbove"][0]["time"].as_f64().unwrap();
+        assert!(time(0) < time(1), "{} vs {}", time(0), time(1));
+        assert_eq!(time(1), 6.4e-7);
+        assert_eq!(time(2), 10.666667);
+    }
+
+    #[test]
+    fn triplet_hold_ends_at_the_simultaneous_tap_after_rounding() {
+        let first = Rational::new(1, 3).unwrap();
+        let second = Rational::new(2, 3).unwrap();
+        let hold = LineNote {
+            beat: first,
+            end_beat: second,
+            ..note(LineNoteKind::Hold, 0, 0)
+        };
+        let tap = LineNote {
+            beat: second,
+            end_beat: second,
+            ..note(LineNoteKind::Tap, 0, 0)
+        };
+        let (bytes, diagnostics) = write_chart(&chart(vec![line(Vec::new(), vec![hold, tap])])).unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "pgr.export.time_rounded");
+        let written: Value = serde_json::from_slice(&bytes).unwrap();
+        let notes = &written["judgeLineList"][0]["notesAbove"];
+        assert_eq!(notes[0]["time"], 10.666667);
+        assert_eq!(notes[0]["holdTime"], 10.666666);
+        assert_eq!(notes[1]["time"], 21.333333);
+        let read = Pgr.import(&bytes).unwrap();
+        let notes = &read.document.charts[0].lines.as_ref().unwrap().lines[0].notes;
+        assert_eq!(notes[0].end_beat, notes[1].beat);
+        assert_eq!(write_chart(&read.document.charts[0]).unwrap().0, bytes);
+    }
+
+    fn doubled_tempo() -> TempoMap {
+        TempoMap::new(vec![
+            TempoChange {
+                beat: beat(0),
+                bpm: beat(120),
+            },
+            TempoChange {
+                beat: beat(1),
+                bpm: beat(240),
+            },
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn generated_curve_keys_share_the_note_clock_after_a_tempo_change() {
+        let layer = EventLayer {
+            rotate: vec![Event {
+                end: Rational::new(2_500_001, 2_500_000).unwrap(),
+                ..event(1, 2, 0.0, 90.0, EasingCurve::SineOut)
+            }],
+            ..EventLayer::default()
+        };
+        let at = Rational::new(41_000_001, 41_000_000).unwrap();
+        let tap = LineNote {
+            beat: at,
+            end_beat: at,
+            ..note(LineNoteKind::Tap, 0, 0)
+        };
+        let mut chart = chart(vec![line(vec![layer], vec![tap])]);
+        chart.timing.tempo = doubled_tempo();
+        let (written, _) = write(&chart);
+        let line = &written["judgeLineList"][0];
+        let first = line["judgeLineRotateEvents"][1]["endTime"].as_f64().unwrap();
+        let tap = line["notesAbove"][0]["time"].as_f64().unwrap();
+        assert_eq!(first, 32.000_000_4);
+        assert!(32.0 < tap && tap < first, "{tap}");
+    }
+
+    #[test]
+    fn unrepresentable_tempo_times_cannot_fall_back_to_the_wrong_bpm() {
+        // With the faster tempo the two times should be about 40 and 41.6. Treating the
+        // unrepresentable one as a first-tempo beat would instead write 48 before 41.6.
+        let at = Rational::new(15 * 10i128.pow(37) + 1, 10i128.pow(38)).unwrap();
+        let taps = [at, Rational::new(8, 5).unwrap()].map(|at| LineNote {
+            beat: at,
+            end_beat: at,
+            ..note(LineNoteKind::Tap, 0, 0)
+        });
+        let mut chart = chart(vec![line(Vec::new(), taps.to_vec())]);
+        chart.timing.tempo = doubled_tempo();
+        assert!(chart.timing.tempo.seconds_at(at).is_err());
+        assert!(matches!(write_chart(&chart), Err(FormatError::Overflow(_))));
+    }
+
+    #[test]
+    fn distinct_keys_that_share_one_float_are_refused() {
+        let close = Rational::new(10i128.pow(18) + 1, 10i128.pow(18)).unwrap();
+        let taps = [beat(1), close].map(|at| LineNote {
+            beat: at,
+            end_beat: at,
+            ..note(LineNoteKind::Tap, 0, 0)
+        });
+        let chart = chart(vec![line(Vec::new(), taps.to_vec())]);
+        assert!(matches!(write_chart(&chart), Err(FormatError::Overflow(_))));
+    }
+
+    #[test]
     fn bpm_changes_keep_their_timing_in_seconds() {
         let layer = EventLayer {
             rotate: vec![event(1, 3, 0.0, 90.0, EasingCurve::Linear)],
@@ -1104,6 +1387,39 @@ mod tests {
         huge.timing.offset = i128::MAX.to_string().parse().expect("a rational");
         let bytes = write_chart(&huge).expect("the chart writes").0;
         assert!(Pgr.import(&bytes).is_ok(), "the largest offset reads back");
+    }
+
+    #[test]
+    fn last_key_can_start_at_the_end_marker_but_not_beyond_it() {
+        let limit = END_TIME as i64 / UNITS_PER_BEAT;
+        let at = |last| {
+            let steps = vec![
+                event(-limit, -limit, 4.5, 4.5, EasingCurve::Linear),
+                event(last, last, 9.0, 9.0, EasingCurve::Linear),
+            ];
+            let layer = EventLayer {
+                rotate: steps.clone(),
+                speed: steps,
+                ..EventLayer::default()
+            };
+            chart(vec![line(vec![layer], Vec::new())])
+        };
+        let (bytes, diagnostics) = write_chart(&at(limit)).unwrap();
+        assert!(diagnostics.is_empty());
+        let written: Value = serde_json::from_slice(&bytes).unwrap();
+        let line = &written["judgeLineList"][0];
+        for (key, start) in [("judgeLineRotateEvents", START_TIME), ("speedEvents", 0.0)] {
+            assert_eq!(line[key][0]["startTime"], start);
+            assert_eq!(line[key][0]["endTime"], END_TIME);
+            assert_eq!(line[key][1]["startTime"], END_TIME);
+            assert_eq!(line[key][1]["endTime"], END_TIME);
+        }
+        let read = Pgr.import(&bytes).unwrap();
+        assert!(read.diagnostics.is_empty());
+        let layer = &read.document.charts[0].lines.as_ref().unwrap().lines[0].layers[0];
+        assert_eq!(layer.rotate[1].start, beat(limit));
+        assert_eq!(layer.speed[1].start, beat(limit));
+        assert!(matches!(write_chart(&at(limit + 1)), Err(FormatError::Overflow(_))));
     }
 
     #[test]
