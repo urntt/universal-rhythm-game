@@ -1,11 +1,11 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-27。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
+更新于 2026-12-29。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
 
 ## M3 进展
 
 - 目标见 [M3 验收标准](../VISION.md#m3-验收标准)，设计和验证计划见 [RFC 0004](rfcs/0004-player.md)。分批推送到 `feat/player` 并运行与 `main` 相同的 CI。该分支上的推送不触发发布工作流。
-- [连续播放与独立定位](development/m3-review.md#连续播放与独立定位)按 [D616](decisions/601-700.md#d616) 在桌面和离线网页共用 Re:Master 播放条件，独立生成直接定位的画面。已记录两端初测各 61 分钟、桌面单独复测 305 秒。虚拟输出仍会欠载。
+- [连续播放与独立定位](development/m3-review.md#连续播放与独立定位)按 [D616](decisions/601-700.md#d616) 在桌面和离线网页共用 Re:Master 播放条件，独立生成直接定位的画面。已记录两端初测各 61 分钟。桌面单独长测 61 分钟的 7,105 次对照全部一致，虚拟输出仍有欠载。
 - [桌面播放同步自检](development/m3-review.md#桌面播放同步自检)按 [D617](decisions/601-700.md#d617) 在音画校准中查看最近一段的画面提前量和每分钟变化，可清除、复制或另存本地 JSON 摘要。关闭监视器会清除读数。
 - [网页播放同步自检](development/m3-review.md#网页播放同步自检)按 [D618](decisions/601-700.md#d618) 从媒体元素和短循环音源取样，在校准 Worker 中调用同一份 Rust 统计。浏览器拒绝剪贴板写入时可手动复制。
 - 按 [D619](decisions/601-700.md#d619) 修复了网页短循环首次起播时跳过开头的问题。[离线复现](development/m3-review.md#网页短循环首次起播)在 Firefox 观察到等待期间的时间被计入进度。
@@ -311,11 +311,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 单独复测[连续播放与独立定位](development/m3-review.md#连续播放与独立定位)。** 用同一段 Re:Master 依次长测桌面优化构建和离线 Chromium，核对独立绘制、混音补零、音频时钟和空输出。跟进分支 CI。随后按[图形化转换验收](../VISION.md#m3-验收标准)检查成品导出、重新打开和 CLI 对照。
+**继续在 `feat/player` 检查[图形化转换](../VISION.md#m3-验收标准)。** 核对轨道宽度、策略切换、成品下载、重新打开和 CLI 对照。随后按同一段 Re:Master 单独长测离线 Chromium，核对独立绘制、音频时钟和空输出。跟进分支 CI。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `17a4866` 的[网页混排曲库检索](https://github.com/urntt/universal-rhythm-game/actions/runs/52127820201)五项通过。macOS 因运行器容量不足未启动。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `5f2bb74` 的[网页循环音乐和延迟读数](https://github.com/urntt/universal-rhythm-game/actions/runs/52129895345)五项通过，macOS 因运行器容量不足未启动。
 
 ### 其他跟进事项
 
