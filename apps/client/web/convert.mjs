@@ -224,7 +224,7 @@ function execute() {
             throw Error(damaged.location.path + " · " + hint);
         }
         const output = await worker.call("write", { settings });
-        const name = safeTitle(checked.info.title || source.name) + "." + (suffix[to] ?? to);
+        const name = safeTitle(checked.info.title, source.name) + "." + (suffix[to] ?? to);
         logEvent("converted");
         result = { ...output, file: { name, format: output.format, files: [{ name, data: output.data }] } };
     }, "converted");

@@ -2833,7 +2833,10 @@ def strict_export_diagnostics(page: Page):
     policy.select_option("best_effort")
     expect(alert).to_have_count(0)
     button(page, "Convert and check").tap()
-    expect(page.locator("#converted")).to_be_visible()
+    expect(page.locator("#converted h2")).to_have_text(re.compile(r"^close\.pec · "))
+    with page.expect_download() as pending:
+        button(page, "Save file").tap()
+    assert pending.value.suggested_filename == "close.pec"
     button(page, "Remove").tap()
     page.locator('nav a[href="#library"]').tap()
     page.locator("#library").wait_for()

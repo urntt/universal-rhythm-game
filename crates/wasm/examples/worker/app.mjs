@@ -390,7 +390,7 @@ async function convert() {
         const data = await worker.run("convert", { ...settings, readback });
         if (id !== generation) return;
         const { to } = settings;
-        const title = safeTitle(opened.info.title || file.name.replace(/\.[^.]*$/, ""));
+        const title = safeTitle(opened.info.title, file.name);
         const name = to === "simai" ? "maidata.txt" : title + "." + EXTENSIONS[to];
         download("download", name, data.bytes, "application/octet-stream");
         $("downloadSize").textContent = fileSize(data.bytes.byteLength);

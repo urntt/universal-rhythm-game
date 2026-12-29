@@ -69,6 +69,18 @@ test("archive downloads keep format suffixes when long names are shortened", () 
     assert.equal(entryName("A/not." + "x".repeat(180)).length, 170);
 });
 
+test("untitled chart downloads replace one source extension without changing real titles", () => {
+    assert.equal(safeTitle("", "close.pec"), "close");
+    assert.equal(safeTitle("   ", "album/Version.2.rpe.JSON"), "Version.2");
+    assert.equal(safeTitle(undefined, "folder\\NUL.pgr.json"), "_NUL");
+    assert.equal(safeTitle("", "Song.urc.json"), "Song");
+    assert.equal(safeTitle("", "曲名"), "曲名");
+    assert.equal(safeTitle("", ".pec"), "chart");
+    assert.equal(safeTitle("Song.pec", "file.pec"), "Song.pec");
+    assert.equal(safeTitle("  Song  ", "title.urc"), "Song");
+    assert.equal(entryName("album/Version.2.rpe.json"), "Version.2.rpe.json");
+});
+
 test("suggested names, file sizes, times and source locations", () => {
     assert.equal(safeTitle(" ... "), "chart");
     assert.equal(safeTitle(" A/B\\C. "), "A_B_C");

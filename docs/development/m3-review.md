@@ -2934,6 +2934,8 @@ Windows x64 用 FFmpeg 7.1、9.1 分别运行 75 项视频及索引检查，包�
 
 用 [D782](../decisions/701-800.md#d782) 的 PEC 变速点 64 和 64.000001 触发失败。[桌面转换页](../../apps/client/src/desktop/convert/tests.rs)和[网页转换页](../../apps/client/tests/browser_check.py)切换中文、英文后都显示 `pec.export.phira_beat_collision` 和两个拍位。Windows 上的 Chromium、Firefox、WebKit 均验证严格停止时没有成品，改为尽力还原后能完成转换。[绑定测试](../../apps/client/tests/browser.mjs)同时覆盖直接写 PEC 与写入 PEZ 时抛出的异常，核对普通导出的报告和回读时刻。
 
+按 [D788](../decisions/701-800.md#d788) 继续保存上述无曲名谱面的 PEC。Chromium、Firefox、WebKit 的成品标题和实际下载名均为 `close.pec`，修复前为 `close.pec.pec`。[共享命名测试](../../crates/wasm/tests/converter.test.mjs)还覆盖复合扩展名、曲名自带点号、空白名称、目录分隔符、保留设备名和解包文件。
+
 ### 实际转换界面对照
 
 - 2026-12-26 在 Linux 上用 Chromium 156 通过网页文件输入依次选择 Simai、MajSimai、MA2、RPE、官方 JSON、PEC、PBC 的 `features` 样谱和《Unary》的 ADX、PEZ 原包。另外用 CLI 将 Simai 打为 URC 包、把 RPE 导出为 `urc.json`，两者都作为新输入。选择表单初始难度和默认尽力还原策略，圆环转 PEZ，下落转 ADX。各组均下载成品和 JSON 报告，在页面解包并重新预览，核对难度、原生玩法和时间范围。

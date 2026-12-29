@@ -58,6 +58,7 @@ export function conversion(settings) {
 }
 
 const NAME_BYTES = 170;
+const FILE_SUFFIX = /\.(?:(?:pgr|rpe|urc)\.json|[a-z0-9]{1,16})$/i;
 const RESERVED = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/iu;
 
 // Keep names portable across browsers, including when a title was taken from untrusted chart metadata.
@@ -69,7 +70,7 @@ function portableName(text, file) {
     while (end > 0 && (normalized[end - 1] === "." || normalized[end - 1] === " ")) end--;
     const cleaned = normalized.slice(0, end);
     // An archive entry already includes its extension. Output titles get their suffix from the selected writer.
-    const suffix = file ? cleaned.match(/\.(?:(?:pgr|rpe|urc)\.json|[a-z0-9]{1,16})$/i)?.[0] ?? "" : "";
+    const suffix = file ? cleaned.match(FILE_SUFFIX)?.[0] ?? "" : "";
     const stem = cleaned.slice(0, cleaned.length - suffix.length);
     const encoder = new TextEncoder();
     const fit = (prefix) => {
@@ -86,8 +87,11 @@ function portableName(text, file) {
     return RESERVED.test(name) ? fit("_") : name;
 }
 
-export function safeTitle(title) {
-    return portableName(title, false);
+export function safeTitle(title, sourceName = "") {
+    // Only a file-derived fallback has an extension. A title can legitimately end in ".pec".
+    if (title?.trim()) return portableName(title, false);
+    const start = Math.max(sourceName.lastIndexOf("/"), sourceName.lastIndexOf("\\")) + 1;
+    return portableName(sourceName.slice(start).trim().replace(FILE_SUFFIX, ""), false);
 }
 
 export function entryName(path) {
