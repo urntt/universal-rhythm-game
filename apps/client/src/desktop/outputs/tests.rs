@@ -1,5 +1,7 @@
 //! Exercise the settings and playback paths on private ALSA devices, without opening a window.
 
+mod levels;
+
 use std::path::Path;
 use std::thread;
 
@@ -300,7 +302,7 @@ fn wait_for_test(model: &mut Model) -> Result<()> {
     Ok(())
 }
 
-fn with_monitors(exercise: impl FnOnce() -> Result<()>) -> Result<()> {
+fn with_monitors(arguments: &[&str], exercise: impl FnOnce() -> Result<()>) -> Result<()> {
     use std::io::Read;
     use std::process::{Command, Stdio};
 
@@ -313,8 +315,7 @@ fn with_monitors(exercise: impl FnOnce() -> Result<()>) -> Result<()> {
     let mut monitor = Command::new("python3")
         .arg("-B")
         .arg(script)
-        .arg("--routes")
-        .arg(urg_client::calibration::pattern().period.to_string())
+        .args(arguments)
         .current_dir(runtime)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -336,7 +337,7 @@ fn with_monitors(exercise: impl FnOnce() -> Result<()>) -> Result<()> {
     println!("{}", String::from_utf8_lossy(&capture.stdout));
     ensure!(
         capture.status.success(),
-        "private route check failed: {}",
+        "private output check failed: {}",
         capture.status
     );
     result
@@ -365,7 +366,8 @@ fn exercise_test(root: &Path) -> Result<()> {
     visit(&mut model, Page::Outputs)?;
     visit(&mut model, Page::Device(key))?;
     let action = Action::TestOutput(key);
-    with_monitors(|| {
+    let period = urg_client::calibration::pattern().period.to_string();
+    with_monitors(&["--routes", &period], || {
         model.apply(action, false, None)?;
         assert!(model.testing_output());
         model.apply(action, false, None)?;

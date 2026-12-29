@@ -292,6 +292,13 @@ URG_OUTPUT_ROUTES=1 cargo nextest run --locked -p urg-client --features desktop 
     --run-ignored only --success-output immediate -E 'test(testing_an_output_neither_pins_it)'
 ```
 
+沿用同一环境和 `URG_OUTPUT_ROUTES=1`，也可检查[桌面三路音量的数字输出](m3-review.md#桌面三路音量的数字输出)。这一项只使用临时 `urg.monitor`，读取 50 毫秒准备信号再取 5 秒。查看各阶段的音乐音量、提示音种类、开始窗口、峰值和单独统计的缺口。未启用时仍检查操作和播放时钟。
+
+```bash
+URG_OUTPUT_ROUTES=1 cargo nextest run --locked -p urg-client --features desktop --bin urg-player \
+    --run-ignored only --success-output immediate -E 'test(outputs::tests::levels)'
+```
+
 ## 更新网页安装图标
 
 网页安装图标沿用项目的 [SVG 源文件](../../apps/client/web/icon.svg)。更新图形后，在仓库根目录用 librsvg 的 `rsvg-convert`（已验证 2.60.0）重新导出下列三个 PNG，随源码提交。普通网页构建直接打包这些文件。可裁剪图标用源图的底色填满四角，主要图形应落在以图像中心为圆心、边长的 40% 为半径的安全区内。

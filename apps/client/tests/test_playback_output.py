@@ -136,6 +136,60 @@ class OutputRouting(unittest.TestCase):
 
 
 @unittest.skipUnless(find_spec("numpy"), "NumPy is needed only for the PulseAudio output check")
+class OutputLevels(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+
+        # Use a different spacing and pure tones to exercise the detector without the mixer.
+        self.pcm = np.zeros((output.LEVEL_FRAMES, 2), dtype="<i2")
+        self.start = output.RATE // 10
+        self.span = output.RATE * 3 // 5
+        t = np.arange(self.span) / output.RATE
+        self.music = (8192 * np.sin(2 * np.pi * 1000 * t)).round()
+        self.hit = (2250 * np.sin(2 * np.pi * 500 * t)).round()
+        self.guide = (2250 * np.sin(2 * np.pi * 1600 * t)).round()
+        self.stage(0, 1, self.hit)
+        self.stage(1, 0.25, self.guide)
+        self.stage(2, 0.5, 0)
+        self.stage(4, 0.75, self.hit)
+
+    def stage(self, index, gain, signal):
+        start = self.start + self.span * index
+        self.pcm[start:start + self.span, 0] = self.music * gain + signal
+        self.pcm[start:start + self.span, 1] = -self.music * gain + signal
+
+    def test_changed_volume_muting_and_return_are_in_order(self):
+        stages = output.check_levels(self.pcm.tobytes())
+        self.assertEqual([stage["startMs"] for stage in stages], [100, 700, 1300, 1900, 2500])
+        self.assertEqual([stage["cue"] for stage in stages], ["hit", "guide", None, None, "hit"])
+
+    def test_a_gap_in_the_middle_of_a_level_is_counted_separately(self):
+        start = self.start + 2 * self.span + output.RATE // 4
+        self.pcm[start:start + output.RATE // 20] = 0
+        stages = output.check_levels(self.pcm.tobytes())
+        self.assertEqual([stage["gapMs"] for stage in stages], [0, 0, 50, 0, 0])
+        # A different nonzero volume within the same stage cannot pass as an underrun.
+        self.pcm[start:start + output.RATE // 20] = [8192, -8192]
+        with self.assertRaisesRegex(AssertionError, "music level"):
+            output.check_levels(self.pcm.tobytes())
+
+    def test_rejects_replaced_leaking_or_missing_cues_and_stale_music(self):
+        for signal in [self.hit, 0, self.guide * 0.25, self.guide * 0.75 + self.hit * 0.45]:
+            self.stage(1, 0.25, signal)
+            with self.assertRaisesRegex(AssertionError, "guide"):
+                output.check_levels(self.pcm.tobytes())
+        self.stage(1, 0.25, self.guide)
+        self.stage(2, 0.5, self.hit)
+        with self.assertRaisesRegex(AssertionError, "Unexpected cue"):
+            output.check_levels(self.pcm.tobytes())
+        self.stage(2, 0.25, 0)
+        with self.assertRaisesRegex(AssertionError, "music level"):
+            output.check_levels(self.pcm.tobytes())
+        with self.assertRaises(ValueError):
+            output.check_levels(self.pcm[:-1].tobytes())
+
+
+@unittest.skipUnless(find_spec("numpy"), "NumPy is needed only for the PulseAudio output check")
 class LoopOutput(unittest.TestCase):
     def setUp(self):
         import numpy as np

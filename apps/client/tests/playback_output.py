@@ -1,4 +1,4 @@
-"""Check loops and sound-test routing on private PulseAudio null sinks, on Linux only."""
+"""Check loops, volume changes and sound-test routing on private PulseAudio null sinks, on Linux only."""
 
 import base64
 from contextlib import contextmanager
@@ -22,6 +22,7 @@ CHANNELS = 2
 SINK = "urg"
 HEADPHONES = "urg_headphones"
 ROUTE_FRAMES = 4 * RATE
+LEVEL_FRAMES = 5 * RATE
 MONITOR = SINK + ".monitor"
 PRIVATE_SINK = f"--load=module-null-sink sink_name={SINK} rate={RATE} channels={CHANNELS} norewinds=true"
 SAMPLE_BYTES = 2
@@ -189,6 +190,69 @@ class Output(Monitor):
         self.verify_samples(reference)
 
 
+def check_levels(data: bytes):
+    import numpy as np
+
+    if len(data) != LEVEL_FRAMES * CHANNELS * SAMPLE_BYTES:
+        raise ValueError("Incomplete volume capture")
+    stereo = np.frombuffer(data, dtype="<i2").astype(np.float64).reshape(-1, CHANNELS) / 32768
+    # The song is a 1 kHz sinusoid with opposite polarity in the two channels. Cues are centered.
+    # A 10 ms window contains ten cycles. At full music volume each channel peaks at 0.25.
+    window = RATE // 100
+    side = (stereo[:, 0] - stereo[:, 1]).reshape(-1, window)
+    music = np.sqrt(8 * np.mean(side ** 2, axis=1))
+    center = stereo.mean(axis=1)
+    stages = []
+    cursor = 0
+    for volume, cue in [(1, "hit"), (0.25, "guide"), (0.5, None), (0, None), (0.75, "hit")]:
+        # Require 420 ms of matching 10 ms windows within 550 ms. Separate the
+        # fully silent part of a dropout and its two partial edges from a stale gain.
+        near = np.abs(music - volume) < 0.035
+        candidates = np.flatnonzero(near[cursor:]) + cursor
+        for start, third, last in zip(candidates, candidates[2:], candidates[41:]):
+            end = last + 1
+            if end - start > 55 or third != start + 2:
+                continue
+            quiet = ~near[start:end] & (music[start:end] < 0.005)
+            edge = np.convolve(quiet, np.ones(3), mode="same") > 0
+            if np.count_nonzero(~near[start:end] & ~edge) <= 2:
+                break
+        else:
+            raise AssertionError(f"Missing sustained music level {volume} after {cursor * 10} ms")
+        # A previously silent voice may still be absent from the first prepared blocks.
+        segment = center[(start + 12) * window:end * window]
+        peak = float(np.max(np.abs(segment)))
+        if cue is None:
+            if peak > 0.002:
+                raise AssertionError(f"Unexpected cue at music level {volume}: {peak}")
+        else:
+            # The descending hit and timing-guide tones have distinct bands. Check both to
+            # reject a leaked second voice even when the intended one is louder.
+            energy = np.abs(np.fft.rfft(segment)) ** 2
+            frequencies = np.fft.rfftfreq(len(segment), 1 / RATE)
+            hit = energy[(frequencies > 350) & (frequencies < 800)].sum()
+            guide = energy[(frequencies > 1200) & (frequencies < 1950)].sum()
+            wanted, other = (hit, guide) if cue == "hit" else (guide, hit)
+            if not 0.045 <= peak <= 0.095 or wanted <= 10 * other:
+                raise AssertionError(f"Wrong {cue} signal at music level {volume}: {peak}, {hit}, {guide}")
+        stages.append({
+            "music": volume, "cue": cue, "startMs": int(start) * 10, "peak": round(peak, 4),
+            "gapMs": int(np.count_nonzero(quiet)) * 10,
+        })
+        cursor = end
+    return stages
+
+
+def levels(runtime: Path, env: dict):
+    require_desktop(runtime, env)
+    monitor = Monitor(runtime, env)
+    with monitor.reader(SINK) as reader:
+        read_frames([reader], RATE // 20, timeout=5)
+        print("ready", flush=True)
+        data, = read_frames([reader], LEVEL_FRAMES, timeout=9)
+    print(json.dumps(check_levels(data)))
+
+
 def check_routes(primary: bytes, selected: bytes, period: float):
     import numpy as np
 
@@ -262,7 +326,9 @@ def desktop(runtime: Path, env: dict, stream):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--routes":
         routes(Path.cwd(), os.environ.copy(), float(sys.argv[2]))
+    elif sys.argv[1:] == ["--levels"]:
+        levels(Path.cwd(), os.environ.copy())
     elif len(sys.argv) == 1:
         desktop(Path.cwd(), os.environ.copy(), sys.stdin.buffer)
     else:
-        raise ValueError("Expected no arguments or --routes PERIOD")
+        raise ValueError("Expected no arguments, --levels or --routes PERIOD")
