@@ -21,6 +21,12 @@ const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(14);
 const MAX_LAG: f64 = 0.1;
 const PREROLL_SECONDS: f64 = 0.5;
 const LOOKAHEAD: usize = 2;
+const CATCH_UP_SECONDS: u64 = 3;
+
+fn can_follow(from: u64, to: u64) -> bool {
+    to.checked_sub(from)
+        .is_some_and(|distance| distance <= CATCH_UP_SECONDS * u64::from(Grid::default().fps()))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Issue {
@@ -88,6 +94,8 @@ struct Slot {
     target: Option<u64>,
     // The playhead during ordinary playback. Loops have their own restart policy.
     linear_index: Option<u64>,
+    // Earliest request since playback started or last jumped.
+    follow_from: Option<u64>,
     sample: Option<Sample>,
     // Keep drawable frames here instead of queuing them in the pipe.
     recent: [Option<Sample>; LOOKAHEAD],
@@ -101,6 +109,7 @@ impl Slot {
     fn select_loop(&mut self, range: Option<LoopRange>) {
         if self.cache.select(range) {
             self.recent.fill(None);
+            self.follow_from = None;
         }
         // Setting A while paused can leave the current frame unchanged, so
         // there may be no new decoder result to seed the beginning of the lap.
@@ -189,6 +198,21 @@ impl Slot {
         true
     }
 
+    fn read_index(&self, next: Option<u64>) -> Option<u64> {
+        let target = self.target?;
+        // While FFmpeg opens, many small advances can add up to more than
+        // the seek threshold. Keep reading an open stream in the same run.
+        // A deliberate seek still goes directly to the latest target.
+        if let (Some(next), Some(first)) = (next, self.follow_from)
+            && next > first
+            && next < target
+            && can_follow(next - 1, target)
+        {
+            return Some(next);
+        }
+        Some(target)
+    }
+
     fn pending(&self) -> bool {
         !self.stopped
             && self.issue.is_none()
@@ -221,17 +245,14 @@ impl Shared {
                 if state.stopped {
                     return Ok(());
                 }
-                let target = state.target.ok_or(Issue::Stopped)?;
+                let target = state.read_index(decoder.next_index()).ok_or(Issue::Stopped)?;
                 (target, state.cache.first_needed(target))
             };
             let cancelled = || {
                 let state = self.lock();
                 // Let small advances finish while the process is starting. Repeatedly
                 // restarting for normal playback could otherwise starve a slow machine.
-                state.stopped
-                    || state
-                        .target
-                        .is_none_or(|now| now < target || now - target > 3 * u64::from(Grid::default().fps()))
+                state.stopped || state.target.is_none_or(|now| !can_follow(target, now))
             };
             let retain = |sample: &Sample| {
                 if retain_from.is_some() {
@@ -305,6 +326,11 @@ impl Session {
             && let Some(hit) = slot.visible(target, false)
         {
             slot.sample = Some(hit);
+        }
+        if !playing {
+            slot.follow_from = None;
+        } else if slot.follow_from.is_none() || Grid::default().read(slot.target, requested).restart.is_some() {
+            slot.follow_from = Some(requested);
         }
         if slot.target != Some(requested) {
             slot.target = Some(requested);
@@ -383,6 +409,7 @@ impl Movie {
                 let mut slot = session.shared.lock();
                 slot.target = None;
                 slot.linear_index = None;
+                slot.follow_from = None;
                 slot.select_loop(range);
                 slot.changed = false;
             }

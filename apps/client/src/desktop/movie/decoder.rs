@@ -26,6 +26,11 @@ impl Decoder {
         }
     }
 
+    pub(super) fn next_index(&self) -> Option<u64> {
+        self.stream.as_ref()?;
+        self.previous.as_ref()?.index.checked_add(1)
+    }
+
     pub(super) fn read(
         &mut self,
         target: u64,
@@ -60,10 +65,7 @@ impl Decoder {
         retain: &impl Fn(&Sample),
     ) -> Result<Sample, Issue> {
         let grid = Grid::default();
-        let next = self
-            .stream
-            .as_ref()
-            .and_then(|_| self.previous.as_ref()?.index.checked_add(1));
+        let next = self.next_index();
         let plan = grid.read(next, target);
         let mut first = target - plan.discard;
         if let Some(second) = plan.restart {

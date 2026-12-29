@@ -679,3 +679,59 @@ fn consecutive_grid_slots_share_only_identical_decoded_images() -> anyhow::Resul
     assert!(cache.get(27).is_none());
     Ok(())
 }
+
+#[test]
+fn slow_video_startup_keeps_the_open_stream_while_playback_advances() -> anyhow::Result<()> {
+    for range in [None, Some(LoopRange::new(0.0, 3.0)?)] {
+        let session = Session {
+            shared: Arc::new(Shared::default()),
+            worker: None,
+        };
+        let draw = |index, playing| {
+            session
+                .request(index, playing, false, range)
+                .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+        };
+        // Advance the UI in short steps without letting the worker return
+        // its first frame. Jumping to the latest request would reopen FFmpeg.
+        for index in 0..=19 {
+            assert!(draw(index, true)?.is_none());
+        }
+        assert!(Grid::default().read(Some(1), 19).restart.is_some());
+        {
+            let mut slot = session.shared.lock();
+            assert!(slot.publish(sample(0)));
+            assert_eq!(slot.read_index(None), Some(19));
+            for index in 1..=19 {
+                assert_eq!(slot.read_index(Some(index)), Some(index), "catch up from slot {index}");
+                assert!(slot.publish(sample(index)));
+            }
+        }
+        assert!(draw(19, true)?.is_some());
+        // A real seek followed by another small advance still needs a restart.
+        assert!(draw(65, true)?.is_none());
+        assert!(draw(66, true)?.is_none());
+        assert_eq!(session.shared.lock().read_index(Some(20)), Some(66));
+        assert!(draw(33, true)?.is_none());
+        assert_eq!(session.shared.lock().read_index(Some(20)), Some(33));
+        assert!(draw(34, false)?.is_none());
+        assert_eq!(session.shared.lock().read_index(Some(33)), Some(34));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_stalled_decoder_cannot_accumulate_unbounded_catch_up_work() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let target = u64::from(Grid::default().fps()) * 3 + 1;
+    for index in 0..=target {
+        let _ = session
+            .request(index, true, false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    }
+    assert_eq!(session.shared.lock().read_index(Some(1)), Some(target));
+    Ok(())
+}
