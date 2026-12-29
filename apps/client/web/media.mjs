@@ -647,7 +647,7 @@ export class Mixer extends EventTarget {
     }
 
     #resolveIssue(kind) {
-        if (this.#issues.delete(kind)) this.#dismissNotice?.update(this.mediaStatus);
+        if (this.#issues.delete(kind)) this.#dismissNotice?.update(this.mediaStatus, this.#previewSummary);
     }
 
     #mediaNotice(kind) {
@@ -668,7 +668,23 @@ export class Mixer extends EventTarget {
         else if (kind === "shortMusic") logEvent("musicShort");
         else if (kind === "seekMusic") logEvent("musicSeekFallback");
         else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
-        this.#dismissNotice = notice(this.mediaStatus);
+        this.#dismissNotice = notice(this.mediaStatus, undefined, this.#previewSummary);
+    }
+
+    get #previewSummary() {
+        const issues = this.#issues;
+        // Retain the full instructions for output recovery, seeking and temporary copies.
+        if ([...issues].some((key) => !["music", "illustration", "video", "waveform"].includes(key)) ||
+            (issues.has("music") && this.#assets.get("music")?.duration)) return;
+        const lines = [];
+        if (issues.has("music")) lines.push(t("音乐不可用", "No music"));
+        else if (issues.has("waveform")) lines.push(t("波形不可用", "No waveform"));
+        if (issues.has("illustration")) {
+            lines.push(issues.has("video") ? t("缺曲绘和视频", "No art/video") : t("曲绘不可用", "No artwork"));
+        } else if (issues.has("video")) lines.push(t("视频不可用", "No video"));
+        if (issues.has("music")) lines.push(t("仍可看谱", "Chart ready"));
+        else if (issues.has("waveform")) lines.push(t("显示音符密度", "Note density"));
+        return lines.join("\n");
     }
 
     get mediaStatus() {

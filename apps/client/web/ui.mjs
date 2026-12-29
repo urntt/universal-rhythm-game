@@ -131,12 +131,55 @@ function noticeArea(stage) {
     return new DOMRect(rect.left, top, rect.width, bottom - top);
 }
 
+// The notice stays in the original live region. Keep the detailed message for screen readers
+// and use only the existing title and cover space for the visual summary.
+function trackNotice(node, stage, summary) {
+    if (!summary) return false;
+    const area = stage.getBoundingClientRect();
+    if (!area.height) return false;
+    const now = stage.querySelector(".now").getBoundingClientRect();
+    const favorite = $("favorite").getBoundingClientRect();
+    // Hiding the HUD also hides the title. Its space above the difficulty is still free.
+    const left = now.width ? now.left : $("chart").getBoundingClientRect().left;
+    const top = now.height ? now.top : area.top + 3;
+    const height = now.height || 36;
+    const game = $("graphics").getBoundingClientRect();
+    const side = Math.min(game.width, game.height);
+    const inset = game.left + (game.width - side) / 2 - left - 4;
+    const available = now.width ? favorite.left - left - 3 : 136;
+    const above = top + height <= game.top + (game.height - side) / 2;
+    // Long titles can reach the playfield. Leave just enough room in the corner of a square stage.
+    const width = Math.min(available, above ? 200 : Math.max(66, inset));
+    if (width < 62 || height < 36 || top + height > area.bottom) return false;
+    if (!node.firstElementChild) {
+        const detail = el("span", node.textContent, "notice-detail");
+        const label = el("span", summary, "notice-label");
+        label.setAttribute("aria-hidden", "true");
+        node.replaceChildren(detail, label);
+    }
+    const rows = summary.split("\n").length;
+    const font = Math.min(14, (width - 3) / 6.25, (height - 4) / (rows * 1.14));
+    node.classList.add("track-notice");
+    Object.assign(node.style, {
+        left: left + "px", top: top + "px", width: width + "px", height: height + "px",
+        fontSize: font + "px", maxWidth: "none", maxHeight: "none",
+    });
+    // Font metrics vary across platforms. Fit the widest localized line without wrapping a fourth row.
+    if (node.scrollWidth > node.clientWidth) node.style.fontSize = font * (width - 2) / node.scrollWidth + "px";
+    return true;
+}
+
 export function bindNotices() {
     const node = $("notice");
     const stage = $("stage");
     const dialog = $("panel");
     const place = () => {
         if (node.hidden || node.parentElement === dialog) return;
+        if (trackNotice(node, stage, currentNotice?.summary)) return;
+        if (node.classList.contains("track-notice")) {
+            node.classList.remove("track-notice");
+            node.removeAttribute("style");
+        }
         const box = noticeArea(stage);
         node.style.left = box.left + box.width / 2 + "px";
         node.style.top = box.bottom - 8 + "px";
@@ -147,6 +190,8 @@ export function bindNotices() {
     // response to its own width limit would cause a ResizeObserver loop.
     const observer = new ResizeObserver(place);
     observer.observe(stage);
+    observer.observe(stage.querySelector(".now"));
+    observer.observe($("graphics"));
     for (const control of stage.querySelectorAll("button, select")) observer.observe(control);
     const restore = () => {
         if (node.parentElement === dialog) dialog.after(node);
@@ -158,6 +203,7 @@ export function bindNotices() {
         // showModal makes the rest of the document inert, including live regions. Give the
         // message its own row inside the dialog and return it to the player on close.
         if (node.parentElement !== dialog) {
+            node.classList.remove("track-notice");
             node.removeAttribute("style");
             dialog.append(node);
             onPanelClose(restore);
@@ -173,7 +219,7 @@ export function bindNotices() {
 }
 
 let currentNotice;
-export function notice(text, duration = 4200) {
+export function notice(text, duration = 4200, summary) {
     clearTimeout(currentNotice?.timer);
     const node = $("notice");
     node.textContent = text;
@@ -186,12 +232,13 @@ export function notice(text, duration = 4200) {
         currentNotice = undefined;
     };
     // A retry can resolve one part of a warning. Keep the deadline and never replace a newer message.
-    dismiss.update = (text) => {
+    dismiss.update = (text, summary) => {
         if (currentNotice !== token) return;
+        token.summary = summary;
         if (text) node.textContent = text;
         else dismiss();
     };
-    const token = { timer: setTimeout(dismiss, duration) };
+    const token = { summary, timer: setTimeout(dismiss, duration) };
     currentNotice = token;
     node.onclick = dismiss;
     return dismiss;

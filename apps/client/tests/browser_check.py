@@ -2189,6 +2189,52 @@ def line_labels(page: Page):
     print("Verified plain text line labels, removal and reverse seeking.")
 
 
+def media_notice_layout(page: Page):
+    previous = page.viewport_size
+    notice = page.locator("#notice")
+    # Use a longer deadline while rotating. Keep the actual message from the failed decoders.
+    expect(notice.locator(".notice-label")).to_contain_text("No art/video")
+    page.locator("#lines").focus()
+    notice.evaluate("""async node => {
+        const { notice } = await import("./ui.mjs");
+        const detail = node.querySelector(".notice-detail").textContent;
+        const label = node.querySelector(".notice-label").textContent;
+        notice(detail, 60000, label);
+    }""")
+    for width, height in [(320, 280), (568, 320), (390, 740), (940, 500)]:
+        page.set_viewport_size({"width": width, "height": height})
+        result = notice.evaluate("""async node => {
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const card = node.getBoundingClientRect();
+            const game = document.getElementById("graphics").getBoundingClientRect();
+            const side = Math.min(game.width, game.height);
+            const center = new DOMRect(game.x + (game.width - side) / 2, game.y + (game.height - side) / 2, side, side);
+            const overlaps = r => r.width && r.height && card.left < r.right && card.right > r.left
+                && card.top < r.bottom && card.bottom > r.top;
+            const controls = [...document.querySelectorAll("#stage button, #stage select, #controls, #result")];
+            const covered = controls.filter(el => overlaps(el.getBoundingClientRect())).map(el => el.id);
+            return { covered, blocked: overlaps(center), fits: card.width > 0 && card.height > 0 && card.top >= 0
+                && card.left >= 0 && card.bottom <= innerHeight && card.right <= innerWidth
+                && node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1 };
+        }""")
+        assert result == {"covered": [], "blocked": False, "fits": True}, (width, height, result)
+    expect(notice).to_contain_text("Music unavailable")
+    expect(notice.locator('[aria-hidden="true"]')).to_contain_text("Chart ready")
+    lines = page.locator("#lines")
+    lines.focus()
+    track = page.locator("#stage .track")
+    expect(track).to_have_css("opacity", "0")
+    favorite = page.locator("#favorite")
+    before = favorite.bounding_box()
+    notice.click()
+    expect(notice).to_be_hidden()
+    expect(track).to_have_css("opacity", "1")
+    assert favorite.bounding_box() == before
+    expect(lines).to_be_focused()
+    page.set_viewport_size(previous)
+    print("Verified media warnings leave the center of the playfield and controls clear in four viewports.")
+
+
 def damaged_media(page: Page):
     files = page.locator("#files")
     files.set_input_files(SAMPLES / "rpe" / "features" / "chart.json")
@@ -2214,7 +2260,7 @@ def damaged_media(page: Page):
     wait_for_player(page)
     page.locator("#seek").tap()
     page.wait_for_function("() => document.getElementById('seek').valueAsNumber > 2")
-    notice.evaluate("node => node.click()")
+    media_notice_layout(page)
     page.locator("#settings").press("Enter")
     button(page, "Logs & diagnostics").tap()
     panel = page.locator("#panelContent")
