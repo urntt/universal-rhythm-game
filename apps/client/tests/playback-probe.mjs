@@ -94,6 +94,8 @@ async (test) => {
     // Preparing a buffer takes time. Observe the actual loop source, independently of the chart cursor.
     const start = AudioBufferSourceNode.prototype.start;
     let scheduled;
+    let initial;
+    let seekDeltaFrames = null;
     AudioBufferSourceNode.prototype.start = function(...args) {
         if (this.loop) {
             const [when, offset = 0, duration] = args;
@@ -114,6 +116,12 @@ async (test) => {
         const offsetFrames = offset * rate;
         const periodFrames = buffer.length / speed;
         stats.sources.push({ rate, offsetFrames, periodFrames });
+        // Compare the two schedules at the same context time. The output sample may start after the jump.
+        if (!initial) {
+            initial = { audio, buffer, when, offset, speed };
+        } else if (audio === initial.audio && buffer === initial.buffer && speed === initial.speed) {
+            seekDeltaFrames = (offset - initial.offset - (when - initial.when) * speed) * rate;
+        }
         const at = (anchor - test.start) / test.rate;
         const lap = (test.stop - test.start) / test.rate;
         if (!(Math.abs(offsetFrames / speed - at * rate) <= 1 && Math.abs(periodFrames - lap * rate) <= 1)) {
@@ -225,7 +233,7 @@ async (test) => {
             for (let i = 0; i < bytes.length; i += chunk) {
                 raw += String.fromCharCode(...bytes.subarray(i, i + chunk));
             }
-            return { rate: buffer.sampleRate, mono: btoa(raw) };
+            return { rate: buffer.sampleRate, mono: btoa(raw), seekDeltaFrames };
         },
         finish: async () => {
             await pending;

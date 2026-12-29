@@ -70,15 +70,24 @@ def correlations(block, spectrum, size, norms):
     return np.divide(cross[:len(scale)], scale, out=np.zeros_like(scale), where=scale > 0)
 
 
-def quiet_shifts(ref, spectrum, signal, active, intervals, circular):
-    """Signed excess reference advance at each gap, or None when either flank is ambiguous."""
+def nearest_shift(delta, period):
+    """A periodic reference only identifies the nearest shift, and half a lap has no unique sign."""
+    if delta is None or period is None:
+        return delta
+    shift = (round(delta) + period // 2) % period - period // 2
+    return None if abs(shift) * 2 == period else shift
+
+
+def short_positions(ref, spectrum, signal, active, intervals, circular):
+    """Locate short flanks independently of the whole-window matches."""
     import numpy as np
 
-    if not intervals:
-        return []
     norms = reference_norms(ref, FLANK, circular)
+    period = len(ref) if circular else None
 
     def phase(block):
+        if np.max(np.abs(block)) <= QUIET_LEVEL:
+            return None
         scores = correlations(block, spectrum, len(ref), norms)
         best = int(scores.argmax())
         if scores[best] < MATCH_THRESHOLD:
@@ -91,6 +100,14 @@ def quiet_shifts(ref, spectrum, signal, active, intervals, circular):
             return None
         return best
 
+    def excess(left, right, elapsed):
+        if left is None or right is None:
+            return None
+        return nearest_shift(right - left - elapsed, period)
+
+    # The first window may straddle a seek, even if loud music on one side dominates its correlation.
+    first = phase(signal[:FLANK])
+    last = phase(signal[WINDOW - FLANK:WINDOW])
     shifts = []
     for i, (start, end) in enumerate(intervals):
         previous = intervals[i - 1][1] if i else int(active[0])
@@ -101,15 +118,12 @@ def quiet_shifts(ref, spectrum, signal, active, intervals, circular):
             continue
         left = phase(signal[start - FLANK:start])
         right = phase(signal[end:end + FLANK])
-        if left is None or right is None:
-            shifts.append(None)
-            continue
-        shift = right - left - (end - start + FLANK)
-        if circular:
-            # The periodic reference only determines the nearest shift modulo one lap.
-            shift = (shift + len(ref) // 2) % len(ref) - len(ref) // 2
-        shifts.append(None if circular and abs(shift) * 2 == len(ref) else shift)
-    return shifts
+        shifts.append(excess(left, right, end - start + FLANK))
+    return {
+        "openingPhases": [first, last],
+        "openingShiftFrames": excess(first, last, WINDOW - FLANK),
+        "quietShiftFrames": shifts,
+    }
 
 
 def compare(reference, data: bytes, *, circular=True):
@@ -148,7 +162,7 @@ def compare(reference, data: bytes, *, circular=True):
         "matches": len(matches), "forwardWindows": forward_windows(matches, len(ref) if circular else None),
         "windows": len(scores), "best": round(max(scores), 4),
         "unmatchedWindows": [i for i, score in enumerate(scores) if score < MATCH_THRESHOLD],
-        "quietShiftFrames": quiet_shifts(ref, spectrum, signal.ravel(), active, intervals, circular),
+        **short_positions(ref, spectrum, signal.ravel(), active, intervals, circular),
         "quietRuns": len(quiet), "quietFrames": int(gaps[quiet].sum()), "quietIntervals": intervals,
     }
     if result["forwardWindows"] < MIN_FORWARD_WINDOWS:
@@ -224,12 +238,14 @@ class Monitor:
             data, = read_frames([reader], WINDOWS * WINDOW, timeout=5)
         self.samples.append(data)
 
-    def verify_samples(self, reference, seek=None, *, wrap_start=True):
+    def verify_samples(self, reference, seek=None, *, wrap_start=True, seek_delta=None):
         if len(self.samples) != 2:
             raise ValueError("Expected one monitor sample at startup and one after seeking")
         for phase, data in zip(("start", "seek"), self.samples):
             restart = phase == "seek" and seek is not None
             result = compare(seek if restart else reference, data, circular=wrap_start and not restart)
+            if phase == "seek" and seek is None:
+                result["scheduledShiftFrames"] = nearest_shift(seek_delta, len(reference))
             print(json.dumps({"phase": phase, "monitorRate": RATE, **result}), flush=True)
 
 
@@ -247,7 +263,7 @@ class Output(Monitor):
         if clip["rate"] != RATE:
             raise ValueError("Expected a 48 kHz reference")
         reference = np.frombuffer(base64.b64decode(clip["mono"], validate=True), dtype=np.float32)
-        self.verify_samples(reference)
+        self.verify_samples(reference, seek_delta=clip["seekDeltaFrames"])
 
 
 def check_levels(data: bytes):

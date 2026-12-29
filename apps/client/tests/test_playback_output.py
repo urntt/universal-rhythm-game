@@ -1,5 +1,6 @@
 """Check the optional digital loop-output comparison without launching a browser or audio server."""
 
+import base64
 from importlib.util import find_spec
 from io import BytesIO
 import json
@@ -275,6 +276,55 @@ class LoopOutput(unittest.TestCase):
         with patch("builtins.print") as report, self.assertRaisesRegex(AssertionError, "identify loop music"):
             monitor.verify_samples(self.ref, self.ref, wrap_start=False)
         report.assert_not_called()
+
+    def test_a_seek_can_cross_the_opening_window_even_if_the_whole_window_matches(self):
+        for cut, unmatched in [(output.FLANK + 80, []), (output.WINDOW // 2, [0])]:
+            with self.subTest(cut=cut):
+                signal = self.ref[48_000:48_000 + output.WINDOW * output.WINDOWS].copy()
+                signal[:cut] = self.ref[90_000:90_000 + cut]
+                result = output.compare(self.ref, self.stereo(signal))
+                self.assertEqual(result["unmatchedWindows"], unmatched)
+                self.assertEqual(result["quietIntervals"], [])
+                self.assertEqual(result["openingPhases"], [90_000, 48_000 + output.WINDOW - output.FLANK])
+                self.assertEqual(result["openingShiftFrames"], -42_000)
+
+    def test_opening_positions_wrap_only_for_a_circular_reference(self):
+        result = output.compare(self.ref, self.stereo(self.signal()))
+        self.assertEqual(result["openingPhases"], [len(self.ref) - 913, output.WINDOW - output.FLANK - 913])
+        self.assertEqual(result["openingShiftFrames"], 0)
+        signal = self.ref[:output.WINDOW * output.WINDOWS].copy()
+        signal[:output.FLANK] = self.ref[80_000:80_000 + output.FLANK]
+        self.assertEqual(output.compare(self.ref, self.stereo(signal))["openingShiftFrames"], 48_000)
+        linear = output.compare(self.ref, self.stereo(signal), circular=False)
+        self.assertEqual(linear["openingShiftFrames"], -80_000)
+
+    def test_a_quiet_repeated_or_half_lap_opening_has_no_unique_shift(self):
+        signal = self.ref[:output.WINDOW * output.WINDOWS].copy()
+        for start in (None, 90_000, len(self.ref) // 2):
+            with self.subTest(start=start):
+                ref = self.ref.copy()
+                if start is None:
+                    signal[:output.FLANK] = ref[:output.FLANK] * 0.001
+                else:
+                    signal[:output.FLANK] = ref[start:start + output.FLANK]
+                    if start == 90_000:
+                        ref[:output.FLANK] = signal[:output.FLANK]
+                result = output.compare(ref, self.stereo(signal))
+                first = start if start == len(ref) // 2 else None
+                self.assertEqual(result["openingPhases"], [first, output.WINDOW - output.FLANK])
+                self.assertIsNone(result["openingShiftFrames"])
+
+    def test_web_output_reports_the_scheduled_jump_separately_from_the_music(self):
+        monitor = output.Output.__new__(output.Output)
+        monitor.samples = [self.stereo(self.signal())] * 2
+        encoded = base64.b64encode(self.ref.astype(self.np.float32).tobytes()).decode()
+        for jump, expected in [(-295_000.4, -39_000), (64_000, None), (None, None)]:
+            with self.subTest(jump=jump), patch("builtins.print") as report:
+                monitor.verify({"rate": output.RATE, "mono": encoded, "seekDeltaFrames": jump})
+                start, seek = [json.loads(call.args[0]) for call in report.call_args_list]
+                self.assertNotIn("scheduledShiftFrames", start)
+                self.assertEqual(seek["scheduledShiftFrames"], expected)
+                self.assertEqual(seek["openingShiftFrames"], 0)
 
     def test_mix_level_and_cues_do_not_hide_the_music_across_a_lap(self):
         actual = self.signal() * 0.4 + self.random.uniform(-0.02, 0.02, output.WINDOW * output.WINDOWS)
