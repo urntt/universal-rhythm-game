@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use urg_audio::devices::MAX_VOICES;
-use urg_client::audio::{Endpoint, Output, OutputKey, StreamFormat, available_outputs};
+use urg_client::audio::{Endpoint, Output, OutputKey, StreamFormat, UnderrunCounts, available_outputs};
 use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page, offset_at};
@@ -91,7 +91,7 @@ pub struct RecentStream {
     pub format: StreamFormat,
     pub frames: Option<usize>,
     pub latency: Option<Duration>,
-    pub underruns: u64,
+    pub underruns: UnderrunCounts,
     pub mixer_padding_frames: u64,
     pub last_underrun_queue: Option<usize>,
     pub last_underrun_callback_gap: Option<Duration>,
@@ -186,7 +186,7 @@ impl RecentStream {
             format: output.format(),
             frames: output.callback_frames(),
             latency: output.callback_latency(),
-            underruns: output.underruns(),
+            underruns: output.underrun_counts(),
             mixer_padding_frames: output.mixer_padding_frames(),
             last_underrun_queue: output.last_underrun_queue(),
             last_underrun_callback_gap: output.last_underrun_callback_gap(),
@@ -408,7 +408,7 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
         },
         frames: Some(512),
         latency: None,
-        underruns: 0,
+        underruns: UnderrunCounts::default(),
         mixer_padding_frames: 0,
         last_underrun_queue: None,
         last_underrun_callback_gap: None,
@@ -427,7 +427,7 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
             ..original.format
         },
         frames: Some(85),
-        underruns: 2,
+        underruns: UnderrunCounts { mixer: 0, backend: 2 },
         ..original
     };
     outputs.record(first);

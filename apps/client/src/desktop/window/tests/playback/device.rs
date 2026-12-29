@@ -85,9 +85,12 @@ impl Device {
                 "unexpected buffer retry after {:?}",
                 first.format
             );
-            ensure!(first.underruns >= 2, "buffer changed without repeated underruns");
+            ensure!(
+                first.underruns.backend >= 2,
+                "buffer changed without repeated underruns"
+            );
             println!(
-                "Short period: {} Hz, request {:?}, last callback {:?}, underruns {}, padding {}",
+                "Short period: {} Hz, request {:?}, last callback {:?}, underruns {:?}, padding {}",
                 first.format.sample_rate,
                 first.format.buffer_frames,
                 first.frames,
@@ -123,6 +126,7 @@ impl Device {
             "private output fell back from {effective:?} to {:?}",
             recent.format
         );
+        println!("Last playback underruns: {:?}", recent.underruns);
         println!(
             "Last queue at backend underrun in frames: {:?}",
             recent.last_underrun_queue

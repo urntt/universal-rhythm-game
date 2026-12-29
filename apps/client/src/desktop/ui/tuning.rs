@@ -15,16 +15,18 @@ impl Ui {
         let left = area.cx() - width * 0.5;
         let recent = model.outputs.reading(key);
         let before = model.outputs.before_retry(key);
+        let show_sources = before.is_some() || recent.is_some_and(|s| s.underruns.total() > 0);
         let lines = recent.map_or(0, |stream| {
             3 + 2 * u8::from(before.is_some())
+                + u8::from(show_sources)
                 + u8::from(before.is_some_and(|s| s.last_underrun_callback_gap.is_some()))
                 + u8::from(stream.last_underrun_callback_gap.is_some())
                 + u8::from(stream.last_underrun_queue.is_some())
                 + u8::from(stream.mixer_padding_frames > 0)
         });
-        // Keep the focused picker and up to nine lines together at 320 x 280.
+        // Keep the focused picker and up to ten lines together at 320 x 280.
         // Reclaim the whitespace around the hint before shrinking the readout.
-        let compact = lines > 7 && area.h < 260.0;
+        let compact = lines > 7 && area.h < 270.0;
         let top = area.y + ((area.h - 525.0) * 0.28).clamp(if compact { 3.0 } else { 5.0 }, 100.0);
         let back = Rect::new(left, top, 40.0, 40.0);
         self.scene.panel(back, 10.0, Paint::hex(c.raised));
@@ -111,7 +113,7 @@ impl Ui {
         } else {
             let padding = if compact { 1.0 } else { 7.0 };
             let lines = f32::from(lines);
-            let line = ((available - min_row - padding) / lines).clamp(14.0, 19.0);
+            let line = ((available - min_row - padding) / lines).clamp(if compact { 12.5 } else { 14.0 }, 19.0);
             (line, lines * line + padding)
         };
         let row = ((available - footer) / controls.len() as f32).clamp(min_row, 88.0);
@@ -202,7 +204,7 @@ impl Ui {
                 let observed = model.t("最近回调", "Last callback");
                 format!("{buffer}  ·  {observed} {frames}")
             };
-            let count = |stream: RecentStream| model.count(stream.underruns, "次欠载", "underrun", "underruns");
+            let count = |stream: RecentStream| model.count(stream.underruns.total(), "次欠载", "underrun", "underruns");
             let interval = |gap| {
                 let title = model.t("回调至上次欠载通知", "Callback to last underrun report");
                 format!("{title} {}", latency_text(Some(gap)))
@@ -232,6 +234,18 @@ impl Ui {
             let delay = model.t("预计输出延迟", "Output latency");
             let estimate = latency_text(recent.latency);
             label(format!("{delay} {estimate}  ·  {}", count(recent)), 500);
+            if show_sources {
+                let source = |current: u64, prior: Option<u64>| match prior {
+                    Some(first) => format!("{first} → {current}"),
+                    None => current.to_string(),
+                };
+                let mix = source(recent.underruns.mixer, before.map(|stream| stream.underruns.mixer));
+                let backend = source(recent.underruns.backend, before.map(|stream| stream.underruns.backend));
+                let title = model.t("欠载", "Underruns");
+                let mixer = model.t("混音", "Mix");
+                let device = model.t("设备", "Device");
+                label(format!("{title}  ·  {mixer} {mix}  ·  {device} {backend}"), 500);
+            }
             if let Some(queued) = recent.last_underrun_queue {
                 let title = model.t("上次设备欠载", "Last device underrun");
                 let waiting = model.count(queued, "帧排队", "queued frame", "queued frames");

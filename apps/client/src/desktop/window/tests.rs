@@ -24,6 +24,7 @@ use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
 
 use super::*;
 use crate::Options;
+use urg_client::audio::UnderrunCounts;
 
 const SMALL: [f32; 2] = [320.0, 280.0];
 
@@ -1587,7 +1588,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         },
         frames: Some(240),
         latency: Some(std::time::Duration::from_micros(15_625)),
-        underruns: 18,
+        underruns: UnderrunCounts { mixer: 1, backend: 17 },
         mixer_padding_frames: 682,
         last_underrun_queue: Some(2560),
         last_underrun_callback_gap: None,
@@ -1617,6 +1618,15 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .find(|item| item.value == "Output latency ≈15.6 ms  ·  18 underruns")
         .context("latency and underruns at the bottom of a small window")?;
     assert!(rect.bottom() < latency.area.y && latency.area.bottom() <= SMALL[1]);
+    let sources = app
+        .ui
+        .scene
+        .words
+        .iter()
+        .find(|item| item.value == "Underruns  ·  Mix 1  ·  Device 17")
+        .context("mixer and device counts in addition to the total")?;
+    assert!(sources.area.y >= latency.area.bottom() && sources.area.bottom() <= SMALL[1]);
+    assert!(crate::font::bundled_width(sources) <= sources.bounds.w);
     let queue = app
         .ui
         .scene
@@ -1624,7 +1634,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .iter()
         .find(|item| item.value == "Last device underrun  ·  2560 queued frames")
         .context("device underrun snapshot below latency")?;
-    assert!(queue.area.y >= latency.area.bottom() && queue.area.bottom() <= SMALL[1]);
+    assert!(queue.area.y >= sources.area.bottom() && queue.area.bottom() <= SMALL[1]);
     let padding = app
         .ui
         .scene
@@ -1634,7 +1644,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .context("mixer shortfall uses the stream rate and fits below the queue")?;
     assert!(padding.area.y >= queue.area.bottom() && padding.area.bottom() <= SMALL[1]);
     let mut recent = app.model.outputs.reading(key).context("last stream")?;
-    recent.underruns = 1;
+    recent.underruns = UnderrunCounts { mixer: 0, backend: 1 };
     recent.mixer_padding_frames = 0;
     recent.last_underrun_queue = Some(0);
     app.model.outputs.record(recent);
@@ -1659,6 +1669,13 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .words
             .iter()
             .any(|item| item.value.starts_with("Mix shortfall"))
+    );
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value == "Underruns  ·  Mix 0  ·  Device 1")
     );
     let rect = control(&app, buffer)?.area;
     assert_eq!(control(&app, buffer)?.fraction(rect.cx()), None);
@@ -1792,6 +1809,13 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .any(|item| item.value.contains("Output latency —"))
     );
 
+    recent.underruns = UnderrunCounts::default();
+    app.model.outputs.record(recent);
+    app.ui.render(&mut app.model, SMALL)?;
+    let labels = &app.ui.scene.words;
+    assert!(labels.iter().any(|item| item.value.ends_with("  ·  0 underruns")));
+    assert!(labels.iter().all(|item| !item.value.starts_with("Underruns  ·  ")));
+
     // No snapshot of another endpoint can be used to choose a format.
     app.model.outputs.probe.simulate(OutputKey::from_identifier("other"));
     assert!(app.model.apply(buffer, true, None).is_err());
@@ -1826,7 +1850,7 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
         },
         frames: Some(85),
         latency: None,
-        underruns: 3,
+        underruns: UnderrunCounts { mixer: 0, backend: 3 },
         mixer_padding_frames: 0,
         last_underrun_queue: None,
         last_underrun_callback_gap: Some(std::time::Duration::from_micros(70_110)),
@@ -1841,7 +1865,7 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
             buffer_frames: None,
         },
         frames: Some(512),
-        underruns: 2,
+        underruns: UnderrunCounts { mixer: 1, backend: 1 },
         mixer_padding_frames: 682,
         last_underrun_queue: Some(2560),
         last_underrun_callback_gap: Some(std::time::Duration::from_millis(2_970)),
@@ -1876,6 +1900,10 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
             ),
             t("预计输出延迟 —  ·  2 次欠载", "Output latency —  ·  2 underruns"),
             t(
+                "欠载  ·  混音 0 → 1  ·  设备 3 → 1",
+                "Underruns  ·  Mix 0 → 1  ·  Device 3 → 1",
+            ),
+            t(
                 "上次设备欠载  ·  2560 帧排队",
                 "Last device underrun  ·  2560 queued frames",
             ),
@@ -1897,6 +1925,8 @@ fn buffer_retry_keeps_both_attempts_visible_beside_the_focused_setting() -> Resu
             [321.0, 281.0],
             [320.0, 305.0],
             [320.0, 306.0],
+            [320.0, 315.0],
+            [320.0, 316.0],
             [480.0, 360.0],
             [640.0, 540.0],
             [1180.0, 795.0],
@@ -1979,7 +2009,10 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
             format: actual,
             frames: Some(682),
             latency: Some(std::time::Duration::from_millis(15)),
-            underruns: 1 + u64::from(queue.is_some() && padding > 0),
+            underruns: UnderrunCounts {
+                mixer: u64::from(padding > 0),
+                backend: u64::from(queue.is_some() || padding == 0),
+            },
             mixer_padding_frames: padding,
             last_underrun_queue: queue,
             last_underrun_callback_gap: None,
@@ -2009,6 +2042,12 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
                         for text in ["48000 Hz", "682", "15.0 ms"] {
                             let words = &app.ui.scene.words;
                             assert!(words.iter().any(|word| word.value.contains(text)), "{text} at {size:?}");
+                        }
+                        if padding > 0 && queue.is_none() {
+                            let mix_only = app
+                                .model
+                                .t("欠载  ·  混音 1  ·  设备 0", "Underruns  ·  Mix 1  ·  Device 0");
+                            assert!(app.ui.scene.words.iter().any(|word| word.value == mix_only));
                         }
                         let label = app.model.t("混音缺口", "Mix shortfall");
                         let text = app.ui.scene.words.iter().find(|word| word.value.starts_with(label));

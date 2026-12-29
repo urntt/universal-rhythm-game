@@ -446,7 +446,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D647](../decisions/601-700.md#d647)，`Mixer.frameAudio` 在循环音源活动时用 `loopAudio` 标明两项延迟对应的通路。`FrameMonitor` 按同一帧的标志刷新名称和读数。上下文未运行时省略延迟和循环的画面提前量。
 
-[桌面音频输出](../../apps/client/src/audio/device.rs)按 [D504](../decisions/501-600.md#d504) 在回调缺少混音块和设备报告欠载时各自递增一个原子计数器。监视器用 `Output::underrun_counts` 分别读两项，`Output::underruns` 返回合计。校准和设备设置沿用合计，只有设备事件更新低延迟重试窗口。按 [D516](../decisions/501-600.md#d516)，后端报告欠载时另用一个原子值记下整块排队的帧数。读队列前查验已送出当前播放序号的音频，读后再次比对序号。尚无可靠读数和队列为空分别处理。
+[桌面音频输出](../../apps/client/src/audio/device.rs)按 [D504](../decisions/501-600.md#d504) 在回调缺少混音块和设备报告欠载时各自递增一个原子计数器。监视器用 `Output::underrun_counts` 分别读两项，`Output::underruns` 返回合计。校准沿用合计，设备页按 D729 同时保留分项，只有设备事件更新低延迟重试窗口。按 [D516](../decisions/501-600.md#d516)，后端报告欠载时另用一个原子值记下整块排队的帧数。读队列前查验已送出当前播放序号的音频，读后再次比对序号。尚无可靠读数和队列为空分别处理。
 
 按 [D638](../decisions/601-700.md#d638)，`Output::mixer_padding_frames` 统计当前流在混音欠载时请求帧数减去已写帧数的累计值。回调只在发生欠载时增加原子计数。暂停后宿主保留读数，按输出采样率换算时长。这个读数不进入时钟、校准和低延迟重试判断。
 
@@ -621,6 +621,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 按 [D712](../decisions/701-800.md#d712)，[桌面音频输出](../../apps/client/src/audio/device.rs)每次收到非空回调就原子保存相对于播放时钟起点的时刻。收到 `Xrun` 时保存与该时刻的差值，读取时才转为 `Duration`。缺失或倒序的时间无读数。定位不清空同一流的最近记录，重新开流独立计时。
 
 按 [D713](../decisions/701-800.md#d713)，[设备详情](../../apps/client/src/desktop/ui/tuning.rs)按两次输出中可用的间隔确定摘要行数，均用毫秒显示。小窗口有八到九行读数时收窄提示周围的留白，保留缓冲选择器、键盘焦点和底部读数。
+
+按 [D729](../decisions/701-800.md#d729)，[设备历史](../../apps/client/src/desktop/outputs.rs)保存 `UnderrunCounts`，在[设备页](../../apps/client/src/desktop/ui/tuning.rs)按需计算合计。有欠载时另列两种来源的次数。低延迟重试使用同一行箭头分别比较两条流。试音、最近播放、重试历史的选择规则不变。
 
 按 [D714](../decisions/701-800.md#d714)，[混音线程](../../apps/client/src/audio/device.rs)退出时交还可选的 `Track`。`Output::retry_current_track` 使旧队列失效，等待线程退出并检查收尾错误和设备状态，在同一端点按默认缓冲打开新输出。[模型](../../apps/client/src/desktop/model.rs)从原可听位置重置播放计划。显式传入替换音轨的 `retry_default_buffer` 仍沿用原有语义。
 
