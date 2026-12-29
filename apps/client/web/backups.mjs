@@ -3,7 +3,7 @@ import { logEvent } from "./journal.mjs";
 import { Transfer } from "./transfer.mjs";
 import { Conflict } from "./database.mjs";
 import { applySettings } from "./settings.mjs";
-import { $, button, el, formatSize, onPanelClose, panel, t, toggle } from "./ui.mjs";
+import { $, button as makeButton, el, formatSize, onPanelClose, panel, t, toggle } from "./ui.mjs";
 
 const all = { settings: true, library: true, originals: true };
 const libraryOnly = { settings: false, library: true, originals: false };
@@ -47,6 +47,14 @@ export async function backups(player, library, refresh) {
     let success = "";
 
     const closed = () => session.signal.aborted || !dialog.open;
+    // Re-arming Restore creates a different confirmation. A delayed event must belong to this exact form.
+    const current = (node) => !busy && !closed() && !node.disabled && content.contains(node);
+    const button = (label, action, icon, style) => {
+        const node = makeButton(label, (...args) => {
+            if (current(node)) return action(...args);
+        }, icon, style);
+        return node;
+    };
     const release = () => {
         if (downloadUrl) URL.revokeObjectURL(downloadUrl);
         downloadUrl = undefined;
@@ -135,7 +143,9 @@ export async function backups(player, library, refresh) {
         ];
         return labels.map(([key, label]) => {
             const enabled = !chain || chain.categories[key];
-            const row = toggle(label, selected[key], (yes) => choose(key, yes));
+            const row = toggle(label, selected[key], (yes) => {
+                if (current(input)) return choose(key, yes);
+            });
             const input = row.querySelector("input");
             input.id = "backup-" + key;
             if (!enabled) {
@@ -320,7 +330,7 @@ export async function backups(player, library, refresh) {
     }
 
     async function inspectFiles(select) {
-        if (busy || closed() || select.disabled || !content.contains(select)) return;
+        if (!current(select)) return;
         const files = [...select.files];
         select.value = "";
         if (!files.length) return;

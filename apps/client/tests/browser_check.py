@@ -2892,15 +2892,30 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.keyboard.press("Tab")
         arm = button(page, "Restore")
         focused(arm)
+        previous_settings = page.locator("#backup-settings").element_handle()
+        withdrawn = []
         for cancel in ("Escape", "Enter"):
             page.keyboard.down("Enter")
             page.keyboard.down("Enter")
             page.keyboard.up("Enter")
             focused(button(page, "Cancel"))
+            withdrawn.append(button(page, "Confirm restore").element_handle())
             page.keyboard.press(cancel)
             focused(arm)
         page.keyboard.press("Enter")
         focused(button(page, "Cancel"))
+        unchanged = backup_state(page)
+        for previous in withdrawn:
+            # A late click from the former prompt must not act on a newer confirmation.
+            previous.evaluate("node => node.onclick()")
+            previous.dispose()
+            assert backup_state(page) == unchanged, "Cancelled confirmation restored the backup"
+            focused(button(page, "Cancel"))
+        previous_settings.evaluate("node => { node.checked = true; return node.onchange(); }")
+        previous_settings.dispose()
+        expect(page.locator("#backup-settings")).not_to_be_checked()
+        focused(button(page, "Cancel"))
+        print("Verified cancelled restore buttons and withdrawn category edits cannot change the active preview.")
         page.keyboard.press("Shift+Tab")
         focused(button(page, "Confirm restore"))
         page.keyboard.press("Enter")
