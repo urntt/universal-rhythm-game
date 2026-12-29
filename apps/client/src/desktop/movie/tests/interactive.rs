@@ -32,15 +32,19 @@ fn draw(model: &mut Model, ui: &mut Ui) -> Result<(u64, u64, Option<u8>)> {
     let sample = ui.scene.stage_time.context("missing visible time")?;
     let grid = Grid::default();
     let target = grid.frame_at(sample.visual).context("missing video time")?;
-    // Artwork may finish loading during the run. Count the real fallback as
-    // missing video, even if the cover happens to have the same dimensions.
     let cover = model.song.as_ref().and_then(|song| song.cover.as_ref());
-    let shown = ui.scene.layers.iter().find_map(|layer| match layer {
-        Layer::Picture(picture) if cover.is_none_or(|image| !Arc::ptr_eq(image, &picture.image)) => {
-            Some(picture.image.get_pixel(0, 0).0)
+    let mut shown = None;
+    for layer in &ui.scene.layers {
+        if let Layer::Picture(picture) = layer {
+            // Artwork may finish loading during playback. A static fallback
+            // must never claim the video texture, even at the same dimensions.
+            if cover.is_some_and(|image| Arc::ptr_eq(image, &picture.image)) {
+                ensure!(!picture.is_movie, "cover marked as a movie");
+            } else if picture.is_movie {
+                shown = Some(picture.image.get_pixel(0, 0).0);
+            }
         }
-        _ => None,
-    });
+    }
     if let Some(pixel) = shown {
         ensure!(
             pixel[0] < 90 && numbered_pixel(pixel[0]) == pixel,

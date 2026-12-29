@@ -85,6 +85,8 @@ pub struct Text {
 }
 
 pub struct Picture {
+    /// Reuse the layer's texture even if older frames are still cached.
+    pub is_movie: bool,
     pub image: Arc<RgbaImage>,
     pub clip: Option<Rect>,
     pub area: Rect,
@@ -144,9 +146,19 @@ impl Scene {
         self.layers.push(Layer::Stage(area, sample.map(|_| self.notes.count())));
     }
 
+    /// Draw a video frame separately from persistent artwork of the same size.
+    pub fn movie_frame(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {
+        self.push_picture(image, area, radius, gain, true);
+    }
+
     pub fn picture(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {
+        self.push_picture(image, area, radius, gain, false);
+    }
+
+    fn push_picture(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32, is_movie: bool) {
         self.flush();
         self.layers.push(Layer::Picture(Picture {
+            is_movie,
             image: image.clone(),
             clip: self.clip,
             area,

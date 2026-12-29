@@ -26,9 +26,16 @@ const RING_SIDES: u32 = 16;
 const RING: Range<u32> = QUAD.end..QUAD.end + 2 * (RING_SIDES + 1);
 
 struct Uploaded {
+    is_movie: bool,
     source: Weak<RgbaImage>,
     storage: wgpu::Texture,
     texture: BindGroup,
+}
+
+impl Uploaded {
+    fn fits(&self, image: &RgbaImage) -> bool {
+        image.dimensions() == (self.storage.width(), self.storage.height())
+    }
 }
 
 struct Draw {
@@ -231,18 +238,23 @@ impl Painter {
         self.images.iter().map(|entry| entry.storage.clone()).collect()
     }
 
-    fn upload(&mut self, device: &Device, queue: &Queue, image: &Arc<RgbaImage>) -> usize {
+    fn upload(&mut self, device: &Device, queue: &Queue, image: &Arc<RgbaImage>, is_movie: bool) -> usize {
         let source = Arc::downgrade(image);
-        if let Some(index) = self.images.iter().position(|stored| stored.source.ptr_eq(&source)) {
+        if let Some(index) = self
+            .images
+            .iter()
+            .position(|stored| stored.is_movie == is_movie && stored.source.ptr_eq(&source))
+        {
             return index;
         }
-        // A movie replaces its image every frame. Reuse only a dead source of the
-        // same dimensions. A live cover may be drawn twice or shared with the library.
-        if let Some((index, spare)) = self.images.iter_mut().enumerate().find(|(_, image_slot)| {
-            image_slot.source.strong_count() == 0
-                && image_slot.storage.width() == image.width()
-                && image_slot.storage.height() == image.height()
-        }) {
+        // Rewriting a texture already referenced by another draw would change
+        // both layers. Only fill a free slot of the same kind and dimensions.
+        if let Some((index, spare)) = self
+            .images
+            .iter_mut()
+            .enumerate()
+            .find(|(_, slot)| slot.is_movie == is_movie && slot.source.strong_count() == 0 && slot.fits(image))
+        {
             queue.write_texture(
                 spare.storage.as_image_copy(),
                 image.as_raw(),
@@ -292,6 +304,7 @@ impl Painter {
         });
         let index = self.images.len();
         self.images.push(Uploaded {
+            is_movie,
             source,
             storage,
             texture,
@@ -322,7 +335,7 @@ impl Painter {
         if r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
-        let index = self.upload(device, queue, &picture.image);
+        let index = self.upload(device, queue, &picture.image, picture.is_movie);
         let ratio = (r.w / r.h) / (picture.image.width() as f32 / picture.image.height() as f32);
         let instance = [
             r.cx(),
@@ -351,16 +364,32 @@ impl Painter {
     ) -> Result<()> {
         self.data.clear();
         self.draws.clear();
+        // A loop can hold many decoded images. Reserve one texture per visible
+        // video layer, independent of the lifetime of its CPU cache entry.
+        let mut movies = scene.layers.iter().filter_map(|layer| match layer {
+            Layer::Picture(p) if p.is_movie => Some(&p.image),
+            _ => None,
+        });
         let mut spare = false;
-        self.images.retain(|item| {
+        self.images.retain_mut(|item| {
+            if item.is_movie {
+                let Some(frame) = movies.next() else { return false };
+                if !item.fits(frame) {
+                    return false;
+                }
+                if item.source.as_ptr() != Arc::as_ptr(frame) {
+                    item.source = Weak::new();
+                }
+                return true;
+            }
             if item.source.strong_count() != 0 {
                 return true;
             }
             if spare
-                || !scene.layers.iter().any(|layer| {
-                    matches!(layer, Layer::Picture(p)
-                    if p.image.dimensions() == (item.storage.width(), item.storage.height()))
-                })
+                || !scene
+                    .layers
+                    .iter()
+                    .any(|layer| matches!(layer, Layer::Picture(p) if !p.is_movie && item.fits(&p.image)))
             {
                 return false;
             }
@@ -409,7 +438,7 @@ impl Painter {
                     }
                     for label in scene.stage.labels.iter().take(64) {
                         let image = fonts.caption(label, dpi);
-                        let index = self.upload(device, queue, &image);
+                        let index = self.upload(device, queue, &image, false);
                         let (sin, cos) = label.angle.to_radians().sin_cos();
                         let [sx, sy] = label.scale;
                         let instance = [

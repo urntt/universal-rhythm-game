@@ -471,10 +471,12 @@ mod tests {
         let initial = renderer.painter.retained_bytes();
         let bytes = 31 * 19 * 4;
         let mut original = None;
-        for red in [213, 160, 35, 0, 213] {
-            let frame = Arc::new(RgbaImage::from_pixel(31, 19, Rgba([red, 55, 89, 255])));
+        // The loop cache keeps earlier decoded images alive through the next lap.
+        let frames = [213, 160, 35, 0].map(|red| Arc::new(RgbaImage::from_pixel(31, 19, Rgba([red, 55, 89, 255]))));
+        for index in [0, 1, 2, 3, 3, 0] {
+            let frame = &frames[index];
             scene.begin([128.0, 80.0], 0x010203);
-            scene.picture(&frame, Rect::new(0.0, 0.0, 128.0, 80.0), 0.0, 1.0);
+            scene.movie_frame(frame, Rect::new(0.0, 0.0, 128.0, 80.0), 0.0, 1.0);
             scene.picture(&cover, Rect::new(42.0, 26.0, 44.0, 28.0), 0.0, 1.0);
             let image = renderer.readback(&scene, 128, 80)?;
             assert_eq!(image.get_pixel(6, 6), frame.get_pixel(0, 0));
@@ -484,10 +486,64 @@ mod tests {
             assert_eq!(renderer.painter.retained_bytes(), initial + 2 * bytes);
             assert_eq!(&textures, original.get_or_insert_with(|| textures.clone()));
         }
+        drop(original);
+        // A second live layer must not overwrite the first before submission.
+        for [left, right] in [[1, 2], [2, 1], [3, 0]] {
+            scene.begin([128.0, 80.0], 0);
+            scene.movie_frame(&frames[left], Rect::new(0.0, 0.0, 64.0, 80.0), 0.0, 1.0);
+            scene.movie_frame(&frames[right], Rect::new(64.0, 0.0, 64.0, 80.0), 0.0, 1.0);
+            let image = renderer.readback(&scene, 128, 80)?;
+            assert_eq!(image.get_pixel(20, 40), frames[left].get_pixel(0, 0));
+            assert_eq!(image.get_pixel(108, 40), frames[right].get_pixel(0, 0));
+            assert_eq!(renderer.painter.retained_bytes(), initial + 3 * bytes);
+        }
+        let resized = Arc::new(RgbaImage::from_pixel(15, 9, Rgba([71, 32, 18, 255])));
         scene.begin([128.0, 80.0], 0);
-        renderer.readback(&scene, 128, 80)?;
+        scene.movie_frame(&resized, Rect::new(0.0, 0.0, 128.0, 80.0), 0.0, 1.0);
+        let image = renderer.readback(&scene, 128, 80)?;
+        assert_eq!(image.get_pixel(64, 40), resized.get_pixel(0, 0));
+        assert_eq!(renderer.painter.retained_bytes(), initial + bytes + 15 * 9 * 4);
+
+        scene.begin([128.0, 80.0], 0);
+        scene.picture(&cover, Rect::new(0.0, 0.0, 128.0, 80.0), 0.0, 1.0);
+        let image = renderer.readback(&scene, 128, 80)?;
+        assert_eq!(image.get_pixel(64, 40), cover.get_pixel(0, 0));
         assert_eq!(renderer.painter.textures().len(), 1);
         assert_eq!(renderer.painter.retained_bytes(), initial + bytes);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn a_cached_hd_loop_needs_one_video_texture() -> Result<()> {
+        use crate::scene::Rect;
+        use image::Rgba;
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let mut scene = Scene::default();
+        let initial = renderer.painter.retained_bytes();
+        // Keep every image alive, as the 32 MiB loop cache can at 720p.
+        let mut frames = Vec::new();
+        let mut counts = Vec::new();
+        for red in 96..105 {
+            let frame = Arc::new(RgbaImage::from_pixel(1280, 720, Rgba([red, 65, 231, 255])));
+            scene.begin([128.0, 80.0], 0);
+            scene.movie_frame(&frame, Rect::new(0.0, 0.0, 128.0, 80.0), 0.0, 1.0);
+            let image = renderer.readback(&scene, 128, 80)?;
+            assert_eq!(image.get_pixel(64, 40), frame.get_pixel(0, 0));
+            frames.push(frame);
+            counts.push(renderer.device.get_internal_counters().hal.texture_memory.read());
+        }
+        let size = renderer.painter.retained_bytes() - initial;
+        println!(
+            "HD textures on {}: {size} image bytes, backend texture bytes {counts:?}",
+            renderer.name
+        );
+        assert_eq!(renderer.painter.textures().len(), 1);
+        assert_eq!(size, 1280 * 720 * 4);
+        assert_eq!(frames.len(), 9);
         Ok(())
     }
 

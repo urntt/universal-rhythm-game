@@ -94,11 +94,13 @@ impl Ui {
         let radius = if narrow { 12.0 } else { 18.0 };
         let ring = player.view().field() == PlayfieldKind::Ring;
         self.scene.panel(r, radius, Paint::hex(0x141526));
-        if settings.brightness > 0.0
-            && let Some(background) = movie.as_ref().or(song.cover.as_ref())
-        {
-            self.scene
-                .picture(background, r, radius, (settings.brightness / 100.0) as f32);
+        if settings.brightness > 0.0 {
+            let gain = (settings.brightness / 100.0) as f32;
+            if let Some(frame) = &movie {
+                self.scene.movie_frame(frame, r, radius, gain);
+            } else if let Some(cover) = &song.cover {
+                self.scene.picture(cover, r, radius, gain);
+            }
         }
         self.scene.panel(r, radius, Paint::hex(0x100f21).fade(0.52));
         self.scene.panel(r, radius, Paint::hex(WHITE).fade(0.10).stroke(1.0));
