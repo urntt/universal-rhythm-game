@@ -869,6 +869,70 @@ fn a_loop_prefetch_cannot_skip_the_next_display_or_cancel_on_its_arrival() -> an
 }
 
 #[test]
+fn a_loop_catches_up_after_a_miss_without_waiting_for_a_duplicate_draw() -> anyhow::Result<()> {
+    let (session, range) = partial_loop()?;
+    let draw = |index, playing| {
+        session
+            .request(index, playing, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    // At high playback rates each grid slot may be requested only once.
+    assert!(draw(28, true)?.is_none());
+    {
+        let mut slot = session.shared.lock();
+        assert!(slot.publish(sample(28)));
+        for next in 29..=30 {
+            assert!(slot.pending(), "no prefetch for {next} after the first exact image");
+            assert_eq!(slot.read_index(None), Some(next));
+            assert!(slot.publish(sample(next)));
+        }
+        assert!(!slot.pending());
+        for index in 28..=30 {
+            assert!(slot.visible(index, false).is_some());
+        }
+    }
+    assert!(draw(29, true)?.is_some());
+    assert!(draw(31, false)?.is_none());
+    let mut slot = session.shared.lock();
+    assert!(slot.publish(sample(31)));
+    assert!(!slot.pending(), "a paused seek needs only one frame");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn a_single_loop_draw_fills_only_the_visible_window_after_a_seek() -> anyhow::Result<()> {
+    let grid = Grid::default();
+    let range = Some(LoopRange::new(0.5, 1.5)?);
+    // Nine distinct 720p images fill the cache before the first seek target.
+    // The small clip also exercises an empty prefix that grows as frames arrive.
+    for size in [(64, 36), (1280, 720)] {
+        let mut movie = Movie::new(encode_numbers(false, size, 90)?, false);
+        for first in [28, 36, 43] {
+            let _ = movie.frame(grid.time(first), true, true, range).expect("seek");
+            let last = (first + LOOKAHEAD as u64).min(44);
+            let slot = ready_slot(&movie)?;
+            assert_eq!(slot.sample.as_ref().map(|s| s.index), Some(last));
+            for index in first..=last {
+                let frame = slot.visible(index, false).expect("missing exact loop image");
+                let source = (index * 24 / u64::from(grid.fps())) as u8;
+                assert_eq!(frame.image.get_pixel(0, 0).0, numbered_pixel(source));
+            }
+            assert!(slot.visible(last + 1, false).is_none(), "unbounded loop prefetch");
+            drop(slot);
+            assert!(
+                movie
+                    .frame(grid.time(first), false, true, range)
+                    .expect("pause")
+                    .is_some()
+            );
+            assert!(!movie.pending());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_single_draw_orders_both_loop_prefetch_slots_across_a_second() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;
     let first = sample(28);

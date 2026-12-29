@@ -213,11 +213,20 @@ impl Slot {
         let index = sample.index;
         self.sample = Some(sample);
         // Complete the bounded lookahead even when the next draw isn't due yet.
-        if self.cache.end_frame().is_none()
-            && let Some(display) = self.playing_index
+        if let Some(display) = self.playing_index
             && self.target == Some(index)
         {
-            self.target = Some(self.linear_target(display));
+            if self.cache.end_frame().is_none() {
+                self.target = Some(self.linear_target(display));
+            } else if (display..display + LOOKAHEAD as u64).contains(&index) {
+                // At high speed there may be no second draw of this grid slot.
+                // Resume forward prefetch after a miss, but leave a new lap or
+                // a distant cache hole to the next explicit playback request.
+                let ahead = self.request_index(display);
+                if ahead > index && ahead <= display + LOOKAHEAD as u64 {
+                    self.target = Some(ahead);
+                }
+            }
         }
         self.changed = true;
         true
