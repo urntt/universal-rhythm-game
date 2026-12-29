@@ -1695,6 +1695,44 @@ def lane_width(page: Page):
     print("Verified incomplete lane widths survive redraw, get focus on error and can be cleared for Auto.")
 
 
+def strategy_defaults(page: Page):
+    form = page.locator("#convert")
+    details = form.get_by_text("Mapping details", exact=True)
+    details.tap()
+
+    def field(label):
+        return form.get_by_role("combobox", name=label, exact=True)
+
+    output = field("Format")
+    policy = field("Strategy")
+    width = form.get_by_label("Lane width", exact=True)
+    hint = "Changing the strategy resets all mapping details."
+    width.fill("150")
+    expect(policy).to_have_accessible_description(hint)
+    field("Flick").select_option("tap")
+    # The same strategy can have independent overrides for both playfields.
+    output.select_option("pez")
+    field("Inner format").select_option("pbc")
+    field("Touch").select_option("line")
+    output.select_option("adx")
+    expect(width).to_have_value("150")
+    expect(field("Flick")).to_have_value("tap")
+    output.select_option("pez")
+    expect(field("Touch")).to_have_value("line")
+    policy.select_option("presentation")
+    expect(field("Touch")).to_have_value("")
+    expect(field("Inner format")).to_have_value("pbc")
+    expect(form.get_by_text(hint)).to_be_hidden()
+    expect(form.get_by_role("checkbox", name="Keep original chart")).to_be_checked()
+    output.select_option("adx")
+    expect(width).to_have_value("")
+    expect(field("Flick")).to_have_value("")
+    expect(policy).to_have_value("presentation")
+    policy.select_option("best_effort")
+    details.tap()
+    print("Verified strategy defaults for both layouts and retained the package options.")
+
+
 def convert(page: Page, local: Path):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -1709,6 +1747,7 @@ def convert(page: Page, local: Path):
     expect(page.locator("#checked")).to_contain_text("1 difficulty · 0 errors · 0 missing resources")
     expect(page.locator("#settings")).to_be_focused()
     lane_width(page)
+    strategy_defaults(page)
     button(page, "Convert and check").tap()
     page.locator("#converted").wait_for()
     expect(page.locator("#converted h2")).to_contain_text("Unary.adx")

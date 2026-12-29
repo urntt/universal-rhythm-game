@@ -91,7 +91,7 @@ function initial(info, id) {
     const first = info.charts.find((item) => item.id === id) ?? info.charts[0];
     return {
         to: first?.ring ? "pez" : "adx", strategy: "best_effort", encoding: "rpe",
-        field: "", all: false, chart: first?.id, keep: false,
+        field: "", all: false, chart: first?.id, keep: false, rules: {},
     };
 }
 
@@ -122,9 +122,11 @@ function close() {
     repaint();
 }
 
-function change(key, value) {
+function change(key, value, fields = options) {
     cancelSelection();
-    options[key] = value;
+    // Match the desktop form. Reset both target-specific rule sets without changing the export selection.
+    if (key === "strategy" && options.strategy !== value) options.rules = {};
+    fields[key] = value;
     invalidate();
     const control = document.activeElement;
     const label = control.closest("label")?.querySelector("span")?.textContent;
@@ -135,8 +137,8 @@ function change(key, value) {
     }
 }
 
-function select(key, label, choices) {
-    return choice(label, choices, options[key] ?? "", (v) => change(key, v));
+function select(key, label, choices, fields = options) {
+    return choice(label, choices, fields[key] ?? "", (v) => change(key, v, fields));
 }
 
 function checkWidth(input) {
@@ -149,13 +151,13 @@ function checkWidth(input) {
     return valid;
 }
 
-function extra(field) {
+function extra(field, updateHint) {
     const box = el("details");
     box.open = options.expanded ?? false;
     box.ontoggle = () => { if (box.isConnected) options.expanded = box.open; };
     box.append(el("summary", t("映射细节", "Mapping details")));
     const preset = ["", t("跟随策略", "Default")];
-    const add = (key, label, ...choices) => box.append(select(key, label, [preset, ...choices]));
+    const add = (key, label, ...choices) => box.append(select(key, label, [preset, ...choices], options.rules));
     if (field === "ring") {
         add("lanes", t("按键位置", "Lane source"), ["screen", t("画面", "Screen")], ["line", t("判定线", "Line")]);
         add("drags", "Drag", ["slide", "Slide"], ["tap", "Tap"]);
@@ -168,7 +170,7 @@ function extra(field) {
         width.autocomplete = "off";
         width.spellcheck = false;
         width.placeholder = t("自动", "Auto");
-        width.value = options.lane_width ?? "";
+        width.value = options.rules.lane_width ?? "";
         const error = el("p", t(
             "轨道宽度必须大于零。留空时自动设置。",
             "Enter a positive lane width or leave it blank for Auto.",
@@ -178,7 +180,8 @@ function extra(field) {
         error.hidden = true;
         width.oninput = () => {
             cancelSelection();
-            options.lane_width = width.value;
+            options.rules.lane_width = width.value;
+            updateHint();
             invalidate();
             if (!error.hidden) checkWidth(width);
         };
@@ -205,7 +208,8 @@ function execute() {
         return;
     }
     return run(t("正在写出并回读…", "Writing and checking…"), async () => {
-        const { to, chart, target, options: rules, keepSource, pezFormat } = conversion(options);
+        const plan = conversion({ ...options, ...options.rules });
+        const { to, chart, target, options: rules, keepSource, pezFormat } = plan;
         const settings = { to, chart, field: target, options: rules, keep_source: keepSource, pez_format: pezFormat };
         logEvent("conversionStarted");
         const damaged = blockingResource(to, checked.read);
@@ -241,11 +245,20 @@ function configure() {
             formats.filter(([key]) => ["rpe", "pec", "pgr", "pbc"].includes(key))));
     }
     if (format.target) {
-        column.append(select("strategy", t("转换策略", "Strategy"), [
+        const strategy = select("strategy", t("转换策略", "Strategy"), [
             ["best_effort", t("尽力还原", "Best effort")], ["strict", t("严格", "Strict")],
             ["gameplay", t("玩法优先", "Gameplay")], ["presentation", t("演出优先", "Presentation")],
-        ]));
-        column.append(extra(format.target));
+        ]);
+        const input = strategy.querySelector("select");
+        const hint = el("small", t("切换策略会重置全部映射细节。", "Changing the strategy resets all mapping details."));
+        hint.id = "strategyHint";
+        function updateHint() {
+            hint.hidden = !Object.values(options.rules).some(Boolean);
+            if (hint.hidden) input.removeAttribute("aria-describedby");
+            else input.setAttribute("aria-describedby", hint.id);
+        }
+        column.append(strategy, extra(format.target, updateHint), hint);
+        updateHint();
     }
     if (format.package) {
         column.append(toggle(t("附带转换前原谱", "Keep original chart"), options.keep, (v) => change("keep", v)));

@@ -213,6 +213,33 @@ fn a_damaged_original_is_distinct_from_an_absent_one_in_both_languages() -> Resu
 }
 
 #[test]
+fn switching_strategy_resets_both_mappings_and_keeps_export_choices() -> Result<()> {
+    let mut model = app("adx")?;
+    let studio = &mut model.studio;
+    studio.change(Choice::Advanced, false)?;
+    studio.change(Choice::Difficulty, false)?;
+    studio.change(Choice::Original, false)?;
+    studio.change(Choice::Encoding, false)?;
+    studio.change(Choice::Breaks, false)?;
+    studio.change(Choice::Destination, false)?;
+    studio.change(Choice::Width, false)?;
+    studio.change(Choice::Flicks, true)?;
+    studio.change(Choice::Destination, true)?;
+    let before = studio.loaded.as_ref().context("input")?.form.clone();
+    assert!(before.rules.lane_width.is_some());
+    assert_ne!(before.rules.breaks, urg_converter::Options::default().breaks);
+
+    studio.change(Choice::Policy, true)?;
+    let after = &studio.loaded.as_ref().context("input")?.form;
+    assert_eq!(after.rules, urg_converter::Options::from(Strategy::Presentation));
+    assert_eq!(after.dest, before.dest);
+    assert_eq!(after.index, before.index);
+    assert_eq!(after.encoding, before.encoding);
+    assert!(after.keep && after.advanced);
+    Ok(())
+}
+
+#[test]
 fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_results() -> Result<()> {
     let mut model = app("pez")?;
     let studio = &mut model.studio;
