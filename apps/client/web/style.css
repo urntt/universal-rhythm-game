@@ -843,6 +843,7 @@ dialog #notice {
 .job ol { padding-left: 28px; max-height: 45dvh; overflow-y: auto; margin: 4px 0; }
 .job li { font-size: 14px; padding: 5px; }
 .job li button { height: auto; max-width: 100%; white-space: normal; text-align: start; }
+.job li:focus-visible, .job li button:focus-visible { outline-offset: -3px; }
 .job pre { white-space: pre-wrap; font-size: 13px; }
 .job p, .job small, .verification { font-size: 14px; }
 .job .primary { min-height: 40px; }

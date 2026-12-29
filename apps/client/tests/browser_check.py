@@ -2326,9 +2326,18 @@ def archive_downloads(page: Page):
     expect(page.locator("#checked strong")).to_have_text("Archive test")
     button(page, "Unpack").tap()
     files = page.locator("#extracted")
-    expect(files.locator("li")).to_have_count(40)
-    files.get_by_role("button", name="Show more").tap()
-    expect(files.locator("li")).to_have_count(40 + len(extras))
+    rows = files.locator("li")
+    more = files.get_by_role("button", name="Show more")
+    first_new = rows.nth(40)
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 280})
+    try:
+        expect(rows).to_have_count(40)
+        more.tap()
+        expect(rows).to_have_count(40 + len(extras))
+        expect(first_new.locator("button")).to_be_in_viewport(ratio=0.95)
+    finally:
+        page.set_viewport_size(viewport)
     for path, data in extras:
         item = button(page, path)
         size = f"{len(data)} B" if len(data) < 1024 else f"{len(data) / 1024:.1f} KiB"
@@ -2346,7 +2355,15 @@ def archive_downloads(page: Page):
     page.get_by_role("combobox", name="Format", exact=True).select_option("urc")
     expect(files).to_have_count(0)
     button(page, "Unpack").tap()
-    expect(files.locator("li")).to_have_count(40)
+    expect(rows).to_have_count(40)
+    rows.last.locator("button").press("Tab")
+    expect(more).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(rows).to_have_count(40 + len(extras))
+    expect(first_new).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(first_new.locator("button")).to_be_focused()
+    expect(first_new.locator("button")).to_be_in_viewport(ratio=0.95)
     button(page, "Remove").tap()
     expect(files).to_have_count(0)
     page.locator("#files").set_input_files(written)

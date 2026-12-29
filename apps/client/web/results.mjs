@@ -6,8 +6,17 @@ import { explanations } from "./messages.mjs";
 function disclosure(title, items, render) {
     const details = el("details");
     const list = el("ol");
-    const more = button(t("显示更多", "Show more"), append);
     let index = 0;
+    const more = button(t("显示更多", "Show more"), () => {
+        const first = index;
+        append();
+        const row = list.children[first];
+        if (!row) return;
+        // Focus the row so a held Enter cannot trigger its download before the user tabs into it.
+        row.tabIndex = -1;
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: "start" });
+    });
     function append() {
         const end = Math.min(index + 40, items.length);
         for (; index < end; index++) list.append(render(items[index]));
