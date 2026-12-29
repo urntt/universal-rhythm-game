@@ -228,7 +228,9 @@ function refresh() {
     $("message").hidden = !phase && !issue;
     $("message").classList.toggle("error", Boolean(issue));
     $("cancel").hidden = !phase;
-    $("retry").hidden = !issue || !file;
+    const rejectedDrop = issue?.action === "drop";
+    $("retry").hidden = !issue || (!file && !rejectedDrop);
+    $("retry").textContent = rejectedDrop ? t("重新选择谱面", "Choose a chart") : t("重试", "Retry");
     const busy = phase === "write" ? t("正在转换…", "Converting…") : t("正在读取…", "Loading…");
     $("status").textContent = issue ? problem(issue, t) : busy;
     for (const control of document.querySelectorAll("aside button, aside input, aside select")) {
@@ -523,7 +525,11 @@ $("cancel").onclick = () => {
     finish(generation, new Error("cancel"), "cancel");
 };
 $("retry").onclick = () => {
-    if (opened) convert();
+    // A rejected drop keeps the previous chart open. Only a failed export should convert it again.
+    if (!issue || phase) return;
+    if (issue.action === "drop") $("chart").click();
+    else if (issue.action === "write") convert();
+    else if (issue.action === "preview") changeDifficulty();
     else read({ level: $("levelRow").hidden ? undefined : $("level").value });
 };
 for (const button of samples) {
