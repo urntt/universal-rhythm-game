@@ -458,6 +458,7 @@ async function temporaryBackup() {
         empty.rememberPosition();
         check(library.temporary, "Initial read failure starts a temporary library");
         await library.opened(player);
+        await rejects(() => library.favorite(player), "A temporary library cannot promise a saved copy", "Error");
         await library.mark(player, 1.75);
         const editing = library.setChartOffset(player, 23);
         const inventory = await flow.load(library);
@@ -644,6 +645,83 @@ async function historyChecks() {
     } finally {
         IDBObjectStore.prototype.put = put;
         IDBObjectStore.prototype.delete = remove;
+    }
+}
+
+async function opfsChecks(library, client) {
+    const data = new TextEncoder().encode("&title=OPFS check\n&inote_5=(120){4}1,2,E\n");
+    const files = [{ name: "maidata.txt", data }];
+    const { record, tolerance } = await client.call("catalog", { files });
+    const file = record.package.files[0];
+    const player = {
+        source: { files }, info: { record, id: record.selected, bookmarkTolerance: tolerance },
+        timeline: {}, invalidate() {},
+    };
+    const entry = async () => (await db.snapshot()).entries.find(e => e.card.id === record.card.id);
+    const flow = new Transfer();
+    const handle = Object.getOwnPropertyDescriptor(globalThis, "FileSystemFileHandle");
+    const staged = new Set();
+    let reason;
+    class TestHandle {
+        async createWritable() { throw new DOMException("Test writer", reason); }
+    }
+    const folder = {
+        async getDirectoryHandle() { return this; },
+        async getFileHandle(name) { staged.add(name); return new TestHandle(); },
+        async removeEntry(name) { if (!staged.delete(name)) throw Error("Unexpected stage removal"); },
+    };
+    const storage = { async getDirectory() { return folder; } };
+    try {
+        // Keep real IndexedDB transactions and the ZIP worker, but simulate a browser with partial OPFS support.
+        Object.defineProperty(navigator, "storage", { configurable: true, value: storage });
+        Object.defineProperty(globalThis, "FileSystemFileHandle", { configurable: true, value: TestHandle });
+        await library.opened(player);
+        check(!await db.object(file.hash) && !staged.size, "Previewing the chart does not retain an original");
+        for (reason of ["NotAllowedError", "SecurityError", "QuotaExceededError", "AbortError"]) {
+            await rejects(() => library.favorite(player), reason + " prevents a favorite", reason);
+            const row = await entry();
+            check(!row.managed && !row.card.favorite && $("favorite").getAttribute("aria-pressed") === "false" &&
+                !await db.object(file.hash) && !staged.size, reason + " leaves no saved copy, stage or star");
+        }
+        reason = "NotSupportedError";
+        await library.favorite(player);
+        const saved = await entry();
+        check(saved.managed && saved.card.favorite && $("favorite").getAttribute("aria-pressed") === "true" &&
+            !staged.size && (await reopen(saved))[0].data.join() === data.join(),
+            "An unsupported writer discards the empty stage and keeps a reopenable favorite in IndexedDB");
+
+        const selected = { library: true, originals: true, settings: false };
+        const start = await client.call("backup", { action: "save", selected, entries: [saved] });
+        const { blob } = await client.call("backup", { action: "append", bytes: await original(start.next) });
+        const archive = new File([blob], "opfs.zip");
+        const broken = { buffer: new ArrayBuffer(file.bytes), token: "damaged-opfs" };
+        check(await db.publish(file.hash, broken, await db.object(file.hash)), "Damage the fallback copy");
+        await flow.load(library);
+        await flow.inspect([archive]);
+        await flow.preview(selected);
+        reason = "QuotaExceededError";
+        const before = await db.snapshot();
+        await rejects(() => flow.restore(selected, () => {}), "A full store blocks repair", reason);
+        check(!staged.size && (await db.object(file.hash)).token === broken.token &&
+            (await db.snapshot()).revision === before.revision, "Failed repair publishes no new object or index");
+        storage.getDirectory = async () => { throw new DOMException("Test root", "NotSupportedError"); };
+        await flow.inspect([archive]);
+        await flow.preview(selected);
+        await flow.restore(selected, () => {});
+        check((await reopen(await entry()))[0].data.join() === data.join(),
+            "An unsupported OPFS root allows a verified backup to repair the IndexedDB copy");
+
+        const other = new Uint8Array([3, 1, 4, 1, 5]);
+        const indexed = { bytes: other.length, hash: await digest(other) };
+        const inaccessible = { name: "a".repeat(32) };
+        check(await db.publish(indexed.hash, inaccessible), "Simulate a copy indexed in inaccessible OPFS");
+        await rejects(() => retain(indexed, other), "An unreadable existing copy is not damage", "NotSupportedError");
+        check((await db.object(indexed.hash)).name === inaccessible.name, "The original OPFS mapping was not replaced");
+    } finally {
+        delete navigator.storage;
+        if (handle) Object.defineProperty(globalThis, "FileSystemFileHandle", handle);
+        else delete globalThis.FileSystemFileHandle;
+        flow.close();
     }
 }
 
@@ -975,6 +1053,7 @@ async function run() {
     await backupReads(library, saved);
     await backupChecks(library, saved, id, player);
     await reconnectMedia(library, saved, client, files[0]);
+    await opfsChecks(library, client);
     client.dispose();
     await offsetChecks(adx, tolerance);
     await failedVisit(tolerance);

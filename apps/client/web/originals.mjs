@@ -81,18 +81,32 @@ export async function available(candidates, reportDamage) {
     return retained;
 }
 
+async function openWriter(name) {
+    let directory;
+    let handle;
+    try {
+        if (!navigator.storage?.getDirectory || !globalThis.FileSystemFileHandle?.prototype.createWritable) return;
+        directory = await folder(true);
+        handle = await directory.getFileHandle(name, { create: true });
+        return { directory, sink: await handle.createWritable() };
+    } catch (error) {
+        if (handle) await directory.removeEntry(name);
+        // Some browsers expose OPFS without supporting a writer. Permission, quota and I/O failures still matter.
+        if (error.name !== "NotSupportedError") throw error;
+    }
+}
+
 async function persist(file, data, previous) {
     const name = hex(crypto.getRandomValues(new Uint8Array(16)));
-    if (!navigator.storage?.getDirectory || !globalThis.FileSystemFileHandle?.prototype.createWritable) {
+    const writer = await openWriter(name);
+    if (!writer) {
         // Browsers without writable OPFS can still retain explicit favorites in IndexedDB.
         const blob = new Blob([data]);
         return db.publish(file.hash, { blob, token: name }, previous);
     }
-    const directory = await folder(true);
-    const handle = await directory.getFileHandle(name, { create: true });
+    const { directory, sink } = writer;
     let published = false;
     try {
-        const sink = await handle.createWritable();
         try {
             await sink.write(data);
         } catch (error) {
