@@ -180,6 +180,57 @@ fn automatic_playback_keeps_a_warmed_practice_loop_without_redecoding_it() -> Re
 }
 
 #[test]
+fn changing_a_live_stream_trims_a_warm_loop_and_can_keep_it_again() -> Result<()> {
+    let song = Arc::new(Recording::open(unary()?, Loading::default())?);
+    let mut track = song.track()?;
+    let rate = track.rate().get() as usize;
+    let bounds = 68.25..72.25;
+    let lap = |track: &mut Track| -> Result<Vec<Stereo>> {
+        (0..256)
+            .map(|i| visit(track, bounds.start + f64::from(i) / 64.0, bounds.clone()))
+            .collect()
+    };
+    let reference = lap(&mut track)?;
+    for loading in [
+        Loading {
+            strategy: Some(Strategy::Stream),
+            ..Loading::default()
+        },
+        Loading {
+            strategy: None,
+            budget: (4 * rate - 1) * size_of::<Stereo>(),
+        },
+    ] {
+        let warm = work(&track);
+        assert_eq!(lap(&mut track)?, reference);
+        assert_eq!(work(&track), warm);
+
+        // Shrink around a cache hit in the middle, keeping both time-stretch grains.
+        let middle = (bounds.start + bounds.end) / 2.0;
+        let sample = visit(&mut track, middle, bounds.clone())?;
+        track.update_stream_loading(loading);
+        let window = track.window(middle, bounds.clone())?;
+        assert!(window.frames.len() < 4 * rate);
+        assert!(window.first <= ((middle - OVERLAP) * rate as f64).ceil() as usize);
+        assert!(window.first + window.frames.len() > ((middle + OVERLAP) * rate as f64) as usize);
+        assert_eq!(visit(&mut track, middle, bounds.clone())?, sample);
+        assert_eq!(work(&track), warm);
+        assert_eq!(lap(&mut track)?, reference);
+        let once = work(&track);
+        assert!(once.seeks > warm.seeks);
+        assert_eq!(lap(&mut track)?, reference);
+        assert!(work(&track).seeks > once.seeks);
+
+        track.update_stream_loading(Loading::default());
+        assert_eq!(lap(&mut track)?, reference);
+    }
+    let warm = work(&track);
+    assert_eq!(lap(&mut track)?, reference);
+    assert_eq!(work(&track), warm);
+    Ok(())
+}
+
+#[test]
 fn automatic_loops_stop_at_the_short_track_limit_or_the_pcm_budget() -> Result<()> {
     let song = Arc::new(Recording::open(unary()?, Loading::default())?);
     let rate = song.track()?.rate().get() as usize;

@@ -207,9 +207,7 @@ impl Recording {
         // here would decode the intro on the UI thread even for a seek or a muted track.
         let budget = (status == LoadStatus::Cached).then_some(self.loading.budget);
         let mut reader = Reader::streaming(Stream::open(self.bytes.clone())?, budget);
-        if self.loading.strategy.is_none() {
-            reader.keep_practice_loops(self.loading.budget);
-        }
+        reader.set_loop_limit(self.loading);
         if matches!(status, LoadStatus::Preparing | LoadStatus::Cached) {
             reader.recording = Some(self.clone());
         }

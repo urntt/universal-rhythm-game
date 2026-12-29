@@ -5,17 +5,64 @@ use super::*;
 // Keep a constant stereo bed under two different synthesized cues, so changing one
 // volume must preserve the other layers even inside the partly delivered block.
 fn bed(rate: u32) -> Result<Track> {
+    bed_frames(rate, rate)
+}
+
+fn bed_frames(rate: u32, frames: u32) -> Result<Track> {
     let mut data = b"RIFF".to_vec();
-    data.extend_from_slice(&(36 + rate * 4).to_le_bytes());
+    data.extend_from_slice(&(36 + frames * 4).to_le_bytes());
     data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
     data.extend_from_slice(&rate.to_le_bytes());
     data.extend_from_slice(&(rate * 4).to_le_bytes());
     data.extend_from_slice(b"\x04\0\x10\0data");
-    data.extend_from_slice(&(rate * 4).to_le_bytes());
-    for _ in 0..rate {
+    data.extend_from_slice(&(frames * 4).to_le_bytes());
+    for _ in 0..frames {
         data.extend_from_slice(&[0, 64, 0, 224]);
     }
     Track::open(data.into())
+}
+
+#[test]
+fn a_stream_change_reaches_paused_and_prefetched_music_without_discarding_audio() -> Result<()> {
+    use urg_audio::loading::Strategy;
+
+    const RATE: u32 = 8192;
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){1}1,2,3,4,E\n", None, None)?;
+    player.play(0.0);
+    for active in [false, true] {
+        let mut track = bed_frames(RATE, RATE * 12)?;
+        let bounds = 0.0..4.0;
+        for i in 0..64 {
+            track.window(f64::from(i) / 16.0, bounds.clone())?;
+        }
+        let span = 4 * RATE as usize;
+        assert_eq!(track.window(0.0, bounds.clone())?.frames.len(), span);
+        let mut mixer = Mixer::new(Some(track), RATE)?;
+        let shared = reader(2).shared;
+        if active {
+            mixer.apply(Plan::new(&player, Controls::default()), 0.0)?;
+            while !shared.prefetched() {
+                push(&shared, 1, 0.75, [0.125, 0.25]);
+            }
+        }
+        let queued = shared.queue.len();
+        let (tx, rx) = channel();
+        tx.send(Change::StreamLoading(Loading {
+            strategy: Some(Strategy::Stream),
+            ..Loading::default()
+        }))?;
+        drop(tx);
+        let mut track = produce(mixer, rx, shared.clone())?.context("stream")?;
+        assert_eq!(shared.queue.len(), queued);
+        assert_eq!(shared.current(), 1);
+        if active {
+            let first = shared.queue.pop().context("prefetch")?;
+            assert_eq!((first.revision, first.first_time), (1, 0.75));
+            assert_eq!(first.samples[0].music, [0.125, 0.25]);
+        }
+        assert!(track.window(0.0, bounds)?.frames.len() < span);
+    }
+    Ok(())
 }
 
 fn buffered_levels(after: Controls) -> Result<()> {
@@ -39,7 +86,7 @@ fn buffered_levels(after: Controls) -> Result<()> {
     let mut plan = Plan::new(&player, before);
     let mixer = Mixer::new(Some(bed(RATE)?), RATE)?;
     let worker = thread::spawn(move || produce(mixer, rx, shared));
-    tx.send(Change {
+    tx.send(Change::Mix {
         revision: 1,
         plan: plan.clone(),
         restart: Some(0.0),
@@ -52,7 +99,7 @@ fn buffered_levels(after: Controls) -> Result<()> {
     let mut output = vec![[0.0_f32; 2]; frames];
     reader.fill(output[..LEAD].as_flattened_mut(), 0.0);
     plan.update(&player, after);
-    tx.send(Change {
+    tx.send(Change::Mix {
         revision: 1,
         plan: plan.clone(),
         restart: None,
@@ -317,7 +364,7 @@ fn rejected_gains_do_not_reach_the_callback() -> Result<()> {
     let (tx, rx) = channel();
     let before = Controls::default();
     let mut plan = Plan::new(&player, before);
-    tx.send(Change {
+    tx.send(Change::Mix {
         revision: 1,
         plan: plan.clone(),
         restart: Some(0.0),
@@ -330,7 +377,7 @@ fn rejected_gains_do_not_reach_the_callback() -> Result<()> {
             ..before
         },
     );
-    tx.send(Change {
+    tx.send(Change::Mix {
         revision: 1,
         plan,
         restart: None,

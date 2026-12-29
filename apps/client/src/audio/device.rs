@@ -23,7 +23,7 @@ use clock::{Clock, Delivery, History};
 use faders::{Faders, Ramps};
 
 use super::mixer::Layers;
-use super::{Controls, Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
+use super::{Controls, Endpoint, Loading, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
 
 /// Frames in each block sent by the mixing thread to the output queue.
 pub const FRAMES: usize = 256;
@@ -422,11 +422,14 @@ impl Reader {
     }
 }
 
-struct Change {
-    revision: u64,
-    plan: Plan,
-    // None keeps both the transport anchor and the audio already queued for this revision.
-    restart: Option<f64>,
+enum Change {
+    Mix {
+        revision: u64,
+        plan: Plan,
+        // None keeps both the transport anchor and the audio already queued for this revision.
+        restart: Option<f64>,
+    },
+    StreamLoading(Loading),
 }
 
 fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> Result<Option<Track>> {
@@ -449,23 +452,35 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
                 Err(TryRecvError::Disconnected) => break,
             }
         };
-        if let Some(change) = change {
-            if shared.current() != change.revision {
+        match change {
+            Some(Change::StreamLoading(loading)) => {
+                // This setting belongs to the track, even across a pending seek or device retry.
+                mixer.update_stream_loading(loading);
                 continue;
             }
-            levels = change.plan.controls();
-            if let Some(now) = change.restart {
-                revision = change.revision;
-                while shared.queue.pop().is_some() {}
-                mixer.apply(change.plan, now)?;
-            } else {
-                mixer.update_mix(change.plan)?;
+            Some(Change::Mix {
+                revision: requested,
+                plan,
+                restart,
+            }) => {
+                if shared.current() != requested {
+                    continue;
+                }
+                levels = plan.controls();
+                if let Some(now) = restart {
+                    revision = requested;
+                    while shared.queue.pop().is_some() {}
+                    mixer.apply(plan, now)?;
+                } else {
+                    mixer.update_mix(plan)?;
+                }
+                shared.faders.publish(levels);
+                if restart.is_none() {
+                    // The queue might still be full, or playback may have just ended.
+                    continue;
+                }
             }
-            shared.faders.publish(levels);
-            if change.restart.is_none() {
-                // The queue might still be full, or playback may have just ended.
-                continue;
-            }
+            None => {}
         }
         if let Some(first_time) = mixer.next_time() {
             let mut block = Block {
@@ -641,7 +656,11 @@ impl Output {
         self.check()?;
         let revision = self.shared.revision.fetch_add(1, Ordering::AcqRel) + 1;
         self.clock = Clock::new(plan.active(now).then_some(now));
-        self.send(revision, plan, Some(now))
+        self.send(Change::Mix {
+            revision,
+            plan,
+            restart: Some(now),
+        })
     }
 
     /// Smooth accepted gain changes over two milliseconds from the next callback without resetting the clock.
@@ -653,18 +672,30 @@ impl Output {
     /// Reports device failures and a disconnected mixer.
     pub fn update_mix(&self, plan: Plan) -> Result<()> {
         self.check()?;
-        self.send(self.shared.current(), plan, None)
+        self.send(Change::Mix {
+            revision: self.shared.current(),
+            plan,
+            restart: None,
+        })
     }
 
-    fn send(&self, revision: u64, plan: Plan, restart: Option<f64>) -> Result<()> {
+    /// Update loop retention on the current streaming cursor, including while paused.
+    /// A change requiring a different chunk cache or preload still needs a new track.
+    /// This leaves queued audio, the transport clock and the device untouched.
+    ///
+    /// # Errors
+    ///
+    /// Reports device failures and a disconnected mixer.
+    pub fn update_stream_loading(&self, loading: Loading) -> Result<()> {
+        self.check()?;
+        self.send(Change::StreamLoading(loading))
+    }
+
+    fn send(&self, change: Change) -> Result<()> {
         self.sender
             .as_ref()
             .context("audio output closed")?
-            .send(Change {
-                revision,
-                plan,
-                restart,
-            })
+            .send(change)
             .map_err(|_| anyhow!("audio mixer stopped"))
     }
 
@@ -1159,7 +1190,7 @@ mod tests {
         let shared = reader.shared.clone();
         let (tx, rx) = channel();
         let start = crate::calibration::pattern().duration - 1.5 * FRAMES as f64 / reader.rate;
-        tx.send(Change {
+        tx.send(Change::Mix {
             revision: 1,
             plan: Plan::calibration(0.0, 0.0)?,
             restart: Some(start),
@@ -1541,7 +1572,7 @@ mod tests {
         let reader = reader(2);
         let shared = reader.shared.clone();
         let (tx, rx) = channel();
-        tx.send(Change {
+        tx.send(Change::Mix {
             revision: 1,
             plan: Plan::new(&player, Controls::default()),
             restart: Some(0.0),
@@ -1553,7 +1584,7 @@ mod tests {
             thread::yield_now();
         }
         player.set_auto(false);
-        tx.send(Change {
+        tx.send(Change::Mix {
             revision: 1,
             plan: Plan::new(&player, Controls::default()),
             restart: None,
@@ -1578,13 +1609,13 @@ mod tests {
             guide: f32::NAN,
             ..Default::default()
         };
-        tx.send(Change {
+        tx.send(Change::Mix {
             revision: 1,
             plan: Plan::new(&player, controls),
             restart: Some(0.0),
         })?;
         shared.revision.store(2, Ordering::Release);
-        tx.send(Change {
+        tx.send(Change::Mix {
             revision: 2,
             plan: Plan::new(&player, Controls::default()),
             restart: Some(0.5),

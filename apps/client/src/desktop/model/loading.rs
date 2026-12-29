@@ -66,6 +66,10 @@ impl Model {
             if playing {
                 self.tell(self.t("音乐加载方式已更新，按播放继续", "Paused. Press Play to resume."));
             }
+        } else if let Some(output) = &self.output
+            && let Err(error) = output.update_stream_loading(value.options())
+        {
+            self.output_failure(self.audible(), error);
         }
     }
 

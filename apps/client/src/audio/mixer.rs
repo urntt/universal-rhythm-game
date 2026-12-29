@@ -9,7 +9,7 @@ use urg_audio::speed::{Pitch, Speed};
 use urg_audio::stretch::{Stereo, Stretch};
 use urg_playback::{Offsets, Playhead, Transport};
 
-use super::Track;
+use super::{Loading, Track};
 use crate::Player;
 
 const TONE_SECONDS: f64 = 0.060;
@@ -362,6 +362,12 @@ impl Mixer {
             tones: Tones::new(f64::from(output.get())),
             playing: None,
         })
+    }
+
+    pub(super) fn update_stream_loading(&mut self, loading: Loading) {
+        if let Some(track) = &mut self.track {
+            track.update_stream_loading(loading);
+        }
     }
 
     // A buffer retry can reuse source-rate samples. Never carry the old

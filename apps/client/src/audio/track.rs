@@ -253,6 +253,7 @@ struct Reader {
     first: usize,
     strategy: Strategy,
     loop_frames: usize,
+    last_low: usize,
     cache: Option<Cache>,
     // Cache hits advance the window independently of the packet reader.
     cursor: usize,
@@ -270,7 +271,7 @@ impl Track {
         let stream = Stream::open(bytes)?;
         let strategy = automatic(stream.rate, stream.length);
         let mut reader = Reader::new(stream, strategy, None);
-        reader.keep_practice_loops(Loading::default().budget);
+        reader.set_loop_limit(Loading::default());
         Self::prepare(reader)
     }
 
@@ -342,6 +343,14 @@ impl Track {
         }
     }
 
+    pub(super) fn update_stream_loading(&mut self, loading: Loading) {
+        if let Source::Live(reader) = &mut self.source
+            && reader.strategy == Strategy::Stream
+        {
+            reader.set_loop_limit(loading);
+        }
+    }
+
     /// Prepare stereo samples around a song time. The optional range clips reads to a half-open loop.
     /// Calls may read more packets or seek. Keep them off the audio device callback.
     ///
@@ -393,7 +402,8 @@ impl Reader {
     fn new(stream: Stream, strategy: Strategy, cache: Option<Cache>) -> Self {
         Self {
             recording: None,
-            loop_frames: (Limits::default().chunk_seconds * f64::from(stream.rate.get())).ceil() as usize,
+            loop_frames: Self::minimum_loop_frames(stream.rate),
+            last_low: 0,
             stream,
             pcm: Vec::new(),
             first: 0,
@@ -404,11 +414,32 @@ impl Reader {
         }
     }
 
-    // Automatic loading can keep one short section without allocating a separate cache.
-    // Grow only as playback reaches new packets. The basic sliding window is always available.
-    fn keep_practice_loops(&mut self, budget: usize) {
-        let short = (Limits::default().decode_seconds * f64::from(self.stream.rate.get())) as usize;
-        self.loop_frames = self.loop_frames.max(short.min(budget / size_of::<Stereo>()));
+    fn minimum_loop_frames(rate: NonZeroU32) -> usize {
+        (Limits::default().chunk_seconds * f64::from(rate.get())).ceil() as usize
+    }
+
+    // Auto can retain a short loop in the sliding window as its packets arrive.
+    // Explicit streaming and fallback modes only retain a single chunk.
+    fn set_loop_limit(&mut self, loading: Loading) {
+        let rate = self.stream.rate;
+        let mut limit = Self::minimum_loop_frames(rate);
+        if loading.strategy.is_none() {
+            let short = (Limits::default().decode_seconds * f64::from(rate.get())) as usize;
+            limit = limit.max(short.min(loading.budget / size_of::<Stereo>()));
+        }
+        if limit < self.loop_frames && self.pcm.capacity() > limit {
+            // A complete loop may keep hitting the fast path forever. Trim now,
+            // retaining the last requested overlap and as much lookahead as fits.
+            // Leave the packet cursor at its real position for the next refill.
+            let excess = self.pcm.len().saturating_sub(limit);
+            let offset = self.last_low.saturating_sub(self.first).min(excess);
+            // Truncate first so draining the prefix moves only samples we keep.
+            self.pcm.truncate(offset + limit);
+            self.pcm.drain(..offset);
+            self.first += offset;
+            self.pcm.shrink_to(limit);
+        }
+        self.loop_frames = limit;
     }
 
     fn streaming(stream: Stream, budget: Option<usize>) -> Self {
@@ -425,6 +456,7 @@ impl Reader {
         let rate = f64::from(self.stream.rate.get());
         let overlap = (rate * OVERLAP).ceil() as usize;
         let low = at.saturating_sub(overlap).max(bounds.start);
+        self.last_low = low;
         let enough = at.saturating_add(overlap + 1).min(bounds.end);
         let next = self.first + self.pcm.len();
         if low < self.first || low > next {
