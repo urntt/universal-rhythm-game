@@ -100,8 +100,8 @@ struct LoopRead {
 #[derive(Default)]
 struct Slot {
     target: Option<u64>,
-    // The requested playhead can be behind a prefetch or ahead of a loop restart.
-    playing_index: Option<u64>,
+    // Last requested playhead and rate. The decoder may be ahead or restarting a loop.
+    playing: Option<(u64, f64)>,
     advances: [usize; 2],
     // Earliest request since playback started or last jumped.
     follow_from: Option<u64>,
@@ -116,20 +116,24 @@ struct Slot {
 }
 
 impl Slot {
-    fn observe(&mut self, index: Option<u64>) {
+    fn observe(&mut self, draw: Option<(u64, f64)>) {
         // Decoder notifications can redraw the same position. Only count distinct
         // draws, keeping both strides when 2.5x alternates between two and three.
-        if index == self.playing_index {
+        if draw == self.playing {
             return;
         }
-        self.advances = match index
-            .zip(self.playing_index)
-            .and_then(|(now, old)| now.checked_sub(old))
-        {
-            Some(step) if step <= MAX_LOOKAHEAD as u64 => [step as usize, self.advances[0]],
+        self.advances = match (self.playing, draw) {
+            // After starting or changing speed, allow for a 30 Hz draw cadence.
+            // Actual strides replace this estimate within two distinct draws.
+            (old, Some((_, rate))) if old.is_none_or(|(_, previous)| previous != rate) => {
+                [(rate.ceil() as usize).min(MAX_LOOKAHEAD), 0]
+            }
+            (Some((old, _)), Some((now, _))) if now > old && now - old <= MAX_LOOKAHEAD as u64 => {
+                [(now - old) as usize, self.advances[0]]
+            }
             _ => [0; 2],
         };
-        self.playing_index = index;
+        self.playing = draw;
     }
 
     fn lookahead(&self) -> usize {
@@ -248,10 +252,10 @@ impl Slot {
         }
         // Restarting while the tail is visible reserves just one slot. Earlier
         // images may enter the loop cache but must not displace a remaining frame.
-        if self.playing_index.is_some_and(|display| target < display) && !sample.matches(target) {
+        if self.playing.is_some_and(|(display, _)| target < display) && !sample.matches(target) {
             return false;
         }
-        if (self.playing_index.is_some() || self.cache.end_frame().is_some())
+        if (self.playing.is_some() || self.cache.end_frame().is_some())
             && self.sample.as_ref().is_some_and(|s| s.index != sample.index)
         {
             let keep = self.lookahead();
@@ -262,7 +266,7 @@ impl Slot {
         let index = sample.index;
         self.sample = Some(sample);
         // Complete the bounded lookahead even when the next draw isn't due yet.
-        if let Some(display) = self.playing_index
+        if let Some((display, _)) = self.playing
             && target == index
         {
             if self.cache.end_frame().is_none() {
@@ -294,7 +298,7 @@ impl Slot {
         // the prefetch in order, even without a usable pipe cursor. Otherwise
         // the next draw can cancel the open, or a whole-second seek can skip
         // the last frame of the preceding second.
-        if let Some(display) = self.playing_index
+        if let Some((display, _)) = self.playing
             && self.cache.end_frame().is_some()
             && display < target
             && target - display <= self.lookahead() as u64
@@ -410,15 +414,16 @@ impl Session {
     fn request(
         &self,
         target: u64,
-        playing: bool,
+        rate: Option<f64>,
         sync: bool,
         range: Option<LoopRange>,
     ) -> Result<Option<Arc<RgbaImage>>, Issue> {
         let mut slot = self.shared.lock();
         slot.changed = false;
         slot.select_loop(range);
-        let playing = playing && !sync;
-        slot.observe(playing.then_some(target));
+        let rate = rate.filter(|_| !sync);
+        let playing = rate.is_some();
+        slot.observe(rate.map(|speed| (target, speed)));
         let requested = if !playing {
             target
         } else if range.is_some() {
@@ -512,7 +517,7 @@ impl Movie {
     pub(super) fn frame(
         &mut self,
         seconds: f64,
-        playing: bool,
+        rate: Option<f64>,
         software: bool,
         range: Option<LoopRange>,
     ) -> Result<Option<Arc<RgbaImage>>, Issue> {
@@ -522,9 +527,9 @@ impl Movie {
         // The first picture can start between two grid ticks. Compare the original
         // clock first, including on a rewind into the same slot as picture zero.
         let start = self.clip.start;
-        let preparing = playing
-            && !self.sync
-            && (start - PREROLL_SECONDS..start).contains(&seconds)
+        // The decoder needs wall time. At 4x, half a song second would only leave 125 ms.
+        let preparing = !self.sync
+            && rate.is_some_and(|speed| (start - PREROLL_SECONDS * speed..start).contains(&seconds))
             && range.is_none_or(|r| r.end() > start || seconds >= r.end());
         // Cache only the part that can be displayed. Keep both the playhead
         // and the loop on the song grid, so fractional delays do not shift it.
@@ -550,7 +555,7 @@ impl Movie {
             self.session
                 .as_ref()
                 .ok_or(Issue::Stopped)?
-                .request(index, playing, self.sync, range)
+                .request(index, rate, self.sync, range)
         })();
         if result.is_err() {
             self.session = None;

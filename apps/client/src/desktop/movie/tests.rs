@@ -102,7 +102,7 @@ fn check_grid(bytes: Arc<[u8]>) {
     let grid = Grid::default();
     let mut read = |index| {
         let image = movie
-            .frame(grid.time(index), false, true, None)
+            .frame(grid.time(index), None, true, None)
             .expect("request")
             .expect("image");
         assert_eq!(image.dimensions(), (64, 36));
@@ -118,11 +118,11 @@ fn check_grid(bytes: Arc<[u8]>) {
 
     // Starting past EOF uses a separate tail lookup. It must not poison a subsequent rewind.
     let mut end = Movie::new(bytes, true);
-    let last = end.frame(120.0, false, true, None).expect("request").expect("image");
+    let last = end.frame(120.0, None, true, None).expect("request").expect("image");
     assert_eq!(last.get_pixel(0, 0).0, continuous[119]);
-    let held = end.frame(125.0, false, true, None).expect("request").expect("image");
+    let held = end.frame(125.0, None, true, None).expect("request").expect("image");
     assert!(Arc::ptr_eq(&held, &last));
-    let earlier = end.frame(1.3, false, true, None).expect("rewind").expect("image");
+    let earlier = end.frame(1.3, None, true, None).expect("rewind").expect("image");
     assert_eq!(earlier.get_pixel(0, 0).0, continuous[39]);
 }
 
@@ -162,7 +162,7 @@ fn check_final_grid(webm: bool) -> anyhow::Result<()> {
     let grid = Grid::default();
     let check = |movie: &mut Movie, index| {
         let image = movie
-            .frame(grid.time(index), false, true, None)
+            .frame(grid.time(index), None, true, None)
             .expect("request")
             .expect("image");
         let frame = VARIABLE_FRAMES
@@ -242,14 +242,11 @@ fn check_delayed_clip(webm: bool) -> anyhow::Result<()> {
         let bytes = delayed_clip(webm, audio, 15)?;
         let mut movie = Movie::new(bytes.clone(), true);
         for seconds in [0.0, 0.125, 0.25_f64.next_down()] {
-            assert!(matches!(movie.frame(seconds, false, true, None), Ok(None)), "{seconds}");
+            assert!(matches!(movie.frame(seconds, None, true, None), Ok(None)), "{seconds}");
             assert!(movie.session.is_none());
         }
         let check = |movie: &mut Movie, seconds, frame| {
-            let image = movie
-                .frame(seconds, false, true, None)
-                .expect("request")
-                .expect("image");
+            let image = movie.frame(seconds, None, true, None).expect("request").expect("image");
             assert_eq!(
                 image.get_pixel(0, 0).0,
                 numbered_pixel(frame),
@@ -262,7 +259,7 @@ fn check_delayed_clip(webm: bool) -> anyhow::Result<()> {
         for (seconds, frame) in [(0.25, 0), (0.28, eighth), (0.3, 1), (1.55, 67), (3.85, 179)] {
             check(&mut movie, seconds, frame);
         }
-        assert_eq!(movie.frame(0.125, false, true, None), Ok(None));
+        assert_eq!(movie.frame(0.125, None, true, None), Ok(None));
         assert!(!movie.pending());
         check(&mut movie, 0.25, 0);
         let mut direct = Movie::new(bytes, true);
@@ -290,11 +287,11 @@ fn check_delayed_loop(webm: bool) -> anyhow::Result<()> {
     let mut movie = Movie::new(bytes, false);
     let before = Some(LoopRange::new(0.8, 1.25)?);
     for (seconds, playing, range) in [(0.74, true, None), (1.2, false, None), (1.2, true, before)] {
-        assert_eq!(movie.frame(seconds, playing, true, range), Ok(None));
+        assert_eq!(movie.frame(seconds, playing.then_some(1.0), true, range), Ok(None));
         assert!(movie.session.is_none());
     }
     let crossing = Some(LoopRange::new(0.8, 1.3)?);
-    assert_eq!(movie.frame(0.8, true, true, crossing), Ok(None));
+    assert_eq!(movie.frame(0.8, Some(1.0), true, crossing), Ok(None));
     {
         let slot = ready_slot(&movie)?;
         assert!(slot.cache.get(36).is_none());
@@ -302,20 +299,26 @@ fn check_delayed_loop(webm: bool) -> anyhow::Result<()> {
         assert_eq!(slot.cache.end_frame(), Some(38));
     }
     for (seconds, frame) in [(1.25, 0), (1.28, if webm { 0 } else { 1 })] {
-        let _ = movie.frame(seconds, true, true, crossing).expect("play");
+        let _ = movie.frame(seconds, Some(1.0), true, crossing).expect("play");
         drop(ready_slot(&movie)?);
         let image = movie
-            .frame(seconds, false, true, crossing)
+            .frame(seconds, None, true, crossing)
             .expect("pause")
             .expect("cached");
         assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame));
     }
     assert!(ready_slot(&movie)?.cache.complete());
     for playing in [true, false] {
-        assert_eq!(movie.frame(1.25_f64.next_down(), playing, true, crossing), Ok(None));
+        assert_eq!(
+            movie.frame(1.25_f64.next_down(), playing.then_some(1.0), true, crossing),
+            Ok(None)
+        );
         assert!(!movie.pending());
     }
-    let image = movie.frame(1.25, true, true, crossing).expect("wrap").expect("cached");
+    let image = movie
+        .frame(1.25, Some(1.0), true, crossing)
+        .expect("wrap")
+        .expect("cached");
     assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(0));
     assert!(!movie.pending());
     Ok(())
@@ -328,7 +331,7 @@ fn a_loop_across_eof_can_pause_rewind_and_resume_without_another_request() -> an
     let grid = Grid::default();
     let range = Some(LoopRange::new(grid.time(86), grid.time(96))?);
     for index in 86..=90 {
-        let _ = movie.frame(grid.time(index), true, true, range).expect("play");
+        let _ = movie.frame(grid.time(index), Some(1.0), true, range).expect("play");
         drop(ready_slot(&movie)?);
     }
     // Pausing at A replaces the current sample. The loop should still know the whole ending.
@@ -342,7 +345,7 @@ fn a_loop_across_eof_can_pause_rewind_and_resume_without_another_request() -> an
         (86, true, 161),
     ] {
         let image = movie
-            .frame(grid.time(index), playing, true, range)
+            .frame(grid.time(index), playing.then_some(1.0), true, range)
             .expect("request")
             .ok_or_else(|| anyhow::anyhow!("missing cached slot {index}"))?;
         assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame), "slot {index}");
@@ -363,7 +366,7 @@ fn the_last_image_survives_a_longer_audio_track() -> anyhow::Result<()> {
     )?;
     let mut movie = Movie::new(bytes, true);
     for (time, frame) in [(8.0, 179), (120.0, 179), (2.5, 150), (3.0, 179), (0.0, 0)] {
-        let image = movie.frame(time, false, true, None).expect("request").expect("image");
+        let image = movie.frame(time, None, true, None).expect("request").expect("image");
         assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame), "time {time}");
     }
     Ok(())
@@ -376,20 +379,17 @@ fn interactive_scrubs_finish_the_last_request_and_stop_cleanly() -> anyhow::Resu
     let start = std::time::Instant::now();
     for n in 0..120 {
         let at = if n % 2 == 0 { 3.5 } else { 0.1 };
-        let _ = movie.frame(at, false, true, None).expect("request");
+        let _ = movie.frame(at, None, true, None).expect("request");
     }
-    let _ = movie.frame(1.3, false, true, None).expect("last request");
+    let _ = movie.frame(1.3, None, true, None).expect("last request");
     while !movie.poll() {
         assert!(start.elapsed() < SNAPSHOT_TIMEOUT);
         thread::sleep(Duration::from_millis(5));
     }
-    let ready = movie
-        .frame(1.3, false, true, None)
-        .expect("fetch")
-        .expect("ready image");
+    let ready = movie.frame(1.3, None, true, None).expect("fetch").expect("ready image");
     assert_eq!(ready.get_pixel(0, 0).0, numbered_pixel(31));
     assert!(!movie.pending());
-    assert!(movie.frame(0.0, false, true, None).expect("rewind").is_none());
+    assert!(movie.frame(0.0, None, true, None).expect("rewind").is_none());
     movie.reset();
     assert!(!movie.pending());
     assert!(movie.session.is_none());
@@ -400,15 +400,15 @@ fn interactive_scrubs_finish_the_last_request_and_stop_cleanly() -> anyhow::Resu
 fn bad_input_reports_once_and_stays_idle_until_explicit_retry() {
     let mut movie = Movie::new(Arc::from(&b"#EXTM3U"[..]), true);
     for time in [-1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(movie.frame(time, false, false, None), Ok(None));
+        assert_eq!(movie.frame(time, None, false, None), Ok(None));
         assert!(movie.session.is_none());
     }
-    assert_eq!(movie.frame(0.0, false, false, None), Err(Issue::Unsupported));
-    assert_eq!(movie.frame(0.0, false, false, None), Ok(None));
+    assert_eq!(movie.frame(0.0, None, false, None), Err(Issue::Unsupported));
+    assert_eq!(movie.frame(0.0, None, false, None), Ok(None));
     assert!(!movie.pending());
     assert!(movie.session.is_none());
     movie.reset();
-    assert_eq!(movie.frame(0.0, false, false, None), Err(Issue::Unsupported));
+    assert_eq!(movie.frame(0.0, None, false, None), Err(Issue::Unsupported));
 }
 
 fn simai_clip(root: &std::path::Path, extra: &[&str]) -> anyhow::Result<crate::model::Model> {
@@ -423,6 +423,43 @@ fn simai_clip(root: &std::path::Path, extra: &[&str]) -> anyhow::Result<crate::m
     let mut options = Options::try_parse_from(args.into_iter().chain(extra.iter().copied()))?;
     options.files = vec![clip, chart];
     crate::model::Model::new(&options)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn fast_preroll_prepares_the_first_two_draws_in_wall_time() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let scratch = tempfile::tempdir()?;
+    let mut model = simai_clip(scratch.path(), &[])?;
+    fn video(model: &crate::model::Model) -> anyhow::Result<&Movie> {
+        model.song.as_ref().and_then(|s| s.movie.as_ref()).context("movie")
+    }
+    for (rate, stride) in [(4.0, 4), (2.5, 3), (0.25, 2)] {
+        let song = model.song.as_mut().context("song")?;
+        song.player.set_rate(0.0, rate)?;
+        let movie = song.movie.as_mut().context("movie")?;
+        movie.reset();
+        movie.sync = false;
+        let first = -PREROLL_SECONDS * rate;
+        assert!(model.movie_frame(first.next_down(), true).is_none());
+        assert!(model.movie_frame(first, false).is_none());
+        assert!(video(&model)?.session.is_none());
+        assert!(model.movie_frame(first, true).is_none());
+        let slot = ready_slot(video(&model)?)?;
+        assert_eq!(slot.target, Some(stride));
+        let expected = slot.visible(stride, false).context("next draw")?;
+        assert!(slot.visible(stride + 1, false).is_none());
+        drop(slot);
+        assert!(model.movie_frame(-0.001, true).is_none());
+        let first = model.movie_frame(0.0, true).context("first image")?;
+        assert_eq!(first.get_pixel(0, 0).0, numbered_pixel(0));
+        let shown = model
+            .movie_frame(Grid::default().time(stride), true)
+            .context("second image")?;
+        assert!(Arc::ptr_eq(&expected.image, &shown));
+    }
+    Ok(())
 }
 
 #[test]
@@ -615,9 +652,9 @@ fn loop_hits_can_cover_a_restart_without_stopping_forward_decoding() -> anyhow::
         let mut slot = session.shared.lock();
         slot.sample = Some(sample(15));
     }
-    let request = |target, playing, range| {
+    let request = |target, playing: bool, range| {
         session
-            .request(target, playing, false, range)
+            .request(target, playing.then_some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     assert!(request(15, false, range)?.is_some());
@@ -685,7 +722,7 @@ fn a_seek_beyond_a_subsecond_clip_still_finds_its_last_frame() -> anyhow::Result
     let mut movie = Movie::new(encode_numbers(false, (64, 36), 6)?, true);
     for (slot, expected) in [(29, 5), (59, 5), (2, 1), (0, 0)] {
         let frame = movie
-            .frame(Grid::default().time(slot), false, true, None)
+            .frame(Grid::default().time(slot), None, true, None)
             .map_err(|issue| anyhow::anyhow!("frame {slot}: {issue:?}"))?
             .ok_or_else(|| anyhow::anyhow!("missing frame {slot}"))?;
         assert_eq!(frame.get_pixel(0, 0).0, numbered_pixel(expected));
@@ -713,7 +750,7 @@ fn ready_slot(movie: &Movie) -> anyhow::Result<MutexGuard<'_, Slot>> {
 fn preroll_prepares_the_first_image_but_never_draws_it_early() -> anyhow::Result<()> {
     let bytes = numbered_clip(false)?;
     let mut snapshot = Movie::new(bytes.clone(), true);
-    assert_eq!(snapshot.frame(-0.1, true, true, None), Ok(None));
+    assert_eq!(snapshot.frame(-0.1, Some(1.0), true, None), Ok(None));
     assert!(snapshot.session.is_none());
 
     let mut movie = Movie::new(bytes, false);
@@ -724,17 +761,17 @@ fn preroll_prepares_the_first_image_but_never_draws_it_early() -> anyhow::Result
         (-0.2, true, negative),
         (f64::NAN, true, None),
     ] {
-        assert_eq!(movie.frame(seconds, playing, true, range), Ok(None));
+        assert_eq!(movie.frame(seconds, playing.then_some(1.0), true, range), Ok(None));
         assert!(movie.session.is_none());
     }
-    assert_eq!(movie.frame(-0.5, true, true, None), Ok(None));
+    assert_eq!(movie.frame(-0.5, Some(1.0), true, None), Ok(None));
     let ready = ready_slot(&movie)?
         .visible(0, false)
         .ok_or_else(|| anyhow::anyhow!("no first frame"))?;
-    assert_eq!(movie.frame(-0.1, true, true, None), Ok(None));
-    assert_eq!(movie.frame(-0.01, false, true, None), Ok(None));
+    assert_eq!(movie.frame(-0.1, Some(1.0), true, None), Ok(None));
+    assert_eq!(movie.frame(-0.01, None, true, None), Ok(None));
     let image = movie
-        .frame(0.0, true, true, None)
+        .frame(0.0, Some(1.0), true, None)
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
         .ok_or_else(|| anyhow::anyhow!("missing frame at zero"))?;
     assert!(Arc::ptr_eq(&ready.image, &image));
@@ -787,7 +824,7 @@ fn draw_steps(session: &Session, range: Option<LoopRange>, indices: &[u64]) -> a
     for (draw, &index) in indices.iter().enumerate() {
         let exact = session.shared.lock().visible(index, false);
         let image = session
-            .request(index, true, false, range)
+            .request(index, Some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
         if draw >= 3 {
             let frame =
@@ -795,6 +832,31 @@ fn draw_steps(session: &Session, range: Option<LoopRange>, indices: &[u64]) -> a
             assert!(image.is_some_and(|shown| Arc::ptr_eq(&shown, &frame.image)));
         }
         finish_reads(session);
+    }
+    Ok(())
+}
+
+#[test]
+fn changing_speed_during_preroll_revises_the_first_estimate() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    for (index, speed, last) in [
+        (60, 1.0, 62),
+        (60, 4.0, 64),
+        (61, 4.0, 65),
+        (62, 4.0, 65),
+        (63, 4.0, 65),
+    ] {
+        session
+            .request(index, Some(speed), false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        finish_reads(&session);
+        let slot = session.shared.lock();
+        assert!(slot.visible(index, false).is_some());
+        assert_eq!(slot.sample.as_ref().map(|frame| frame.index), Some(last));
+        assert!(!slot.pending());
     }
     Ok(())
 }
@@ -821,9 +883,9 @@ fn extra_video_slots_survive_duplicate_draws_and_retire_at_normal_speed() -> any
         shared: Arc::new(Shared::default()),
         worker: None,
     };
-    let draw = |index, playing| {
+    let draw = |index, playing: bool| {
         session
-            .request(index, playing, false, None)
+            .request(index, playing.then_some(1.0), false, None)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     draw_steps(&session, None, &[12, 16, 16, 20, 20])?;
@@ -892,7 +954,7 @@ fn a_complete_fast_tail_can_start_the_next_lap_before_another_draw() -> anyhow::
         drop(slot);
         for frame in tail {
             let shown = session
-                .request(frame.index, true, false, range)
+                .request(frame.index, Some(1.0), false, range)
                 .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
             assert!(shown.is_some_and(|image| Arc::ptr_eq(&frame.image, &image)));
             let slot = session.shared.lock();
@@ -908,8 +970,8 @@ fn a_complete_fast_tail_can_start_the_next_lap_before_another_draw() -> anyhow::
 fn restarting_a_fast_loop_must_not_drop_an_intermediate_or_visible_image() -> anyhow::Result<()> {
     let (session, _) = partial_loop()?;
     let mut slot = session.shared.lock();
-    slot.observe(Some(37));
-    slot.observe(Some(41));
+    slot.observe(Some((37, 1.0)));
+    slot.observe(Some((41, 1.0)));
     slot.sample = Some(sample(44));
     slot.recent = [43, 42, 41, 40].map(|i| Some(sample(i)));
     assert!(
@@ -929,8 +991,8 @@ fn frames_before_the_first_gap_cannot_displace_the_tail_during_a_restart() -> an
     for terminal in [false, true] {
         let (session, _) = partial_loop()?;
         let mut slot = session.shared.lock();
-        slot.observe(Some(37));
-        slot.observe(Some(41));
+        slot.observe(Some((37, 1.0)));
+        slot.observe(Some((41, 1.0)));
         slot.sample = Some(sample(44));
         slot.recent = [43, 42, 41, 40].map(|i| Some(sample(i)));
         slot.target = Some(slot.request_index(41));
@@ -954,9 +1016,9 @@ fn frames_before_the_first_gap_cannot_displace_the_tail_during_a_restart() -> an
 #[test]
 fn the_worker_can_restart_before_the_last_loop_frame_leaves_the_screen() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;
-    let draw = |index, playing| {
+    let draw = |index, playing: bool| {
         session
-            .request(index, playing, false, range)
+            .request(index, playing.then_some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     let a = sample(43);
@@ -998,9 +1060,9 @@ fn the_worker_can_restart_before_the_last_loop_frame_leaves_the_screen() -> anyh
 fn the_last_displayed_loop_hit_can_cover_a_brief_restart_delay() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;
     session.shared.lock().sample = Some(sample(44));
-    let draw = |index, playing| {
+    let draw = |index, playing: bool| {
         session
-            .request(index, playing, false, range)
+            .request(index, playing.then_some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     let hit = draw(23, true)?.expect("last cached frame");
@@ -1027,7 +1089,7 @@ fn a_cached_hold_never_replaces_a_newer_frame_or_survives_a_loop_change() -> any
     session.shared.lock().sample = Some(sample(44));
     let draw = |index, range| {
         session
-            .request(index, true, false, range)
+            .request(index, Some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     let hit = draw(22, range)?.expect("cached frame");
@@ -1051,7 +1113,7 @@ fn a_loop_prefetch_cannot_skip_the_next_display_or_cancel_on_its_arrival() -> an
         let (session, range) = partial_loop()?;
         let draw = |at| {
             session
-                .request(at, true, false, range)
+                .request(at, Some(1.0), false, range)
                 .map_err(|issue| anyhow::anyhow!("{issue:?}"))
         };
         session.shared.lock().sample = Some(sample(index));
@@ -1079,9 +1141,9 @@ fn a_loop_prefetch_cannot_skip_the_next_display_or_cancel_on_its_arrival() -> an
 #[test]
 fn a_loop_catches_up_after_a_miss_without_waiting_for_a_duplicate_draw() -> anyhow::Result<()> {
     let (session, range) = partial_loop()?;
-    let draw = |index, playing| {
+    let draw = |index, playing: bool| {
         session
-            .request(index, playing, false, range)
+            .request(index, playing.then_some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     // At high playback rates each grid slot may be requested only once.
@@ -1117,7 +1179,7 @@ fn a_single_loop_draw_fills_only_the_visible_window_after_a_seek() -> anyhow::Re
     for size in [(64, 36), (1280, 720)] {
         let mut movie = Movie::new(encode_numbers(false, size, 90)?, false);
         for first in [28, 36, 43] {
-            let _ = movie.frame(grid.time(first), true, true, range).expect("seek");
+            let _ = movie.frame(grid.time(first), Some(1.0), true, range).expect("seek");
             let last = (first + LOOKAHEAD as u64).min(44);
             let slot = ready_slot(&movie)?;
             assert_eq!(slot.sample.as_ref().map(|s| s.index), Some(last));
@@ -1130,7 +1192,7 @@ fn a_single_loop_draw_fills_only_the_visible_window_after_a_seek() -> anyhow::Re
             drop(slot);
             assert!(
                 movie
-                    .frame(grid.time(first), false, true, range)
+                    .frame(grid.time(first), None, true, range)
                     .expect("pause")
                     .is_some()
             );
@@ -1146,7 +1208,7 @@ fn a_single_draw_orders_both_loop_prefetch_slots_across_a_second() -> anyhow::Re
     let first = sample(28);
     session.shared.lock().sample = Some(first.clone());
     let _ = session
-        .request(28, true, false, range)
+        .request(28, Some(1.0), false, range)
         .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     let mut slot = session.shared.lock();
     for index in [29, 30] {
@@ -1174,7 +1236,7 @@ fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Resul
     let (session, range) = partial_loop()?;
     let draw = |index| {
         session
-            .request(index, true, false, range)
+            .request(index, Some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     for index in [27, 28] {
@@ -1335,7 +1397,7 @@ fn a_small_backward_seek_needs_an_exact_frame_before_looking_ahead() -> anyhow::
     let (session, range) = partial_loop()?;
     session.shared.lock().sample = Some(sample(28));
     let image = session
-        .request(26, true, false, range)
+        .request(26, Some(1.0), false, range)
         .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     assert!(image.is_none());
     let mut slot = session.shared.lock();
@@ -1354,9 +1416,9 @@ fn forward_playback_reads_ahead_after_the_requested_image_arrives() -> anyhow::R
         shared: Arc::new(Shared::default()),
         worker: None,
     };
-    let draw = |index, playing| {
+    let draw = |index, playing: bool| {
         session
-            .request(index, playing, false, None)
+            .request(index, playing.then_some(1.0), false, None)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     let start = sample(29);
@@ -1401,7 +1463,7 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
     let grid = Grid::default();
     for first in [28, 59, 29, 111, 28] {
         let _ = movie
-            .frame(grid.time(first), true, true, None)
+            .frame(grid.time(first), Some(1.0), true, None)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         // Do not drive the worker with extra draws. The entire window should
         // arrive even if the UI is busy or displaying at a lower frame rate.
@@ -1419,7 +1481,7 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
         }
         drop(slot);
         let paused = movie
-            .frame(grid.time(first), false, true, None)
+            .frame(grid.time(first), None, true, None)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
         assert!(paused.is_some());
         assert!(!movie.pending());
@@ -1466,9 +1528,9 @@ fn slow_video_startup_keeps_the_open_stream_while_playback_advances() -> anyhow:
             shared: Arc::new(Shared::default()),
             worker: None,
         };
-        let draw = |index, playing| {
+        let draw = |index, playing: bool| {
             session
-                .request(index, playing, false, range)
+                .request(index, playing.then_some(1.0), false, range)
                 .map_err(|issue| anyhow::anyhow!("{issue:?}"))
         };
         // Advance the UI in short steps without letting the worker return
@@ -1508,7 +1570,7 @@ fn a_stalled_decoder_cannot_accumulate_unbounded_catch_up_work() -> anyhow::Resu
     let target = u64::from(Grid::default().fps()) * 3 + 1;
     for index in 0..=target {
         let _ = session
-            .request(index, true, false, None)
+            .request(index, Some(1.0), false, None)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
     }
     assert_eq!(session.shared.lock().read_index(Some(1)), Some(target));
@@ -1521,9 +1583,9 @@ fn pause_and_resume_keep_the_prefetched_video_window() -> anyhow::Result<()> {
         shared: Arc::new(Shared::default()),
         worker: None,
     };
-    let draw = |index, playing| {
+    let draw = |index, playing: bool| {
         session
-            .request(index, playing, false, None)
+            .request(index, playing.then_some(1.0), false, None)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     assert!(draw(29, true)?.is_none());
@@ -1602,9 +1664,9 @@ fn resuming_a_numbered_video_reuses_the_whole_prefetched_window() -> anyhow::Res
 
     let mut movie = Movie::new(numbered_clip(false)?, false);
     let grid = Grid::default();
-    let step = |movie: &mut Movie, index, playing| {
+    let step = |movie: &mut Movie, index, playing: bool| {
         movie
-            .frame(grid.time(index), playing, true, None)
+            .frame(grid.time(index), playing.then_some(1.0), true, None)
             .map_err(|e| anyhow::anyhow!("frame {index}: {e:?}"))
     };
     let mut cold = Duration::ZERO;
@@ -1649,9 +1711,9 @@ fn switching_a_paused_video_to_a_loop_keeps_the_displayed_and_prefetched_frames(
         shared: Arc::new(Shared::default()),
         worker: None,
     };
-    let draw = |index, playing, range| {
+    let draw = |index, playing: bool, range| {
         session
-            .request(index, playing, false, range)
+            .request(index, playing.then_some(1.0), false, range)
             .map_err(|issue| anyhow::anyhow!("{issue:?}"))
     };
     let grid = Grid::default();
