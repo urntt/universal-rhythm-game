@@ -500,7 +500,30 @@ def touch(page: Page, chromium: bool):
         position(target)
         return target
 
+    # Rotate with the finger still down. The same pixel now means a different song time.
+    # Some browsers drop the release outside the resized viewport, so also test the next tap.
+    portrait = page.viewport_size
+    expected = 0.75 if chromium else (round(x(0.75)) - box["x"]) / box["width"]
+    if chromium:
+        drag("Start", expected)
+    else:
+        page.mouse.move(round(x(0.75)), round(y))
+        page.mouse.down()
+    position(expected)
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.wait_for_function("w => document.getElementById('seek').getBoundingClientRect().width > w", arg=box["width"])
+    if chromium:
+        drag("End")
+    else:
+        page.mouse.up()
+    position(expected)
+    page.set_viewport_size(portrait)
+    page.wait_for_function("""([left, width]) => {
+        const rect = document.getElementById("seek").getBoundingClientRect();
+        return Math.abs(rect.left - left) < 0.01 && Math.abs(rect.width - width) < 0.01;
+    }""", arg=[box["x"], box["width"]])
     tap(0.2)
+    print("Verified that resizing during a seek preserves its target and releases the pointer.")
     if chromium:
         drag("Start", 0.25)
         drag("Start", 0.25, 0.9)

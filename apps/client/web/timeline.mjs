@@ -113,10 +113,18 @@ export class Timeline {
         };
         // The native thumb leaves a platform-dependent inset at each end. Map pointer
         // coordinates to the same full span as the canvas, including when zoomed in.
+        const finish = () => {
+            if (!this.dragging) return;
+            this.#release();
+            invalidate();
+        };
         const move = (event) => {
             if (!this.dragging || event.pointerId !== this.#pointer.id) return;
             const { left, width } = range.getBoundingClientRect();
-            if (!width) return;
+            // A rotation or reflow can move the waveform before pointerup, even
+            // before the resize event. Keep the last seek in the original span.
+            const origin = this.#pointer.origin ??= { left, width };
+            if (!width || left !== origin.left || width !== origin.width) return finish();
             const ratio = Math.max(0, Math.min(1, (event.clientX - left) / width));
             const at = this.#start + ratio * (this.#end - this.#start);
             if (at === this.#pointer.at) return;
@@ -127,8 +135,7 @@ export class Timeline {
         const stop = (event) => {
             if (!this.dragging || (event.pointerId != null && event.pointerId !== this.#pointer.id)) return;
             if (event.type === "pointerup") move(event);
-            this.#release();
-            invalidate();
+            finish();
         };
         range.addEventListener("pointerdown", (event) => {
             if (event.button !== 0) return;
@@ -145,6 +152,8 @@ export class Timeline {
             range.addEventListener(name, stop);
         }
         window.addEventListener("blur", stop);
+        // A release outside the resized viewport might never reach the range.
+        window.addEventListener("resize", finish);
         document.addEventListener("visibilitychange", (event) => { if (document.hidden) stop(event); });
         // Some touch browsers still dispatch native range input after a cancelled pointerdown.
         // Keep the native control for keyboard and assistive technology.
@@ -189,6 +198,7 @@ export class Timeline {
     }
 
     #center(at) {
+        this.#release();
         const { start, end } = this.info;
         const span = (end - start) / this.#zoom;
         this.#start = Math.max(start, Math.min(end - span, at - span / 2));

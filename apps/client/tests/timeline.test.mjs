@@ -437,6 +437,44 @@ test("a second contact, a non-primary button and a native slider echo cannot ove
     assert.deepEqual(seeks, [16, 56, 42]);
 });
 
+test("a resized or shifted waveform cannot reinterpret the final pointer position", () => {
+    for (const change of ["resize", "left", "width", "hidden"]) {
+        const { range, seeks, timeline } = setup();
+        range.pointer("pointerdown", 0.5);
+        const held = range.pointer("pointermove", 0.75);
+        if (change === "resize") window.dispatchEvent(new Event("resize"));
+        if (change === "left") range.left += 16;
+        if (change === "width") range.width *= 2;
+        if (change === "hidden") range.width = 0;
+        if (change !== "resize") {
+            // A layout change can precede the resize event, or happen without one.
+            const event = change === "width" ? "pointerup" : "pointermove";
+            range.pointer(event, 0, 1, { clientX: held.clientX });
+        }
+        assert.ok(!timeline.dragging && !range.hasPointerCapture(1), change);
+        range.width = 300;
+        range.pointer("pointerup", 0.25);
+        assert.deepEqual(seeks, [76, 116], change);
+        range.pointer("pointerdown", 0.25);
+        range.pointer("pointerup", 0.25);
+        assert.deepEqual(seeks, [76, 116, 36], change);
+    }
+});
+
+test("zooming during a drag releases the previous span before accepting another seek", () => {
+    const { range, seeks, timeline } = setup();
+    range.pointer("pointerdown", 0.75);
+    timeline.zoom(116, 4);
+    assert.ok(!timeline.dragging && !range.hasPointerCapture(1));
+    range.pointer("pointerup", 0.75);
+    assert.deepEqual(seeks, [116]);
+    assert.equal(range.min, 96);
+    assert.equal(range.max, 136);
+    range.pointer("pointerdown", 0.25);
+    range.pointer("pointerup", 0.25);
+    assert.deepEqual(seeks, [116, 106]);
+});
+
 test("cancellation, focus loss and changing charts end a drag without applying the release position", () => {
     for (const stop of ["pointercancel", "lostpointercapture", "blur", "hidden", "window", "chart"]) {
         const { range, seeks, timeline } = setup();
