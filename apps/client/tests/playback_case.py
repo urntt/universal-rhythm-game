@@ -110,7 +110,10 @@ def sync_review(page: Page):
     page.locator("#audio").tap()
     button("Timing calibration").tap()
     button("Sync test").press("Enter")
-    expect(panel.locator(".sync-stats")).to_contain_text("Median lead")
+    stats = panel.locator(".sync-stats")
+    for text in ["Median lead", "Minimum lead", "Maximum lead", "Web Audio loop", "4.0 s",
+                 "Loop processing", "Loop output"]:
+        expect(stats).to_contain_text(text)
     assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
     with page.expect_download() as saved:
         button("Export").tap()
@@ -164,7 +167,10 @@ def music_review(page: Page):
     expect(page.locator("#frameOutputLabel")).to_have_text("Cue output")
     page.locator("#play").tap()
     review()
-    expect(panel.locator(".sync-stats")).to_contain_text("1×")
+    stats = panel.locator(".sync-stats")
+    for text in ["1×", "Media element", "Cue processing", "Cue output"]:
+        expect(stats).to_contain_text(text)
+    expect(stats).not_to_contain_text("Web Audio loop")
     expect(button("Export")).to_be_enabled()
     page.locator("#close").tap()
     page.locator("#settings").tap()

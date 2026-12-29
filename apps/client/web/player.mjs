@@ -608,7 +608,7 @@ export class Player {
             if (hud.playing) {
                 const readAudio = measure ? (submitted) => {
                     const audio = this.mixer.frameAudio(hud, sample);
-                    this.syncReadings.observe(submitted, hud, offset, this.prefs.music ? audio.leadMs : undefined);
+                    this.syncReadings.observe(submitted, hud, offset, this.prefs.music ? audio : undefined);
                     return audio;
                 } : undefined;
                 this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes, readAudio);

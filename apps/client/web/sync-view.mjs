@@ -1,18 +1,26 @@
 // Present a local summary without starting a trial, switching outputs or applying a correction.
+import { audioDetails } from "./monitor.mjs";
 import { $, button, download, el, panel, t } from "./ui.mjs";
 
 const hint = (text) => el("p", text, "hint");
 const signed = (value, digits = 1) => (value > 0 ? "+" : "") + value.toFixed(digits) + " ms";
 const title = () => t("播放同步自检", "Playback sync");
 
-function statistics(report) {
+function statistics(report, audio) {
     const list = el("dl", undefined, "sync-stats");
     const add = (label, text) => list.append(el("dt", label), el("dd", text));
     add(t("画面提前量中位数", "Median lead"), signed(report.medianLeadMs));
     add(t("每分钟变化", "Change per min"), report.driftMsPerMinute == null ? "—" : signed(report.driftMsPerMinute, 2));
+    add(t("最小提前量", "Minimum lead"), signed(report.minLeadMs));
+    add(t("最大提前量", "Maximum lead"), signed(report.maxLeadMs));
     add(t("标准差", "Std. deviation"), report.jitterMs.toFixed(1) + " ms");
     add(t("时长与样本数", "Time / samples"), report.spanSeconds.toFixed(1) + " s · " + report.count);
     add(t("倍速与画面偏移", "Speed / offset"), report.rate + "× · " + signed(report.offsetMs, 0));
+    const details = audioDetails(audio);
+    add(t("音乐时钟", "Music clock"), audio.loopAudio ? t("循环音乐", "Web Audio loop") : t("普通播放", "Media element"));
+    add(t("音乐已缓冲", "Music buffered"), details.buffer);
+    add(details.baseLabel, details.base);
+    add(details.outputLabel, details.output);
     return list;
 }
 
@@ -44,8 +52,10 @@ export async function playbackSync(player, client, set, minimum, active, back) {
         }
         show(...items);
     };
-    const snapshot = player.syncReadings.snapshot();
-    if (!snapshot) return empty();
+    const segment = player.syncReadings.snapshot();
+    if (!segment) return empty();
+    // The last audio reading stays in the UI. Only timing data goes to the statistics worker.
+    const { audio, ...snapshot } = segment;
     show(hint(t("正在统计…", "Preparing…")));
     let report;
     try {
@@ -93,7 +103,9 @@ export async function playbackSync(player, client, set, minimum, active, back) {
     const notes = [
         hint(t("软件估计值，正值表示画面提前。包含画面偏移。",
             "Software estimate including the offset. Positive means the picture leads.")),
-        statistics(report),
+        statistics(report, audio),
+        hint(t("音频读数来自最后一对有效样本，仅在本机显示。",
+            "Audio readings are from the last valid sample and stay out of the export.")),
     ];
     if (report.driftMsPerMinute == null) {
         notes.push(hint(t(`计算变化至少需要 ${report.minimumDriftSeconds} s`,

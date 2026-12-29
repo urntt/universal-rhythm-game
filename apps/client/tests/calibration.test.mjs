@@ -374,9 +374,11 @@ test("sync review can enable the monitor without playing audio or losing an earl
 
 test("a delayed sync summary cannot replace a new page or change the playback offset", async (test) => {
     const { events, readings } = await open(test, { monitor: true, offset: 57 });
-    readings.observe(20, { rate: 1.5 }, 0.057, -5);
+    readings.observe(20, { rate: 1.5 }, 0.057, { leadMs: -5, buffered: 1 });
     let complete;
-    test.mock.method(Worker.prototype, "postMessage", function({ type, serial, samples, rate, offsetMs }, transfer) {
+    test.mock.method(Worker.prototype, "postMessage", function(request, transfer) {
+        const { type, serial, samples, rate, offsetMs, audio } = request;
+        assert.equal(audio, undefined);
         assert.equal(type, "syncReport");
         assert.deepEqual(transfer, [samples.buffer]);
         assert.deepEqual([...samples], [20, -5]);
@@ -396,10 +398,10 @@ test("a delayed sync summary cannot replace a new page or change the playback of
 
 test("a short sync review uses a dash and clears its snapshot before returning", async (test) => {
     const { events, readings } = await open(test, { monitor: true, offset: 0 });
-    readings.observe(10, { rate: 1 }, 0, -2);
+    readings.observe(10, { rate: 1 }, 0, { leadMs: -2, buffered: 4, loopAudio: true, baseMs: 11.6 });
     test.mock.method(Worker.prototype, "postMessage", function({ serial }) {
         const value = {
-            medianLeadMs: -2, jitterMs: 0, rate: 1, offsetMs: 0, count: 1,
+            medianLeadMs: -2, minLeadMs: -2, maxLeadMs: -2, jitterMs: 0, rate: 1, offsetMs: 0, count: 1,
             spanSeconds: 0, minimumDriftSeconds: 10, driftMsPerMinute: null,
         };
         queueMicrotask(() => this.onmessage({ data: { serial, value } }));
@@ -408,6 +410,14 @@ test("a short sync review uses a dash and clears its snapshot before returning",
     const table = content.children.find((node) => node.tagName === "DL");
     assert.equal(table.children[1].textContent, "-2.0 ms");
     assert.equal(table.children[3].textContent, "—");
+    const values = table.children.map((node) => node.textContent);
+    const reading = (key) => values[values.indexOf(key) + 1];
+    assert.equal(reading("Minimum lead"), "-2.0 ms");
+    assert.equal(reading("Maximum lead"), "-2.0 ms");
+    assert.equal(reading("Music clock"), "Web Audio loop");
+    assert.equal(reading("Music buffered"), "4.0 s");
+    assert.equal(reading("Loop processing"), "≈11.6 ms");
+    assert.equal(reading("Loop output"), "—");
     assert.match(find("Minimum span").textContent, /10 s/);
     const actions = content.children.find((node) => node.className === "log-actions");
     // No clipboard permission in this harness. Fall back to a selected local, read-only copy.
@@ -417,6 +427,7 @@ test("a short sync review uses a dash and clears its snapshot before returning",
     assert.equal(preview.readOnly, true);
     assert.equal(document.activeElement, preview);
     assert.equal(JSON.parse(preview.selected).medianLeadMs, -2);
+    assert.equal(JSON.parse(preview.selected).audio, undefined);
     await actions.children[0].onclick();
     preview.selected = undefined;
     await actions.children[1].onclick();

@@ -1514,7 +1514,7 @@ test("only accepted moves interrupt sync readings, even a seek to the same time"
     const { player, calls } = timedPlayer(test);
     player.state = { ...frame, playing: true, at: 1 };
     const series = player.syncReadings;
-    const observe = (at) => series.observe(at, { rate: 1 }, 0, at);
+    const observe = (at) => series.observe(at, { rate: 1 }, 0, { leadMs: at });
     observe(50);
     const failed = player.control("seek", 2);
     calls.shift().reject(Error("seek failed"));
