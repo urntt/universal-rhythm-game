@@ -260,7 +260,9 @@ fn extension_of(name: &str) -> Option<String> {
 
 /// Takes a text value. Numbers count as text, because YAML reads `level: 13` as a number.
 fn take_text(map: &mut Map<String, Value>, key: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<String> {
-    match map.remove(key)? {
+    // The remaining fields are written back in order. Map::remove swaps in the last field
+    // under preserve_order, so even an unchanged package can get different YAML on each save.
+    match map.shift_remove(key)? {
         Value::String(text) => Some(text),
         Value::Number(number) => Some(number.to_string()),
         Value::Bool(value) => Some(value.to_string()),
@@ -408,7 +410,7 @@ pub fn import_with_missing(
         && info.get("difficulty").and_then(Value::as_f64).is_some()
         && info.get("difficulty").and_then(Value::as_f64) == info::difficulty_of(level)
     {
-        info.remove("difficulty");
+        info.shift_remove("difficulty");
     }
     if let Some(name) = name {
         document.metadata.title = name;
@@ -419,7 +421,7 @@ pub fn import_with_missing(
     if let Some(illustrator) = illustrator {
         document.metadata.illustrator = illustrator;
     }
-    match info.remove("tags") {
+    match info.shift_remove("tags") {
         Some(Value::Array(tags)) => {
             document.metadata.tags = tags
                 .into_iter()
@@ -435,7 +437,7 @@ pub fn import_with_missing(
             info.insert("tags".into(), other);
         }
     }
-    let offset = match info.remove("offset") {
+    let offset = match info.shift_remove("offset") {
         Some(Value::Number(number)) => number.as_f64(),
         Some(Value::Null) | None => None,
         Some(other) => {
@@ -1008,6 +1010,25 @@ mod tests {
         assert_eq!(second.resources, first.resources);
         assert_eq!(second.charts[0].timing, first.charts[0].timing);
         assert!(exported.diagnostics.is_empty(), "{:?}", exported.diagnostics);
+    }
+
+    #[test]
+    fn repeated_exports_preserve_the_order_of_extra_package_settings() {
+        let info = b"chart: chart.pec\nformat: pec\nmusic: song.ogg\nlevel: IN Lv.14\ndifficulty: 14.0\n\
+                     previewStart: 0\ntags: [regular]\npreviewEnd: 1\noffset: 0.25\naspectRatio: 2\n";
+        let rewrite = |info: &[u8], chart: &[u8]| {
+            let imported = package(&[(INFO_FILE, info), ("chart.pec", chart), ("song.ogg", b"")]).unwrap();
+            export_with_encoding(&imported.output.document, &ExportOptions::default(), ChartEncoding::Pec).unwrap()
+        };
+        let first = rewrite(info, b"150\nbp 0 120\nn1 0 1 0 1 0\n");
+        let second = rewrite(&first.info, &first.chart);
+        let yaml = std::str::from_utf8(&first.info).unwrap();
+        assert_eq!(yaml, std::str::from_utf8(&second.info).unwrap());
+        assert!(
+            yaml.ends_with("previewStart: 0\npreviewEnd: 1\naspectRatio: 2\n"),
+            "{yaml}"
+        );
+        assert_eq!(first.chart, second.chart);
     }
 
     #[test]

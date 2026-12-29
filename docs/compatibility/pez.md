@@ -33,6 +33,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，通常装着一张谱面、
 - 三种信息文件都可以是 UTF-8（可带 BOM）或以 BOM 开头的 UTF-16。与 Phira 一样，不是 UTF-8 的文件按旧编码读取：用与 Simai 相同的规则在 GBK 和 Shift-JIS 中选择，并报告 `pez.legacy_encoding`（D375）。Phira 自行猜测编码，个别文件可能与它选得不同。
 - `info.txt` 的第一行必须是 `#`（可带 BOM），之后每行 `键: 值`。`info.csv` 第一行是表头，有多行记录时用最后一行。两者的 `Path`、`LastEditTime`、`Length`、`EditTime` 静默忽略，其他不认识的键报告 `pez.ignored_info_key`。与 Phira 一样，难度数值取 `Level` 末尾的数字，如 `IN Lv.13` 为 13。
 - `difficulty` 与 `level` 末尾的数字相同时不存入扩展字段，写出时重新算出。
+- 按 [D783](../decisions/701-800.md#d783) 保留未提取的扩展字段之间的相对顺序。已识别的元数据按写出器约定排列，输入 YAML 的注释和排版不会保留。
 - 导出 PEZ 时，若 URC 分开记录难度名和数字等级，`info.yml` 将两者合写，例如 `Re:Master Lv.14`、`Expert Lv.10+`。已有的完整标签（如 `IN Lv.14`）、非数字等级和没有难度名的原始等级保持原样。此显示规则不修改内谱、音符或难度定数。
 - 按 [D558](../decisions/501-600.md#d558)，`import_with_missing` 另列可补选的安全路径。播放器或独立转换器补齐相应文件时恢复资源关联。未补选时仍跳过，`unlockVideo` 仍写回解锁视频字段，不绑定为谱面背景。成功恢复内嵌原谱时使用原谱声明。
 
