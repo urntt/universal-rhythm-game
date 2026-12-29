@@ -93,6 +93,63 @@ test("a picture callback may use the MP4 media clock or the edited movie clock",
     }
 });
 
+test("an older MP4 picture delivered after seeked cannot cancel the same-picture retry", async (test) => {
+    const timing = { frames: Float64Array.of(0, 161 / 60, 174 / 60, 179 / 60), period: 1 / 60, offset: 4 / 60 };
+    const { seek, next, requests } = await presented(test, timing);
+    seek(2.966);
+    const first = movie.currentTime;
+    movie.onseeked({ type: "seeked" });
+    next()(161 / 60 + timing.offset);
+    assert.equal(movie.hidden, true);
+    assert.equal(requests.size, 1);
+    test.mock.timers.tick(100);
+    assert.notEqual(movie.currentTime, first);
+    next()(161 / 60);
+    assert.equal(movie.hidden, true);
+    next()(movie.currentTime + timing.offset);
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+    seek(3.6);
+    next()(174 / 60);
+    assert.equal(movie.hidden, true);
+    next()(179 / 60);
+    assert.equal(movie.hidden, false);
+});
+
+test("a busy MP4 seek defers a missing-picture retry but still accepts an early matching frame", async (test) => {
+    const timing = { frames: Float64Array.of(0, 2.9, 2.983), period: 1 / 60, offset: 1 / 15 };
+    const { seek, next, requests } = await presented(test, timing);
+    for (const [position, early] of [[2.966, false], [3.6, true]]) {
+        seek(position);
+        movie.seeking = true;
+        const target = movie.currentTime;
+        test.mock.timers.tick(125);
+        assert.equal(movie.currentTime, target);
+        if (early) next()(target + timing.offset);
+        movie.seeking = false;
+        movie.onseeked({ type: "seeked" });
+        if (early) {
+            assert.equal(movie.currentTime, target);
+        } else {
+            assert.notEqual(movie.currentTime, target);
+            assert.equal(movie.hidden, true);
+            test.mock.timers.tick(125);
+        }
+        assert.equal(movie.hidden, false);
+        assert.equal(requests.size, 0);
+    }
+});
+
+test("one microsecond of edit-list rounding cannot turn the correct MP4 frame into a future frame", async (test) => {
+    const timing = { frames: Float64Array.of(0, 174 / 60, 179 / 60), period: 1 / 60, offset: 4 / 60, end: 2.984 };
+    const { seek, next, requests } = await presented(test, timing);
+    seek(3.6);
+    assert.ok(Math.abs(movie.currentTime - (179 / 60 + 0.0005)) < 1e-10);
+    next()(3.050499);
+    assert.equal(requests.size, 0);
+    assert.equal(movie.hidden, false);
+});
+
 test("a missing reordered picture gets one distinct retry in the same block, cancelled on new input", async (test) => {
     const timing = { frames: Float64Array.of(0, 1, 2.9, 2.983), period: 1 / 60, offset: 1 / 15 };
     const { seek, next, requests, mixer } = await presented(test, timing);
@@ -534,8 +591,9 @@ test("confirmed loop pictures replace paused seeks until the loop or the video c
         visualEnd: position >= 2.1 ? frame.end : 2.1, laps, rate: 1,
     });
     step(1.41);
-    // A stale presentation can end the user-visible wait but never enters the cache.
+    // A stale presentation cannot end the wait or enter the cache.
     next()(0.25);
+    assert.equal(movie.hidden, true);
     assert.equal(draw, undefined);
     step(1.8);
     const target = movie.currentTime;

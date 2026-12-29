@@ -162,6 +162,9 @@ export class VideoSync {
         // block timestamp, even if the clock was set inside that picture.
         const index = timing && videoFrame(timing.frames, target);
         const expected = timing ? timing.frames[index] : target;
+        // Subtracting an MP4 edit offset can put a one-tick difference a
+        // fraction of an ulp over the limit. Allow for both subtractions.
+        const tick = MEDIA_TICK + 2 * Number.EPSILON * Math.max(1, target, Math.abs(timing?.offset ?? 0));
         const distance = (time) => Math.min(Math.abs(time - frame.at), Math.abs(time - expected));
         const done = (confirmed = false) => {
             if (this.#pending !== frame) return;
@@ -176,8 +179,12 @@ export class VideoSync {
                 // Some MP4 decoders report the media clock before the edit
                 // list was applied. Match only this picture or this exact seek.
                 const shifted = mediaTime - (timing?.offset ?? 0);
-                frame.time = distance(shifted) <= MEDIA_TICK ? shifted : mediaTime;
-                if (frame.early || frame.delay !== undefined) watch();
+                frame.time = distance(shifted) <= tick ? shifted : mediaTime;
+                // The clock can settle before WebKit reports a queued picture
+                // from the previous seek. With an index we know its interval
+                // has already ended. Keep listening and preserve the retry.
+                if (timing && frame.time < expected - tick) frame.time = undefined;
+                if (frame.early || frame.delay !== undefined || frame.time === undefined) watch();
                 else frame.ready();
             });
             frame.id = id;
@@ -197,8 +204,8 @@ export class VideoSync {
             const drift = Math.abs(video.currentTime - frame.at);
             // Playback can catch up gradually. A paused picture whose presentation
             // timestamp lies beyond the target can never cover that instant.
-            const late = frame.time > frame.at + MEDIA_TICK;
-            const tolerance = transition > 0 ? MEDIA_TICK : SEEK_TOLERANCE;
+            const late = frame.time > frame.at + tick;
+            const tolerance = transition > 0 ? tick : SEEK_TOLERANCE;
             if (video.paused && !frame.retried && (late || drift > tolerance)) {
                 if (transition > 0) {
                     // Another seek can leave the same running decoder in place.
@@ -219,8 +226,9 @@ export class VideoSync {
                 seek();
                 return;
             }
-            if (frame.early && (distance(frame.time) > MEDIA_TICK || drift > MEDIA_TICK)) return;
-            if (frame.time !== undefined) done(distance(frame.time) <= MEDIA_TICK && drift <= MEDIA_TICK);
+            const exact = distance(frame.time) <= tick && drift <= tick;
+            if (frame.time !== undefined && (!frame.early || exact)) done(exact);
+            else frame.deferred?.();
         };
         // After a rate change WebKit can keep advancing the decoder behind a
         // frozen clock. Check the latest picture once the rate transition ends.
@@ -237,8 +245,15 @@ export class VideoSync {
         // can be ignored. Retry once inside this same picture, keeping the
         // original song position and the presentation deadline.
         if (this.#pending === frame && timing?.offset && transition <= 0) {
-            frame.retry = setTimeout(() => {
-                if (frame !== this.#pending || frame.retried || video.seeking || !video.paused) return;
+            const retry = () => {
+                if (frame !== this.#pending || frame.retried || !video.paused) return;
+                // Never overlap a slow seek. Give an exact callback that
+                // arrived early priority when seeked finally arrives.
+                if (video.seeking) {
+                    frame.deferred = retry;
+                    return;
+                }
+                frame.deferred = undefined;
                 const { begin, end } = pictureRange(timing, index);
                 const step = Math.min(SEEK_TOLERANCE / 2, (end - begin) / 2);
                 const at = target > (begin + end) / 2 ? target - step : target + step;
@@ -248,7 +263,8 @@ export class VideoSync {
                 frame.time = undefined;
                 video.cancelVideoFrameCallback(frame.id);
                 seek();
-            }, FRAME_RETRY_MS);
+            };
+            frame.retry = setTimeout(retry, FRAME_RETRY_MS);
         }
         // Some engines suppress callbacks while the cover is visible.
         if (this.#pending === frame) frame.timer = setTimeout(done, PRESENT_TIMEOUT_MS);

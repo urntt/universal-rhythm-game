@@ -3029,6 +3029,9 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
     # Start in the tail so a decoder retaining the *previous* picture cannot pass.
     samples = [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]
     if mp4:
+        # Also approach frame 174 from its immediate predecessor. A delayed
+        # callback for 161 must not satisfy the new seek after seeked.
+        samples.extend([(2.695, 161), (2.966, 174)])
         samples = [(seconds + 0.25, frame) for seconds, frame in samples] + [(0.125, None), (0.28, 1)]
         original = page.locator("#movie").get_attribute("src")
         assert original
