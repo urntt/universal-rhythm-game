@@ -447,11 +447,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对 M3 的音画同步和本机数据恢复。** 已修复桌面 MP4 首帧提前出现，Windows 上已实测与网页相同的编号样片。音乐末块已用内存回调核对，曲库写入失败已用 Chromium 复测。下一步检查不同版本 FFmpeg、较长循环回绕后的缺帧和跨平台本机数据恢复。
+**继续在 `feat/player` 验收 M3。** 桌面 MP4、WebM 和长循环已用编号片复测，收藏与备份已覆盖 Windows、Mac mini 和网页间的迁移。下一步核对视频冷启动和高倍率循环，复测混合新旧窗口下的离线更新。Firefox 有更新等待时，先关闭本站所有窗口再退出浏览器。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `c008e36` 的[桌面视频暂停与循环预读检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52590191501)六项通过，macOS 首次排队被取消后单独补跑通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。`706eaa27` 的[双视图、数据恢复和多端检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52621149912)六项通过。后续提交的结果另行核对。
 
 ### 其他跟进事项
 
