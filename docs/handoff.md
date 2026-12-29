@@ -350,7 +350,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `1597ece` 的[桌面宽度输入与网页定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52454162988)六项均通过。三个浏览器分别通过 21 项视频与同步检查，连续定位均显示第 52 帧。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `eb86da4` 的[诊断预览、画布光晕与桌面时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52456499524)六项均通过，macOS 在首次排队取消后单独重试。Linux 29 次画面对照通过，三种浏览器均已核对光晕与视频同步。
 
 ### 其他跟进事项
 
