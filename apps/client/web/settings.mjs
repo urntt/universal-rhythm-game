@@ -511,7 +511,7 @@ export function playbackControls(player, library) {
     }
     document.addEventListener("keydown", act(async (event) => {
         if (event.defaultPrevented || event.isComposing) return;
-        if ($("panel").open || $("player").hidden || !player.info) return;
+        if ($("panel").open || $("player").hidden || $("player").inert || !player.info) return;
         player.reveal();
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         // Clicking the waveform focuses its native range. Keep the range's own

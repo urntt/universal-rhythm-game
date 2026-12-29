@@ -874,6 +874,43 @@ def rapid_difficulties(page: Page):
     print("Verified rapid difficulty changes with delayed library writes, keyboard input and a view switch.")
 
 
+def leave_preview(page: Page):
+    # Hold the pause acknowledgement. Count requests without allowing a stale Play to make sound.
+    page.locator("#stage").focus()
+    play = page.locator("#play").bounding_box()
+    assert play
+    page.evaluate("""async () => {
+        const { Player } = await import("./player.mjs");
+        const { suspend, toggle } = Player.prototype;
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        window.leaving = { attempts: 0, restore() {
+            Object.assign(Player.prototype, { suspend, toggle });
+            release();
+        } };
+        Player.prototype.suspend = async function() {
+            await suspend.call(this);
+            leaving.waiting = true;
+            await gate;
+        };
+        Player.prototype.toggle = () => { ++leaving.attempts; };
+        location.hash = "#library";
+    }""")
+    try:
+        page.wait_for_function("() => leaving.waiting")
+        page.keyboard.press("Space")
+        page.touchscreen.tap(play["x"] + play["width"] / 2, play["y"] + play["height"] / 2)
+        assert page.evaluate("() => leaving.attempts") == 0
+    finally:
+        page.evaluate("() => { leaving.restore(); delete window.leaving; }")
+    page.locator("#library").wait_for()
+    page.go_back()
+    preview(page, "ring")
+    page.locator("#stage").focus()
+    expect(page.locator("#stage")).to_be_focused()
+    print("Verified that leaving the preview blocks playback until the next visit.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#settings").tap()
@@ -3856,6 +3893,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             difficulties(page)
             chart_panels(page)
             rapid_difficulties(page)
+            leave_preview(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

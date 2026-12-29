@@ -164,6 +164,7 @@
 - 按 [D770](decisions/701-800.md#d770) 修复[网页切换难度时迟到的音乐时长](development/m3-review.md#网页曲尾的小节线)，保留成功和失败两种情况下的时间轴范围。
 - 按 [D771](decisions/701-800.md#d771) 让桌面和网页[分批补回散装谱面的原件](development/m3-review.md#分批补回散装谱面的原件)。核验配套媒体后再激活原条目，预览后媒体变化则拒绝提交。
 - 按 [D772](decisions/701-800.md#d772) 修复 [MA2 连接 Slide 的跨变速写出](development/m3-review.md#ma2-连接-slide-的变速接点)。展开路径保留原分段，接点按实际移动秒数分配。
+- 按 [D773](decisions/701-800.md#d773) 修复[网页离开预览时误重播](development/m3-review.md#网页离开预览时的播放操作)，并记录 `d63672b2` 的[两种原生架构与网页逐帧对照](development/m3-review.md#原生与网页绘制对照)。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。

@@ -30,6 +30,7 @@ const player = new Player(prefs);
 const library = new Library();
 const pages = ["player", "library", "convert"];
 let active;
+let navigation = 0;
 let converter;
 let opening;
 let picker;
@@ -73,9 +74,21 @@ async function show(page, keepLink = false, trigger) {
     const from = location.hash;
     if (!pages.includes(page)) page = "library";
     if (page === "player" && !player.info) page = "library";
-    if (page !== "player") await player.suspend();
-    if (page !== "player" && $("player").classList.contains("expanded")) await fullscreen();
-    if (location.hash !== from) return;
+    const request = ++navigation;
+    const preview = $("player");
+    // Pause silences the decoder immediately, but the worker may still be drawing.
+    // Do not enqueue another Play from the departing view while waiting for its reply.
+    preview.inert = page !== "player";
+    if (page !== "player") {
+        try {
+            await player.suspend();
+            if (request !== navigation || location.hash !== from) return;
+            if (preview.classList.contains("expanded")) await fullscreen();
+        } finally {
+            if (request === navigation) preview.inert = false;
+        }
+    }
+    if (request !== navigation || location.hash !== from) return;
     if (active === "library" && page !== "library") library.rememberPosition(trigger);
     active = page;
     for (const name of pages) {
