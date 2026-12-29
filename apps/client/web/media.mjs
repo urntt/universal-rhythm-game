@@ -1280,7 +1280,11 @@ export class Mixer extends EventTarget {
         let current = state;
         let after = Infinity;
         if (state.playing && Number.isFinite(state.visualEnd)) {
-            const frame = videoWindow(state, this.elapsed);
+            // Let a running decoder advance across long pictures normally.
+            // Only a new position needs an explicit hold until the next block.
+            const timing = jumped || movie.paused ? this.#assets.get("video")?.timing : undefined;
+            const frame = videoWindow(state, this.elapsed, timing);
+            if (frame.playing && this.#movieState?.held) jumped = true;
             // Compare a running decoder to the position at observation time. When
             // it starts or stops here, place it at the current projected position.
             if (!frame.playing || jumped || timed || movie.paused) current = { ...state, ...frame };
@@ -1351,7 +1355,8 @@ export class Mixer extends EventTarget {
             (track !== movie || (!this.starting && position < (timing?.frames.at(-1) ?? Infinity)));
         const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
         const start = track === music ? this.#musicStart : 0;
-        const target = playing ? position : pausedVideoTime(timing, position);
+        const held = state.held && track.paused ? track.currentTime : undefined;
+        const target = playing ? position : pausedVideoTime(timing, position, held);
         const where = Math.min(Math.max(0, target), last) + start;
         const finished = track.ended || (track.paused && track.currentTime >= duration + start);
         // A worker reply can arrive after the decoder reached its natural
@@ -1398,7 +1403,9 @@ export class Mixer extends EventTarget {
             } else if (track.playbackRate !== state.rate) {
                 track.playbackRate = state.rate;
             }
-            const beyond = track === movie && !playing && track.currentTime > state.visualEnd;
+            // A decoder inside the correct picture can be past the end of
+            // a sub-frame loop. Repeating the same seek cannot move it back.
+            const beyond = track === movie && !playing && track.currentTime > state.visualEnd && drift > MEDIA_TICK;
             // Adjacent pictures can be closer than the tolerance for a running
             // clock. An explicit paused seek must be able to reach either one.
             const tolerance = timing && !playing && jumped ? MEDIA_TICK : SEEK_TOLERANCE;
@@ -1408,7 +1415,7 @@ export class Mixer extends EventTarget {
                 if (track === movie && !playing && position >= 0) {
                     this.#video.seekPaused(movie, where, clock(), () => {
                         if (this.#movieState) this.#presentMovie(this.#movieState);
-                    }, () => this.#failed(movie));
+                    }, () => this.#failed(movie), timing);
                 } else track.currentTime = where;
                 if (track === movie) this.#video.settled(clock());
             }

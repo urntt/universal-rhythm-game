@@ -45,6 +45,95 @@ test("WebM seek precision, media reuse and a held video tail leave the song cloc
     assert.equal(movie.currentTime, 1.8);
 });
 
+test("an indexed seek respects the exclusive frame boundary even in the last millisecond", () => {
+    const timing = { period: 1 / 60, frames: Float64Array.of(0, 1, 1.5, 2) };
+    const state = (end) => ({
+        ...frame, visual: 1.25, rate: 1, loop: [1.25, end], visualEnd: end - Number.EPSILON,
+    });
+    const before = videoWindow(state(1.5), 0, timing);
+    assert.equal(before.playing, false);
+    assert.equal(before.after, undefined);
+    const inside = videoWindow(state(1.5005), 0, timing);
+    assert.equal(inside.playing, false);
+    assert.equal(inside.after, 0.25);
+    assert.equal(videoWindow(state(1.5005), inside.after, timing).visual, 1.5);
+});
+
+test("redraws inside the same picture do not seek again even if the decoder clock is past B", async (test) => {
+    test.mock.method(performance, "now", () => 0);
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    const media = { video: "clip.webm" };
+    const videoTiming = { frames: Float64Array.of(0, 1, 1.1), period: 0.1 };
+    await mixer.load({ media, videoTiming }, { video: new Uint8Array(8) });
+    movie.duration = 9;
+    const descriptor = Object.getOwnPropertyDescriptor(movie, "currentTime");
+    test.after(() => Object.defineProperty(movie, "currentTime", descriptor));
+    let cursor = 0;
+    const seeks = [];
+    Object.defineProperty(movie, "currentTime", {
+        configurable: true,
+        get: () => cursor,
+        set(value) { cursor = value; seeks.push(value); },
+    });
+    const draw = (visual, end, jumped = false) => mixer.sync({
+        ...frame, position: visual, visual, rate: 1, loop: [1, end], visualEnd: end - Number.EPSILON,
+    }, jumped);
+    draw(1, 1.0005, true);
+    draw(1.0002, 1.0005);
+    draw(1, 1.0005, true);
+    draw(1, 1.09, true);
+    draw(1.05, 1.09);
+    assert.deepEqual(seeks, [1.002]);
+    assert.equal(movie.paused, true);
+});
+
+test("a loop starting inside a long WebM picture holds it until the next timestamp", async (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    const media = { video: "clip.webm" };
+    const videoTiming = { frames: Float64Array.of(0, 1, 1.5, 1.55, 2.1), period: 0.05 };
+    await mixer.load({ media, videoTiming }, { video: new Uint8Array(8) });
+    movie.duration = 9;
+    const at = (visual, end, laps) => ({
+        ...frame, position: visual, visual, rate: 2, loop: [1.25, end], visualEnd: end - Number.EPSILON, laps,
+    });
+    const advance = (ms) => {
+        now += ms;
+        test.mock.timers.tick(ms);
+    };
+    const held = () => {
+        assert.equal(movie.paused, true);
+        assert.ok(movie.currentTime > 1 && movie.currentTime < 1.05);
+        assert.equal(movie.hidden, false);
+    };
+    mixer.sync(at(1.25, 1.5, 0), true);
+    held();
+    advance(150);
+    held();
+    mixer.sync(at(1.25, 1.5, 1));
+    held();
+    mixer.sync(at(1.25, 2, 2));
+    advance(124);
+    held();
+    advance(1);
+    assert.equal(movie.paused, false);
+    assert.equal(movie.currentTime, 1.5);
+    assert.equal(movie.playbackRate, 2);
+    advance(270);
+    assert.equal(movie.paused, true);
+    assert.ok(movie.currentTime > 1.55 && movie.currentTime < 1.6);
+    mixer.sync(at(1.25, 2, 3));
+    held();
+    advance(25);
+    mixer.sync({ ...at(1.25, 2, 3), playing: false }, true);
+    advance(200);
+    held();
+});
+
 test("late metadata and a disabled decoder cannot resurrect a superseded release", async (test) => {
     let now = 0;
     test.mock.method(performance, "now", () => now);
@@ -255,7 +344,7 @@ test("native video playback resuming after a paused seek cannot move the preview
     assert.equal(movie.paused, true);
 });
 
-async function presented(test) {
+async function presented(test, videoTiming) {
     const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
     const requests = new Map();
     let count = 0;
@@ -271,7 +360,7 @@ async function presented(test) {
         delete movie.cancelVideoFrameCallback;
         delete movie.seeking;
     });
-    await mixer.load({ media: { video: "clip.webm" } }, { video: new Uint8Array(8) });
+    await mixer.load({ media: { video: "clip.webm" }, videoTiming }, { video: new Uint8Array(8) });
     movie.duration = 9;
     const seek = (visual) => mixer.sync({ ...frame, playing: false, position: visual, visual }, true);
     const next = () => {
@@ -297,6 +386,34 @@ test("a paused seek waits for the new picture even if the media position is read
     assert.equal(movie.hidden, false);
     assert.equal(requests.size, 0);
     assert.equal(movie.paused, true);
+});
+
+test("early mapped WebM frames must match the requested picture before leaving the cover", async (test) => {
+    const timing = { period: 1 / 60, frames: Float64Array.of(0, 0.483, 2.9, 2.983) };
+    const { seek, next, requests } = await presented(test, timing);
+    seek(2.94);
+    movie.seeking = true;
+    next()(0.483);
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, true);
+    movie.seeking = true;
+    next()(2.9);
+    assert.equal(movie.hidden, true);
+    movie.currentTime = 2.914666;
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, false);
+    assert.equal(requests.size, 0);
+    // A stale callback for the previous frame cannot complete another seek.
+    seek(4);
+    movie.seeking = true;
+    next()(2.9);
+    movie.seeking = false;
+    movie.onseeked({ type: "seeked" });
+    assert.equal(movie.hidden, true);
+    next()(2.983);
+    assert.equal(movie.hidden, false);
 });
 
 test("an exact video frame arriving before seeked is usable as soon as the seek finishes", async (test) => {

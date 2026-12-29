@@ -16,37 +16,60 @@ const PRESENT_TIMEOUT_MS = 250;
 export const MEDIA_TICK = 0.000001; // HTML media times can round to microseconds.
 
 // Keep the browser's autonomous video clock inside Rust's sampled interval.
-// Seek slightly inside an exclusive end because media clocks round to whole
-// microseconds. Even a shorter loop must stay on its own side of A.
-export function videoWindow(state, elapsed) {
+// Without a frame index seek slightly inside an exclusive end because
+// media clocks round to microseconds. Indexed seeks pick a picture before
+// moving the decoder and can use Rust's exact upper bound.
+export function videoWindow(state, elapsed, seekTiming) {
     const { rate, visualWait = 0, visualEnd } = state;
     const visual = state.visual ?? state.position;
-    const limit = visualEnd < state.end && state.loop
+    const limit = !seekTiming && visualEnd < state.end && state.loop
         ? Math.max(state.loop[0], visualEnd - LAST_FRAME_INSET) : visualEnd;
     const progress = Math.max(0, elapsed) * rate;
     const begin = visualWait + Math.max(0, -visual);
     const end = visualWait + Math.max(0, limit - visual);
     if (progress >= end || limit <= visual) return { visual: limit, playing: false };
     if (progress < begin) return { visual, playing: false, after: (begin - progress) / rate };
-    return { visual: visual + progress - visualWait, playing: true, after: (end - progress) / rate };
+    const at = visual + progress - visualWait;
+    if (seekTiming) {
+        // Seeking into the gap after a block can show the next picture
+        // immediately. Hold the current one and wake on the song clock.
+        // Rust already excludes B from visualEnd, even at a frame boundary.
+        const { frames, period } = seekTiming;
+        const index = videoFrame(frames, at);
+        const next = frames[index + 1];
+        if (next === undefined || next > visualEnd) return { visual: at, playing: false, held: true };
+        const until = frames[index] + period;
+        if (at >= until - SEEK_TOLERANCE && next > until + SEEK_TOLERANCE) {
+            return { visual: at, playing: false, held: true, after: (next - at) / rate };
+        }
+    }
+    return { visual: at, playing: true, after: (end - progress) / rate };
 }
 
-// Hold the most recent presentation timestamp, including when a muted
-// soundtrack outlasts the pictures. Stay inside both the block's nominal
-// duration and the next timestamp. Rounded adjacent blocks can overlap by
-// nearly a millisecond. Allow for that overlap on each side of a seek.
-export function pausedVideoTime(timing, position) {
-    if (!timing || position <= 0) return position;
-    const { frames, period } = timing;
+function videoFrame(frames, position) {
     let left = 0, right = frames.length;
     while (left + 1 < right) {
         const mid = (left + right) >> 1;
         if (frames[mid] <= position) left = mid;
         else right = mid;
     }
-    const start = frames[left];
-    const span = Math.min(period, (frames[right] ?? Infinity) - start);
+    return left;
+}
+
+// Hold the most recent presentation timestamp, including when a muted
+// soundtrack outlasts the pictures. Stay inside both the block's nominal
+// duration and the next timestamp. Rounded adjacent blocks can overlap by
+// nearly a millisecond. Allow for that overlap on each side of a seek.
+export function pausedVideoTime(timing, position, held) {
+    if (!timing || position <= 0) return position;
+    const { frames, period } = timing;
+    const index = videoFrame(frames, position);
+    const start = frames[index];
+    const span = Math.min(period, (frames[index + 1] ?? Infinity) - start);
     const inset = Math.min(SEEK_TOLERANCE, span / 4);
+    // While the song advances within a held picture, reuse an already
+    // settled seek inside the same safe interval, including clock rounding.
+    if (held >= start + inset - MEDIA_TICK && held <= start + span - inset + MEDIA_TICK) return held;
     return Math.max(start + inset, Math.min(position, start + span - inset));
 }
 
@@ -88,7 +111,7 @@ export class VideoSync {
 
     // seeked describes the media clock. The browser may still present an
     // earlier picture, a blank surface, or even a later keyframe on first load.
-    seekPaused(video, target, now, present, failed) {
+    seekPaused(video, target, now, present, failed, timing) {
         if (this.#pending?.target === target) return this.mediaReady();
         this.cancelFrame();
         if (!video.requestVideoFrameCallback || !video.cancelVideoFrameCallback) {
@@ -97,6 +120,9 @@ export class VideoSync {
         }
         const transition = Math.min(RATE_INTERVAL, this.#rateUntil - now);
         const frame = this.#pending = { video, target };
+        // Chromium may only deliver one callback before seeked with the
+        // block timestamp, even if the clock was set inside that picture.
+        const expected = timing ? timing.frames[videoFrame(timing.frames, target)] : target;
         const done = () => {
             if (this.#pending !== frame) return;
             this.cancelFrame();
@@ -150,7 +176,10 @@ export class VideoSync {
                 seek();
                 return;
             }
-            if (frame.early && (Math.abs(frame.time - target) > MEDIA_TICK || drift > MEDIA_TICK)) return;
+            if (frame.early) {
+                const distance = Math.min(Math.abs(frame.time - target), Math.abs(frame.time - expected));
+                if (distance > MEDIA_TICK || drift > MEDIA_TICK) return;
+            }
             if (frame.time !== undefined) done();
         };
         // After a rate change WebKit can keep advancing the decoder behind a

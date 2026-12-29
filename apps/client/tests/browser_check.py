@@ -3028,6 +3028,53 @@ def sparse_video_seeks(page: Page, url: str, clip: Path):
     print("Verified six paused seeks in variable-rate WebM, including the embedded audio tail.")
 
 
+def sparse_video_loop(page: Page):
+    # The entire loop belongs to frame 67. Starting the decoder at A can
+    # present frame 87 even though that picture is outside the loop.
+    page.locator("#rate").select_option(value="1")
+    page.evaluate("""async () => {
+        const { Client } = await import("./client.mjs");
+        const probe = window.stillLoop = { laps: 0, starts: 0 };
+        const call = Client.prototype.call;
+        Client.prototype.call = async function(type, data, transfer) {
+            const value = await call.call(this, type, data, transfer);
+            if (type === "control" && value.playing) probe.laps = value.laps;
+            return value;
+        };
+        const slider = document.getElementById("seek");
+        for (const at of [1.16, 1.41]) {
+            slider.valueAsNumber = at;
+            slider.dispatchEvent(new Event("input", { bubbles: true }));
+            document.getElementById("loop").click();
+        }
+    }""")
+    expect(page.locator("#notice")).to_have_text("Loop enabled")
+    movie = page.locator("#movie")
+    page.wait_for_function("""() => {
+        const movie = document.getElementById("movie");
+        if (movie.hidden || movie.seeking || movie.readyState < 2) return false;
+        const context = document.createElement("canvas").getContext("2d");
+        context.drawImage(movie, 0, 0);
+        const [r, g, b] = context.getImageData(32, 18, 1, 1).data;
+        return Math.abs(r - 67) <= 1 && Math.abs(g - 183) <= 1 && Math.abs(b - 113) <= 1;
+    }""")
+    movie.evaluate("""node => {
+        node.addEventListener("play", () => ++stillLoop.starts);
+        node.addEventListener("seeking", () => ++stillLoop.seeks);
+        stillLoop.seeks = 0;
+    }""")
+    play = page.locator("#play")
+    play.focus()
+    page.keyboard.press("Space")
+    page.wait_for_function("() => stillLoop.laps >= 2")
+    result = page.evaluate("() => stillLoop")
+    page.keyboard.press("Space")
+    expect(play).to_have_attribute("data-icon", "play")
+    assert result["starts"] == 0 and result["seeks"] == 0, result
+    expect(movie).to_be_visible()
+    print("Verified two returns inside a single WebM picture without restarting or seeking the decoder.")
+
+
 def video_seeks(page: Page, url: str, clip: Path):
     open_video(page, url, clip)
     seek = page.locator("#seek")
@@ -3617,6 +3664,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 original_wave_loop(context.pages[0])
                 video_loop(context.pages[0])
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.webm")
+                sparse_video_loop(context.pages[0])
             assert not errors, errors
             return
 
