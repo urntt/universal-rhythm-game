@@ -307,6 +307,163 @@ fn muting_all_layers_reaches_exact_silence_after_two_milliseconds() -> Result<()
     })
 }
 
+// Fill a precise amount of the FIFO without racing the producer between fader changes.
+fn prefill(reader: &Reader, mixer: &mut Mixer, controls: Controls, blocks: usize) -> Result<()> {
+    let levels = reader.shared.faders.publish(controls);
+    for _ in 0..blocks {
+        let first_time = mixer.next_time().context("playing")?;
+        let mut samples = [Layers::default(); FRAMES];
+        let tail = mixer.render_layers(&mut samples)?;
+        let block = Block {
+            revision: reader.shared.current(),
+            first_time,
+            levels,
+            samples,
+            tail,
+        };
+        assert!(reader.shared.queue.push(block).is_ok());
+    }
+    Ok(())
+}
+
+#[test]
+fn re_enabling_a_cue_does_not_revive_a_prefetched_onset_missed_while_muted() -> Result<()> {
+    const RATE: u32 = 8192;
+    const LAP: usize = 2 * FRAMES;
+    let seconds = |frames: usize| frames as f64 / f64::from(RATE);
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4},1,E\n", None, None)?;
+    // The only note starts 128 frames into each 512-frame lap.
+    let start = 0.5 - seconds(128);
+    player.begin_loop(0.0, start, start + seconds(LAP))?;
+    player.play(0.0);
+    let both = Controls {
+        music: 0.5,
+        hits: 1.0,
+        guide: 1.0,
+        ..Default::default()
+    };
+    for muted in [Controls { hits: 0.0, ..both }, Controls { guide: 0.0, ..both }] {
+        let mut reference = Mixer::new(Some(bed(RATE)?), RATE)?;
+        reference.apply(Plan::new(&player, muted), 0.0)?;
+        let mut expected = [[0.0; 2]; LAP * 2];
+        reference.render(&mut expected[..LAP])?;
+        reference.update_mix(Plan::new(&player, both))?;
+        reference.render(&mut expected[LAP..])?;
+
+        let mut output = reader_at(2, RATE);
+        let mut mixer = Mixer::new(Some(bed(RATE)?), RATE)?;
+        let mut plan = Plan::new(&player, both);
+        mixer.apply(plan.clone(), 0.0)?;
+        prefill(&output, &mut mixer, both, 2)?;
+        let mut actual = [[0.0_f32; 2]; LAP * 2];
+        output.fill(actual[..32].as_flattened_mut(), 0.0);
+        plan.update(&player, muted);
+        mixer.update_mix(plan.clone())?;
+        output.shared.faders.publish(muted);
+        output.fill(actual[32..192].as_flattened_mut(), seconds(32));
+        plan.update(&player, both);
+        mixer.update_mix(plan)?;
+        prefill(&output, &mut mixer, both, 2)?;
+        output.fill(actual[192..].as_flattened_mut(), seconds(192));
+        let wrong = actual.iter().zip(expected).position(|(a, b)| *a != b);
+        assert_eq!(wrong, None, "{muted:?}");
+        assert_eq!(output.shared.through(), seconds(2 * LAP));
+        assert_eq!(output.shared.underruns().total(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_output_resumes_at_the_audible_pause_and_plays_only_the_next_lap() -> Result<()> {
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4},1,E\n", None, None)?;
+    player.begin_loop(0.0, 0.5, 0.5625)?;
+    player.play(0.0);
+    let on = Controls {
+        music: 1.0,
+        hits: 1.0,
+        ..Default::default()
+    };
+    let off = Controls { hits: 0.0, ..on };
+    let mut plan = Plan::new(&player, on);
+    let mut old = reader_at(2, 8192);
+    let mut mixer = Mixer::new(Some(bed(8192)?), 8192)?;
+    mixer.apply(plan.clone(), 0.0)?;
+    prefill(&old, &mut mixer, on, 3)?;
+    old.fill(&mut [0.0_f32; 128], 0.125);
+    plan.update(&player, off);
+    mixer.update_mix(plan.clone())?;
+    old.shared.faders.publish(off);
+    old.fill(&mut [0.0_f32; 512], 0.125 + 64.0 / old.rate);
+    // The old output accepted 320 frames but only 256 were audible at interruption.
+    old.shared
+        .event(ErrorKind::DeviceNotAvailable, 0.125 + 256.0 / old.rate);
+    let heard = Clock::new(Some(0.0)).at(&old.shared, 1.0);
+    player.pause(heard);
+    assert_eq!(player.transport().position(1.0).position, 0.53125);
+
+    // Transfer just the source cursor. The new clock gets its own 48 kHz sample grid and lead.
+    player.play(2.0);
+    player.use_sample_clock(std::num::NonZeroU32::new(48_000).context("rate")?);
+    plan.update(&player, on);
+    let mut resumed = Mixer::new(mixer.into_track(), 48_000)?;
+    resumed.apply(plan, 2.0)?;
+    let mut output = reader_at(2, 48_000);
+    prefill(&output, &mut resumed, on, 7)?;
+    let mut samples = [[0.0_f32; 2]; 7 * FRAMES];
+    output.fill(samples.as_flattened_mut(), 2.0625);
+    let at_a = Clock::new(Some(2.0)).at(&output.shared, 2.0625 + 1500.0 / output.rate);
+    let head = player.transport().position(at_a);
+    assert_eq!((head.position, head.laps), (0.5, 1));
+    // The first sample of the new tone is a zero crossing.
+    assert_eq!(samples.iter().position(|pair| *pair != [0.5, -0.25]), Some(1501));
+    assert_eq!(output.shared.underruns().total(), 0);
+    Ok(())
+}
+
+#[test]
+fn reversing_a_cue_fade_or_starting_a_new_plan_does_not_wait_for_the_queue() {
+    let faders = Faders::default();
+    let mut ramps = Ramps::new(8000); // 16 frames per fade.
+    let on = Controls {
+        music: 1.0,
+        hits: 1.0,
+        guide: 1.0,
+        ..Default::default()
+    };
+    let off = Controls {
+        music: 0.0,
+        hits: 0.0,
+        guide: 0.0,
+        ..on
+    };
+    let block = faders.publish(on);
+    ramps.prepare(block, block, true);
+    ramps.prepare(faders.publish(off), block, false);
+    for _ in 0..8 {
+        ramps.advance();
+    }
+    ramps.prepare(faders.publish(on), block, false);
+    for step in 1..=16 {
+        let value = ramps.advance();
+        let gain = 0.5 + step as f32 / 32.0;
+        assert_eq!([value.music, value.hits, value.guide], [gain; 3]);
+    }
+
+    ramps.prepare(faders.publish(off), block, false);
+    for _ in 0..16 {
+        ramps.advance();
+    }
+    // Music can fade back in on the old samples. A missed cue cannot.
+    ramps.prepare(faders.publish(on), block, false);
+    for step in 1..=16 {
+        let value = ramps.advance();
+        assert_eq!([value.music, value.hits, value.guide], [step as f32 / 16.0, 0.0, 0.0]);
+    }
+    let next = faders.publish(on);
+    ramps.prepare(next, next, true);
+    assert_eq!(ramps.advance(), on);
+}
+
 #[test]
 fn a_fade_spans_callbacks_and_blocks_and_reverses_from_the_last_sample() {
     let mut output = reader_at(2, 48_000);
@@ -374,7 +531,7 @@ fn unmuting_starts_the_fade_only_when_the_layer_was_rendered() {
         music: 0.0,
         ..Default::default()
     };
-    output.shared.faders.publish(off);
+    let levels = output.shared.faders.publish(off);
     assert!(
         output
             .shared
@@ -382,7 +539,7 @@ fn unmuting_starts_the_fade_only_when_the_layer_was_rendered() {
             .push(Block {
                 revision: 1,
                 first_time: 0.0,
-                levels: off,
+                levels,
                 samples: [Layers::default(); FRAMES],
                 tail: None,
             })
@@ -451,7 +608,9 @@ fn moving_one_fader_does_not_restart_the_other_two() {
         ..Default::default()
     };
     let mut ramps = Ramps::new(96_000);
-    ramps.prepare(rendered, rendered, true);
+    let faders = Faders::default();
+    let block = faders.publish(rendered);
+    ramps.prepare(block, block, true);
     assert_eq!(ramps.advance(), rendered);
     let first = Controls {
         music: 0.0,
@@ -459,12 +618,12 @@ fn moving_one_fader_does_not_restart_the_other_two() {
         guide: 1.0,
         ..rendered
     };
-    ramps.prepare(first, rendered, false);
+    ramps.prepare(faders.publish(first), block, false);
     for _ in 0..48 {
         ramps.advance();
     }
     let second = Controls { music: 0.5, ..first };
-    ramps.prepare(second, rendered, false);
+    ramps.prepare(faders.publish(second), block, false);
     for _ in 48..191 {
         ramps.advance();
     }
@@ -530,6 +689,9 @@ fn rejected_gains_do_not_reach_the_callback() -> Result<()> {
         .err()
         .context("invalid update was accepted")?;
     assert!(error.to_string().contains("invalid volume"));
-    assert_eq!(reader.shared.faders.read(), Some(before));
+    assert_eq!(
+        reader.shared.faders.read().map(|snapshot| snapshot.controls),
+        Some(before)
+    );
     Ok(())
 }

@@ -20,7 +20,7 @@ use crossbeam_queue::ArrayQueue;
 use urg_audio::devices::{BUFFER_FRAMES, Profile};
 
 use clock::{Clock, Delivery, History};
-use faders::{Faders, Ramps};
+use faders::{Faders, Ramps, Snapshot};
 
 use super::mixer::{Layers, Tail};
 use super::{Controls, Endpoint, Loading, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
@@ -59,7 +59,7 @@ impl UnderrunCounts {
 struct Block {
     revision: u64,
     first_time: f64,
-    levels: Controls,
+    levels: Snapshot,
     samples: [Layers; FRAMES],
     tail: Option<Tail>,
 }
@@ -305,7 +305,7 @@ impl Shared {
 struct Reader {
     shared: Arc<Shared>,
     block: Option<Block>,
-    levels: Option<(u64, Controls)>,
+    levels: Option<(u64, Snapshot)>,
     ramps: Ramps,
     index: usize,
     rate: f64,
@@ -344,7 +344,7 @@ impl Reader {
         data.fill(T::EQUILIBRIUM);
         let mut written = 0;
         let mut delivered: Option<Delivery> = None;
-        let mut levels = Controls::default();
+        let mut levels = Snapshot::default();
         let total = data.len() / self.channels;
         if total > 0 {
             if cfg!(target_os = "linux") {
@@ -457,7 +457,7 @@ enum Change {
 
 fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> Result<Option<Track>> {
     let mut revision = 0;
-    let mut levels = Controls::default();
+    let mut levels = Snapshot::default();
     loop {
         let change = if mixer.next_time().is_none() {
             let Ok(change) = changes.recv() else { break };
@@ -489,7 +489,7 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
                 if shared.current() != requested {
                     continue;
                 }
-                levels = plan.controls();
+                let controls = plan.controls();
                 if let Some(now) = restart {
                     revision = requested;
                     while shared.queue.pop().is_some() {}
@@ -497,7 +497,7 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
                 } else {
                     mixer.update_mix(plan)?;
                 }
-                shared.faders.publish(levels);
+                levels = shared.faders.publish(controls);
                 if restart.is_none() {
                     // The queue might still be full, or playback may have just ended.
                     continue;
@@ -1005,8 +1005,11 @@ mod tests {
                 .push(Block {
                     revision,
                     first_time,
-                    levels: Controls {
-                        music: 1.0,
+                    levels: Snapshot {
+                        controls: Controls {
+                            music: 1.0,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                     samples: [Layers {
@@ -1712,6 +1715,9 @@ mod tests {
         assert!(reader.shared.prefetched());
         let first = reader.shared.queue.pop().context("queued audio")?;
         assert_eq!((first.revision, first.first_time), (1, 0.0));
+        let latest = reader.shared.faders.read().context("muted mix")?;
+        assert!(first.levels.serial < latest.serial);
+        assert_eq!(latest.controls.hits, 0.0);
         assert!(first.samples.iter().any(|s| s.mix(Controls::default())[0] != 0.0));
         Ok(())
     }
