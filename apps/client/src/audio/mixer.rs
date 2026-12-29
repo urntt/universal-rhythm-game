@@ -37,6 +37,12 @@ pub(super) struct Layers {
     pub guide: f32,
 }
 
+/// The non-padding prefix of the last output block and the exclusive end of its clock.
+pub(super) struct Tail {
+    pub frames: usize,
+    pub through: f64,
+}
+
 impl Layers {
     pub fn mix(self, controls: Controls) -> Stereo {
         let tone = self.hits * controls.hits + self.guide * controls.guide;
@@ -329,10 +335,13 @@ impl Playing {
         self.schedule_start = head.position;
     }
 
-    fn sample_head(&self, output: f64) -> Playhead {
+    fn sample_time(&self, output: f64) -> f64 {
         // Calculate from the first frame rather than accumulating fractional durations.
-        let elapsed = self.written as f64 / output;
-        self.plan.transport.position(self.since + elapsed)
+        self.since + self.written as f64 / output
+    }
+
+    fn sample_head(&self, output: f64) -> Playhead {
+        self.plan.transport.position(self.sample_time(output))
     }
 }
 
@@ -444,8 +453,7 @@ impl Mixer {
 
     /// Transport timestamp of the next sample, if playback is active.
     pub fn next_time(&self) -> Option<f64> {
-        let state = self.playing.as_ref()?;
-        Some(state.since + state.written as f64 / f64::from(self.output.get()))
+        Some(self.playing.as_ref()?.sample_time(f64::from(self.output.get())))
     }
 
     /// Fill a block, padding with silence at pause or the end. May decode and seek.
@@ -454,26 +462,28 @@ impl Mixer {
     ///
     /// Returns an error when part of the local music cannot be decoded.
     pub fn render(&mut self, data: &mut [Stereo]) -> Result<()> {
-        self.render_into(data, Layers::mix)
+        self.render_into(data, Layers::mix).map(|_| ())
     }
 
-    pub(super) fn render_layers(&mut self, data: &mut [Layers]) -> Result<()> {
+    pub(super) fn render_layers(&mut self, data: &mut [Layers]) -> Result<Option<Tail>> {
         self.render_into(data, |layers, _| layers)
     }
 
-    fn render_into<T: Default + Copy>(&mut self, data: &mut [T], finish: impl Fn(Layers, Controls) -> T) -> Result<()> {
+    fn render_into<T: Default + Copy>(
+        &mut self,
+        data: &mut [T],
+        finish: impl Fn(Layers, Controls) -> T,
+    ) -> Result<Option<Tail>> {
         data.fill(T::default());
-        let Some(state) = &mut self.playing else { return Ok(()) };
+        let Some(state) = &mut self.playing else {
+            return Ok(None);
+        };
         let output = f64::from(self.output.get());
         let plan = &state.plan;
         let controls = plan.controls;
         let range = plan.transport.loop_range();
-        for frame in data {
-            let head = state.sample_head(output);
-            if head.has_ended {
-                self.playing = None;
-                break;
-            }
+        let mut head = state.sample_head(output);
+        for (index, frame) in data.iter_mut().enumerate() {
             if state.laps != head.laps {
                 state.laps = head.laps;
                 let first = range.map_or(head.position, |r| r.start());
@@ -518,7 +528,18 @@ impl Mixer {
             self.tones.add_to(&mut layers, state, position, output);
             *frame = finish(layers, controls);
             state.written += 1;
+            // Check the next sample even on a block boundary. Carry its timestamp from the
+            // original anchor: adding a partial block to a rounded time can stop short of EOF.
+            head = state.sample_head(output);
+            if head.has_ended {
+                let tail = Tail {
+                    frames: index + 1,
+                    through: state.sample_time(output),
+                };
+                self.playing = None;
+                return Ok(Some(tail));
+            }
         }
-        Ok(())
+        Ok(None)
     }
 }

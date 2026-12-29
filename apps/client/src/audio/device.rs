@@ -22,7 +22,7 @@ use urg_audio::devices::{BUFFER_FRAMES, Profile};
 use clock::{Clock, Delivery, History};
 use faders::{Faders, Ramps};
 
-use super::mixer::Layers;
+use super::mixer::{Layers, Tail};
 use super::{Controls, Endpoint, Loading, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
 
 /// Frames in each block sent by the mixing thread to the output queue.
@@ -61,7 +61,13 @@ struct Block {
     first_time: f64,
     levels: Controls,
     samples: [Layers; FRAMES],
-    is_last: bool,
+    tail: Option<Tail>,
+}
+
+impl Block {
+    fn frames(&self) -> usize {
+        self.tail.as_ref().map_or(FRAMES, |tail| tail.frames)
+    }
 }
 
 struct Shared {
@@ -76,6 +82,7 @@ struct Shared {
     revision: AtomicU64,
     observed: AtomicU64,
     queued_end: AtomicU64,
+    end_padding: AtomicUsize,
     ended: AtomicU64,
     delay: AtomicU64,
     through: AtomicU64,
@@ -113,6 +120,7 @@ impl Shared {
             revision: AtomicU64::new(0),
             observed: AtomicU64::new(0),
             queued_end: AtomicU64::new(0),
+            end_padding: AtomicUsize::new(0),
             ended: AtomicU64::new(0),
             delay: AtomicU64::new(0),
             through: AtomicU64::new(0),
@@ -271,8 +279,15 @@ impl Shared {
         if revision == 0 || self.observed.load(Ordering::Acquire) != revision {
             return None;
         }
+        let padding = if self.queued_end.load(Ordering::Acquire) == revision {
+            self.end_padding.load(Ordering::Relaxed)
+        } else {
+            0
+        };
+        // A nonempty queue must contain the last block once it was published.
+        // A block that is already in the reader is excluded in its entirety.
         let frames = self.queue.len() * FRAMES;
-        (self.current() == revision).then_some(frames)
+        (self.current() == revision).then_some(frames.saturating_sub(padding))
     }
 
     fn last_underrun_queue(&self) -> Option<usize> {
@@ -300,7 +315,11 @@ struct Reader {
 impl Reader {
     fn next(&mut self) -> bool {
         // Re-read after each pop. A new seek may have published its first block during this callback.
-        while self.index == FRAMES || self.block.as_ref().is_none_or(|b| b.revision != self.shared.current()) {
+        while self
+            .block
+            .as_ref()
+            .is_none_or(|b| self.index == b.frames() || b.revision != self.shared.current())
+        {
             self.block = self.shared.queue.pop();
             self.index = 0;
             if self.block.is_none() {
@@ -374,7 +393,7 @@ impl Reader {
             // inside the callback, and a callback can pick up a partially consumed mixer block.
             let first = block.first_time + self.index as f64 / self.rate;
             let wall = playback + written as f64 / self.rate;
-            let count = (FRAMES - self.index).min(total - written);
+            let count = (block.frames() - self.index).min(total - written);
             let destination = &mut data[written * self.channels..(written + count) * self.channels];
             let frames = &block.samples[self.index..self.index + count];
             for (frame, layers) in destination.chunks_exact_mut(self.channels).zip(frames) {
@@ -388,7 +407,14 @@ impl Reader {
             }
             written += count;
             self.index += count;
-            let through = block.first_time + self.index as f64 / self.rate;
+            let through = if let Some(tail) = &block.tail
+                && self.index == tail.frames
+            {
+                self.shared.ended.store(revision, Ordering::Release);
+                tail.through
+            } else {
+                block.first_time + self.index as f64 / self.rate
+            };
             match &mut delivered {
                 Some(span) if span.revision == revision => span.through = through,
                 _ => {
@@ -399,9 +425,6 @@ impl Reader {
                         delay: (wall - first).max(0.0),
                     })
                 }
-            }
-            if block.is_last && self.index == FRAMES {
-                self.shared.ended.store(revision, Ordering::Release);
             }
         }
         if let Some(period) = delivered {
@@ -488,18 +511,18 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
                 first_time,
                 levels,
                 samples: [Layers::default(); FRAMES],
-                is_last: false,
+                tail: None,
             };
-            mixer.render_layers(&mut block.samples)?;
-            block.is_last = mixer.next_time().is_none();
+            block.tail = mixer.render_layers(&mut block.samples)?;
             if shared.current() == revision {
-                let is_last = block.is_last;
+                let padding = block.tail.as_ref().map(|tail| FRAMES - tail.frames);
                 // Only this thread pushes and it checked for a free slot before rendering.
                 ensure!(
                     shared.queue.push(block).is_ok(),
                     "audio producer exceeded the queue capacity"
                 );
-                if is_last {
+                if let Some(padding) = padding {
+                    shared.end_padding.store(padding, Ordering::Relaxed);
                     shared.queued_end.store(revision, Ordering::Release);
                 }
             }
@@ -843,14 +866,14 @@ impl Output {
         (frames > 0).then_some(frames)
     }
 
-    /// Snapshot of complete mixer blocks waiting for the device, in sample frames.
-    /// This excludes the block held by the callback and any device-side buffering.
+    /// Snapshot of mixed frames waiting for the device, excluding end padding,
+    /// the block held by the callback and any device-side buffering.
     /// Returns `None` until the first delivery after starting or seeking.
     pub fn queued_frames(&self) -> Option<usize> {
         self.shared.queued_frames()
     }
 
-    /// Complete mixer frames queued when the backend last reported an underrun on this stream.
+    /// Mixed frames queued when the backend last reported an underrun on this stream.
     /// This is a snapshot at notification time, not a measurement of the device buffer.
     /// Returns `None` if no report arrived or the latest one had no reliable queue reading.
     pub fn last_underrun_queue(&self) -> Option<usize> {
@@ -990,7 +1013,7 @@ mod tests {
                         music: frame,
                         ..Default::default()
                     }; FRAMES],
-                    is_last: false,
+                    tail: None,
                 })
                 .is_ok()
         );
@@ -1235,26 +1258,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_seek_with_less_than_a_period_left_delivers_the_short_tail() -> Result<()> {
-        let mut reader = reader(1);
+    fn queue_tail(reader: &Reader, mixer: Mixer, plan: Plan, start: f64) -> Result<()> {
         let shared = reader.shared.clone();
+        let revision = shared.current();
         let (tx, rx) = channel();
-        let start = crate::calibration::pattern().duration - 1.5 * FRAMES as f64 / reader.rate;
         tx.send(Change::Mix {
-            revision: 1,
-            plan: Plan::calibration(0.0, 0.0)?,
+            revision,
+            plan,
             restart: Some(start),
         })?;
-        let mixer = Mixer::new(None, 8192)?;
         let worker = thread::spawn(move || produce(mixer, rx, shared));
         let shared = &reader.shared;
         let deadline = Instant::now() + Duration::from_secs(5);
-        while shared.queued_end.load(Ordering::Acquire) == 0 && Instant::now() < deadline && !worker.is_finished() {
+        while shared.queued_end.load(Ordering::Acquire) != revision
+            && Instant::now() < deadline
+            && !worker.is_finished()
+        {
             thread::yield_now();
         }
         drop(tx);
         worker.join().expect("mixer joined")?;
+        assert_eq!(shared.queued_end.load(Ordering::Acquire), revision);
+        Ok(())
+    }
+
+    #[test]
+    fn a_seek_with_less_than_a_period_left_delivers_the_short_tail() -> Result<()> {
+        let mut reader = reader(1);
+        let start = crate::calibration::pattern().duration - 1.5 * FRAMES as f64 / reader.rate;
+        queue_tail(&reader, Mixer::new(None, 8192)?, Plan::calibration(0.0, 0.0)?, start)?;
         assert_eq!(reader.shared.queue.len(), 2);
         assert_eq!(reader.shared.ended.load(Ordering::Acquire), 0);
         reader.fill(&mut [0.0f32; FRAMES * 4], start + 0.125);
@@ -1262,6 +1294,38 @@ mod tests {
         assert_eq!(reader.shared.underruns().total(), 0);
         assert_eq!(reader.shared.delay(), Some(0.125));
         assert!(reader.shared.check_progress(Some(start), start + 5.0).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn seeking_away_from_a_short_tail_discards_its_padding_and_delivery_time() -> Result<()> {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let start = crate::calibration::pattern().duration - 1.5 * FRAMES as f64 / reader.rate;
+        queue_tail(&reader, Mixer::new(None, 8192)?, Plan::calibration(0.0, 0.0)?, start)?;
+        reader.fill(&mut [0.0_f32; FRAMES], start);
+        shared.event(ErrorKind::Xrun, start + 0.01);
+        assert_eq!(shared.last_underrun_queue(), Some(FRAMES / 2));
+        // The reader has already started delivering the short final block.
+        reader.fill(&mut [0.0_f32; FRAMES / 4], start + FRAMES as f64 / reader.rate);
+        assert_eq!(shared.ended.load(Ordering::Acquire), 0);
+        shared.revision.store(2, Ordering::Release);
+        shared.faders.publish(Controls {
+            music: 1.0,
+            ..Default::default()
+        });
+        for i in 0..2 {
+            push(&shared, 2, 10.0 + f64::from(i) * FRAMES as f64 / reader.rate, [0.5; 2]);
+        }
+        assert_eq!(shared.queued_frames(), None);
+        let mut resumed = [0.0_f32; 32];
+        reader.fill(&mut resumed, 10.0);
+        assert_eq!(resumed, [0.5; 32]);
+        assert_eq!(shared.queued_frames(), Some(FRAMES));
+        assert_eq!(shared.through(), 10.0 + 32.0 / reader.rate);
+        assert_eq!(shared.ended.load(Ordering::Acquire), 0);
+        assert_eq!(shared.underruns(), UnderrunCounts { mixer: 0, backend: 1 });
+        assert_eq!(Clock::new(Some(10.0)).delivered_at(&shared, 10.0), Some(10.0));
         Ok(())
     }
 
@@ -1582,7 +1646,10 @@ mod tests {
         assert!(shared.check_progress(start, deadline + 0.001).is_err());
         push(&shared, 1, 1.0, [0.5, 0.5]);
         let mut block = shared.queue.pop().expect("queued block");
-        block.is_last = true;
+        block.tail = Some(Tail {
+            frames: FRAMES,
+            through: 1.0 + FRAMES as f64 / reader.rate,
+        });
         assert!(shared.queue.push(block).is_ok());
         reader.fill(&mut [0.0f32; FRAMES / 2], 1.125);
         let due = deadline + 0.125 + 0.015625;

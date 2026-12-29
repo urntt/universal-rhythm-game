@@ -448,7 +448,7 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D511](../decisions/501-600.md#d511)，[桌面绘制器](../../apps/client/src/desktop/draw.rs)只将固定盘面中连续的一组空心圆单独提交。前后实例沿用四个顶点，按原顺序共享同一实例缓冲和裁剪。顶点编号从 4 开始时，[顶点着色器](../../apps/client/src/desktop/draw.wgsl)交替给出内外顶点，首尾顶点对完全重合。按半个分段角的余弦扩大外多边形，保证边中点仍在抗锯齿区之外。片元着色、共享舞台和网页数据不变。
 
-按 [D503](../decisions/501-600.md#d503) 在同一帧提交后再次读音乐时钟。桌面保存选取画面时的圈数和校正位置，在[提交后](../../apps/client/src/desktop/model/monitor.rs)与分段音频时钟对照。[`Output::queued_frames`](../../apps/client/src/audio/device.rs) 只在新一轮已经交付过音频时读 FIFO 的完整块数。网页 [`Mixer.frameAudio`](../../apps/client/web/media.mjs) 在同步和重新定位之前读取媒体位置与连续缓冲区，分列正在运行的 Web Audio 上下文的 `baseLatency` 和 `outputLatency`。两端在提交跨过循环边界时都不给出时间差，读数不参与后续校正。
+按 [D503](../decisions/501-600.md#d503) 在同一帧提交后再次读音乐时钟。桌面保存选取画面时的圈数和校正位置，在[提交后](../../apps/client/src/desktop/model/monitor.rs)与分段音频时钟对照。[`Output::queued_frames`](../../apps/client/src/audio/device.rs) 只在新一轮已经交付过音频时统计 FIFO 中等待的有效帧。按 [D758](../decisions/701-800.md#d758) 从最后一块扣除补零，回调也只交付到混音器记录的结束时刻。网页 [`Mixer.frameAudio`](../../apps/client/web/media.mjs) 在同步和重新定位之前读取媒体位置与连续缓冲区，分列正在运行的 Web Audio 上下文的 `baseLatency` 和 `outputLatency`。两端在提交跨过循环边界时都不给出时间差，读数不参与后续校正。
 
 按 [D647](../decisions/601-700.md#d647)，`Mixer.frameAudio` 在循环音源活动时用 `loopAudio` 标明两项延迟对应的通路。`FrameMonitor` 按同一帧的标志刷新名称和读数。上下文未运行时省略延迟和循环的画面提前量。
 

@@ -22,6 +22,149 @@ fn bed_frames(rate: u32, frames: u32) -> Result<Track> {
     Track::open(data.into())
 }
 
+fn check_tail(rate: u32, start: f64, frames: usize) -> Result<()> {
+    let mut input = Player::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None, None)?;
+    let duration = 4.0;
+    let seconds = frames as f64 / f64::from(rate);
+    input.set_audio_length(start, Some(duration))?;
+    input.seek(start, duration - seconds)?;
+    input.play(start);
+    let through = start + seconds;
+    assert!(input.transport().position(through).has_ended);
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        ..Default::default()
+    };
+    let mut output = reader_at(2, rate);
+    let mixer = Mixer::new(Some(bed_frames(rate, rate * 4)?), rate)?;
+    queue_tail(&output, mixer, Plan::new(&input, controls), start)?;
+    let shared = output.shared.clone();
+    assert_eq!(shared.queue.len(), frames.div_ceil(FRAMES));
+    let mut samples = [[1.0_f32; 2]; FRAMES * 3];
+    let lead = 0.125;
+    let split = 17.min(frames - 1);
+    if split > 0 {
+        output.fill(samples[..split].as_flattened_mut(), start + lead);
+        assert_eq!(shared.ended.load(Ordering::Acquire), 0);
+        assert_eq!(shared.queued_frames(), Some(frames.saturating_sub(FRAMES)));
+    }
+    output.fill(
+        samples[split..].as_flattened_mut(),
+        start + split as f64 / output.rate + lead,
+    );
+    assert!(samples[..frames].iter().all(|&sample| sample == [0.5, -0.25]));
+    assert!(samples[frames..].iter().all(|&sample| sample == [0.0; 2]));
+    assert_eq!(shared.through(), through);
+    assert_eq!(shared.delivered_frames.load(Ordering::Relaxed), frames as u64);
+    assert_eq!(shared.ended.load(Ordering::Acquire), 1);
+    assert_eq!(shared.underruns().total(), 0);
+    assert_eq!(shared.mixer_padding_frames.load(Ordering::Relaxed), 0);
+    let clock = Clock::new(Some(start));
+    assert_eq!(clock.delivered_at(&shared, start + lead - 0.5 / output.rate), None);
+    let last = clock
+        .delivered_at(&shared, through + lead - 0.5 / output.rate)
+        .context("last sample")?;
+    assert!(input.is_playing(last));
+    assert_eq!(clock.delivered_at(&shared, through + lead), None);
+    let frozen = clock.at(&shared, through + 1.0);
+    assert_eq!(frozen, through);
+    assert!(!input.is_playing(frozen));
+    for offset in [-0.125, 0.125] {
+        assert!(input.sample(last, None, offset).at < duration);
+        let ended = input.sample(frozen, None, offset);
+        assert_eq!((ended.at, ended.visual), (duration, duration));
+    }
+    input.play(frozen);
+    assert_eq!(input.transport().position(frozen).position, input.start());
+    let mut restart = Mixer::new(Some(bed(rate)?), rate)?;
+    restart.apply(Plan::new(&input, controls), frozen)?;
+    restart.render(&mut samples[..1])?;
+    assert_eq!(samples[0], [0.5, -0.25]);
+    Ok(())
+}
+
+#[test]
+fn ending_on_a_block_boundary_never_queues_an_extra_silent_block() -> Result<()> {
+    for frames in [FRAMES, FRAMES * 2] {
+        check_tail(8192, 0.0, frames)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn end_padding_is_not_delivered_audio_or_an_underrun() -> Result<()> {
+    for frames in [1, FRAMES - 1, FRAMES + 37, FRAMES * 2 - 1] {
+        check_tail(8192, 0.0, frames)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_fractional_clock_at_the_last_sample_still_restarts_the_song() -> Result<()> {
+    // Rounding the block timestamp and adding the last frame would fall one ULP short of the end.
+    check_tail(44_100, 5.0, FRAMES + 1)?;
+    check_tail(48_000, 2.0, FRAMES + 1)
+}
+
+#[test]
+fn a_disconnect_at_the_tail_stops_at_the_last_audible_position() -> Result<()> {
+    for lost_after in [0, 8, 9, 10] {
+        let mut output = reader(1);
+        let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None, None)?;
+        player.set_audio_length(0.0, Some(4.0))?;
+        player.seek(0.0, 4.0 - 9.0 / output.rate)?;
+        player.play(0.0);
+        let plan = Plan::new(&player, Controls::default());
+        queue_tail(&output, Mixer::new(None, 8192)?, plan, 0.0)?;
+        let lead = Duration::from_millis(125);
+        output.callback(&mut [0.0_f32; FRAMES], 0.0, lead);
+        let shared = &output.shared;
+        let lost = lead.as_secs_f64() + f64::from(lost_after) / output.rate;
+        shared.event(ErrorKind::DeviceNotAvailable, lost);
+        let clock = Clock::new(Some(0.0));
+        assert_eq!(clock.delivered_at(shared, lost), None);
+        let at = clock.at(shared, 1.0);
+        assert_eq!(at, f64::from(lost_after.min(9)) / output.rate);
+        assert!(shared.check_progress(Some(0.0), 1.0).is_err());
+        player.pause(at);
+        let position = player.transport().position(at).position;
+        assert_eq!(position == player.end(), lost_after >= 9);
+        player.play(2.0);
+        let resume = if lost_after < 9 { position } else { player.start() };
+        assert_eq!(player.transport().position(2.0).position, resume);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_inactive_or_exhausted_plan_never_enqueues_a_zero_length_tail() -> Result<()> {
+    let player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None, None)?;
+    let start = crate::calibration::pattern().duration;
+    for plan in [Plan::new(&player, Controls::default()), Plan::calibration(0.0, 1.0)?] {
+        let mut output = reader(1);
+        let shared = output.shared.clone();
+        assert!(!plan.active(start));
+        let (tx, rx) = channel();
+        tx.send(Change::Mix {
+            revision: 1,
+            plan,
+            restart: Some(start),
+        })?;
+        drop(tx);
+        produce(Mixer::new(None, 8192)?, rx, shared.clone())?;
+        assert!(shared.queue.is_empty());
+        let mut data = [1.0_f32; FRAMES];
+        output.fill(&mut data, start);
+        assert_eq!(data, [0.0; FRAMES]);
+        assert_eq!(shared.delay(), None);
+        assert_eq!(shared.delivered_frames.load(Ordering::Relaxed), 0);
+        assert_eq!(shared.underruns().total(), 0);
+        assert!(shared.check_progress(None, start + 10.0).is_ok());
+    }
+    Ok(())
+}
+
 #[test]
 fn a_stream_change_reaches_paused_and_prefetched_music_without_discarding_audio() -> Result<()> {
     use urg_audio::loading::Strategy;
@@ -241,7 +384,7 @@ fn unmuting_starts_the_fade_only_when_the_layer_was_rendered() {
                 first_time: 0.0,
                 levels: off,
                 samples: [Layers::default(); FRAMES],
-                is_last: false,
+                tail: None,
             })
             .is_ok()
     );
