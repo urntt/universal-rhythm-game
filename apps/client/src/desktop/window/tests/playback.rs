@@ -1,5 +1,6 @@
 //! Compare live Re:Master frames with direct draws while a private output loops.
 
+mod device;
 mod output;
 
 use std::thread;
@@ -10,13 +11,11 @@ use urg_client::audio::Controls;
 use urg_client::stage::Stage;
 use winit::platform::x11::EventLoopBuilderExtX11;
 
+use self::device::Device;
 use self::output::OutputCheck;
 use super::*;
 use crate::Field;
 use crate::private_audio;
-use crate::profile::devices::{Buffer, Tuning};
-
-const OUTPUT_RATE: u32 = 44_100;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +29,50 @@ struct Case {
     fps: u32,
     switch_seconds: f64,
     controls: Controls,
+}
+
+// A short-period retry changes the time origin and restarts stretching, while the
+// selected device, source position and user preference must all survive.
+#[derive(Clone, Copy)]
+struct Restart {
+    after_seek: bool,
+    head: urg_playback::Playhead,
+}
+
+impl Case {
+    fn load() -> Result<Self> {
+        Ok(serde_json::from_str(include_str!("../../../../tests/playback.json"))?)
+    }
+
+    fn check_progress(&self, prior: urg_playback::Playhead, head: urg_playback::Playhead, elapsed: f64) -> Result<u64> {
+        ensure!(
+            (head.laps, head.position) >= (prior.laps, prior.position),
+            "playhead regressed"
+        );
+        let laps = head.laps - prior.laps;
+        let change = head.position - prior.position + laps as f64 * (self.stop - self.start);
+        let error = (change - elapsed * self.rate).abs();
+        ensure!(error < 1e-6, "clock disagreement of {error}s");
+        Ok(laps)
+    }
+}
+
+#[test]
+fn clock_check_accepts_a_wrap_but_rejects_drift_and_regressions() -> Result<()> {
+    let case = Case::load()?;
+    let head = |laps, position| urg_playback::Playhead {
+        laps,
+        position,
+        has_ended: false,
+    };
+    let prior = head(1, case.stop - 0.25);
+    let next = head(2, case.start + 0.5);
+    let elapsed = 0.75 / case.rate;
+    assert_eq!(case.check_progress(prior, next, elapsed)?, 1);
+    assert!(case.check_progress(prior, next, elapsed + 0.001).is_err());
+    assert!(case.check_progress(next, prior, elapsed).is_err());
+    assert!(case.check_progress(next, head(2, case.start), 0.0).is_err());
+    Ok(())
 }
 
 #[test]
@@ -69,7 +112,7 @@ fn duration() -> Result<f64> {
 
 fn run(events: &ActiveEventLoop) -> Result<()> {
     let limit = duration()?;
-    let case: Case = serde_json::from_str(include_str!("../../../../tests/playback.json"))?;
+    let case = Case::load()?;
     let _server = private_audio::Server::start()?;
     let options = Options::try_parse_from([
         "urg-player",
@@ -84,21 +127,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         "opengl",
     ])?;
     let mut model = Model::new(&options)?;
-    let output = urg_client::audio::available_outputs()?
-        .into_iter()
-        .find(|endpoint| !endpoint.is_default)
-        .and_then(|endpoint| endpoint.key)
-        .context("no private output")?;
-    let tuning = Tuning {
-        sample_rate: Some(OUTPUT_RATE),
-        buffer: Some(Buffer::Fixed(1_024)),
-        ..Tuning::default()
-    };
-    model
-        .profile
-        .set_tuning(output, tuning, Instant::now())
-        .map_err(|_| anyhow::anyhow!("unable to set temporary output options"))?;
-    model.settings.preferred_output = Some(output);
+    let device = Device::select(&mut model)?;
     model.settings.monitor = true;
     model.settings.offset_ms = case.offset_ms;
     model.settings.fps = case.fps;
@@ -121,28 +150,11 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
     ensure!(app.paint()?, "initial presentation failed");
     let mut check = OutputCheck::open()?;
     app.model.apply(Action::Toggle, false, None)?;
-    ensure!(
-        app.model.live_output().and_then(|e| e.key) == Some(output),
-        "unexpected output"
-    );
+    device.check_route(&app.model)?;
     println!("Playback on {} for {limit}s at {}x", app.model.backend, case.rate);
     check.trigger("start")?;
-    exercise(&mut app, &case, &mut paused, limit, &mut check)?;
-    ensure!(
-        app.model.live_output().and_then(|e| e.key) == Some(output),
-        "lost output"
-    );
-    app.model.pause();
-    let recent = app.model.outputs.reading(output).context("missing output summary")?;
-    ensure!(recent.key == output, "wrong output summary");
-    println!(
-        "Last queue at backend underrun in frames: {:?}",
-        recent.last_underrun_queue
-    );
-    println!(
-        "Frames padded because of mixer underruns: {}",
-        recent.mixer_padding_frames
-    );
+    let restart = exercise(&mut app, &case, &mut paused, limit, &mut check)?;
+    let rate = device.pause(&mut app.model, restart.is_some())?;
     ensure!(
         !app.model.is_playing() && app.model.audio_reading.is_none(),
         "pause failed"
@@ -154,7 +166,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
         .sync_audio
         .context("missing output readings for the last pair")?;
     ensure!(
-        paired.rate == OUTPUT_RATE && paired.queued_ms.is_some() && paired.lead_ms.is_some(),
+        paired.rate == rate && paired.queued_ms.is_some() && paired.lead_ms.is_some(),
         "wrong output readings retained after pause"
     );
     let summary = app.model.sync_report.context("no post-seek sync readings")?;
@@ -176,10 +188,16 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
     println!("Paired audio time {span:.3} s, audio minus host {difference:+.1} ms");
     ensure!(app.paint()?, "sync report presentation failed");
     println!("{}", app.model.sync_export()?);
-    check.verify(&app, &case)
+    check.verify(&app, &case, rate, restart)
 }
 
-fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: &mut OutputCheck) -> Result<()> {
+fn exercise(
+    app: &mut App,
+    case: &Case,
+    paused: &mut Player,
+    limit: f64,
+    check: &mut OutputCheck,
+) -> Result<Option<Restart>> {
     let start = Instant::now();
     let step = (limit / 4.0).min(case.switch_seconds);
     let mut switch = step;
@@ -187,6 +205,8 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: 
     let mut ready = true;
     let mut post_seek = None;
     let mut previous: Option<urg_playback::Playhead> = None;
+    let mut anchor = case.start;
+    let mut restart = None;
     let mut clock = 0.0;
     let mut stats = Measurements::default();
     let mut next = 0.0;
@@ -196,6 +216,28 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: 
         app.model.poll();
         let secs = start.elapsed().as_secs_f64();
         ensure!(app.model.is_playing(), "unexpected pause at {secs}s");
+        if let Some((at, old)) = app.model.buffer_retry.take() {
+            // Auto reopens with a fresh wall-time anchor. Compare the exact song
+            // positions at the handoff before checking the replacement clock.
+            ensure!(restart.is_none() && at >= clock, "unexpected output restart");
+            let transport = app.model.song.as_ref().context("missing song")?.player.transport();
+            anchor = transport.position(0.0).position;
+            println!(
+                "Retry at {secs:.3}s: old clock {at:.6}, old position {:.9}, new anchor {anchor:.9}",
+                old.position
+            );
+            ensure!(old.position == anchor, "output retry moved the playhead");
+            if let Some(prior) = previous {
+                stats.laps += case
+                    .check_progress(prior, old, at - clock)
+                    .context("old output before retry")?;
+            }
+            restart = Some(Restart {
+                after_seek: post_seek.is_some(),
+                head: old,
+            });
+            previous = None;
+        }
         if ready && secs >= switch && switch < limit {
             view = if view == Field::Ring { Field::Lines } else { Field::Ring };
             app.model.apply(Action::Switch(view), false, None)?;
@@ -208,6 +250,7 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: 
             app.model.apply(Action::Seek, false, Some((case.seek - a) / (b - a)))?;
             ensure!(app.model.audio_reading.is_none(), "stale audio sample after seek");
             previous = None;
+            anchor = case.seek;
             post_seek = Some(now);
             check.trigger("seek")?;
         }
@@ -222,20 +265,13 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: 
         let transport = player.transport();
         let head = transport.position(audible);
         if let Some(prior) = previous {
-            ensure!(
-                (head.laps, head.position) >= (prior.laps, prior.position),
-                "playhead regressed at {secs}s"
-            );
-            let laps = (head.laps - prior.laps) as f64;
-            let change = head.position - prior.position + laps * (case.stop - case.start);
-            let error = (change - (audible - clock) * case.rate).abs();
-            ensure!(error < 1e-6, "clock disagreement of {error}s at {secs}s");
-            stats.laps += head.laps - prior.laps;
+            stats.laps += case
+                .check_progress(prior, head, audible - clock)
+                .with_context(|| format!("playback at {secs}s"))?;
         } else {
             // Reading before the anchor gives the exact requested start, independent of output delay.
             let at = transport.position(0.0).position;
-            let expected = if post_seek.is_some() { case.seek } else { case.start };
-            ensure!((at - expected).abs() < 1e-8, "unexpected seek to {at}s");
+            ensure!((at - anchor).abs() < 1e-8, "unexpected seek to {at}s");
             stats.laps += head.laps;
         }
         clock = audible;
@@ -300,11 +336,13 @@ fn exercise(app: &mut App, case: &Case, paused: &mut Player, limit: f64, check: 
         .context("missing post-seek measurements")?;
     let span = post_seek.context("no seek")?.elapsed().as_secs_f64();
     ensure!(segment.span_seconds <= span, "pre-seek measurements included");
-    stats.report(app, start.elapsed().as_secs_f64())
+    stats.report(app, start.elapsed().as_secs_f64())?;
+    Ok(restart)
 }
 
 #[derive(Default)]
 struct Measurements {
+    rate: Option<u32>,
     frames: u64,
     verified: u64,
     ring: u64,
@@ -319,7 +357,10 @@ struct Measurements {
 impl Measurements {
     fn report(&mut self, app: &App, secs: f64) -> Result<()> {
         let audio = app.model.frame_audio(None, Instant::now()).context("no audio output")?;
-        ensure!(audio.rate == OUTPUT_RATE, "unexpected sample rate");
+        ensure!(
+            audio.rate == *self.rate.get_or_insert(audio.rate),
+            "output rate changed during playback"
+        );
         let resident = memory_stats::memory_stats().map(|s| s.physical_mem);
         let lead = (self.observed > 0).then(|| self.lead_sum / f64::from(self.observed));
         println!(

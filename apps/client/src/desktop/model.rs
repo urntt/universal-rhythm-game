@@ -292,6 +292,9 @@ pub struct Model {
     pub active_sync: Option<VSync>,
     pub settings_scroll: f32,
     output: Option<Output>,
+    // Capture the old clock before a real short-period recovery replaces the stream.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) buffer_retry: Option<(f64, urg_playback::Playhead)>,
     plan: Option<Plan>,
     scan_sync: bool,
     pub graphics: Selection,
@@ -361,6 +364,8 @@ impl Model {
             settings_scroll: 0.0,
             outputs: Outputs::default(),
             output: None,
+            #[cfg(all(test, target_os = "linux"))]
+            buffer_retry: None,
             plan: None,
             scan_sync: options.snapshot.is_some(),
             graphics: Selection::new(settings.renderer, options.software),
@@ -974,6 +979,10 @@ impl Model {
     }
 
     fn recover_buffer(&mut self, at: f64) {
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            self.buffer_retry = self.song.as_ref().map(|s| (at, s.player.transport().position(at)));
+        }
         match self.retry_default_buffer(at) {
             Ok(()) => self.tell_output(self.t(
                 "低延迟播放多次欠载，暂用自动缓冲",

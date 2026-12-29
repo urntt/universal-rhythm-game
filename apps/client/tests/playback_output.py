@@ -224,12 +224,12 @@ class Monitor:
             data, = read_frames([reader], WINDOWS * WINDOW, timeout=5)
         self.samples.append(data)
 
-    def verify_samples(self, reference, seek=None):
+    def verify_samples(self, reference, seek=None, *, wrap_start=True):
         if len(self.samples) != 2:
             raise ValueError("Expected one monitor sample at startup and one after seeking")
         for phase, data in zip(("start", "seek"), self.samples):
             restart = phase == "seek" and seek is not None
-            result = compare(seek if restart else reference, data, circular=not restart)
+            result = compare(seek if restart else reference, data, circular=wrap_start and not restart)
             print(json.dumps({"phase": phase, "monitorRate": RATE, **result}), flush=True)
 
 
@@ -367,7 +367,7 @@ def desktop(runtime: Path, env: dict, stream):
         time.sleep(1)
         monitor.sample()
 
-    # Resample both music-only references after playback. Only the one from A wraps to its first frame.
+    # An unbroken loop from A can wrap. A seek or buffer restart changes the stretch grains.
     clip = json.load(stream)
     import numpy as np
 
@@ -377,9 +377,11 @@ def desktop(runtime: Path, env: dict, stream):
     frames = round(len(start) * RATE / rate)
     positions = np.arange(frames) * rate / RATE
     indices = np.arange(len(start))
+    wrap_start = clip.get("wrap_start", True)
     monitor.verify_samples(
-        np.interp(positions, indices, start, period=len(start)),
+        np.interp(positions, indices, start, period=len(start) if wrap_start else None),
         np.interp(positions, indices, seek),
+        wrap_start=wrap_start,
     )
 
 

@@ -223,6 +223,13 @@ class LoopOutput(unittest.TestCase):
             self.assertEqual(clip[0], 1.0)
             self.assertAlmostEqual(clip[160], 0.0)
             self.assertAlmostEqual(clip[-1], 1.0 - 44_100 / 48_000)
+            # An audio restart within the first lap changes the grains at the seam.
+            reference["wrap_start"] = False
+            stream = BytesIO(b"start\nseek\n" + json.dumps(reference).encode())
+            output.desktop(runtime, env, stream)
+            resumed, _ = verify.call_args.args
+            self.assertEqual(resumed[-1], reference["start"][-1])
+            self.assertIs(verify.call_args.kwargs["wrap_start"], False)
 
     def test_distinct_seek_grains_match_only_the_post_seek_sample(self):
         # Seeking into stretched music starts a new overlap. The waveform before the first wrap can change.
@@ -262,6 +269,12 @@ class LoopOutput(unittest.TestCase):
         self.assertEqual(output.compare(self.ref, actual)["forwardWindows"], 4)
         with self.assertRaisesRegex(AssertionError, "identify loop music"):
             output.compare(self.ref, actual, circular=False)
+        # The same end-to-start shortcut is invalid after a buffer recovery.
+        monitor = output.Monitor.__new__(output.Monitor)
+        monitor.samples = [actual, actual]
+        with patch("builtins.print") as report, self.assertRaisesRegex(AssertionError, "identify loop music"):
+            monitor.verify_samples(self.ref, self.ref, wrap_start=False)
+        report.assert_not_called()
 
     def test_mix_level_and_cues_do_not_hide_the_music_across_a_lap(self):
         actual = self.signal() * 0.4 + self.random.uniform(-0.02, 0.02, output.WINDOW * output.WINDOWS)

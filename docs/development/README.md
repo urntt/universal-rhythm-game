@@ -280,10 +280,18 @@ python -B apps/client/tests/browser_check.py dist/player --playback-seconds 15 -
 
 与每个 `quietIntervals` 条目对应的 `quietShiftFrames`，给出低电平段前后参考音乐的进度差。扣除经过的帧数后，正值表示音乐多前进了相应帧数，负值表示少前进了相应帧数。仅为相对位置估计，零也可能出现在音乐被静音但播放位置继续前进时。各取相邻 20 毫秒，若片段太短、相关系数不足 0.75、相隔超过 1 毫秒的候选与最佳值相差不超过 0.03，或无法区分循环方向，返回 `null`。周期参考只取最近一圈的差值。详见[低电平前后的进度](m3-review.md#低电平段前后的音乐进度)。
 
-桌面测试可用同一组工具对照[数字输出](m3-review.md#桌面循环的数字输出)。另需让 `python3` 能导入 NumPy。默认运行 15 秒。启用后只读本次测试创建的 `urg.monitor`。[桌面参考音乐](m3-review.md#桌面保调定位的参考音乐)分别从起播和中途定位的位置以 44,100 Hz 独立保调混出，再换算到 48,000 Hz。两份参考均覆盖一圈的时长。定位参考经过循环终点后回到循环起点，不能把参考末尾再接回定位点。两次抽样的各项读法与网页相同。省略 `URG_PLAYBACK_OUTPUT` 可单独检查时钟和画面。
+桌面测试可用同一组工具对照[数字输出](m3-review.md#桌面循环的数字输出)。另需让 `python3` 能导入 NumPy。默认运行 15 秒。启用后只读本次测试创建的 `urg.monitor`。[桌面参考音乐](m3-review.md#桌面保调定位的参考音乐)分别从起播和中途定位的位置按实际打开的采样率独立保调混出，再换算到 48,000 Hz。两份参考均覆盖一圈的时长。定位参考经过循环终点后回到循环起点，不能把参考末尾再接回定位点。两次抽样的各项读法与网页相同。省略 `URG_PLAYBACK_OUTPUT` 可单独检查时钟和画面。
 
 ```bash
 URG_PLAYBACK_OUTPUT=1 xvfb-run -a cargo nextest run --locked -p urg-client --features desktop \
+    --bin urg-player --run-ignored only --success-output immediate -E 'test(live_loops_keep_their_view_clock)'
+```
+
+可用 `URG_PLAYBACK_DEVICE` 复核[不同采样率和缓冲](m3-review.md#桌面循环的设备参数)。不设置时仍请求 44,100 Hz 和 1,024 帧。JSON 中省略的项按自动处理，`{}` 表示两项都自动。`buffer_frames` 可填帧数或 `"low"`。低延迟多次欠载后，检查同一设备自动重开前后的时钟和音乐位置。若重开落在任一参考的首圈，重新生成交接点之后的参考音乐，不再首尾相接。参数只用于测试私有输出。
+
+```bash
+URG_PLAYBACK_DEVICE='{"sample_rate":48000,"buffer_frames":256}' URG_PLAYBACK_OUTPUT=1 \
+    xvfb-run -a cargo nextest run --locked -p urg-client --features desktop \
     --bin urg-player --run-ignored only --success-output immediate -E 'test(live_loops_keep_their_view_clock)'
 ```
 
