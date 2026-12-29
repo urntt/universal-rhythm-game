@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Timeline } from "../web/timeline.mjs";
+import { Timeline, tempoAt } from "../web/timeline.mjs";
 
 class Range extends EventTarget {
     captured;
@@ -96,13 +96,14 @@ test("a hidden waveform follows the latest time without measuring or drawing its
 });
 
 function timelineBars(width, start, end) {
-    const bars = [];
+    const bars = [], ticks = [];
     const canvas = {
         clientWidth: 0, clientHeight: 40,
         getContext: () => ({
-            setTransform() {}, clearRect() { bars.length = 0; }, beginPath() {}, fill() {}, arc() {},
+            setTransform() {}, clearRect() { bars.length = ticks.length = 0; }, beginPath() {}, fill() {}, arc() {},
             fillRect(x, y, w, h) {
                 if (w === 1.9) bars.push([x, h]);
+                if (w === 1 || w === 6) ticks.push([x, y, w, h]);
             },
         }),
     };
@@ -115,8 +116,60 @@ function timelineBars(width, start, end) {
         timeline.render({ at, end });
         return bars.filter(([, height]) => height > 2);
     };
-    return { timeline, draw };
+    return { timeline, draw, ticks };
 }
+
+test("the BPM readout is right-continuous and does not scan the rest of a dense chart", () => {
+    const marks = [[-0.25, 120], [1.25, 90], [1.25, 100], [5.75, 150]];
+    assert.equal(tempoAt([], 0), undefined);
+    assert.equal(tempoAt(marks, -1), marks[0]);
+    assert.equal(tempoAt(marks, 1.25 - Number.EPSILON), marks[0]);
+    assert.equal(tempoAt(marks, 1.25), marks[2]);
+    assert.equal(tempoAt(marks, 20), marks[3]);
+    let reads = 0;
+    const changes = new Proxy(Array.from({ length: 100_000 }, (_, i) => [i, 100 + i % 2]), {
+        get(array, key) {
+            if (typeof key === "string" && /^\d+$/.test(key)) ++reads;
+            return array[key];
+        },
+    });
+    assert.deepEqual(tempoAt(changes, 1.1), [1, 101]);
+    assert.ok(reads <= 20, String(reads));
+});
+
+test("measure lines follow the meter and only actual BPM changes get a foot at the bottom", () => {
+    const { timeline, draw, ticks } = timelineBars(250, -0.25, 12.25);
+    const bars = [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95, 10.55, 12.15, 12.25];
+    const tempo = [[-0.25, 120], [4.25, 120], [5.75, 150], [12.25, 180]];
+    timeline.set({ ...timeline.info, bars, tempo });
+    const positions = w => ticks.filter(tick => tick[2] === w).map(tick => Math.round(tick[0]));
+    draw(0);
+    assert.deepEqual(positions(1), [0, 30, 60, 90, 120, 152, 184, 216, 248]);
+    assert.deepEqual(positions(6), [117]);
+    timeline.zoom(5.75, 2);
+    draw(5.75);
+    assert.deepEqual(positions(1), [5, 65, 125, 189]);
+    assert.deepEqual(positions(6), [122]);
+    timeline.set({ ...timeline.info, bars: [], tempo: [[0, 60]] });
+    draw(0);
+    assert.deepEqual(ticks, []);
+});
+
+test("dense measure and tempo marks leave room for the waveform and reappear after zooming", () => {
+    const { timeline, draw, ticks } = timelineBars(172, 0, 10);
+    const bars = Array.from({ length: 100_000 }, (_, i) => i / 10_000);
+    const tempo = bars.map((at, i) => [at, 100 + i % 2]);
+    timeline.set({ ...timeline.info, bars, tempo });
+    for (const zoom of [1, 16]) {
+        timeline.zoom(5, zoom);
+        draw(5);
+        const measures = ticks.filter(tick => tick[2] === 1);
+        const changes = ticks.filter(tick => tick[2] === 6);
+        assert.ok(measures.length > 1 && measures.length <= 29, String(measures.length));
+        assert.ok(changes.length > 1 && changes.length <= 22, String(changes.length));
+        assert.ok(measures.at(-1)[0] > 160 && changes.at(-1)[0] > 156);
+    }
+});
 
 async function analyze(test, channels, count) {
     const { waveform } = await import("../web/media.mjs");

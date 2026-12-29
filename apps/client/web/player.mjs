@@ -5,7 +5,7 @@ import { Mixer } from "./media.mjs";
 import { loopEnd } from "./media-clock.mjs";
 import { FrameMonitor } from "./monitor.mjs";
 import { SyncReadings } from "./sync-readings.mjs";
-import { Timeline } from "./timeline.mjs";
+import { Timeline, tempoAt } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
 import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
 
@@ -651,7 +651,7 @@ export class Player {
             updateText($("grade"), ring ? "CRITICAL PERFECT" : "PERFECT");
             $("grade").style.opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
         }
-        const tempo = this.info.tempo.findLast(([at]) => at <= hud.at) || this.info.tempo[0];
+        const tempo = tempoAt(this.info.tempo, hud.at);
         updateText($("tempo"), tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "");
         updateText($("location"), t("小节 ", "Bar ") + (hud.measure + 1) + " · " + (Math.floor(hud.beat) + 1));
         if (hud.truncated && !this.#hasTruncated) {

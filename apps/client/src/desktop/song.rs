@@ -266,6 +266,8 @@ pub struct Song {
     pub pending_loop: Option<f64>,
     pub density: Vec<u32>,
     pub bucket: f64,
+    pub measures: Vec<f64>,
+    pub tempo_changes: Vec<f64>,
     pub issues: MediaIssues,
     scan: Option<Scan>,
 }
@@ -388,6 +390,14 @@ impl Song {
         }
         let bucket = (player.end() / 2048.0).max(0.01);
         let density = player.view().notes().density(bucket);
+        let measures = player.timeline().measure_lines(player.start(), player.end());
+        let tempo_changes = player
+            .timeline()
+            .tempo_marks(f64::MIN, player.end())
+            .windows(2)
+            .filter(|pair| pair[0].bpm != pair[1].bpm)
+            .map(|pair| pair[1].at)
+            .collect();
         Ok(Self {
             input,
             player,
@@ -400,6 +410,8 @@ impl Song {
             pending_loop: None,
             density,
             bucket,
+            measures,
+            tempo_changes,
             issues,
             scan: None,
         })

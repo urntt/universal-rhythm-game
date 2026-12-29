@@ -27,6 +27,22 @@ fn column_density(counts: &[u32], bucket: f64, start: f64, end: f64, error: f64)
         .unwrap_or(0)
 }
 
+// Skip a crowded cluster in one search. Recompute the visible subset after zooming,
+// without changing the measure grid used by keyboard stepping.
+fn visible_ticks(mut times: &[f64], start: f64, end: f64, width: f32, spacing: f64) -> impl Iterator<Item = f64> + '_ {
+    let gap = (end - start) * (spacing / f64::from(width.max(1.0))).max(1.0 / 1024.0);
+    times = &times[times.partition_point(|&at| at < start)..];
+    std::iter::from_fn(move || {
+        let &at = times.first()?;
+        if at >= end {
+            return None;
+        }
+        let next = at + gap;
+        times = &times[times.partition_point(|&time| time <= at || time < next)..];
+        Some(at)
+    })
+}
+
 fn time(seconds: f64) -> String {
     let mark = if seconds < 0.0 { "−" } else { "" };
     let cs = (seconds.abs() * 100.0).round() as u64;
@@ -168,6 +184,11 @@ impl Ui {
         let h = r.h * 0.5 - 3.0;
         let cursor = x(at);
         let middle = r.cy();
+        let measure = Paint::hex(c.muted).fade(0.34);
+        for time in visible_ticks(&song.measures, a, b, r.w, 6.0) {
+            let xx = x(time);
+            self.scene.line((xx, r.y + 3.0), (xx, r.bottom() - 3.0), 1.0, measure);
+        }
         self.scene
             .line((r.x, middle), (r.right(), middle), 1.0, Paint::hex(c.muted).fade(0.4));
         for i in 0..count {
@@ -199,6 +220,15 @@ impl Ui {
                 2.0,
                 Paint::hex(c.accent).fade(0.17),
             );
+        }
+        // Anchor tempo changes at the bottom, opposite the bookmark and loop handles.
+        let tempo = Paint::hex(if model.settings.light { 0x924600 } else { 0xffbe62 });
+        for time in visible_ticks(&song.tempo_changes, a, b, r.w, 8.0) {
+            let xx = x(time);
+            self.scene
+                .panel(Rect::new(xx - 1.0, r.bottom() - 8.0, 2.0, 8.0), 0.0, tempo);
+            self.scene
+                .panel(Rect::new(xx - 3.0, r.bottom() - 2.0, 6.0, 2.0), 0.0, tempo);
         }
         for mark in song.player.bookmarks().in_range(a, b) {
             let xx = x(mark.position);

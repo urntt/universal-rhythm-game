@@ -20,6 +20,39 @@ function columnPeak(values, start, end, rate, error) {
     return peak;
 }
 
+// Include the boundary itself and keep the first BPM throughout pre-roll.
+export function tempoAt(tempo, at) {
+    let lo = 0, hi = tempo.length;
+    while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (tempo[mid][0] <= at) lo = mid + 1;
+        else hi = mid;
+    }
+    return tempo[Math.max(0, lo - 1)];
+}
+
+// Jump to the next visible mark without traversing an entire cluster on every frame.
+function* visibleTicks(times, start, end, width, spacing) {
+    const gap = (end - start) * Math.max(spacing / width, 1 / 1024);
+    let index = 0;
+    let previous = -Infinity;
+    let target = start;
+    while (index < times.length) {
+        if (times[index] < target || times[index] <= previous) {
+            let high = times.length;
+            while (index < high) {
+                const mid = Math.floor((index + high) / 2);
+                if (times[mid] < target || times[mid] <= previous) index = mid + 1;
+                else high = mid;
+            }
+        }
+        if (index >= times.length || times[index] >= end) break;
+        previous = times[index++];
+        target = previous + gap;
+        yield previous;
+    }
+}
+
 function showTime(range, seconds) {
     const elapsed = format(seconds, true);
     if (range.getAttribute("aria-valuetext") !== elapsed) range.setAttribute("aria-valuetext", elapsed);
@@ -32,6 +65,7 @@ export class Timeline {
     #end = 1;
     #zoom = 1;
     #pointer;
+    #changes = [];
     marks = [];
     audio;
     pending;
@@ -115,6 +149,10 @@ export class Timeline {
     set(info, marks = []) {
         this.#release();
         this.info = info;
+        // The first BPM sets the readout but does not change the tempo.
+        this.#changes = (info.tempo ?? [])
+            .filter(([, bpm], i, values) => i > 0 && values[i - 1][1] !== bpm)
+            .map(([at]) => at);
         this.marks = marks;
         this.audio = undefined;
         this.pending = undefined;
@@ -191,8 +229,8 @@ export class Timeline {
             ctx.fillRect(x(a), 0, x(b) - x(a), height);
         }
         ctx.fillStyle = idle + "55";
-        for (const time of info.bars) {
-            if (time >= this.#start && time <= this.#end) ctx.fillRect(x(time), 3, 1, height - 6);
+        for (const time of visibleTicks(info.bars, this.#start, this.#end, width, 6)) {
+            ctx.fillRect(x(time), 3, 1, height - 6);
         }
         const peaks = this.prefs.wave && this.audio;
         const half = height * 0.5;
@@ -215,6 +253,12 @@ export class Timeline {
             if (density || !peaks) ctx.fillRect(i, half - density - 1, 1.9, (density + 1) * 2);
             ctx.globalAlpha = 1;
             start = end;
+        }
+        // The foot stays visible below the loop handles and bookmarks.
+        ctx.fillStyle = light ? "#924600" : "#ffbe62";
+        for (const time of visibleTicks(this.#changes, this.#start, this.#end, width, 8)) {
+            ctx.fillRect(x(time) - 1, height - 8, 2, 8);
+            ctx.fillRect(x(time) - 3, height - 2, 6, 2);
         }
         for (const at of this.marks) {
             ctx.fillStyle = light ? "#057e76" : "#67f4db";

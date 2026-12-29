@@ -516,6 +516,43 @@ fn settings_fit_after_scrolling_and_sliders_respond_to_keyboard_and_pointer() ->
 }
 
 #[test]
+fn the_timeline_shows_measures_and_tempo_changes_without_covering_a_dense_range() -> Result<()> {
+    use crate::song::{Input, Song};
+    use urg_client::audio::Loading;
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/majsimai/features/maidata.txt");
+    let song = Song::open(Input::selected(&[path])?, None, true, Loading::default())?;
+    assert_eq!(song.measures, [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95, 10.55, 12.15]);
+    assert_eq!(song.tempo_changes, [5.75]);
+
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    let size = [320.0, 480.0];
+    model.song = Some(song);
+    model.settings.wave = false;
+    model.settings.density = false;
+    model.timeline = [-0.25, 12.15];
+    ui.render(&mut model, size)?;
+    let all = ui.scene.shapes.instances();
+    model.song.as_mut().context("selected")?.tempo_changes.clear();
+    ui.render(&mut model, size)?;
+    // A change has a stem and a foot. The first BPM only sets the initial value.
+    assert_eq!(all, ui.scene.shapes.instances() + 2);
+    model.song.as_mut().context("selected")?.measures.clear();
+    ui.render(&mut model, size)?;
+    let empty = ui.scene.shapes.instances();
+    assert_eq!(all, empty + 8 + 2);
+
+    let song = model.song.as_mut().context("selected")?;
+    song.measures = (0..100_000).map(|i| f64::from(i) / 10_000.0).collect();
+    song.tempo_changes = song.measures.clone();
+    ui.render(&mut model, size)?;
+    let dense = ui.scene.shapes.instances() - empty;
+    assert!((3..=74).contains(&dense), "{dense} shapes for a 172 pixel timeline");
+    Ok(())
+}
+
+#[test]
 fn dense_timeline_columns_keep_sparse_notes_between_their_left_edges() -> Result<()> {
     let mut model = model()?;
     let mut ui = Ui::default();
@@ -524,6 +561,9 @@ fn dense_timeline_columns_keep_sparse_notes_between_their_left_edges() -> Result
     model.settings.density = true;
     model.timeline = [-0.5, 171.5];
     let song = model.song.as_mut().context("selected")?;
+    // Count just the density bars while changing the visible time range.
+    song.measures.clear();
+    song.tempo_changes.clear();
     song.density = vec![0; 1376];
     song.bucket = 0.125;
     ui.render(&mut model, size)?;

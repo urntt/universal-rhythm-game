@@ -1240,6 +1240,45 @@ def waveform_resolution(page: Page):
     print("Verified stereo pulses 50 ms apart on the zoomed waveform and the last sample of a four-minute WAV.")
 
 
+def timeline_markers(page: Page):
+    # Parse the same two-meter chart as the native window test with the cached player worker.
+    chart = SAMPLES / "majsimai" / "features" / "maidata.txt"
+    result = page.evaluate("""async data => {
+        const { Client } = await import("./client.mjs");
+        const { Timeline } = await import("./timeline.mjs");
+        const client = new Client();
+        const files = [{ name: "maidata.txt", data: Uint8Array.from(data) }];
+        const light = document.documentElement.classList.contains("light");
+        try {
+            const { info } = await client.call("open", { files });
+            // Reuse the canvas dimensions from the waveform check.
+            const canvas = document.querySelector("#wave canvas");
+            const view = new Timeline({ wave: false, density: false });
+            view.set(info);
+            view.zoom(5.75, 2);
+            const read = theme => {
+                document.documentElement.classList.toggle("light", theme);
+                view.render({ at: 4.5, end: info.end });
+                const ctx = canvas.getContext("2d");
+                const s = canvas.width / 1800;
+                const pixel = (x, y) => ctx.getImageData(Math.floor(x * s), Math.floor(y * s), 1, 1).data;
+                // A measure and a BPM change coincide at the center. The amber foot
+                // and the thin measure line must both be visible on a silent chart.
+                const [r, g, b, a] = pixel(902, 39);
+                return pixel(900.5, 8)[3] > 16 && a > 128 && r > g && g > b;
+            };
+            return { tempo: info.tempo, bars: info.bars, dark: read(false), light: read(true) };
+        } finally {
+            document.documentElement.classList.toggle("light", light);
+            client.dispose();
+        }
+    }""", list(chart.read_bytes()))
+    assert result["bars"] == [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95, 10.55, 12.15], result
+    assert result["tempo"] == [[-0.25, 120], [5.75, 150]], result
+    assert result["dark"] and result["light"], result
+    print("Verified a BPM change and measure line at 5.75 seconds with both themes.")
+
+
 def scheduled_tone_levels(page: Page):
     # The tab has no song open. Keep the real Web Audio nodes and replace only their
     # clock and destination so all volume edits happen before sample zero.
@@ -3229,6 +3268,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             checks = offline_page(context, url + "#convert", engine == "webkit")
             scheduled_tone_levels(checks)
             waveform_resolution(checks)
+            timeline_markers(checks)
             page = offline_page(context, url + "#unary-adx", engine == "webkit")
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
