@@ -1731,6 +1731,59 @@ test("calibration follows fresh output samples, compensates stale readings and s
     assert.ok(tones.every(({ source }) => source.stopAt === undefined));
 });
 
+test("calibration rejects new output underruns even when the context keeps running", async (test) => {
+    const stats = { underrunEvents: 3, underrunDuration: 0.12 };
+    const audio = calibrationAudio(test, { playbackStats: stats });
+    const mixer = new Mixer(prefs);
+    const trial = new AbortController();
+    const elapsed = await mixer.calibration([0.9, 1.5], trial.signal);
+    audio.currentTime += 0.25;
+    assert.ok(elapsed() > 0);
+    // A duration update alone can still belong to the last event before this trial.
+    stats.underrunDuration += 0.02;
+    audio.currentTime += 0.1;
+    assert.ok(elapsed() > 0);
+    stats.underrunEvents++;
+    audio.currentTime += 0.5;
+    assert.throws(elapsed, /underrun/);
+    trial.abort();
+    assert.ok(tones.every(({ source }) => source.stopAt === undefined));
+
+    // Restart on the same context. The previous trial's event is now part of the baseline.
+    const retry = new AbortController();
+    const next = await mixer.calibration([1], retry.signal);
+    audio.currentTime += 0.5;
+    assert.ok(next() > 0);
+    stats.underrunEvents = 0;
+    assert.ok(next() > 0);
+    stats.underrunEvents++;
+    assert.throws(next, /underrun/);
+    retry.abort();
+});
+
+test("calibration accepts missing output statistics and uses the first valid event count", async (test) => {
+    const audio = calibrationAudio(test);
+    const mixer = new Mixer(prefs);
+    const trial = new AbortController();
+    const elapsed = await mixer.calibration([0.9], trial.signal);
+    Object.defineProperty(audio, "playbackStats", {
+        configurable: true,
+        get() { throw Error("Unavailable"); },
+    });
+    audio.currentTime += 0.15;
+    assert.ok(elapsed() > 0);
+    delete audio.playbackStats;
+    audio.playbackStats = { underrunEvents: -1, underrunDuration: 0 };
+    assert.ok(elapsed() > 0);
+    audio.playbackStats = { underrunEvents: 5, underrunDuration: 0.25 };
+    assert.ok(elapsed() > 0);
+    audio.playbackStats = undefined;
+    assert.ok(elapsed() > 0);
+    audio.playbackStats = { underrunEvents: 6, underrunDuration: 0.28 };
+    assert.throws(elapsed, /underrun/);
+    trial.abort();
+});
+
 test("calibration honors mute and cancellation while waiting for AudioContext resume", async (test) => {
     let resume;
     calibrationAudio(test, {

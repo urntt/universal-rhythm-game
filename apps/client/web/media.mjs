@@ -108,6 +108,7 @@ function trialClock(audio, start, invalidated) {
     const latency = [audio.baseLatency, audio.outputLatency]
         .reduce((sum, value) => sum + (Number.isFinite(value) && value > 0 ? value : 0), 0);
     let previous = start;
+    let underruns;
     let lastProgress = performance.now();
     let elapsed = 0;
     return () => {
@@ -116,6 +117,15 @@ function trialClock(audio, start, invalidated) {
         if (head > previous) lastProgress = now;
         if (invalidated() || audio.state !== "running" || head < previous || now - lastProgress > 1000) {
             throw Error(t("音频已中断，请重新开始。", "Audio interrupted. Start the trial again."));
+        }
+        // A running context can still drop samples. Compare only events seen
+        // during this trial. Counters can predate it, reset or become unavailable.
+        const events = outputUnderruns(audio)?.events;
+        if (events !== undefined) {
+            if (underruns !== undefined && events > underruns) {
+                throw Error(t("声音输出发生欠载，请重测声音。", "Audio underrun. Repeat Listen."));
+            }
+            underruns = events;
         }
         previous = head;
         const sample = audio.getOutputTimestamp?.();
@@ -129,7 +139,7 @@ function trialClock(audio, start, invalidated) {
 
 // PlaybackStats counters are live and cumulative for the context. Copy only
 // the two useful numbers, never the browser object or device information.
-function loopUnderruns(audio) {
+function outputUnderruns(audio) {
     try {
         const stats = audio.playbackStats;
         if (!stats) return;
@@ -1082,7 +1092,7 @@ export class Mixer extends EventTarget {
             const leadMs = same ? ((state.visual - state.position) / state.rate - elapsed) * 1000 : undefined;
             // Loop music itself uses Web Audio, even with both kinds of cue turned off.
             const buffered = end - state.loop[0];
-            const underruns = same ? loopUnderruns(this.#audio) : undefined;
+            const underruns = same ? outputUnderruns(this.#audio) : undefined;
             return { buffered, leadMs, loopAudio: true, clockSeconds, underruns, ...this.#latency(running) };
         }
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;

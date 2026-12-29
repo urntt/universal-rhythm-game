@@ -1484,6 +1484,36 @@ def compact_calibration(page: Page):
     page.keyboard.down("Escape")
     page.keyboard.up("Escape")
     expect(watch).to_be_focused()
+    # Keep the real Web Audio clock and output. Only the optional, cumulative
+    # statistics are simulated, so a running trial can fail deterministically.
+    listen = panel.get_by_role("button", name=re.compile("^Listen"))
+    page.evaluate("""() => {
+        const prototype = AudioContext.prototype;
+        const previous = Object.getOwnPropertyDescriptor(prototype, "playbackStats");
+        const stats = { underrunEvents: 4, underrunDuration: 0.05 };
+        Object.defineProperty(prototype, "playbackStats", { value: stats, configurable: true });
+        window.trialStats = {
+            drop() { ++stats.underrunEvents; },
+            restore() {
+                if (previous) Object.defineProperty(prototype, "playbackStats", previous);
+                else delete prototype.playbackStats;
+                delete window.trialStats;
+            },
+        };
+    }""")
+    try:
+        listen.tap()
+        expect(pad).to_contain_text("Tap or press Space")
+        page.evaluate("trialStats.drop()")
+        expect(panel.get_by_role("status")).to_contain_text("Audio underrun. Repeat Listen.")
+        expect(listen).to_be_focused()
+        listen.press("Enter")
+        expect(pad).to_contain_text("Tap or press Space")
+        page.keyboard.press("Escape")
+        expect(listen).to_be_focused()
+        print("Verified a new calibration underrun interrupts Listen and the next trial starts.")
+    finally:
+        page.evaluate("trialStats.restore()")
     button(page, "Back to mixer").press("Enter")
     expect(launch).to_be_focused()
 
