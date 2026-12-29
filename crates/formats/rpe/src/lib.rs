@@ -31,8 +31,10 @@
 //! ```
 
 mod easing;
+mod triples;
 
 use serde_json::{Map, Number, Value};
+use triples::Triples;
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap, TextPosition};
 use urg_urc::line::{
     ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineControls,
@@ -103,24 +105,23 @@ pub fn beat_to_triple(beat: Rational) -> Value {
     ])
 }
 
-/// The grid that beats are rounded to when they do not fit an RPE triple: 1/1920 of a beat, under 0.3 ms at 60 BPM.
+/// The default grid for a beat that does not fit an RPE triple. Crowded times use a finer grid.
 pub const ROUNDING_STEPS: i128 = 1920;
 
 /// Returns the beat as Phira can read it, and whether it had to be rounded.
 ///
 /// A beat whose fraction needs a numerator or denominator above `u32::MAX` is rounded to the nearest
 /// 1/[`ROUNDING_STEPS`] beat. Returns `None` when the whole part does not fit an `i32`.
+/// When exporting a whole chart, neighboring keys may require finer rounding to preserve their order.
 pub fn fit_beat(beat: Rational) -> Option<(Rational, bool)> {
-    let fits = |value: Rational| {
-        i32::try_from(value.floor()).is_ok()
-            && u32::try_from(value.fract().numer()).is_ok()
-            && u32::try_from(value.fract().denom()).is_ok()
-    };
-    if fits(beat) {
+    i32::try_from(beat.floor()).ok()?;
+    // The fraction is reduced and strictly less than one, so a fitting denominator suffices.
+    if u32::try_from(beat.denom()).is_ok() {
         return Some((beat, false));
     }
-    let rounded = beat.round_to(ROUNDING_STEPS).ok()?;
-    fits(rounded).then_some((rounded, true))
+    let rounded = Rational::new(triples::nearest(beat, ROUNDING_STEPS)?, ROUNDING_STEPS).ok()?;
+    i32::try_from(rounded.floor()).ok()?;
+    Some((rounded, true))
 }
 
 /// Returns the signed integer milliseconds Phira accepts and the same value in exact seconds.
@@ -141,28 +142,6 @@ pub fn fit_offset(offset: Rational) -> Result<(i32, Rational), FormatError> {
     let value = i32::try_from(millis.numer())
         .map_err(|_| FormatError::Overflow(format!("RPE offset {offset} s exceeds signed 32-bit milliseconds")))?;
     Ok((value, encoded))
-}
-
-/// Writes beats as triples and counts the ones that had to be rounded.
-#[derive(Default)]
-struct Triples {
-    rounded: usize,
-    too_large: Option<Rational>,
-}
-
-impl Triples {
-    fn write(&mut self, beat: Rational) -> Value {
-        match fit_beat(beat) {
-            Some((fitted, rounded)) => {
-                self.rounded += usize::from(rounded);
-                beat_to_triple(fitted)
-            }
-            None => {
-                self.too_large.get_or_insert(beat);
-                beat_to_triple(beat)
-            }
-        }
-    }
 }
 
 fn f64_value(value: f64) -> Value {
@@ -962,7 +941,7 @@ impl ChartFormat for Rpe {
             .cloned()
             .unwrap_or_default();
 
-        let mut triples = Triples::default();
+        let mut triples = Triples::new(&chart.timing.tempo, playfield)?;
         let bpm_list: Vec<Value> = chart
             .timing
             .tempo
@@ -979,7 +958,13 @@ impl ChartFormat for Rpe {
                 // Compare with the decimal the reader reconstructs. Binary representation alone would
                 // incorrectly flag ordinary decimal tempos such as 123.45.
                 let bpm = change.bpm.to_f64();
-                if Rational::from_f64_decimal(bpm) != Ok(change.bpm) {
+                let Some(read) = Rational::from_f64_decimal(bpm).ok().filter(|value| value.is_positive()) else {
+                    return Err(FormatError::Overflow(format!(
+                        "RPE BPM {} at beat {} cannot be read back as a decimal",
+                        change.bpm, change.beat
+                    )));
+                };
+                if read != change.bpm {
                     diagnostics.push(
                         Diagnostic::warning(
                             "rpe.export.bpm_rounded",
@@ -993,9 +978,9 @@ impl ChartFormat for Rpe {
                 }
                 entry.insert("bpm".into(), f64_value(bpm));
                 entry.insert("startTime".into(), triples.write(change.beat));
-                Value::Object(entry)
+                Ok(Value::Object(entry))
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         root.insert("BPMList".into(), Value::Array(bpm_list));
 
         meta.entry("RPEVersion")
@@ -1153,11 +1138,6 @@ impl ChartFormat for Rpe {
             lines.push(Value::Object(map));
         }
         root.insert("judgeLineList".into(), Value::Array(lines));
-        if let Some(beat) = triples.too_large {
-            return Err(FormatError::Overflow(format!(
-                "beat {beat} is beyond what an RPE chart can hold"
-            )));
-        }
         if rounded_alphas > 0 {
             diagnostics.push(Diagnostic::warning(
                 "rpe.export.alpha_rounded",
@@ -1168,8 +1148,8 @@ impl ChartFormat for Rpe {
             diagnostics.push(Diagnostic::warning(
                 "rpe.export.beat_rounded",
                 format!(
-                    "{} time(s) needed fractions larger than Phira reads (32 bits) and were rounded to the nearest \
-                     1/{ROUNDING_STEPS} beat",
+                    "{} time(s) exceeded Phira's 32-bit fractions and were rounded to the nearest \
+                     1/{ROUNDING_STEPS} beat or a finer fraction to keep nearby times distinct",
                     triples.rounded
                 ),
             ));
@@ -1885,6 +1865,167 @@ mod tests {
             Some((Rational::new(7, 2).unwrap(), false))
         );
         assert_eq!(fit_beat(Rational::from_integer(i64::from(i32::MAX) + 1)), None);
+        let almost_one = Rational::new(i128::MAX - 1, i128::MAX).unwrap();
+        assert_eq!(fit_beat(almost_one), Some((Rational::ONE, true)));
+    }
+
+    #[test]
+    fn crowded_times_keep_the_tempo_and_parent_child_motion_in_sync() {
+        let source = r#"{
+            "META":{"RPEVersion":170,"offset":500},
+            "BPMList":[{"bpm":120,"startTime":[0,0,1]},
+                       {"bpm":240,"startTime":[0,1,4294967296],"label":"fast"}],
+            "judgeLineList":[
+                {"eventLayers":[{"moveXEvents":[{"start":0,"end":120,
+                    "startTime":[0,1,10000],"endTime":[0,500001,5000000000]}]}]},
+                {"father":0,"rotateWithFather":true,
+                 "eventLayers":[null,{"alphaEvents":[{"start":0,"end":255,
+                    "startTime":[0,1,10000],"endTime":[0,500001,5000000000]}]}],
+                 "extended":{"gifEvents":[{"start":0,"end":1,
+                    "startTime":[0,1,4294967296],"endTime":[0,500001,5000000000]}]},
+                 "notes":[{"type":2,"isFake":1,"visibleTime":1,
+                            "startTime":[0,1,10000],"endTime":[0,500001,5000000000]},
+                          {"type":2,"isFake":0,"visibleTime":1,"startTime":[4,0,1],"endTime":[8,0,1]}]}
+            ]}"#;
+        let document = Rpe.import(source.as_bytes()).unwrap().document;
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        assert_eq!(exported.diagnostics.len(), 1);
+        assert_eq!(exported.diagnostics[0].code, "rpe.export.beat_rounded");
+        let back = Rpe.import(&exported.bytes).unwrap();
+        assert!(back.diagnostics.is_empty(), "{:?}", back.diagnostics);
+        let chart = &back.document.charts[0];
+        let changes = chart.timing.tempo.changes();
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[1].bpm, Rational::from(240));
+        let lines = &chart.lines.as_ref().unwrap().lines;
+        let child = &lines[1];
+        assert_eq!(child.parent, Some(lines[0].id));
+        assert!(child.rotate_with_parent);
+        let fake = &child.notes[0];
+        assert!(fake.is_fake && fake.kind == LineNoteKind::Hold);
+        assert_eq!(fake.beat, Rational::new(1, 10000).unwrap());
+        assert!(fake.end_beat > fake.beat);
+        let movement = &lines[0].layers[0].move_x[0];
+        let alpha = &child.layers[1].alpha[0];
+        let gif = &child.extended.gif.as_ref().unwrap()[0];
+        assert_eq!((movement.start, movement.end), (fake.beat, fake.end_beat));
+        assert_eq!((alpha.start, alpha.end), (fake.beat, fake.end_beat));
+        assert_eq!((gif.start, gif.end), (changes[1].beat, fake.end_beat));
+        let hold = &child.notes[1];
+        let at = |beat| chart.timing.audio_seconds_at(beat).unwrap().to_f64();
+        assert!((at(hold.beat) - hold.visible_time - 0.5).abs() < 1e-8);
+        assert!((at(hold.end_beat) - 2.5).abs() < 1e-8);
+        let encoded: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        assert_eq!(encoded["BPMList"][1]["label"], "fast");
+        assert_eq!(encoded["judgeLineList"][1]["numOfNotes"], 1);
+        assert_eq!(
+            Rpe.export(&back.document, &ExportOptions::default()).unwrap().bytes,
+            exported.bytes
+        );
+    }
+
+    #[test]
+    fn near_zero_keys_are_distinct_in_phira_even_across_lines() {
+        let source = r#"{
+            "META":{},"BPMList":[{"bpm":120,"startTime":[0,0,1]}],
+            "judgeLineList":[
+                {"notes":[{"type":1,"startTime":[-1,4294967295,4294967296]},
+                          {"type":4,"startTime":[0,1,4294967296],"isFake":1}]},
+                {"notes":[{"type":3,"startTime":[0,1,4294967297]}]}
+            ]}"#;
+        let document = Rpe.import(source.as_bytes()).unwrap().document;
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let encoded: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        let lines = &encoded["judgeLineList"];
+        let keys = [
+            &lines[0]["notes"][0]["startTime"],
+            &encoded["BPMList"][0]["startTime"],
+            &lines[1]["notes"][0]["startTime"],
+            &lines[0]["notes"][1]["startTime"],
+        ];
+        let times = keys.map(phira_time);
+        assert!(times.windows(2).all(|pair| pair[0] < pair[1]), "{times:?}");
+        assert!(times.iter().all(|beat| beat.abs() < 1e-8));
+    }
+
+    fn phira_time(value: &Value) -> f64 {
+        let (whole, n, d) = serde_json::from_value::<(i32, u32, u32)>(value.clone()).unwrap();
+        assert!(n < d);
+        f64::from(whole) + f64::from(n) / f64::from(d)
+    }
+
+    #[test]
+    fn a_smaller_denominator_can_fit_between_adjacent_grid_points() {
+        // The two crowded ranges need a successor after 1/u32::MAX and a predecessor before
+        // 2/u32::MAX respectively. Neither range has a free point on the fine grid.
+        let source = r#"{"META":{},"judgeLineList":[],"BPMList":[
+            {"bpm":120,"startTime":[0,0,1]},
+            {"bpm":121,"startTime":[0,1,4294967295]},
+            {"bpm":122,"startTime":[0,2,8589934589]},
+            {"bpm":123,"startTime":[0,1,4294967293]},
+            {"bpm":124,"startTime":[0,1,2147483649]},
+            {"bpm":125,"startTime":[0,3,6442450945]},
+            {"bpm":126,"startTime":[0,2,4294967295]}]}"#;
+        let document = Rpe.import(source.as_bytes()).unwrap().document;
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let encoded: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        let list = encoded["BPMList"].as_array().unwrap();
+        assert_eq!(list[2]["startTime"], serde_json::json!([0, 1, 4294967294_u32]));
+        assert_eq!(list[5]["startTime"], serde_json::json!([0, 1, 2147483648_u32]));
+        assert!(
+            list.windows(2)
+                .all(|w| phira_time(&w[0]["startTime"]) < phira_time(&w[1]["startTime"]))
+        );
+        let back = Rpe.import(&exported.bytes).unwrap();
+        assert!(back.diagnostics.is_empty());
+        let original = document.charts[0].timing.tempo.changes();
+        let restored = back.document.charts[0].timing.tempo.changes();
+        assert_eq!(original.len(), restored.len());
+        for (a, b) in original.iter().zip(restored) {
+            assert_eq!(a.bpm, b.bpm);
+            assert!(a.beat.checked_sub(b.beat).unwrap().abs() <= Rational::new(1, 3840).unwrap());
+            if a.beat.denom() <= i128::from(u32::MAX) {
+                assert_eq!(a.beat, b.beat);
+            }
+        }
+        assert_eq!(
+            Rpe.export(&back.document, &ExportOptions::default()).unwrap().bytes,
+            exported.bytes
+        );
+    }
+
+    #[test]
+    fn impossible_tempo_gaps_and_unreadable_bpm_values_are_rejected() {
+        // There is no positive triple smaller than 1/u32::MAX. The two exact keys must not move.
+        let source = r#"{"META":{},"judgeLineList":[],"BPMList":[
+            {"bpm":120,"startTime":[0,0,1]},{"bpm":180,"startTime":[0,1,4294967296]},
+            {"bpm":240,"startTime":[0,1,4294967295]}]}"#;
+        let mut document = Rpe.import(source.as_bytes()).unwrap().document;
+        assert!(matches!(
+            Rpe.export(&document, &ExportOptions::default()),
+            Err(FormatError::Overflow(_))
+        ));
+        document.charts[0].timing.tempo = TempoMap::constant(Rational::new(1, i128::MAX).unwrap()).unwrap();
+        assert!(matches!(
+            Rpe.export(&document, &ExportOptions::default()),
+            Err(FormatError::Overflow(_))
+        ));
+    }
+
+    #[test]
+    fn fine_rounding_still_advances_the_phira_clock_at_large_beats() {
+        let source = r#"{"META":{},"BPMList":[{"bpm":120,"startTime":[0,0,1]}],
+            "judgeLineList":[{"notes":[
+                {"type":2,"startTime":[4194304,0,1],"endTime":[4194304,1,4294967296]},
+                {"type":2,"startTime":[4194304,4294967295,4294967296],"endTime":[4194305,0,1]}
+            ]}]}"#;
+        let document = Rpe.import(source.as_bytes()).unwrap().document;
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let encoded: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        for note in encoded["judgeLineList"][0]["notes"].as_array().unwrap() {
+            let duration = phira_time(&note["endTime"]) - phira_time(&note["startTime"]);
+            assert!(duration > 0.0 && duration < 1e-8, "{note}");
+        }
     }
 
     #[test]

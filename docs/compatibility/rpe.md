@@ -26,7 +26,10 @@ Re:PhiEdit 导出的 JSON 谱面。
 
 - 输出 RPE JSON，`RPEVersion` 默认 150，源文件的版本号会保留。
 - [Phira 的 RPE 读取器](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/rpe.rs#L144-L205)要求 `META.offset` 是有符号 32 位整数毫秒，音符 `alpha` 是无符号 16 位整数。即使数值相同，`255.0` 也会被拒绝。写出时两者都取最近整数，正好一半时向正方向取整，偏移误差至多 0.5 毫秒。保留 256 之类能表示的整数。偏移取整后越界、音符透明度不在 0 至 65535 之间或不是有限数时拒绝写出。判定线透明度事件和控制曲线仍可使用小数（D437）。[PEZ 导出](pez.md)会将可保存的偏移余数写入信息文件（D439）。
-- 拍位写回三元组，选择最简分母。Phira 按 `[i32, u32, u32]` 读取三元组，分子或分母超过 4294967295 时整张谱无法导入（`invalid value: integer …, expected u32`，旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 实测遇到过）。这类拍位取到最近的 1/1920 拍并报告 `rpe.export.beat_rounded`，误差不超过 1/3840 拍；整数部分超出 `i32` 时拒绝导出。按秒写时长、BPM 带小数的 Simai 谱转过来时容易出现这种拍位。
+- 拍位写回最简三元组。[Phira 0.8.3](https://github.com/TeamFlos/phira/blob/v0.8.3/prpr/src/core.rs#L88-L101) 按 `[i32, u32, u32]` 读取，先以双精度计算分数，再加上整数部分。分子或分母超过 4,294,967,295 会导致整张谱无法导入（旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 实测）。整数部分超出 `i32` 时拒绝导出。可直接表示的拍位保持原值。
+- 对分母超限的拍位，通常取最近的 1/1920 拍。变速点、所有判定线的事件起止点、音符和 Hold 尾点共用同一套拍位映射。如果取整会颠倒或合并不同的时刻，就在两侧可直接表示的拍位之间改用 1/4,294,967,295 拍的网格。误差仍不超过 1/3840 拍，并报告 `rpe.export.beat_rounded`（D778）。例如第 0 拍后的第一个变速点若在 1/4,294,967,296 拍，会写成 1/4,294,967,295 拍，避免读回时丢失这次变速。
+- 拍位的整数部分很大时，相邻几个分数在 Phira 里可能读成同一个双精度数。此时跳过重合的格点。若固定网格放不下，还会尝试分母不超过上限的相邻分数。例如在 1/4,294,967,295 和 1/4,294,967,293 拍之间，可以用 1/4,294,967,294 拍。若这些方法仍无法在误差范围内保持 URG 和 Phira 读回的先后顺序，导出会报告 `format.overflow` 并停止（D778）。
+- BPM 写成 JSON 数字后若无法再读为正有理数，导出会报告 `format.overflow` 并停止，避免整条变速丢失。可读的近似值仍会写出并提示舍入（D778）。
 - [Phira 合并事件层](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/rpe.rs#L650-L669)时，属性缺省和属性值为空数组可能得到不同的动画。例子为第一层只移动、第二层透明度为 102，第一层省略 `alphaEvents` 时线的不透明度为 40%，写成 `[]` 则读到 100%。URG 按有内容的轨道相加，写出时省略空属性。所有层都没有透明度事件时，线本身不可见，音符仍显示。需要显示线时显式添加不透明度事件，例如从第 0 拍起保持 255。
 - 画布不是 1350×900 时报告 `rpe.export.canvas_size`。
 - 判定线长度不是 RPE 的 4000 个画布单位时（如读自官方谱面、PEC 或 PBC 的谱面）报告 `rpe.export.line_length`：RPE 无法记录长度，Phira 一律按 4000 画出（D333）。
@@ -60,6 +63,7 @@ URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`exte
 | 代码 | 级别 | 含义 |
 | --- | --- | --- |
 | `format.unreadable` | 错误 | 不是合法 JSON，附行列位置 |
+| `format.overflow` | 错误 | 拍位、BPM、偏移或音符透明度超出可写范围，或取整无法保持相邻时刻顺序 |
 | `rpe.missing_meta` / `rpe.missing_bpm` / `rpe.missing_lines` | 警告 | 缺少必要部分，按默认值继续 |
 | `rpe.late_first_bpm` | 警告 | 第一个 BPM 不在第 0 拍，指出排序前的源位置 |
 | `rpe.duplicate_bpm` | 警告 | 该拍位已有有效 BPM，跳过后来的重复条目 |
@@ -73,7 +77,7 @@ URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`exte
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
 | `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
 | `rpe.export.bpm_rounded` | 警告 | BPM 写成 JSON 数字后无法精确读回，列出拍位、原值、写出值和 `BPMList` 位置 |
-| `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |
+| `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，按 1/1920 拍或更精细的分数取整 |
 | `rpe.export.offset_rounded` | 警告 | 谱面偏移已取到最近的整数毫秒，附原值和写出值 |
 | `rpe.export.alpha_rounded` | 警告 | 有音符透明度取到最近整数，附音符数 |
 
