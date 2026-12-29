@@ -270,6 +270,7 @@ class LoopOutput(unittest.TestCase):
         self.assertEqual(result["forwardWindows"], output.WINDOWS)
         self.assertEqual(result["quietFrames"], 0)
         self.assertEqual(result["quietIntervals"], [])
+        self.assertEqual(result["quietShiftFrames"], [])
         self.assertEqual(result["unmatchedWindows"], [])
 
     def test_a_quiet_interval_is_measured_separately_from_matching_the_music(self):
@@ -344,6 +345,75 @@ class LoopOutput(unittest.TestCase):
         result = output.compare(self.ref, self.stereo(signal))
         self.assertEqual(result["quietRuns"], 1)
         self.assertGreaterEqual(result["forwardWindows"], output.WINDOWS - 1)
+
+    def test_the_same_quiet_interval_can_mute_delay_or_skip_music(self):
+        # Both sides of this 11.6 ms gap still belong to the first 128 ms window.
+        # The left comparison crosses the circular reference seam.
+        a, b = 1124, 1681
+        for shift in [0, a - b, 480]:
+            with self.subTest(shift=shift):
+                signal = self.signal()
+                signal[b:] = self.np.roll(self.ref, 913 - shift)[b:len(signal)]
+                signal[a:b] = 0
+                signal[a - 1] = signal[b] = 0.25
+                result = output.compare(self.ref, self.stereo(signal))
+                self.assertEqual(result["quietIntervals"], [[a, b]])
+                self.assertEqual(result["quietShiftFrames"], [shift])
+
+    def test_the_seek_reference_does_not_wrap_a_large_advance(self):
+        signal = self.ref[:output.WINDOWS * output.WINDOW].copy()
+        a, b = output.WINDOW * 6, output.WINDOW * 6 + 480
+        signal[a:b] = 0
+        signal[b:] = self.ref[b + 65_000:len(signal) + 65_000]
+        signal[a - 1] = signal[b] = 0.25
+        result = output.compare(self.ref, self.stereo(signal), circular=False)
+        self.assertEqual(result["quietShiftFrames"], [65_000])
+
+    def test_multiple_intervals_keep_their_order_even_when_neighbors_are_too_short(self):
+        signal = self.signal()
+        for start in [200, 4000, 8500, 9000, len(signal) - 600]:
+            signal[start:start + 300] = 0
+            signal[start - 1] = signal[start + 300] = 0.25
+        result = output.compare(self.ref, self.stereo(signal))
+        self.assertEqual(result["quietShiftFrames"], [None, 0, None, None, None])
+
+    def test_a_repeated_or_unrelated_flank_cannot_locate_the_gap(self):
+        a, b = 12_000, 12_800
+        for repeated in [False, True]:
+            with self.subTest(repeated=repeated):
+                signal = self.signal()
+                ref = self.ref.copy()
+                if repeated:
+                    ref[90_000:92_000] = signal[b:b + 2000]
+                else:
+                    signal[b:b + 2000] = self.random.uniform(-0.5, 0.5, 2000)
+                signal[a:b] = 0
+                signal[a - 1] = signal[b] = 0.25
+                result = output.compare(ref, self.stereo(signal))
+                self.assertEqual(result["quietShiftFrames"], [None])
+
+    def test_a_distinct_peak_wins_against_a_similar_passage(self):
+        a, b = 12_000, 12_800
+        signal = self.signal()
+        signal[a:b] = 0
+        signal[a - 1] = signal[b] = 0.25
+        other = self.random.uniform(-0.6, 0.6, output.FLANK)
+        for level, expected in [(0.1, None), (0.5, 0)]:
+            with self.subTest(level=level):
+                # Both copies match above 0.75. Only one is close enough to be ambiguous.
+                ref = self.ref.copy()
+                ref[90_000:90_000 + output.FLANK] = signal[b:b + output.FLANK] + level * other
+                result = output.compare(ref, self.stereo(signal))
+                self.assertEqual(result["quietShiftFrames"], [expected])
+
+    def test_a_half_lap_difference_has_no_unique_sign(self):
+        a, b = 12_000, 12_800
+        signal = self.signal()
+        signal[a:b] = 0
+        signal[b:] = self.np.roll(self.ref, 913 + len(self.ref) // 2)[b:len(signal)]
+        signal[a - 1] = signal[b] = 0.25
+        result = output.compare(self.ref, self.stereo(signal))
+        self.assertEqual(result["quietShiftFrames"], [None])
 
     def test_missing_samples_or_an_unusable_reference_cannot_pass(self):
         actual = self.stereo(self.signal())

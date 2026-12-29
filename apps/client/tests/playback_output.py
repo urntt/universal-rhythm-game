@@ -28,6 +28,8 @@ PRIVATE_SINK = f"--load=module-null-sink sink_name={SINK} rate={RATE} channels={
 SAMPLE_BYTES = 2
 QUIET_LEVEL = 0.005
 QUIET_FRAMES = RATE // 200  # 5 ms
+FLANK = RATE // 50  # 20 ms on either side of a quiet interval
+PEAK_MARGIN = 0.03  # Minimum lead over competing locations more than 1 ms away.
 
 
 def forward_windows(matches, period):
@@ -50,6 +52,66 @@ def forward_windows(matches, period):
     return longest
 
 
+def reference_norms(ref, length, circular):
+    import numpy as np
+
+    # A fresh stretch at a seek point is not periodic. Do not splice its end onto the new attack.
+    squared = np.square(np.concatenate((ref, ref[:length - 1])) if circular else ref)
+    sums = np.cumsum(np.insert(squared, 0, 0))
+    return np.sqrt(np.maximum(0, sums[length:] - sums[:-length]))
+
+
+def correlations(block, spectrum, size, norms):
+    import numpy as np
+
+    # Normalize by the energy of the same part of the reference, independent of the music volume.
+    cross = np.fft.irfft(spectrum * np.fft.rfft(block, n=size).conj(), n=size)
+    scale = norms * np.linalg.norm(block)
+    return np.divide(cross[:len(scale)], scale, out=np.zeros_like(scale), where=scale > 0)
+
+
+def quiet_shifts(ref, spectrum, signal, active, intervals, circular):
+    """Signed excess reference advance at each gap, or None when either flank is ambiguous."""
+    import numpy as np
+
+    if not intervals:
+        return []
+    norms = reference_norms(ref, FLANK, circular)
+
+    def phase(block):
+        scores = correlations(block, spectrum, len(ref), norms)
+        best = int(scores.argmax())
+        if scores[best] < MATCH_THRESHOLD:
+            return None
+        # Allow nearby offsets of the same peak, but reject a second plausible location.
+        distance = np.abs(np.flatnonzero(scores >= scores[best] - PEAK_MARGIN) - best)
+        if circular:
+            distance = np.minimum(distance, len(ref) - distance)
+        if np.any(distance > RATE // 1000):
+            return None
+        return best
+
+    shifts = []
+    for i, (start, end) in enumerate(intervals):
+        previous = intervals[i - 1][1] if i else int(active[0])
+        following = intervals[i + 1][0] if i + 1 < len(intervals) else int(active[-1]) + 1
+        # A neighbor inside another quiet interval cannot independently locate this one.
+        if start - previous < FLANK or following - end < FLANK:
+            shifts.append(None)
+            continue
+        left = phase(signal[start - FLANK:start])
+        right = phase(signal[end:end + FLANK])
+        if left is None or right is None:
+            shifts.append(None)
+            continue
+        shift = right - left - (end - start + FLANK)
+        if circular:
+            # The periodic reference only determines the nearest shift modulo one lap.
+            shift = (shift + len(ref) // 2) % len(ref) - len(ref) // 2
+        shifts.append(None if circular and abs(shift) * 2 == len(ref) else shift)
+    return shifts
+
+
 def compare(reference, data: bytes, *, circular=True):
     import numpy as np
 
@@ -62,11 +124,7 @@ def compare(reference, data: bytes, *, circular=True):
     stereo = samples.reshape(-1, CHANNELS).astype(float) / 32768
     signal = stereo.mean(axis=1).reshape(WINDOWS, WINDOW)
 
-    # A fresh stretch at a seek point is not periodic. Exclude windows that splice its end onto the new attack.
-    # Normalize by the energy of the *same* part of the reference, independent of the selected music volume.
-    squared = np.square(np.concatenate((ref, ref[:WINDOW - 1])) if circular else ref)
-    sums = np.cumsum(np.insert(squared, 0, 0))
-    norms = np.sqrt(np.maximum(0, sums[WINDOW:] - sums[:-WINDOW]))
+    norms = reference_norms(ref, WINDOW, circular)
     spectrum = np.fft.rfft(ref)
     scores = []
     matches = []
@@ -74,9 +132,7 @@ def compare(reference, data: bytes, *, circular=True):
         if np.max(np.abs(block)) <= QUIET_LEVEL:
             scores.append(0.0)
             continue
-        cross = np.fft.irfft(spectrum * np.fft.rfft(block, n=len(ref)).conj(), n=len(ref))
-        scale = norms * np.linalg.norm(block)
-        correlation = np.divide(cross[:len(scale)], scale, out=np.zeros_like(scale), where=scale > 0)
+        correlation = correlations(block, spectrum, len(ref), norms)
         phase = int(correlation.argmax())
         scores.append(float(correlation[phase]))
         if scores[-1] >= MATCH_THRESHOLD:
@@ -92,6 +148,7 @@ def compare(reference, data: bytes, *, circular=True):
         "matches": len(matches), "forwardWindows": forward_windows(matches, len(ref) if circular else None),
         "windows": len(scores), "best": round(max(scores), 4),
         "unmatchedWindows": [i for i, score in enumerate(scores) if score < MATCH_THRESHOLD],
+        "quietShiftFrames": quiet_shifts(ref, spectrum, signal.ravel(), active, intervals, circular),
         "quietRuns": len(quiet), "quietFrames": int(gaps[quiet].sum()), "quietIntervals": intervals,
     }
     if result["forwardWindows"] < MIN_FORWARD_WINDOWS:
