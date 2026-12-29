@@ -56,12 +56,26 @@ impl LoopFrames {
     }
 
     pub(super) fn complete(&self) -> bool {
-        self.bounds
-            .is_some_and(|(first, last)| self.frames.len() as u64 == last - first + 1)
+        let Some((first, last)) = self.bounds else { return false };
+        let Some((&end, frame)) = self.frames.last_key_value() else {
+            return false;
+        };
+        (end == last || frame.last) && self.frames.len() as u64 == end - first + 1
     }
 
     pub(super) fn get(&self, index: u64) -> Option<Sample> {
-        self.frames.get(&index).cloned()
+        self.covering(index).cloned()
+    }
+
+    // Only the terminal image covers more than one grid slot. A seek may leave
+    // gaps anywhere before that image, including right at the loop start.
+    fn covering(&self, index: u64) -> Option<&Sample> {
+        let (first, last) = self.bounds?;
+        if !(first..=last).contains(&index) {
+            return None;
+        }
+        let (_, frame) = self.frames.range(..=index).next_back()?;
+        frame.matches(index).then_some(frame)
     }
 
     // The grid can repeat a decoded image. Count its storage on the first
@@ -79,8 +93,9 @@ impl LoopFrames {
 
     pub(super) fn insert(&mut self, sample: &Sample) {
         let Some((first, last)) = self.bounds else { return };
-        let index = sample.index;
-        if !(first..=last).contains(&index) || index - first >= MAX_FRAMES || self.frames.contains_key(&index) {
+        // The entire loop may come after the video has ended.
+        let index = sample.index.max(first);
+        if !sample.matches(index) || index > last || index - first >= MAX_FRAMES || self.covering(index).is_some() {
             return;
         }
         // A seek can fill later slots first. Give the beginning priority, so it
@@ -93,7 +108,11 @@ impl LoopFrames {
         }
         self.bytes += size;
         self.frames.insert(index, sample.clone());
-        while self.bytes > MAX_BYTES {
+        // A rewind can establish an earlier end. Discard the now redundant
+        // entries after it, keeping one reference for the whole held interval.
+        while self.bytes > MAX_BYTES
+            || (sample.last && self.frames.last_key_value().is_some_and(|(&end, _)| end > index))
+        {
             let Some((_, removed)) = self.frames.pop_last() else {
                 break;
             };
@@ -154,6 +173,47 @@ mod tests {
     }
 
     #[test]
+    fn a_cached_end_covers_the_rest_of_the_loop_without_hiding_earlier_gaps() -> anyhow::Result<()> {
+        let mut cache = LoopFrames::default();
+        cache.select(Some(LoopRange::new(1.0, 60.0)?));
+        let mut end = Sample {
+            index: 49,
+            last: true,
+            image: Arc::new(RgbaImage::new(2, 2)),
+        };
+        cache.insert(&end);
+        assert_eq!(cache.first_needed(900), Some(30));
+        assert!(cache.get(48).is_none());
+        assert!(cache.get(1799).is_some_and(|s| Arc::ptr_eq(&s.image, &end.image)));
+        assert!(cache.get(1800).is_none());
+
+        // A later seek identifies an earlier end. No per-slot entries for long static tails.
+        end.index = 31;
+        cache.insert(&end);
+        cache.insert(&Sample {
+            index: 30,
+            last: false,
+            image: Arc::new(RgbaImage::new(2, 2)),
+        });
+        assert!(cache.complete());
+        assert_eq!(cache.frames.len(), 2);
+        assert_eq!(cache.bytes, 32);
+        assert_eq!(cache.first_needed(31), None);
+        assert!(cache.get(30).is_some_and(|s| !s.last));
+        assert!(cache.get(32).is_some_and(|s| s.last));
+
+        cache.select(Some(LoopRange::new(10.0, 11.0)?));
+        cache.insert(&end);
+        assert!(cache.complete());
+        assert_eq!(cache.bytes, 16);
+        assert!(cache.get(299).is_none());
+        assert!(cache.get(300).is_some_and(|s| s.last));
+        assert!(cache.get(329).is_some_and(|s| s.last));
+        assert!(cache.get(330).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn evicting_a_repeated_tail_frees_bytes_only_after_the_last_reference() -> anyhow::Result<()> {
         let mut cache = LoopFrames::default();
         cache.select(Some(LoopRange::new(0.0, 2.0)?));
@@ -168,13 +228,17 @@ mod tests {
         let mut repeat = cache.get(9).ok_or_else(|| anyhow::anyhow!("no final frame"))?;
         let used = cache.bytes;
         repeat.index = 10;
+        repeat.last = true;
         cache.insert(&repeat);
         assert!(cache.get(10).is_some());
+        assert!(cache.get(59).is_some());
+        assert_eq!(cache.first_needed(59), Some(0));
         assert_eq!(cache.bytes, used);
         cache.insert(&frame(0));
         assert_eq!(cache.first_needed(0), Some(9));
         assert!(cache.get(9).is_none());
         assert!(cache.get(10).is_none());
+        assert!(cache.get(59).is_none());
         assert_eq!(cache.bytes, used);
         Ok(())
     }

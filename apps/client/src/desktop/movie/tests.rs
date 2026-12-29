@@ -140,27 +140,32 @@ fn seeks_match_sequential_webm_and_hold_the_last_frame() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn check_final_grid(webm: bool) -> anyhow::Result<()> {
-    // Encode just these source times. Some fall between slots and some on exact boundaries.
-    let frames = [
-        0_u8, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179,
-    ];
-    let keep = frames.map(|n| format!("eq(n,{n})")).join("+");
+// Some source times fall between slots and some on exact boundaries.
+const VARIABLE_FRAMES: [u8; 23] = [
+    0, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179,
+];
+
+fn variable_rate_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
+    let keep = VARIABLE_FRAMES.map(|n| format!("eq(n,{n})")).join("+");
     let filter = format!("select='{keep}'");
-    let bytes = encode_at_rate(
+    encode_at_rate(
         webm,
         (64, 36),
         180,
         60,
         &["-an", "-vf", &filter, "-fps_mode", "passthrough"],
-    )?;
+    )
+}
+
+fn check_final_grid(webm: bool) -> anyhow::Result<()> {
+    let bytes = variable_rate_clip(webm)?;
     let grid = Grid::default();
     let check = |movie: &mut Movie, index| {
         let image = movie
             .frame(grid.time(index), false, true, None)
             .expect("request")
             .expect("image");
-        let frame = frames
+        let frame = VARIABLE_FRAMES
             .into_iter()
             .rev()
             .find(|&n| {
@@ -206,6 +211,36 @@ fn variable_rate_mp4_preserves_the_last_image_and_earlier_slots() -> anyhow::Res
 #[ignore = "requires FFmpeg with libvpx-vp9"]
 fn variable_rate_webm_preserves_the_last_image_and_earlier_slots() -> anyhow::Result<()> {
     check_final_grid(true)
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn a_loop_across_eof_can_pause_rewind_and_resume_without_another_request() -> anyhow::Result<()> {
+    let mut movie = Movie::new(variable_rate_clip(false)?, false);
+    let grid = Grid::default();
+    let range = Some(LoopRange::new(grid.time(86), grid.time(96))?);
+    for index in 86..=90 {
+        let _ = movie.frame(grid.time(index), true, true, range).expect("play");
+        drop(ready_slot(&movie)?);
+    }
+    // Pausing at A replaces the current sample. The loop should still know the whole ending.
+    for (index, playing, frame) in [
+        (86, false, 161),
+        (95, false, 179),
+        (89, true, 174),
+        (90, true, 179),
+        (94, true, 179),
+        (95, true, 179),
+        (86, true, 161),
+    ] {
+        let image = movie
+            .frame(grid.time(index), playing, true, range)
+            .expect("request")
+            .ok_or_else(|| anyhow::anyhow!("missing cached slot {index}"))?;
+        assert_eq!(image.get_pixel(0, 0).0, numbered_pixel(frame), "slot {index}");
+        assert!(!movie.pending(), "another request at slot {index}");
+    }
+    Ok(())
 }
 
 #[test]
