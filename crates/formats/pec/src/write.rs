@@ -85,8 +85,8 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
     let mut steps = Vec::new();
     let mut approximated = false;
     let mut current: Option<Vec<f64>> = None;
-    // Before its first command a PEC value is that command's value, so a jump at the first breakpoint needs the
-    // value before it set at beat 0 first.
+    // A jump at the first breakpoint needs the preceding value set at beat zero.
+    // The writer also anchors constant speeds there, since Phira integrates from the first cv.
     if let Some(&first) = breaks.first()
         && first.is_positive()
     {
@@ -383,7 +383,15 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
         for step in sampled.steps {
             match step {
                 Step::Set { beat, values } if property == Property::Speed => {
-                    speeds.push((beat, values[0]));
+                    // URC extends the first value backwards. Phira freezes the notes until
+                    // the first cv. Start a positive first key at zero, retaining a later
+                    // jump or a tween's average at its own position. Keep negative keys.
+                    let start = if speeds.is_empty() {
+                        beat.min(Rational::ZERO)
+                    } else {
+                        beat
+                    };
+                    speeds.push((start, values[0]));
                     last = Some(values[0]);
                 }
                 Step::Set { beat, values } => {
@@ -677,6 +685,34 @@ mod tests {
             [format!("cp 0 0 {x} 700").as_str(), "cd 0 0 0", "ca 0 0 200", "cv 0 0 0"]
         );
         assert_eq!(codes, ["pec.export.layers"]);
+    }
+
+    #[test]
+    fn scrolling_starts_at_zero_even_when_the_first_speed_key_is_later() {
+        let speed = |value| number(from_rpe(Property::Speed, value));
+        let layer = |start, end, from, to| EventLayer {
+            speed: vec![event(start, end, from, to, EasingCurve::Linear)],
+            ..EventLayer::default()
+        };
+        let (text, codes) = write(vec![
+            line(vec![layer(3, 3, 8.0, 8.0), layer(4, 4, 2.0, 2.0)]),
+            line(vec![layer(2, 4, 4.0, 10.0)]),
+            line(vec![layer(-1, -1, 6.0, 6.0)]),
+        ]);
+        let speeds: Vec<_> = commands(&text).into_iter().filter(|s| s.starts_with("cv ")).collect();
+        assert_eq!(
+            speeds,
+            [
+                format!("cv 0 0 {}", speed(10.0)),
+                format!("cv 1 0 {}", speed(4.0)),
+                format!("cv 1 2 {}", speed(7.0)),
+                format!("cv 1 4 {}", speed(10.0)),
+                format!("cv 2 -1 {}", speed(6.0)),
+            ]
+        );
+        assert!(codes.iter().any(|code| code == "pec.export.speed_tween"));
+        let read = Pec.import(text.as_bytes()).unwrap().document;
+        assert_eq!(write_chart(&read.charts[0]).unwrap().0, text);
     }
 
     #[test]

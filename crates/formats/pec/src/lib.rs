@@ -393,7 +393,11 @@ impl Reader {
                     event.line,
                 );
             }
-            let from = if event.start == event.end {
+            // Phira integrates height starting at the first cv. Until then the notes
+            // stand still, even when the first speed command sets a nonzero value.
+            let from = if property == Property::Speed && last_value.is_none() && event.start.is_positive() {
+                0.0
+            } else if event.start == event.end {
                 value
             } else if let Some(last) = last_value {
                 last
@@ -751,6 +755,27 @@ mod tests {
         assert!(codes(&output).is_empty());
         // Notes are numbered after their line, in time order.
         assert!(lines[1].id.0 < notes[0].id.0 && notes[0].id.0 < notes[1].id.0);
+    }
+
+    #[test]
+    fn a_late_first_speed_leaves_notes_stationary_until_its_beat() {
+        use urg_urc::scroll::Scroll;
+
+        let output = read("150\nbp 0 120\ncv 0 2 5.85\ncv 0 4 11.7\n");
+        let chart = &output.document.charts[0];
+        let scroll = Scroll::new(&lines(&output)[0].layers, &chart.timing.tempo);
+        assert_eq!(scroll.distance(Rational::from(1)), 0.0);
+        assert_eq!(scroll.distance(Rational::from(2)), 0.0);
+        assert!((scroll.distance(Rational::from(4)) - 450.0).abs() < 1e-8);
+        assert!((scroll.distance(Rational::from(5)) - 900.0).abs() < 1e-8);
+        let written = Pec.export(&output.document, &ExportOptions::default()).unwrap();
+        let text = std::str::from_utf8(&written.bytes).unwrap();
+        assert!(text.contains("cv 0 0 0\ncv 0 2 5.85\ncv 0 4 11.7\n"));
+        let again = Pec.import(text.as_bytes()).unwrap();
+        assert_eq!(
+            Pec.export(&again.document, &ExportOptions::default()).unwrap().bytes,
+            written.bytes
+        );
     }
 
     #[test]
