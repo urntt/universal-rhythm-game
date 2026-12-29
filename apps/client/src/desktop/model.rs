@@ -771,7 +771,8 @@ impl Model {
             }
             return None;
         }
-        match movie.frame(visual, playing, self.graphics.software_only) {
+        let range = song.player.transport().loop_range();
+        match movie.frame(visual, playing, self.graphics.software_only, range) {
             Ok(frame) => frame,
             Err(issue) => {
                 self.logs.record(Event::MediaSkipped);

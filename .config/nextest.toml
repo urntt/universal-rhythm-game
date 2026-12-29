@@ -1,0 +1,13 @@
+# Keep the wall-clocked volume, route and loop measurements from
+# competing with each other for CPU time on software-only runners.
+[test-groups.playback]
+max-threads = 1
+
+[[profile.default.overrides]]
+filter = '''
+    test(movie::tests::interactive::) |
+    test(window::tests::playback::live_loops) |
+    test(outputs::tests::levels::) |
+    test(outputs::tests::testing_an_output)
+'''
+test-group = 'playback'

@@ -1,0 +1,158 @@
+//! Retain exact frames near a loop start while the forward decoder is restarting.
+
+use std::collections::BTreeMap;
+
+use urg_playback::LoopRange;
+use urg_video::grid::Grid;
+
+use super::Sample;
+
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_FRAMES: u64 = 300;
+
+#[derive(Default)]
+pub(super) struct LoopFrames {
+    bounds: Option<(u64, u64)>,
+    frames: BTreeMap<u64, Sample>,
+    bytes: usize,
+}
+
+impl LoopFrames {
+    pub(super) fn select(&mut self, range: Option<LoopRange>) {
+        let bounds = range.and_then(|range| {
+            let grid = Grid::default();
+            let first = grid.frame_at(range.start().max(0.0))?;
+            let last = grid.frame_at(range.end().next_down())?;
+            Some((first, last))
+        });
+        if self.bounds != bounds {
+            self.frames.clear();
+            self.bytes = 0;
+            self.bounds = bounds;
+        }
+    }
+
+    pub(super) fn enabled(&self) -> bool {
+        self.bounds.is_some()
+    }
+
+    pub(super) fn complete(&self) -> bool {
+        self.bounds
+            .is_some_and(|(first, last)| self.frames.len() as u64 == last - first + 1)
+    }
+
+    pub(super) fn get(&self, index: u64) -> Option<Sample> {
+        self.frames.get(&index).cloned()
+    }
+
+    pub(super) fn insert(&mut self, sample: &Sample) {
+        let Some((first, last)) = self.bounds else { return };
+        let index = sample.index;
+        if !(first..=last).contains(&index) || index - first >= MAX_FRAMES || self.frames.contains_key(&index) {
+            return;
+        }
+        // A seek can fill later slots first. Give the beginning priority, so it
+        // can cover the cost of reopening even when the whole lap won't fit.
+        let size = sample.image.as_raw().len();
+        if size > MAX_BYTES
+            || (self.bytes + size > MAX_BYTES && self.frames.last_key_value().is_some_and(|(&last, _)| index > last))
+        {
+            return;
+        }
+        self.bytes += size;
+        self.frames.insert(index, sample.clone());
+        while self.bytes > MAX_BYTES {
+            let Some((_, removed)) = self.frames.pop_last() else {
+                break;
+            };
+            self.bytes -= removed.image.as_raw().len();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use image::RgbaImage;
+
+    use super::*;
+
+    #[test]
+    fn loop_indices_include_partial_first_and_last_frames_but_not_an_aligned_end() -> anyhow::Result<()> {
+        let mut cache = LoopFrames::default();
+        let mut sample = Sample {
+            image: Arc::new(RgbaImage::new(2, 2)),
+            index: 0,
+            last: false,
+        };
+        cache.insert(&sample);
+        assert!(!cache.enabled());
+        assert_eq!(cache.bytes, 0);
+
+        let range = Some(LoopRange::new(0.51, 0.6)?);
+        cache.select(range);
+        for index in 14..=18 {
+            sample.index = index;
+            cache.insert(&sample);
+            cache.insert(&sample);
+        }
+        cache.select(range);
+        assert!(cache.complete());
+        assert!(cache.get(14).is_none());
+        assert!(cache.get(18).is_none());
+        assert_eq!(cache.bytes, 3 * 16);
+        assert!(cache.get(15).is_some_and(|s| Arc::ptr_eq(&sample.image, &s.image)));
+
+        cache.select(Some(LoopRange::new(0.51, 0.61)?));
+        assert!(!cache.complete());
+        assert_eq!(cache.bytes, 0);
+        cache.insert(&sample);
+        assert!(cache.get(18).is_some());
+        cache.select(None);
+        assert_eq!(cache.bytes, 0);
+        assert!(cache.get(18).is_none());
+
+        cache.select(Some(LoopRange::new(-0.4, -0.2)?));
+        assert!(!cache.enabled());
+        cache.select(Some(LoopRange::new(-0.5, 0.01)?));
+        sample.index = 0;
+        cache.insert(&sample);
+        assert!(cache.complete());
+        Ok(())
+    }
+
+    #[test]
+    fn late_frames_yield_to_the_start_even_if_a_seek_filled_the_byte_limit_first() -> anyhow::Result<()> {
+        let mut cache = LoopFrames::default();
+        cache.select(Some(LoopRange::new(0.0, 20.0)?));
+        // Reuse one allocation. Accounting must still charge the full decoded size per slot.
+        let image = Arc::new(RgbaImage::new(1280, 720));
+        for index in (0..=MAX_FRAMES).rev() {
+            cache.insert(&Sample {
+                index,
+                image: image.clone(),
+                last: false,
+            });
+            assert!(cache.bytes <= MAX_BYTES);
+        }
+        let capacity = MAX_BYTES / image.as_raw().len();
+        assert_eq!(cache.frames.len(), capacity);
+        assert!(cache.get(0).is_some());
+        assert!(cache.get(capacity as u64).is_none());
+        assert!(!cache.complete());
+
+        cache.select(Some(LoopRange::new(0.0, 30.0)?));
+        for index in 0..=MAX_FRAMES {
+            cache.insert(&Sample {
+                index,
+                image: Arc::new(RgbaImage::new(1, 1)),
+                last: false,
+            });
+        }
+        assert_eq!(cache.frames.len() as u64, MAX_FRAMES);
+        assert!(cache.get(MAX_FRAMES).is_none());
+        assert!(!cache.complete());
+        Ok(())
+    }
+}

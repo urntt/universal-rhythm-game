@@ -26,26 +26,37 @@ impl Decoder {
         }
     }
 
-    pub(super) fn read(&mut self, target: u64, cancelled: impl Fn() -> bool) -> Result<Sample, Issue> {
+    pub(super) fn read(
+        &mut self,
+        target: u64,
+        cancelled: impl Fn() -> bool,
+        retain: impl Fn(&Sample),
+    ) -> Result<Sample, Issue> {
         if let Some(last) = &self.previous
             && last.matches(target)
         {
+            retain(last);
             return Ok(last.clone());
         }
-        let result = self.decode(target, &cancelled);
+        let result = self.decode(target, &cancelled, &retain);
         if result.is_err() {
             self.stream = None;
         }
         match result {
             Err(Issue::Decode | Issue::Timeout) if self.hardware && !cancelled() => {
                 self.hardware = false;
-                self.decode(target, &cancelled)
+                self.decode(target, &cancelled, &retain)
             }
             result => result,
         }
     }
 
-    fn decode(&mut self, target: u64, cancelled: &impl Fn() -> bool) -> Result<Sample, Issue> {
+    fn decode(
+        &mut self,
+        target: u64,
+        cancelled: &impl Fn() -> bool,
+        retain: &impl Fn(&Sample),
+    ) -> Result<Sample, Issue> {
         let grid = Grid::default();
         let next = self
             .stream
@@ -88,11 +99,14 @@ impl Decoder {
                 });
                 break;
             };
-            self.previous = Some(Sample {
+            let decoded = Sample {
                 index,
                 image: Arc::new(frame),
                 last: false,
-            });
+            };
+            // A later draw may skip several video frames during startup or fast playback.
+            retain(&decoded);
+            self.previous = Some(decoded);
         }
         self.previous.clone().ok_or(Issue::Decode)
     }

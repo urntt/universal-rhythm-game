@@ -1,0 +1,167 @@
+//! Compare the nonblocking background layer with the live output clock across short loops.
+
+use std::path::Path;
+use std::time::Instant;
+
+use anyhow::{Context, Result, ensure};
+use clap::Parser;
+
+use super::*;
+use crate::Options;
+use crate::model::{Action, Model};
+use crate::private_audio as private;
+use crate::scene::Layer;
+use crate::ui::Ui;
+
+const START: f64 = 0.5;
+const STOP: f64 = 1.5;
+
+#[derive(Default)]
+struct Frames {
+    submitted: usize,
+    exact: usize,
+    late: usize,
+    missing: usize,
+    wraps: usize,
+    empty_wraps: usize,
+}
+
+fn draw(model: &mut Model, ui: &mut Ui) -> Result<(u64, u64, Option<u8>)> {
+    model.sample_draw = true;
+    ui.render(model, [800.0, 540.0])?;
+    let sample = ui.scene.stage_time.context("missing visible time")?;
+    let grid = Grid::default();
+    let target = grid.frame_at(sample.visual).context("missing video time")?;
+    // Artwork may finish loading during the run. Count the real fallback as
+    // missing video, even if the cover happens to have the same dimensions.
+    let cover = model.song.as_ref().and_then(|song| song.cover.as_ref());
+    let shown = ui.scene.layers.iter().find_map(|layer| match layer {
+        Layer::Picture(picture) if cover.is_none_or(|image| !Arc::ptr_eq(image, &picture.image)) => {
+            Some(picture.image.get_pixel(0, 0).0)
+        }
+        _ => None,
+    });
+    if let Some(pixel) = shown {
+        ensure!(
+            pixel[0] < 90 && numbered_pixel(pixel[0]) == pixel,
+            "unexpected background color {pixel:?} at {target}"
+        );
+    }
+    Ok((sample.laps, target, shown.map(|pixel| pixel[0])))
+}
+
+fn source(frame: u64) -> u8 {
+    (frame * 24 / u64::from(Grid::default().fps())) as u8
+}
+
+fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
+    let mut frames = Frames::default();
+    let mut previous = None;
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < seconds {
+        let now = Instant::now();
+        model.poll();
+        ensure!(model.is_playing() && model.live_output().is_some(), "playback stopped");
+        let (lap, target, shown) = draw(model, ui)?;
+        let wrapped = previous.is_some_and(|prior| prior < lap);
+        previous = Some(lap);
+        frames.submitted += 1;
+        frames.wraps += usize::from(wrapped);
+        if let Some(number) = shown {
+            let earliest = target.saturating_sub(3);
+            ensure!(
+                (source(earliest)..=source(target)).contains(&number),
+                "wrong video frame {number} at grid frame {target} on lap {lap}"
+            );
+            if number == source(target) {
+                frames.exact += 1;
+            } else {
+                frames.late += 1;
+            }
+        } else {
+            frames.missing += 1;
+            frames.empty_wraps += usize::from(wrapped);
+        }
+        thread::sleep(Duration::from_millis(16).saturating_sub(now.elapsed()));
+    }
+    println!(
+        "Interactive video at {}x: draws={} exact={} late={} missing={} wraps={} empty_wraps={}",
+        model.settings.rate,
+        frames.submitted,
+        frames.exact,
+        frames.late,
+        frames.missing,
+        frames.wraps,
+        frames.empty_wraps,
+    );
+    ensure!(frames.wraps > 0 && frames.exact > 0, "missing loop evidence");
+    Ok(())
+}
+
+fn exercise(_root: &Path) -> Result<()> {
+    let _server = private::Server::start()?;
+    let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--software", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    model.settings.rate = 1.5;
+    model.settings.brightness = 100.0;
+    model.settings.video = true;
+    let song = model.song.as_mut().context("missing sample")?;
+    ensure!(song.audio.is_some(), "missing demo track");
+    let size = match std::env::var("URG_LOOP_VIDEO_SIZE") {
+        Err(std::env::VarError::NotPresent) => (64, 36),
+        Ok(name) if name == "360p" => (640, 360),
+        Ok(name) if name == "720p" => (1280, 720),
+        _ => anyhow::bail!("URG_LOOP_VIDEO_SIZE must be 360p or 720p"),
+    };
+    println!("Numbered movie: {} x {}", size.0, size.1);
+    song.movie = Some(Movie::new(encode_numbers(false, size)?, false));
+    song.player.set_rate(0.0, model.settings.rate)?;
+    song.player.begin_loop(0.0, START, STOP)?;
+    let mut ui = Ui::default();
+    model.apply(Action::Toggle, false, None)?;
+    observe(&mut model, &mut ui, 4.0)?;
+    model.apply(Action::Speed, false, None)?;
+    ensure!(model.settings.rate != 1.5, "speed unchanged");
+    let [a, b] = model.timeline;
+    for target in [1.25, 0.625, 1.375, 0.75] {
+        model.apply(Action::Seek, false, Some((target - a) / (b - a)))?;
+    }
+    observe(&mut model, &mut ui, 4.0)?;
+    model.pause();
+    wait_for_image(&mut model, &mut ui)?;
+    // Force two exact observations independently of the wall time of the last lap.
+    for at in [START, 1.25] {
+        model.apply(Action::Seek, false, Some((at - a) / (b - a)))?;
+        wait_for_image(&mut model, &mut ui)?;
+    }
+    model.apply(Action::Seek, false, Some((START - a) / (b - a)))?;
+    let (_, target, shown) = draw(&mut model, &mut ui)?;
+    ensure!(
+        shown == Some(source(target)),
+        "decoded loop start disappeared on rewind"
+    );
+    Ok(())
+}
+
+fn wait_for_image(model: &mut Model, ui: &mut Ui) -> Result<()> {
+    let until = Instant::now() + SNAPSHOT_TIMEOUT;
+    loop {
+        let (_, target, shown) = draw(model, ui)?;
+        if let Some(number) = shown {
+            ensure!(number == source(target), "stale paused image");
+            break;
+        }
+        ensure!(Instant::now() < until, "no paused image");
+        thread::sleep(private::POLL);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb, pulseaudio and libasound2-plugins"]
+fn numbered_video_follows_live_loop_and_speed_changes() -> Result<()> {
+    private::isolated(
+        "movie::tests::interactive::numbered_video_follows_live_loop_and_speed_changes",
+        exercise,
+    )
+}

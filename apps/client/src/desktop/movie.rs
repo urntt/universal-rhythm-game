@@ -1,6 +1,7 @@
 //! A background decoder driven by the same sample as the note layer. Playback submits
 //! just the latest position. Only a headless snapshot waits for an exact image.
 
+mod cache;
 mod decoder;
 mod ffmpeg;
 #[cfg(test)]
@@ -11,6 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use image::RgbaImage;
+use urg_playback::LoopRange;
 use urg_video::grid::Grid;
 
 use crate::Language;
@@ -83,12 +85,22 @@ impl Sample {
 struct Slot {
     target: Option<u64>,
     sample: Option<Sample>,
+    cache: cache::LoopFrames,
     stopped: bool,
     issue: Option<Issue>,
     changed: bool,
 }
 
 impl Slot {
+    fn select_loop(&mut self, range: Option<LoopRange>) {
+        self.cache.select(range);
+        // Setting A while paused can leave the current frame unchanged, so
+        // there may be no new decoder result to seed the beginning of the lap.
+        if let Some(current) = &self.sample {
+            self.cache.insert(current);
+        }
+    }
+
     fn pending(&self) -> bool {
         !self.stopped
             && self.issue.is_none()
@@ -113,7 +125,7 @@ impl Shared {
         let source = ffmpeg::Source::new(&bytes, || self.lock().stopped)?;
         let mut decoder = decoder::Decoder::new(source, hardware);
         loop {
-            let target = {
+            let (target, cache_frames) = {
                 let state = self
                     .wake
                     .wait_while(self.lock(), |s| !s.stopped && !s.pending())
@@ -121,7 +133,7 @@ impl Shared {
                 if state.stopped {
                     return Ok(());
                 }
-                state.target.ok_or(Issue::Stopped)?
+                (state.target.ok_or(Issue::Stopped)?, state.cache.enabled())
             };
             let cancelled = || {
                 let state = self.lock();
@@ -132,7 +144,12 @@ impl Shared {
                         .target
                         .is_none_or(|now| now < target || now - target > 3 * u64::from(Grid::default().fps()))
             };
-            match decoder.read(target, cancelled) {
+            let retain = |sample: &Sample| {
+                if cache_frames {
+                    self.lock().cache.insert(sample);
+                }
+            };
+            match decoder.read(target, cancelled, retain) {
                 Ok(sample) => {
                     let mut slot = self.lock();
                     // A scrub back to the existing image can supersede an in-flight read.
@@ -176,12 +193,29 @@ impl Session {
         })
     }
 
-    fn request(&self, target: u64, playing: bool, sync: bool) -> Result<Option<Arc<RgbaImage>>, Issue> {
+    fn request(
+        &self,
+        target: u64,
+        playing: bool,
+        sync: bool,
+        range: Option<LoopRange>,
+    ) -> Result<Option<Arc<RgbaImage>>, Issue> {
         let mut slot = self.shared.lock();
         slot.changed = false;
+        slot.select_loop(range);
+        let cached = slot.cache.get(target);
+        // A partial cache covers the restart while the worker catches up.
+        // Paused seeks and complete loops need no further decoding on a hit.
+        if (!playing || slot.cache.complete())
+            && let Some(sample) = &cached
+        {
+            slot.sample = Some(sample.clone());
+        }
         if slot.target != Some(target) {
             slot.target = Some(target);
-            self.shared.wake.notify_all();
+            if slot.pending() {
+                self.shared.wake.notify_all();
+            }
         }
         if sync && slot.pending() {
             (slot, _) = self
@@ -195,6 +229,9 @@ impl Session {
         }
         if let Some(issue) = slot.issue {
             return Err(issue);
+        }
+        if let Some(sample) = cached {
+            return Ok(Some(sample.image));
         }
         let sample = slot.sample.as_ref().filter(|s| s.visible(target, playing && !sync));
         Ok(sample.map(|s| s.image.clone()))
@@ -238,6 +275,7 @@ impl Movie {
         seconds: f64,
         playing: bool,
         software: bool,
+        range: Option<LoopRange>,
     ) -> Result<Option<Arc<RgbaImage>>, Issue> {
         if self.failed {
             return Ok(None);
@@ -246,10 +284,12 @@ impl Movie {
             if let Some(session) = &self.session {
                 let mut slot = session.shared.lock();
                 slot.target = None;
+                slot.cache.select(range);
                 slot.changed = false;
             }
             return Ok(None);
         };
+        let range = if self.sync { None } else { range };
         let result = (|| {
             if self.session.is_none() {
                 self.session = Some(Session::start(self.bytes.clone(), !software)?);
@@ -257,7 +297,7 @@ impl Movie {
             self.session
                 .as_ref()
                 .ok_or(Issue::Stopped)?
-                .request(index, playing, self.sync)
+                .request(index, playing, self.sync, range)
         })();
         if result.is_err() {
             self.session = None;

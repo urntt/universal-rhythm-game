@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod interactive;
+
 use super::*;
 
 #[test]
@@ -26,6 +29,10 @@ fn numbered_pixel(frame: u8) -> [u8; 4] {
 // Encode only synthetic, numbered frames.
 // A 24 fps source forces fractional boundaries on a 30 fps output grid.
 fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
+    encode_numbers(webm, (64, 36))
+}
+
+fn encode_numbers(webm: bool, (w, h): (u32, u32)) -> anyhow::Result<Arc<[u8]>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -40,6 +47,10 @@ fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
             "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", "24", "-pix_fmt", "rgb24", "-i", "pipe:0",
         ])
         .args(["-an", "-threads", "1", "-g", "30"]);
+    if (w, h) != (64, 36) {
+        cmd.args(["-filter_threads", "1", "-vf"])
+            .arg(format!("scale={w}:{h}:flags=neighbor"));
+    }
     if webm {
         cmd.args([
             "-c:v",
@@ -69,7 +80,7 @@ fn check_grid(bytes: Arc<[u8]>) {
     let grid = Grid::default();
     let mut read = |index| {
         let image = movie
-            .frame(grid.time(index), false, true)
+            .frame(grid.time(index), false, true, None)
             .expect("request")
             .expect("image");
         assert_eq!(image.dimensions(), (64, 36));
@@ -85,11 +96,11 @@ fn check_grid(bytes: Arc<[u8]>) {
 
     // Starting past EOF uses a separate tail lookup. It must not poison a subsequent rewind.
     let mut end = Movie::new(bytes, true);
-    let last = end.frame(120.0, false, true).expect("request").expect("image");
+    let last = end.frame(120.0, false, true, None).expect("request").expect("image");
     assert_eq!(last.get_pixel(0, 0).0, continuous[119]);
-    let held = end.frame(125.0, false, true).expect("request").expect("image");
+    let held = end.frame(125.0, false, true, None).expect("request").expect("image");
     assert!(Arc::ptr_eq(&held, &last));
-    let earlier = end.frame(1.3, false, true).expect("rewind").expect("image");
+    let earlier = end.frame(1.3, false, true, None).expect("rewind").expect("image");
     assert_eq!(earlier.get_pixel(0, 0).0, continuous[39]);
 }
 
@@ -114,17 +125,20 @@ fn interactive_scrubs_finish_the_last_request_and_stop_cleanly() -> anyhow::Resu
     let start = std::time::Instant::now();
     for n in 0..120 {
         let at = if n % 2 == 0 { 3.5 } else { 0.1 };
-        let _ = movie.frame(at, false, true).expect("request");
+        let _ = movie.frame(at, false, true, None).expect("request");
     }
-    let _ = movie.frame(1.3, false, true).expect("last request");
+    let _ = movie.frame(1.3, false, true, None).expect("last request");
     while !movie.poll() {
         assert!(start.elapsed() < SNAPSHOT_TIMEOUT);
         thread::sleep(Duration::from_millis(5));
     }
-    let ready = movie.frame(1.3, false, true).expect("fetch").expect("ready image");
+    let ready = movie
+        .frame(1.3, false, true, None)
+        .expect("fetch")
+        .expect("ready image");
     assert_eq!(ready.get_pixel(0, 0).0, numbered_pixel(31));
     assert!(!movie.pending());
-    assert!(movie.frame(0.0, false, true).expect("rewind").is_none());
+    assert!(movie.frame(0.0, false, true, None).expect("rewind").is_none());
     movie.reset();
     assert!(!movie.pending());
     assert!(movie.session.is_none());
@@ -135,15 +149,15 @@ fn interactive_scrubs_finish_the_last_request_and_stop_cleanly() -> anyhow::Resu
 fn bad_input_reports_once_and_stays_idle_until_explicit_retry() {
     let mut movie = Movie::new(Arc::from(&b"#EXTM3U"[..]), true);
     for time in [-1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(movie.frame(time, false, false), Ok(None));
+        assert_eq!(movie.frame(time, false, false, None), Ok(None));
         assert!(movie.session.is_none());
     }
-    assert_eq!(movie.frame(0.0, false, false), Err(Issue::Unsupported));
-    assert_eq!(movie.frame(0.0, false, false), Ok(None));
+    assert_eq!(movie.frame(0.0, false, false, None), Err(Issue::Unsupported));
+    assert_eq!(movie.frame(0.0, false, false, None), Ok(None));
     assert!(!movie.pending());
     assert!(movie.session.is_none());
     movie.reset();
-    assert_eq!(movie.frame(0.0, false, false), Err(Issue::Unsupported));
+    assert_eq!(movie.frame(0.0, false, false, None), Err(Issue::Unsupported));
 }
 
 fn simai_clip(root: &std::path::Path, extra: &[&str]) -> anyhow::Result<crate::model::Model> {
@@ -330,5 +344,46 @@ fn missing_and_broken_video_keep_the_cover_behind_the_playfield_after_a_seek() -
             assert_eq!(issue, damaged.then_some(Issue::Unsupported));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn loop_hits_can_cover_a_restart_without_stopping_forward_decoding() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let range = Some(LoopRange::new(0.5, 0.6)?);
+    let image = Arc::new(RgbaImage::new(2, 2));
+    let sample = |index| Sample {
+        index,
+        image: image.clone(),
+        last: false,
+    };
+    {
+        let mut slot = session.shared.lock();
+        slot.sample = Some(sample(15));
+    }
+    let request = |target, playing, range| {
+        session
+            .request(target, playing, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    assert!(request(15, false, range)?.is_some());
+    assert!(!session.shared.lock().pending());
+    session.shared.lock().sample = Some(sample(17));
+    assert!(request(17, true, range)?.is_some());
+    assert!(request(15, true, range)?.is_some_and(|frame| Arc::ptr_eq(&image, &frame)));
+    assert!(session.shared.lock().pending(), "partial loop must keep decoding");
+    assert!(request(15, false, range)?.is_some());
+    assert!(!session.shared.lock().pending(), "no decoding needed while paused");
+
+    session.shared.lock().cache.insert(&sample(16));
+    for target in [17, 15, 16, 17, 15] {
+        assert!(request(target, true, range)?.is_some());
+        assert!(!session.shared.lock().pending(), "a complete loop should not reopen");
+    }
+    assert!(request(17, false, None)?.is_none());
+    assert!(session.shared.lock().pending());
     Ok(())
 }
