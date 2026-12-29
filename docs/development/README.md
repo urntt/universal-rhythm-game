@@ -195,6 +195,8 @@ python -B apps/client/tests/browser_check.py dist/player
 python -B apps/client/tests/browser_check.py dist/player --compare-cli target/debug/urg
 ```
 
+已单独准备可信 Phira 构建时，可增加 `--compare-phira` [独立回读四种 PEZ 下载成品](../compatibility/player-probes.md#独立回读网页成品)。此选项需要 `--compare-cli`。
+
 在 Linux 上也可用同一份 CLI 运行[桌面转换成品与命令行对照](m3-review.md#桌面转换成品与命令行对照)。以下命令需要桌面开发依赖。测试使用临时文件，不打开系统文件选择器。省略 `URG_TEST_CLI` 时，仍检查保存、解包和重新打开。
 
 ```bash

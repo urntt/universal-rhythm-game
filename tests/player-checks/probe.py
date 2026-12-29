@@ -4,6 +4,7 @@ import argparse
 from fractions import Fraction
 import json
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 
@@ -13,13 +14,33 @@ from reference import CASES, TRACKS, at
 from verify import files_in, fingerprint, fixed_seconds, hold_end, require, seconds, timing_limit
 
 
-def compare_notes(expected, actual, limit):
+def pbc_note(note, offset):
+    """Project a fixture note through PBC's millisecond clock and Phira's single-precision reader."""
+    def single(value):
+        return struct.unpack("<f", struct.pack("<f", float(value)))[0]
+
+    key, start, end, x = note
+    local = start - offset
+    require(0 <= local <= Fraction(2 ** 32 - 1, 1000), "unrepresentable PBC start")
+    millis = int(local * 1000 + Fraction(1, 2))
+    onset = single(single(millis) / 1000)
+    # A Hold release is a separate float in seconds. Only the onset uses millisecond deltas.
+    release = single(end - offset) if key[1] == "hold" else onset
+    return key, single(offset) + onset, single(offset) + release, x
+
+
+def compare_notes(expected, actual, limit, *, pbc_offset=None):
     """Match like notes first. A chord must have the right multiplicity, lanes, sides and times."""
     require(expected and len(expected) == len(actual), f"expected {len(expected)} notes, found {len(actual)}")
     peak = 0.0
-    for wanted, got in zip(sorted(expected), sorted(actual)):
+    # Distinct starts may become a chord. Compare X within the resulting chord,
+    # but always measure the reported drift against the original rational times.
+    ordered = [(pbc_note(n, pbc_offset) if pbc_offset is not None else n, n) for n in expected]
+    for (encoded, wanted), got in zip(sorted(ordered), sorted(actual)):
         key, start, end, x = wanted
         require(key == got[0], f"wrong note at {start} s: expected {key}, found {got[0]}")
+        if pbc_offset is not None:
+            require(encoded[1:3] == got[1:3], f"wrong PBC times at {start} s: {encoded[1:3]} vs {got[1:3]}")
         for label, a, b in (("start", start, got[1]), ("end", end, got[2])):
             delta = abs(a - b)
             require(delta <= limit, f"{key} {label} moved from {a} s to {b} s")
@@ -29,7 +50,7 @@ def compare_notes(expected, actual, limit):
     return {"events": len(expected), "peak_ms": round(1000 * peak, 9)}
 
 
-def phira_result(chart, codec, files, inner, observed):
+def phira_result(chart, codec, files, inner, observed, *, note_limit=None):
     """Use GameScene's parser result directly, before any PBC re-encoding."""
     lines = chart["lines"]["lines"]
     require(observed["format"].lower() == codec, "unexpected format")
@@ -43,20 +64,45 @@ def phira_result(chart, codec, files, inner, observed):
     require(abs(offset - float(Fraction(chart["timing"]["offset"]))) <= limit, "wrong PEZ offset")
     expected = []
     for index, line in enumerate(lines):
-        for note in line["notes"]:
+        for note in line.get("notes", []):
             fake = note.get("is_fake", False)
             if codec == "pgr" and fake:
                 continue
             key = (index, note["kind"], note["side"] == "above", fake)
             start = seconds(chart["timing"], Fraction(note["beat"]))
             end = hold_end(chart["timing"], note, start) if note["kind"] == "hold" else start
-            expected.append((key, float(start), float(end), note["position_x"]))
+            expected.append((key, start, end, note["position_x"]))
     actual = []
     for note in observed["notes"]:
         key = (note["line"], note["kind"], note["above"], note["fake"])
         actual.append((key, offset + note["start"], offset + note["end"], 675 * note["x"]))
-    result = compare_notes(expected, actual, limit)
+    origin = Fraction(chart["timing"]["offset"]) if codec == "pbc" else None
+    result = compare_notes(expected, actual, limit if note_limit is None else note_limit, pbc_offset=origin)
     result["fake"] = sum(n["fake"] for n in observed["notes"])
+    return result
+
+
+def unary_result(document, codec, package, binary):
+    """Check the full-length presentation export independently of the bundled source sidecar."""
+    files = files_in(package)
+    inner = "chart." + {"rpe": "json", "pec": "pec", "pbc": "pbc", "pgr": "json"}[codec]
+    require(inner in files and "urg-source.json" in files, "missing Unary chart or saved source")
+    with tempfile.TemporaryDirectory() as tmp:
+        observed = json.loads(run(binary, Path(tmp), package.resolve()))
+    require(observed["name"] == package.name, "wrong input file")
+    chart, = document["charts"]
+    require(observed.get("title") == document["metadata"]["title"], "wrong song or outdated inspect-pez probe")
+    require(observed["composer"] == document["metadata"]["artist"], "wrong composer")
+    require(observed["charter"] == chart["designer"], "wrong charter")
+    label = f"{chart['name']} Lv.{chart['level']}"
+    require(observed["level"] == label and observed["difficulty"] == float(chart["level"]), "wrong level")
+    # Fixture-specific bounds in seconds. At the end of this song, single-precision
+    # PEC beats and PBC seconds contribute up to about 10 microseconds. PBC also
+    # has to reproduce every projected timestamp exactly, including Hold releases.
+    limit = {"pec": 0.00001, "pbc": 0.00051}.get(codec)
+    result = phira_result(chart, codec, files, inner, observed, note_limit=limit)
+    require(result["events"] - result["fake"] == 1770, "wrong Re:Master judgments")
+    require(result["fake"] == (0 if codec == "pgr" else 234), "wrong Re:Master presentation notes")
     return result
 
 

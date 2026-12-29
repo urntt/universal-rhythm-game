@@ -162,6 +162,56 @@ class ProbeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe.compare_notes(original, wrong, 0.001)
 
+    def test_millisecond_chords_match_positions_after_rounding_and_keep_the_raw_peak(self):
+        key = (0, "drag", True, False)
+        # The later note moves to the left. Both start at 1.000 in PBC.
+        a, b = Fraction("0.9996"), Fraction("1.0003")
+        expected = [(key, a, a, 200.0), (key, b, b, -50.0)]
+        actual = [(key, 1.0, 1.0, -50.0), (key, 1.0, 1.0, 200.0)]
+        result = probe.compare_notes(expected, actual, 0.0005, pbc_offset=Fraction(0))
+        self.assertAlmostEqual(result["peak_ms"], 0.4)
+        for broken in (
+            [actual[0], actual[0]],
+            [actual[0], (key, 1.0, 1.0, 201.0)],
+            [actual[0], (key, 1.00001, 1.00001, 200.0)],
+            [actual[0], (key, 1.0, 1.0, float("nan"))],
+        ):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                probe.compare_notes(expected, broken, 0.0005, pbc_offset=Fraction(0))
+
+    def test_pbc_rounding_uses_local_milliseconds_but_a_hold_release_keeps_fractional_seconds(self):
+        key = (0, "hold", True, False)
+        # Exactly half a millisecond rounds up before Phira converts to single precision.
+        offset = Fraction("2.361")
+        original = [(key, Fraction("95.0485"), Fraction("95.07975"), 0.0)]
+        start = 95.04900360107422
+        end = 95.07975006103516
+        actual = [(key, start, end, 0.0)]
+        result = probe.compare_notes(original, actual, 0.00051, pbc_offset=offset)
+        self.assertAlmostEqual(result["peak_ms"], 0.503601074)
+        for onset, release in [(start - 0.001, end), (start, 95.08)]:
+            with self.assertRaisesRegex(ValueError, "wrong PBC times"):
+                probe.compare_notes(original, [(key, onset, release, 0.0)], 0.00051, pbc_offset=offset)
+        with self.assertRaisesRegex(ValueError, "start moved"):
+            probe.compare_notes(original, actual, 0.0005, pbc_offset=offset)
+
+    def test_unary_verifies_the_difficulty_read_by_phira_before_comparing_notes(self):
+        document = {
+            "charts": [{"name": "Re:Master", "level": "14", "designer": "urntt"}],
+            "metadata": {"title": "Unary", "artist": "urntt"},
+        }
+        observed = {
+            "name": "Unary.pez", "title": "Unary", "charter": "urntt", "composer": "urntt",
+            "level": "Re:Master Lv.14", "difficulty": 14.0,
+        }
+        files = {"chart.json": b"chart", "urg-source.json": b"original"}
+        with patch("probe.files_in", return_value=files), patch("probe.run") as launch:
+            for field, wrong in (("title", ""), ("level", "14 Lv.14"), ("difficulty", 13.0),
+                                  ("charter", "unknown"), ("composer", "unknown")):
+                launch.return_value = json.dumps({**observed, field: wrong})
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "wrong"):
+                    probe.unary_result(document, "pgr", Path("Unary.pez"), Path("inspect-pez"))
+
     def test_following_a_tempo_change_differs_from_a_fixed_tempo(self):
         timing = {"offset": "1/2", "tempo": [{"beat": "0", "bpm": "120"}, {"beat": "2", "bpm": "60"}]}
         note = {"beat": "1", "duration": {"beats": "2"}}

@@ -1,6 +1,6 @@
 # 使用外部解析器复核导出谱面
 
-[播放器核对包](player-checks.md)的 11 份成品已通过独立解析和判定线对照（D437、D438、D442、D443）。下面的脚本只处理本仓库生成的两首公开测试曲。它既不下载参考程序，也不向核对页的“播放器实测”栏填入结果。
+[播放器核对包](player-checks.md)的 11 份成品已通过独立解析和判定线对照（D437、D438、D442、D443）。核对包用两首公开测试曲。另可[独立回读网页成品](#独立回读网页成品)，检查项目曲目《Unary》。这些脚本不下载参考程序，也不向核对页的“播放器实测”栏填入结果。
 
 ## 2026-12-19 的结果
 
@@ -64,6 +64,22 @@ python3 -B tests/player-checks/probe.py target/player-checks \
 如果设置了 `CARGO_TARGET_DIR`，请把 `--line-samples` 的路径改为其中的 `debug/examples/line_samples`。该参数随 `--phira` 使用，结果中的 `line_samples` 是判定线样本数，`peak_errors` 是各属性的最大绝对误差。省略它时无需编译 URG 采样示例。
 
 也可以只传 `--phira` 或 `--majsimai`，检查对应子集。`--prpr-pbc` 随 `--phira` 使用。每个文件输出一行 JSON，`events` 为实读事件数，`peak_ms` 为最大时间误差（毫秒，保留九位小数），`fake` 为假音符数，`pbc_readback` 表示外部工具复读了它写出的 PBC。每个外部进程的超时为 30 秒。只对自己生成且可信的核对包运行。
+
+### 独立回读网页成品
+
+只核对 PEZ 时，可以不准备 .NET 和 MajSimai。按上表准备 `PHIRA_DEBUG`，用构建它的 Rust 工具链运行脚本。按[网页构建步骤](../development/README.md)另行生成 `dist/player`，准备好本机 CLI、Playwright 和浏览器。只传入自己信任的本地程序，`PROBES` 为尚不存在的目录。
+
+```bash
+bash tests/player-checks/probes/build.sh --phira-only "$PHIRA_DEBUG/deps" "$PROBES"
+python3 -B apps/client/tests/browser_check.py dist/player --compare-cli target/debug/urg \
+    --compare-phira "$PROBES/inspect-pez"
+```
+
+[网页转换对照](../../apps/client/tests/conversion_case.py)先按相同参数核对浏览器下载内容、单独解包的文件和 CLI 成品，再将四份原始下载交给 `inspect-pez`。它用 Phira 读取曲名、难度、谱师、曲师、音乐、曲绘和指定内谱。参考时间来自按同一策略写成的判定线 URC。检查包含假音符，Phigros JSON 按格式省去假音符。省略 `--compare-phira` 可只做 URG 对照。
+
+PBC 从谱面原点算起，起点先按精确拍位取到最近毫秒，再按 [Phira 的读法](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/bin.rs#L51-L54)经单精度转为秒。长按尾端直接用单精度秒数。配对时先投影到读取精度，同毫秒的音符仍逐个核对横坐标。每个 PBC 起止时间必须等于投影值。另外用原始时间统计误差。
+
+这首完整曲目的音符误差上限分别取 RPE 和 Phigros JSON 0.001 毫秒、PEC 0.01 毫秒、PBC 0.51 毫秒。后两项包含曲末单精度表示的误差，原有短谱的约束不变。结果与单独转写限制见[四种内谱的独立回读](../development/m3-review.md#四种内谱的独立回读)。
 
 ### 可选的图形复测
 

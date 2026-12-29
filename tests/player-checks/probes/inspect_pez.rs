@@ -55,6 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let result = json!({
         "name": Path::new(&path).file_name().and_then(|name| name.to_str()),
+        "title": info.name, "composer": info.composer, "charter": info.charter,
+        "level": info.level, "difficulty": info.difficulty,
         "format": format!("{format:?}"), "chart": info.chart, "bytes": source.len(),
         "music": info.music, "musicBytes": audio.len(),
         "cover": info.illustration, "coverBytes": cover.len(),

@@ -5,21 +5,26 @@ umask 077
 
 if [[ $# != 3 ]]; then
     printf 'Usage: %s PHIRA_DEPS MAJSIMAI_DLL NEW_OUTPUT_DIR\n' "$0" >&2
+    printf '   or: %s --phira-only PHIRA_DEPS NEW_OUTPUT_DIR\n' "$0" >&2
     exit 2
 fi
 
 here=$(cd "$(dirname "$0")" && pwd)
-deps=$1
-maj=$2
 out=$3
-: "${DOTNET_ROOT:?Point DOTNET_ROOT at the .NET 10 SDK installation.}"
-sdk=${PROBE_SDK_VERSION:-10.0.405}
-runtime=${PROBE_RUNTIME_VERSION:-10.0.16}
-compiler=$DOTNET_ROOT/sdk/$sdk/Roslyn/bincore/csc.dll
-refs=$DOTNET_ROOT/packs/Microsoft.NETCore.App.Ref/$runtime/ref/net10.0
-if [[ ! -f "$compiler" || ! -d "$refs" || ! -f "$maj" || ! -d "$deps" ]]; then
-    echo 'Missing SDK, reference assemblies, MajSimai.dll or Phira build directory.' >&2
-    exit 1
+if [[ $1 == --phira-only ]]; then
+    deps=$2
+else
+    deps=$1
+    maj=$2
+    : "${DOTNET_ROOT:?Point DOTNET_ROOT at the .NET 10 SDK installation.}"
+    sdk=${PROBE_SDK_VERSION:-10.0.405}
+    runtime=${PROBE_RUNTIME_VERSION:-10.0.16}
+    compiler=$DOTNET_ROOT/sdk/$sdk/Roslyn/bincore/csc.dll
+    refs=$DOTNET_ROOT/packs/Microsoft.NETCore.App.Ref/$runtime/ref/net10.0
+    if [[ ! -f "$compiler" || ! -d "$refs" || ! -f "$maj" ]]; then
+        echo 'Missing SDK, reference assemblies or MajSimai.dll.' >&2
+        exit 1
+    fi
 fi
 
 shopt -s nullglob
@@ -42,6 +47,10 @@ rustc --edition=2024 "$here/inspect_pez.rs" -L "dependency=$deps" "${libraries[@
 
 if [[ ${PROBE_RENDER:-0} == 1 ]]; then
     rustc --edition=2024 "$here/render_pez.rs" -L "dependency=$deps" "${libraries[@]}" -o "$out/render-pez"
+fi
+
+if [[ $1 == --phira-only ]]; then
+    exit 0
 fi
 
 references=()

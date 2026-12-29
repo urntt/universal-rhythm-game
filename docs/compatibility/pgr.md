@@ -83,6 +83,8 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 
 ## 已知限制
 
+- [Phira 0.8.3](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/pgr.rs#L268-L294) 用最后一个音符起点后 1 秒作为高度动画的末尾。若最后一次流速切换更晚，独立的 `prpr-pbc` 再转写可能遇到非递增时间。已用[《Unary》四份导出](../development/m3-review.md#四种内谱的独立回读)复现，直接读取 PEZ 正常。需要 PBC 时可在 URG 导出时直接选 PBC。
+
 - 写出时父线、扩展事件和控制曲线直接丢弃，尚不能把父线的运动合并到子线上。缓动切成的直线段与原曲线有少量误差。
 - 官方谱面转为 RPE 后，判定线按 RPE 的 4000 个单位画出，比原来短，并报告 `rpe.export.line_length`；写成 Phira 谱面包或 PBC 时保留原长度。
 - `floorPosition` 的算法按官方谱面的数值推断，尚未用官方游戏验证。尚未用官方游戏的真实谱面逐项核对；样谱 `tests/samples/pgr/features/chart.json` 是手写的。

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 from zipfile import ZipFile
 
 from playwright.sync_api import Page, expect
@@ -53,7 +54,29 @@ def compare_files(page: Page, actual: Path, reference: Path):
     return len(names)
 
 
-def run(page: Page, samples: Path, cli: Path, root: Path, preview):
+def compare_phira(binary: Path, cli: Path, source: Path, case, package: Path):
+    """Load only this test's verified Unary downloads, with an explicitly supplied local probe."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests" / "player-checks"))
+    try:
+        import probe
+    finally:
+        sys.path.pop(0)
+
+    # Repeat the actual conversion up to the point where PEZ encoding begins.
+    rules = list(case["args"])
+    index = rules.index("--pez-format")
+    codec = rules[index + 1]
+    del rules[index:index + 2]
+    rules.remove("--keep-source")
+    folder = package.parent
+    before = folder / "before.json"
+    probe.run(cli, folder, "convert", source, "--as-written", "--to", "urc", "--playfield", case["layout"],
+              *rules, "-o", before)
+    result = probe.unary_result(json.loads(before.read_bytes()), codec, package, binary)
+    print(f"Phira {codec}: {result['events']} notes, {result['fake']} fake, peak {result['peak_ms']} ms", flush=True)
+
+
+def run(page: Page, samples: Path, cli: Path, root: Path, preview, phira: Path | None = None):
     form = page.locator("#convert")
     source = page.locator("#files")
     result = form.locator("#converted")
@@ -87,6 +110,8 @@ def run(page: Page, samples: Path, cli: Path, root: Path, preview):
         assert downloaded.suggested_filename == package.suggested_filename + ".report.json"
         changes = compare_report(downloaded.path(), report, mapping=extension != "urc")
         count = compare_files(page, actual, reference)
+        if extension == "pez" and phira:
+            compare_phira(phira, cli, source_path, case, actual)
         if extension == "urc":
             with ZipFile(actual) as archive:
                 assert len(json.loads(archive.read("urc.json"))["charts"]) == case["levels"]
