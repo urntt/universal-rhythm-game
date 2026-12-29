@@ -125,7 +125,7 @@ impl Shared {
         let source = ffmpeg::Source::new(&bytes, || self.lock().stopped)?;
         let mut decoder = decoder::Decoder::new(source, hardware);
         loop {
-            let (target, cache_frames) = {
+            let (target, retain_from) = {
                 let state = self
                     .wake
                     .wait_while(self.lock(), |s| !s.stopped && !s.pending())
@@ -133,7 +133,8 @@ impl Shared {
                 if state.stopped {
                     return Ok(());
                 }
-                (state.target.ok_or(Issue::Stopped)?, state.cache.enabled())
+                let target = state.target.ok_or(Issue::Stopped)?;
+                (target, state.cache.first_needed(target))
             };
             let cancelled = || {
                 let state = self.lock();
@@ -145,11 +146,11 @@ impl Shared {
                         .is_none_or(|now| now < target || now - target > 3 * u64::from(Grid::default().fps()))
             };
             let retain = |sample: &Sample| {
-                if cache_frames {
+                if retain_from.is_some() {
                     self.lock().cache.insert(sample);
                 }
             };
-            match decoder.read(target, cancelled, retain) {
+            match decoder.read(target, retain_from, cancelled, retain) {
                 Ok(sample) => {
                     let mut slot = self.lock();
                     // A scrub back to the existing image can supersede an in-flight read.
@@ -204,15 +205,18 @@ impl Session {
         slot.changed = false;
         slot.select_loop(range);
         let cached = slot.cache.get(target);
-        // A partial cache covers the restart while the worker catches up.
-        // Paused seeks and complete loops need no further decoding on a hit.
-        if (!playing || slot.cache.complete())
-            && let Some(sample) = &cached
-        {
-            slot.sample = Some(sample.clone());
+        // While presenting the cached prefix, give the worker the first
+        // missing frame. The decoder can restart before the prefix runs out.
+        let mut requested = target;
+        if let Some(sample) = &cached {
+            if playing && let Some(next) = slot.cache.first_needed(target) {
+                requested = target.max(next);
+            } else {
+                slot.sample = Some(sample.clone());
+            }
         }
-        if slot.target != Some(target) {
-            slot.target = Some(target);
+        if slot.target != Some(requested) {
+            slot.target = Some(requested);
             if slot.pending() {
                 self.shared.wake.notify_all();
             }

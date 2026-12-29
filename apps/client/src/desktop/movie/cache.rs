@@ -32,8 +32,20 @@ impl LoopFrames {
         }
     }
 
-    pub(super) fn enabled(&self) -> bool {
-        self.bounds.is_some()
+    pub(super) fn first_needed(&self, target: u64) -> Option<u64> {
+        let (first, last) = self.bounds?;
+        if !(first..=last).contains(&target) || self.complete() {
+            return None;
+        }
+        let mut next = first;
+        // A seek may have left holes before the last cached index.
+        for &index in self.frames.keys() {
+            if index != next {
+                break;
+            }
+            next += 1;
+        }
+        Some(next)
     }
 
     pub(super) fn complete(&self) -> bool {
@@ -87,7 +99,7 @@ mod tests {
             last: false,
         };
         cache.insert(&sample);
-        assert!(!cache.enabled());
+        assert!(cache.first_needed(0).is_none());
         assert_eq!(cache.bytes, 0);
 
         let range = Some(LoopRange::new(0.51, 0.6)?);
@@ -114,7 +126,7 @@ mod tests {
         assert!(cache.get(18).is_none());
 
         cache.select(Some(LoopRange::new(-0.4, -0.2)?));
-        assert!(!cache.enabled());
+        assert!(cache.first_needed(0).is_none());
         cache.select(Some(LoopRange::new(-0.5, 0.01)?));
         sample.index = 0;
         cache.insert(&sample);
@@ -138,6 +150,8 @@ mod tests {
         }
         let capacity = MAX_BYTES / image.as_raw().len();
         assert_eq!(cache.frames.len(), capacity);
+        assert_eq!(cache.first_needed(0), Some(capacity as u64));
+        assert_eq!(cache.first_needed(600), None);
         assert!(cache.get(0).is_some());
         assert!(cache.get(capacity as u64).is_none());
         assert!(!cache.complete());

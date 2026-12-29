@@ -75,7 +75,7 @@ pub(super) struct Source {
 
 #[derive(Clone, Copy)]
 pub(super) enum Start {
-    At(u64),
+    At { second: u64, skip: u64 },
     Tail,
 }
 
@@ -128,22 +128,30 @@ impl Source {
             cmd.args(["-hwaccel", "auto"]);
         }
         let fps = Grid::default().fps();
-        let phase = match start {
-            Start::At(second) => {
+        let (phase, skip) = match start {
+            Start::At { second, skip } => {
                 // Include keyframe preroll in the fps filter so the first slot is not filled
                 // from a later source frame when the requested second falls between samples.
                 cmd.arg("-ss").arg(second.to_string()).arg("-noaccurate_seek");
-                ":start_time=0"
+                (":start_time=0", skip)
             }
             Start::Tail => {
                 cmd.args(["-sseof", "-1", "-copyts", "-start_at_zero"]);
-                ""
+                ("", 0)
             }
         };
+        // Trim grid frames after fps. Seeking the input to a fractional time
+        // would change the phase for sources such as 24 fps on a 30 Hz grid.
+        let trim = if skip == 0 {
+            String::new()
+        } else {
+            format!(",trim=start_frame={skip}")
+        };
+        // Do not scale and convert the discarded preroll to RGBA.
         let filter = format!(
-            "scale=w='max(1,min(iw*sar,min({WIDTH},{HEIGHT}*dar)))':\
-             h='max(1,min(ih,min({HEIGHT},{WIDTH}/dar)))':flags=bilinear,setsar=1,\
-             fps={fps}:round=up{phase}:eof_action=pass"
+            "fps={fps}:round=up{phase}:eof_action=pass{trim},\
+             scale=w='max(1,min(iw*sar,min({WIDTH},{HEIGHT}*dar)))':\
+             h='max(1,min(ih,min({HEIGHT},{WIDTH}/dar)))':flags=bilinear,setsar=1"
         );
         cmd.args(["-i", "clip", "-map", "0:V:0", "-an", "-sn", "-dn", "-vf"])
             .arg(filter)
@@ -344,7 +352,7 @@ mod tests {
         }
         assert_eq!(dir.read_dir()?.count(), 1);
         assert_eq!(std::fs::read(dir.join("clip"))?, bytes);
-        let mut stream = source.open(Start::At(0), false).expect("ffmpeg");
+        let mut stream = source.open(Start::At { second: 0, skip: 0 }, false).expect("ffmpeg");
         assert_eq!(stream.next(|| false), Err(Issue::Decode));
         drop(stream);
         drop(source);

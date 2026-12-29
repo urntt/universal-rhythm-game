@@ -29,10 +29,10 @@ fn numbered_pixel(frame: u8) -> [u8; 4] {
 // Encode only synthetic, numbered frames.
 // A 24 fps source forces fractional boundaries on a 30 fps output grid.
 fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
-    encode_numbers(webm, (64, 36))
+    encode_numbers(webm, (64, 36), 90)
 }
 
-fn encode_numbers(webm: bool, (w, h): (u32, u32)) -> anyhow::Result<Arc<[u8]>> {
+fn encode_numbers(webm: bool, (w, h): (u32, u32), frames: u8) -> anyhow::Result<Arc<[u8]>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -67,7 +67,7 @@ fn encode_numbers(webm: bool, (w, h): (u32, u32)) -> anyhow::Result<Arc<[u8]>> {
     }
     let mut child = cmd.arg(&path).spawn()?;
     let mut input = child.stdin.take().expect("piped input");
-    for frame in 0..90_u8 {
+    for frame in 0..frames {
         input.write_all(&numbered_pixel(frame)[..3].repeat(64 * 36))?;
     }
     drop(input);
@@ -375,6 +375,7 @@ fn loop_hits_can_cover_a_restart_without_stopping_forward_decoding() -> anyhow::
     assert!(request(17, true, range)?.is_some());
     assert!(request(15, true, range)?.is_some_and(|frame| Arc::ptr_eq(&image, &frame)));
     assert!(session.shared.lock().pending(), "partial loop must keep decoding");
+    assert_eq!(session.shared.lock().target, Some(16));
     assert!(request(15, false, range)?.is_some());
     assert!(!session.shared.lock().pending(), "no decoding needed while paused");
 
@@ -385,5 +386,50 @@ fn loop_hits_can_cover_a_restart_without_stopping_forward_decoding() -> anyhow::
     }
     assert!(request(17, false, None)?.is_none());
     assert!(session.shared.lock().pending());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn restarting_near_the_end_of_a_second_only_reads_the_requested_frame() -> anyhow::Result<()> {
+    use std::cell::Cell;
+
+    let clip = numbered_clip(false)?;
+    let source = ffmpeg::Source::new(&clip, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut decoder = decoder::Decoder::new(source, false);
+    let count = Cell::new(0);
+    let received = |_: &Sample| count.set(count.get() + 1);
+    let target = decoder
+        .read(59, None, || false, received)
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    assert_eq!(target.image.get_pixel(0, 0).0, numbered_pixel(47));
+    assert_eq!(count.get(), 1);
+    // A new loop can still need slots before the current draw, especially
+    // after an expensive open or when playback advances by more than one frame.
+    count.set(0);
+    let earlier = decoder
+        .read(28, Some(25), || false, received)
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    assert_eq!(earlier.image.get_pixel(0, 0).0, numbered_pixel(22));
+    assert_eq!(count.get(), 4);
+    let following = decoder
+        .read(30, None, || false, received)
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    assert_eq!(following.image.get_pixel(0, 0).0, numbered_pixel(24));
+    assert_eq!(count.get(), 6);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn a_seek_beyond_a_subsecond_clip_still_finds_its_last_frame() -> anyhow::Result<()> {
+    let mut movie = Movie::new(encode_numbers(false, (64, 36), 6)?, true);
+    for (slot, expected) in [(29, 5), (59, 5), (2, 1), (0, 0)] {
+        let frame = movie
+            .frame(Grid::default().time(slot), false, true, None)
+            .map_err(|issue| anyhow::anyhow!("frame {slot}: {issue:?}"))?
+            .ok_or_else(|| anyhow::anyhow!("missing frame {slot}"))?;
+        assert_eq!(frame.get_pixel(0, 0).0, numbered_pixel(expected));
+    }
     Ok(())
 }

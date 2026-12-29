@@ -57,6 +57,7 @@ fn source(frame: u64) -> u8 {
 fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
     let mut frames = Frames::default();
     let mut previous = None;
+    let mut misses = vec![0_u32];
     let start = Instant::now();
     while start.elapsed().as_secs_f64() < seconds {
         let now = Instant::now();
@@ -64,6 +65,9 @@ fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
         ensure!(model.is_playing() && model.live_output().is_some(), "playback stopped");
         let (lap, target, shown) = draw(model, ui)?;
         let wrapped = previous.is_some_and(|prior| prior < lap);
+        if wrapped {
+            misses.push(0);
+        }
         previous = Some(lap);
         frames.submitted += 1;
         frames.wraps += usize::from(wrapped);
@@ -80,6 +84,7 @@ fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
             }
         } else {
             frames.missing += 1;
+            misses[frames.wraps] += 1;
             frames.empty_wraps += usize::from(wrapped);
         }
         thread::sleep(Duration::from_millis(16).saturating_sub(now.elapsed()));
@@ -94,6 +99,7 @@ fn observe(model: &mut Model, ui: &mut Ui, seconds: f64) -> Result<()> {
         frames.wraps,
         frames.empty_wraps,
     );
+    println!("Draws without video per lap (including partial laps): {misses:?}");
     ensure!(frames.wraps > 0 && frames.exact > 0, "missing loop evidence");
     Ok(())
 }
@@ -114,7 +120,7 @@ fn exercise(_root: &Path) -> Result<()> {
         _ => anyhow::bail!("URG_LOOP_VIDEO_SIZE must be 360p or 720p"),
     };
     println!("Numbered movie: {} x {}", size.0, size.1);
-    song.movie = Some(Movie::new(encode_numbers(false, size)?, false));
+    song.movie = Some(Movie::new(encode_numbers(false, size, 90)?, false));
     song.player.set_rate(0.0, model.settings.rate)?;
     song.player.begin_loop(0.0, START, STOP)?;
     let mut ui = Ui::default();
