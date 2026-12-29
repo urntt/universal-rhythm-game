@@ -177,10 +177,7 @@ impl Ui {
         let mut readings = None;
         match model.page {
             Page::Library => self.library(model, body),
-            Page::Player => {
-                self.player(model, body);
-                self.controls(model, footer);
-            }
+            Page::Player => self.player(model, body, footer),
             Page::Settings => settings_title = Some(self.settings(model, body)),
             Page::Outputs => self.outputs(model, body),
             Page::Device(key) => readings = self.device_tuning(model, body, key),

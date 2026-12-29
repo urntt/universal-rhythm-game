@@ -34,11 +34,7 @@ fn time(seconds: f64) -> String {
 }
 
 impl Ui {
-    pub(super) fn controls(&mut self, model: &mut Model, area: Rect) {
-        let Some(song) = model.song.as_ref() else { return };
-        let now = model.audible();
-        let at = song.player.transport().position(now).position;
-        let playing = song.player.is_playing(now);
+    pub(super) fn controls(&mut self, model: &mut Model, area: Rect, at: f64, playing: bool) {
         if at < model.timeline[0] || at > model.timeline[1] {
             model.center(at);
         }

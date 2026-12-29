@@ -146,31 +146,29 @@ fn bad_input_reports_once_and_stays_idle_until_explicit_retry() {
     assert_eq!(movie.frame(0.0, false, false), Err(Issue::Unsupported));
 }
 
+fn simai_clip(root: &std::path::Path, extra: &[&str]) -> anyhow::Result<crate::model::Model> {
+    use crate::Options;
+    use clap::Parser;
+
+    let chart = root.join("maidata.txt");
+    let clip = root.join("pv.mp4");
+    std::fs::write(&chart, b"&title=Frame study\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E")?;
+    std::fs::write(&clip, numbered_clip(false)?)?;
+    let args = ["urg-player", "--software", "--snapshot", "unused.png"];
+    let mut options = Options::try_parse_from(args.into_iter().chain(extra.iter().copied()))?;
+    options.files = vec![clip, chart];
+    crate::model::Model::new(&options)
+}
+
 #[test]
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn simai_video_uses_the_sampled_position_and_respects_host_settings() -> anyhow::Result<()> {
-    use crate::Options;
     use crate::model::{Action, Model, Setting};
     use crate::scene::Layer;
     use crate::ui::Ui;
-    use clap::Parser;
 
     let scratch = tempfile::tempdir()?;
-    let chart = scratch.path().join("maidata.txt");
-    let clip = scratch.path().join("pv.mp4");
-    std::fs::write(&chart, b"&title=Frame study\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E")?;
-    std::fs::write(&clip, numbered_clip(false)?)?;
-    let mut options = Options::try_parse_from([
-        "urg-player",
-        "--no-video",
-        "--software",
-        "--at",
-        "1.3",
-        "--snapshot",
-        "unused.png",
-    ])?;
-    options.files = vec![clip, chart];
-    let mut model = Model::new(&options)?;
+    let mut model = simai_clip(scratch.path(), &["--no-video", "--at", "1.3"])?;
     let mut ui = Ui::default();
     let check = |model: &mut Model, ui: &mut Ui| -> anyhow::Result<_> {
         ui.render(model, [800.0, 540.0])?;
@@ -196,5 +194,141 @@ fn simai_video_uses_the_sampled_position_and_respects_host_settings() -> anyhow:
         .and_then(|s| s.movie.as_ref())
         .expect("attached movie");
     assert!(movie.session.is_none());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn the_stage_video_and_timeline_share_a_single_observation_after_a_wrap() -> anyhow::Result<()> {
+    use crate::model::{Action, Model};
+    use crate::scene::Layer;
+    use crate::ui::Ui;
+    use anyhow::Context;
+    use urg_client::stage::Stage;
+
+    let scratch = tempfile::tempdir()?;
+    let mut model = simai_clip(scratch.path(), &[])?;
+    let mut ui = Ui::default();
+    let mut render = |model: &mut Model, size| -> anyhow::Result<_> {
+        model.sample_draw = true;
+        ui.render(model, size)?;
+        let sample = ui.scene.stage_time.context("stage timestamp")?;
+        let grid = Grid::default();
+        let index = grid.frame_at(sample.visual).context("video time")?;
+        let source = (index * 24 / u64::from(grid.fps())).min(89) as u8;
+        let frame = ui.scene.layers.iter().find_map(|layer| match layer {
+            Layer::Picture(picture) => Some(picture.image.get_pixel(0, 0).0),
+            _ => None,
+        });
+        assert_eq!(frame, Some(numbered_pixel(source)), "video frame {index}");
+        let stage = ui
+            .scene
+            .layers
+            .iter()
+            .find_map(|layer| match layer {
+                Layer::Stage(r, _) => Some([f64::from(r.w), f64::from(r.h)]),
+                _ => None,
+            })
+            .context("playfield")?;
+        let player = &model.song.as_ref().context("song")?.player;
+        let mut direct = player.for_difficulty(player.id())?;
+        direct.seek(0.0, sample.visual)?;
+        let mut expected = Stage::default();
+        expected.draw(
+            &direct,
+            direct.sample(0.0, None, 0.0).visual,
+            stage,
+            model.settings.active_layers(),
+        );
+        assert!(expected == ui.scene.stage, "different stage at {}", sample.visual);
+
+        let elapsed = ui
+            .scene
+            .words
+            .iter()
+            .find_map(|w| w.value.strip_prefix("0:"))
+            .context("elapsed time")?;
+        Ok((sample, elapsed.parse::<f64>()?))
+    };
+
+    // Start a full lap in the past. Opening the decoder can advance the wall clock
+    // significantly, but the footer must still show the time of this particular draw.
+    let start = model.clock() - 0.5;
+    model.settings.rate = 2.0;
+    let player = &mut model.song.as_mut().context("song")?.player;
+    player.set_rate(start, model.settings.rate)?;
+    player.begin_loop(start, 0.5, 1.5)?;
+    player.play(start);
+    let (sample, at) = render(&mut model, [800.0, 540.0])?;
+    assert!(sample.laps >= 1);
+    assert_eq!((at * 100.0).round(), (sample.visual * 100.0).round());
+
+    // Before a future anchor the clock holds the requested start. Only the picture
+    // and the notes should get the offset, scaled by the new playback rate.
+    let anchor = model.clock() + 60.0;
+    model.settings.rate = 0.5;
+    model.settings.offset_ms = 100;
+    let player = &mut model.song.as_mut().context("song")?.player;
+    player.pause(anchor);
+    player.set_loop(anchor, None)?;
+    player.set_rate(anchor, model.settings.rate)?;
+    player.seek(anchor, 1.25)?;
+    player.play(anchor);
+    let (sample, at) = render(&mut model, [320.0, 280.0])?;
+    assert_eq!((sample.visual, at), (1.3, 1.25));
+
+    model.song.as_mut().context("song")?.player.pause(anchor);
+    for target in [1.25, 3.5, 0.25, 2.0, 0.0] {
+        model.timeline = [0.0, 4.0];
+        model.apply(Action::Seek, false, Some(target / 4.0))?;
+        let (sample, at) = render(&mut model, [800.0, 540.0])?;
+        assert_eq!((sample.visual, at), (target, target));
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_and_broken_video_keep_the_cover_behind_the_playfield_after_a_seek() -> anyhow::Result<()> {
+    use crate::Options;
+    use crate::model::{Action, Model};
+    use crate::scene::Layer;
+    use crate::ui::Ui;
+    use anyhow::Context;
+    use clap::Parser;
+
+    let root = tempfile::tempdir()?;
+    let chart = root.path().join("maidata.txt");
+    let cover = root.path().join("bg.png");
+    let broken = root.path().join("pv.mp4");
+    let color = image::Rgba([17, 42, 188, 255]);
+    std::fs::write(&chart, b"&title=Cover\n&inote_5=(120){4}1,2,3,4,E")?;
+    RgbaImage::from_pixel(4, 4, color).save(&cover)?;
+    std::fs::write(&broken, b"not a movie")?;
+    let mut options = Options::try_parse_from(["urg-player", "--snapshot", "unused.png", "--language", "en"])?;
+    options.files = vec![chart, cover];
+    let mut ui = Ui::default();
+    for damaged in [false, true] {
+        if damaged {
+            options.files.push(broken.clone());
+        }
+        let mut model = Model::new(&options)?;
+        for target in [0.5, 1.25, 0.0] {
+            model.timeline = [0.0, 2.0];
+            model.apply(Action::Seek, false, Some(target / 2.0))?;
+            model.sample_draw = true;
+            ui.render(&mut model, [800.0, 540.0])?;
+            let sample = ui.scene.stage_time.context("stage timestamp")?;
+            assert_eq!(sample.visual, target);
+            assert!(ui.scene.stage.batch.instances() > 0);
+            // Ignore the small duplicate of this cover next to the song title.
+            let background = ui.scene.layers.iter().find_map(|layer| match layer {
+                Layer::Picture(picture) if picture.area.w > 700.0 => Some(picture.image.get_pixel(0, 0)),
+                _ => None,
+            });
+            assert_eq!(background, Some(&color));
+            let issue = model.song.as_ref().context("song")?.issues.video;
+            assert_eq!(issue, damaged.then_some(Issue::Unsupported));
+        }
+    }
     Ok(())
 }

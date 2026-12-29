@@ -93,6 +93,7 @@ impl Ui {
         sample: Sample,
         result: Option<State>,
         layout: Layout,
+        playing: bool,
     ) {
         let Layout {
             track,
@@ -203,7 +204,7 @@ impl Ui {
         }
         if model.settings.monitor {
             let h = if wide { 40.0 } else { line.h };
-            self.frame_stats(model, Rect::new(status.x, status.bottom() - h, status.w, h));
+            self.frame_stats(model, Rect::new(status.x, status.bottom() - h, status.w, h), playing);
         }
     }
 }

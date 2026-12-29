@@ -59,13 +59,33 @@ fn score_text(model: &Model, score: Value) -> (&'static str, String) {
 }
 
 impl Ui {
-    pub(super) fn player(&mut self, model: &mut Model, area: Rect) {
+    pub(super) fn player(&mut self, model: &mut Model, area: Rect, footer: Rect) {
         let Some(song) = model.song.as_ref() else { return };
         let audible = model.audible();
         let sampled = song
             .player
             .sample(audible, None, f64::from(model.visual_offset_ms()) / 1000.0);
-        let movie = model.movie_frame(sampled.visual, song.player.is_playing(audible));
+        let playing = song.player.is_playing(audible);
+        let image = model.sample_draw.then(|| StageTime {
+            clipped: sampled.visual_clipped,
+            visual: sampled.visual,
+            laps: song.player.transport().position(audible).laps,
+        });
+        // Fetching a movie frame or drawing a dense chart can cross a loop boundary.
+        // Keep the uncorrected timeline and corrected visuals on the same observation.
+        self.playfield(model, area, sampled, playing, image);
+        self.controls(model, footer, sampled.at, playing);
+    }
+
+    fn playfield(
+        &mut self,
+        model: &mut Model,
+        area: Rect,
+        sampled: urg_client::Sample,
+        playing: bool,
+        image: Option<StageTime>,
+    ) {
+        let movie = model.movie_frame(sampled.visual, playing);
         let Some(song) = model.song.as_ref() else { return };
         let settings = &model.settings;
         let player = &song.player;
@@ -91,15 +111,10 @@ impl Ui {
             settings.active_layers(),
             model.sample_draw.then_some(&mut self.scene.notes),
         );
-        let image = model.sample_draw.then(|| StageTime {
-            clipped: sampled.visual_clipped,
-            visual: sampled.visual,
-            laps: player.transport().position(audible).laps,
-        });
         self.scene.game(game, image);
 
         if let Some(layout) = compact {
-            self.compact_preview(model, song, sampled, result, layout);
+            self.compact_preview(model, song, sampled, result, layout, playing);
             return;
         }
 
@@ -267,7 +282,7 @@ impl Ui {
             left += 124.0;
         }
         if settings.monitor {
-            self.frame_stats(model, Rect::new(left, y - 20.0, right - left, 40.0));
+            self.frame_stats(model, Rect::new(left, y - 20.0, right - left, 40.0), playing);
         }
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
     }
@@ -431,11 +446,11 @@ impl Ui {
         }
     }
 
-    fn frame_stats(&mut self, model: &Model, space: Rect) {
+    fn frame_stats(&mut self, model: &Model, space: Rect, playing: bool) {
         const GEOMETRY_WIDTH: f32 = 242.0;
         let mut right = space.right();
         let Some(report) = &model.monitor else {
-            let state = if model.is_playing() {
+            let state = if playing {
                 "— FPS"
             } else {
                 model.t("暂停", "Paused")
