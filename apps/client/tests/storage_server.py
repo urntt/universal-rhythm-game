@@ -49,13 +49,21 @@ def video_case(output: Path, *, sparse: bool = False) -> None:
         raise ValueError("Provide an absolute URG_FFMPEG path for the video test.")
 
     def encode(filename, rate, frames, *options):
-        # Separate adjacent frames by more than the YUV rounding tolerance in the browser.
-        data = b"".join(bytes((frame, 250 - frame, 65 + 16 * (frame % 4))) * 64 * 36 for frame in range(frames))
+        if filename.endswith(".mp4"):
+            # Read a binary counter rather than depend on the decoder's YUV matrix.
+            data = b"".join(
+                bytes(255 if frame & (1 << bit) else 0 for bit in range(8) for _ in range(8 * 3)) * 36
+                for frame in range(frames)
+            )
+            codec = ["-c:v", "libx264", "-crf", "8", "-bf", "2", "-x264-params", "b-adapt=0", "-pix_fmt", "yuv420p"]
+        else:
+            # Separate adjacent frames by more than the YUV rounding tolerance in the browser.
+            data = b"".join(bytes((frame, 250 - frame, 65 + 16 * (frame % 4))) * 64 * 36 for frame in range(frames))
+            codec = ["-c:v", "libvpx-vp9", "-lossless", "1", "-pix_fmt", "gbrp"]
         subprocess.run(
             [
                 str(program), "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", str(rate), "-pix_fmt", "rgb24",
-                "-i", "pipe:0", *options, "-threads", "1", "-g", "30", "-c:v", "libvpx-vp9", "-lossless", "1",
-                "-pix_fmt", "gbrp", str(output / filename),
+                "-i", "pipe:0", *options, "-threads", "1", "-g", "30", *codec, str(output / filename),
             ],
             input=data, check=True, timeout=30,
             env={key: value for key, value in os.environ.items() if key != "FFREPORT"},
@@ -71,10 +79,13 @@ def video_case(output: Path, *, sparse: bool = False) -> None:
         # Use the irregular source frames from desktop/movie/tests.rs with an audio-only tail.
         keep = (0, 1, 4, 5, 14, 29, 42, 59, 61, 65, 66, 67, 87, 91, 115, 118, 121, 142, 143, 147, 161, 174, 179)
         select = "+".join(f"eq(n,{frame})" for frame in keep)
-        encode(
-            "sparse.webm", 60, 180, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", "libopus",
-            "-vf", f"select='{select}'", "-fps_mode", "passthrough",
-        )
+        for suffix, audio in (("webm", "libopus"), ("mp4", "aac")):
+            # The 15-tick delay puts the first MP4 picture at 250 ms, after the song has started.
+            select_frames = f"select='{select}'" + (",setpts=PTS+15" if suffix == "mp4" else "")
+            encode(
+                f"sparse.{suffix}", 60, 180, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", audio,
+                "-vf", select_frames, "-fps_mode", "passthrough",
+            )
     for name in ("video.html", "video.mjs"):
         shutil.copyfile(Path(__file__).with_name(name), output / name)
 

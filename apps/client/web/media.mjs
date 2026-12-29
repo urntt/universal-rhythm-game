@@ -1060,7 +1060,7 @@ export class Mixer extends EventTarget {
         const ready = movie.hasAttribute("src") && !this.#muted.has(movie) && !this.#video.waiting &&
             Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking && hasPicture();
         if (ready) this.#resolveIssue("video");
-        this.#showMovie(ready && visual >= 0);
+        this.#showMovie(ready && visual >= (this.#assets.get("video")?.timing?.frames[0] ?? 0));
     }
 
     audible() {
@@ -1282,14 +1282,20 @@ export class Mixer extends EventTarget {
             return;
         }
         this.#movieDuration = movie.duration;
-        const state = this.#state;
+        const timing = this.#assets.get("video")?.timing;
+        let state = this.#state;
+        // The preview has no empty MP4 edit. Use its local clock for all
+        // decoder operations and leave the chart and music clocks untouched.
+        if (timing?.delay) state = {
+            ...state, visual: (state.visual ?? state.position) - timing.delay,
+            visualEnd: state.visualEnd == null ? undefined : state.visualEnd - timing.delay,
+        };
         let current = state;
         let after = Infinity;
         if (state.playing && Number.isFinite(state.visualEnd)) {
             // Let a running decoder advance across long pictures normally.
             // Only a new position needs an explicit hold until the next block.
-            const timing = jumped || movie.paused ? this.#assets.get("video")?.timing : undefined;
-            const frame = videoWindow(state, this.elapsed, timing);
+            const frame = videoWindow(state, this.elapsed, timing, jumped || movie.paused);
             if (frame.playing && this.#movieState?.held) jumped = true;
             // Compare a running decoder to the position at observation time. When
             // it starts or stops here, place it at the current projected position.
@@ -1357,7 +1363,8 @@ export class Mixer extends EventTarget {
         // completed seek there while still presenting the previous image.
         const duration = track === music ? Math.min(track.duration, this.musicEnd) : track.duration;
         const timing = track === movie ? this.#assets.get("video")?.timing : undefined;
-        const playing = state.playing && position >= 0 && position < duration &&
+        const first = timing?.frames[0] ?? 0;
+        const playing = state.playing && position >= first && position < duration &&
             (track !== movie || (!this.starting && position < (timing?.frames.at(-1) ?? Infinity)));
         const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
         const start = track === music ? this.#musicStart : 0;

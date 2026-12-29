@@ -2993,7 +2993,7 @@ def open_video(page: Page, url: str, clip: Path):
         page.locator("#files").set_input_files([
             {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
             {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},
-            {"name": "pv.webm", "buffer": clip.read_bytes(), "mimeType": "video/webm"},
+            {"name": "pv" + clip.suffix, "buffer": clip.read_bytes(), "mimeType": "video/" + clip.suffix[1:]},
         ])
         mark("files set")
         expect(page.locator("#song")).to_have_text("URG Sample Features")
@@ -3004,28 +3004,45 @@ def open_video(page: Page, url: str, clip: Path):
 
 def sparse_video_seeks(page: Page, url: str, clip: Path):
     open_video(page, url, clip)
-    # The silent WAV ends at 4 s, the pictures at 3 s and the muted Opus track at 9 s.
+    mp4 = clip.suffix == ".mp4"
+    # Three seconds of pictures with a four-second WAV and nine seconds of muted Opus or AAC.
     # Start in the tail so a decoder retaining the *previous* picture cannot pass.
-    for seconds, expected in [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]:
+    samples = [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]
+    if mp4:
+        samples = [(seconds + 0.25, frame) for seconds, frame in samples] + [(0.125, None), (0.28, 1)]
+    for seconds, expected in samples:
         page.locator("#seek").evaluate("""(node, target) => {
             node.valueAsNumber = target;
             node.dispatchEvent(new Event("input", { bubbles: true }));
         }""", seconds)
         wait_for_paused_seek(page, seconds, music_only=True)
+        if expected is None:
+            expect(page.locator("#movie")).to_be_hidden()
+            continue
         page.wait_for_function("""() => {
             const movie = document.getElementById("movie");
             return !movie.hidden && movie.readyState >= 2 && movie.paused && !movie.seeking;
         }""")
-        pixel = page.locator("#movie").evaluate("""async movie => {
+        pixel = page.locator("#movie").evaluate("""async (movie, mp4) => {
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const context = document.createElement("canvas").getContext("2d");
             context.drawImage(movie, 0, 0);
+            if (mp4) {
+                const row = context.getImageData(0, 18, 64, 1).data;
+                let frame = 0;
+                for (let bit = 0; bit < 8; bit++) if (row[4 * (bit * 8 + 4)] > 127) frame |= 1 << bit;
+                return frame;
+            }
             return Array.from(context.getImageData(32, 18, 1, 1).data);
-        }""")
-        color = [expected, 250 - expected, 65 + 16 * (expected % 4), 255]
-        assert all(abs(a - b) <= 1 for a, b in zip(pixel, color, strict=True)), (seconds, expected, pixel)
+        }""", mp4)
+        if mp4:
+            assert pixel == expected, (seconds, expected, pixel)
+        else:
+            color = [expected, 250 - expected, 65 + 16 * (expected % 4), 255]
+            assert all(abs(a - b) <= 1 for a, b in zip(pixel, color, strict=True)), (seconds, expected, pixel)
     page.evaluate("() => window.stopSeekWatch()")
-    print("Verified six paused seeks in variable-rate WebM, including the embedded audio tail.")
+    kind = "MP4" if mp4 else "WebM"
+    print(f"Verified {len(samples)} paused seeks in variable-rate {kind}, including the embedded audio tail.")
 
 
 def sparse_video_loop(page: Page):
@@ -3665,6 +3682,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 video_loop(context.pages[0])
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.webm")
                 sparse_video_loop(context.pages[0])
+                sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.mp4")
             assert not errors, errors
             return
 

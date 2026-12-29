@@ -166,6 +166,25 @@ impl WebPlayer {
         self.player.source().file_bytes(name).map(<[u8]>::to_vec)
     }
 
+    /// Get bounded MP4 presentation timestamps without copying the packed video back into Wasm.
+    /// Unknown or ambiguous layouts leave seeking to the native browser decoder.
+    #[wasm_bindgen(js_name = videoTiming)]
+    pub fn video_timing(&self, name: &str, limit: u32) -> Option<WebVideoTiming> {
+        let bytes = self.player.source().file_bytes(name)?;
+        let timing = crate::mp4::video_timing(bytes, limit as usize)?;
+        let (at, replacement) = timing.replacement.unwrap_or_default();
+        Some(WebVideoTiming {
+            frames: timing.frames,
+            delay: timing.delay,
+            at,
+            replacement,
+            period: timing.period,
+            end: timing.end,
+            offset: timing.offset,
+            vp9: timing.is_vp9,
+        })
+    }
+
     /// Select a difficulty, leaving the previous preview intact if preparation fails.
     pub fn select(&mut self, id: &str) -> Result<(), JsError> {
         self.player.select(id).map_err(error)?;
@@ -492,6 +511,44 @@ impl WebDocument {
             details,
             html,
         })
+    }
+}
+
+/// MP4 picture times and the relation between the movie and media clocks.
+#[wasm_bindgen]
+pub struct WebVideoTiming {
+    frames: Vec<f64>,
+    replacement: Vec<u8>,
+    /// Offset of the edit list within the disposable preview copy.
+    #[wasm_bindgen(readonly)]
+    pub at: usize,
+    /// Initial wait handled by the song clock, in seconds.
+    #[wasm_bindgen(readonly)]
+    pub delay: f64,
+    /// Shortest sample interval in seconds, including the final sample.
+    #[wasm_bindgen(readonly)]
+    pub period: f64,
+    /// End of the visible edit in movie seconds, or infinity without a cut.
+    #[wasm_bindgen(readonly)]
+    pub end: f64,
+    /// Seconds to add to a movie timestamp to obtain the media timestamp.
+    #[wasm_bindgen(readonly)]
+    pub offset: f64,
+    /// True for a single VP9 sample description.
+    #[wasm_bindgen(readonly)]
+    pub vp9: bool,
+}
+
+#[wasm_bindgen]
+impl WebVideoTiming {
+    /// Take the same-length replacement for the edit list in a delayed preview.
+    pub fn replacement(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.replacement)
+    }
+
+    /// Consume the index, transferring sorted picture times relative to the preview start.
+    pub fn frames(self) -> Vec<f64> {
+        self.frames
     }
 }
 

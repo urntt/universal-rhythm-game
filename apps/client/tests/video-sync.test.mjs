@@ -4,7 +4,7 @@ import test from "node:test";
 import { elements, frame, movie, music, prefs } from "./media-fixture.mjs";
 
 const { Mixer } = await import("../web/media.mjs");
-const { videoWindow } = await import("../web/video-sync.mjs");
+const { pausedVideoTime, videoWindow } = await import("../web/video-sync.mjs");
 
 test("video deadlines account for pre-roll, rate and sub-millisecond loops", () => {
     const start = { ...frame, visual: -0.5, visualWait: 0.25, visualEnd: 2 };
@@ -43,6 +43,90 @@ test("WebM seek precision, media reuse and a held video tail leave the song cloc
     movie.duration = 9;
     seek(1.8);
     assert.equal(movie.currentTime, 1.8);
+});
+
+test("an MP4 empty edit leaves the cover visible, including during a loop before the first picture", async (test) => {
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    const media = { video: "clip.mp4", illustration: "cover.png" };
+    const timing = { frames: Float64Array.of(0, 0.25, 0.5), period: 0.25, delay: 0.25, offset: 0 };
+    await mixer.load({ media, videoTiming: timing }, { video: new Uint8Array(8), illustration: new Uint8Array(8) });
+    movie.duration = 3;
+    const state = { ...frame, position: 0, visual: -0.25, visualEnd: 1.75, visualWait: 0.125 };
+    assert.deepEqual(videoWindow(state, 0, timing), { visual: -0.25, playing: false, held: true, after: 0.1875 });
+    assert.equal(videoWindow({ ...state, visualEnd: -0.125 }, 0, timing).after, 0.125);
+    assert.deepEqual(videoWindow(state, 0.1875, timing), { visual: 0, playing: true, after: 0.875 });
+    for (const visual of [0.1, 0.25, 0.249]) {
+        mixer.sync({ ...state, visual, playing: false }, true);
+        assert.equal(movie.hidden, visual < 0.25);
+        assert.equal(elements.illustration.hidden, !movie.hidden);
+    }
+    mixer.sync({ ...state, visual: 0.53, playing: false }, true);
+    assert.equal(movie.currentTime, 0.28);
+    const last = pausedVideoTime({ ...timing, end: 0.501 }, 3);
+    assert.ok(last > 0.5 && last < 0.501);
+});
+
+test("VP9 in MP4 seeks inside a long picture past the previous overlap without skipping short ones", () => {
+    const timing = { frames: Float64Array.of(0, 1.083, 1.1, 1.117, 1.45), period: 0.016, offset: 0, vp9: true };
+    for (const at of [1.117, 1.125, 1.35, 1.4499]) {
+        const target = pausedVideoTime(timing, at);
+        assert.ok(target > 1.14 && target < 1.157, target);
+    }
+    assert.ok(pausedVideoTime(timing, 1.116) < 1.117);
+    assert.ok(pausedVideoTime({ ...timing, vp9: false }, 1.3) < 1.133);
+});
+
+test("a picture callback may use the MP4 media clock or the edited movie clock", async (test) => {
+    const timing = { frames: Float64Array.of(0, 1, 2), period: 1 / 60, offset: 1 / 15 };
+    const { seek, next, requests } = await presented(test, timing);
+    for (const [at, offset] of [[1.2, timing.offset], [2.2, 0], [1.3, timing.offset]]) {
+        seek(at);
+        movie.seeking = true;
+        next()((at === 1.3 ? 1 : movie.currentTime) + offset);
+        movie.seeking = false;
+        movie.onseeked({ type: "seeked" });
+        assert.equal(movie.hidden, false);
+        assert.equal(requests.size, 0);
+        test.mock.timers.tick(300);
+        assert.equal(requests.size, 0);
+    }
+});
+
+test("a missing reordered picture gets one distinct retry in the same block, cancelled on new input", async (test) => {
+    const timing = { frames: Float64Array.of(0, 1, 2.9, 2.983), period: 1 / 60, offset: 1 / 15 };
+    const { seek, next, requests, mixer } = await presented(test, timing);
+    seek(2.966);
+    const original = movie.currentTime;
+    const stale = next();
+    test.mock.timers.tick(110);
+    const retry = movie.currentTime;
+    assert.notEqual(retry, original);
+    assert.ok(retry > 2.9 && retry < 2.9 + timing.period);
+    stale(original);
+    assert.equal(movie.hidden, true);
+    next()(retry + timing.offset);
+    assert.equal(movie.hidden, false);
+
+    seek(3.6);
+    test.mock.timers.tick(110);
+    const last = movie.currentTime;
+    assert.ok(last > 2.983 && last < 3);
+    test.mock.timers.tick(180);
+    assert.equal(movie.currentTime, last);
+    assert.equal(requests.size, 0);
+    assert.equal(movie.hidden, false);
+
+    seek(2.966);
+    test.mock.timers.tick(50);
+    seek(1);
+    const pending = movie.currentTime;
+    test.mock.timers.tick(60);
+    assert.equal(movie.currentTime, pending);
+    mixer.clear();
+    test.mock.timers.tick(300);
+    assert.equal(requests.size, 0);
+    assert.equal(movie.currentTime, 0);
 });
 
 test("an indexed seek respects the exclusive frame boundary even in the last millisecond", () => {

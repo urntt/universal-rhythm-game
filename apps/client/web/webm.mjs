@@ -2,7 +2,7 @@
 // can treat DefaultDuration as the full extent of a picture and skip the gap
 // before the next block on seek. Index timestamps in the worker, without
 // retaining compressed samples or depending on a frame callback's clock.
-const MAX_FRAMES = 131_072; // At most 1 MiB of timestamps sent to the player.
+export const MAX_FRAMES = 131_072; // At most 1 MiB of timestamps sent to the player.
 const MAX_ELEMENTS = 524_288;
 const UNSUPPORTED = Symbol();
 

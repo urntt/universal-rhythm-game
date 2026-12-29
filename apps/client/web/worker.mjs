@@ -5,7 +5,7 @@ import init, {
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
 import options from "./options.mjs";
-import { webmTiming } from "./webm.mjs";
+import { MAX_FRAMES, webmTiming } from "./webm.mjs";
 
 const archives = new Archives();
 const downloads = new ArchiveDownloads();
@@ -15,6 +15,18 @@ let player;
 let source;
 let ready;
 const buffers = (media) => Object.values(media).filter(Boolean).map((bytes) => bytes.buffer);
+
+function videoTiming(current, bytes, name) {
+    if (!bytes) return;
+    const webm = webmTiming(bytes);
+    if (webm) return webm;
+    const timing = current.videoTiming(name, MAX_FRAMES);
+    if (!timing) return;
+    const { period, offset, vp9, end, delay, at } = timing;
+    // resource() returns a disposable copy. Exports still read the original.
+    if (delay) bytes.set(timing.replacement(), at);
+    return { period, offset, vp9, end, delay, frames: timing.frames() };
+}
 
 function describe(includeMedia, current = player, reusable) {
     const info = JSON.parse(current.describe());
@@ -28,7 +40,7 @@ function describe(includeMedia, current = player, reusable) {
         }
     }
     const transfer = buffers(media);
-    const timing = webmTiming(media.video);
+    const timing = videoTiming(current, media.video, info.media.video);
     if (timing) {
         info.videoTiming = timing;
         transfer.push(timing.frames.buffer);

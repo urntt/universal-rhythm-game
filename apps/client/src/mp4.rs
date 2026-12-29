@@ -1,4 +1,4 @@
-//! Map a single, normal-speed edit onto the underlying MP4 audio track.
+//! Read MP4 audio edits and video presentation timestamps.
 //!
 //! Symphonia 0.5 uses the media header as the track duration. It does not
 //! expose the edit list that a muxer can use to skip encoder priming.
@@ -9,6 +9,10 @@ use std::ops::Range;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod aac;
+#[cfg(any(target_arch = "wasm32", test))]
+mod video;
+#[cfg(target_arch = "wasm32")]
+pub(super) use video::video_timing;
 
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters};
@@ -19,18 +23,20 @@ fn read<const N: usize>(data: &[u8], offset: usize) -> Option<[u8; N]> {
 
 // Traverse only direct children and only along the paths we need. Never
 // search inside sample data or allocate based on an untrusted box length.
+fn next_box<'a>(data: &mut &'a [u8]) -> Option<([u8; 4], &'a [u8])> {
+    let kind = read(data, 4)?;
+    let (header, size) = match u32::from_be_bytes(read(data, 0)?) {
+        0 => (8, data.len()),
+        1 => (16, usize::try_from(u64::from_be_bytes(read(data, 8)?)).ok()?),
+        size => (8, size as usize),
+    };
+    let content = data.get(header..size)?;
+    *data = &data[size..];
+    Some((kind, content))
+}
+
 fn boxes(mut data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
-    std::iter::from_fn(move || {
-        let kind = read(data, 4)?;
-        let (header, size) = match u32::from_be_bytes(read(data, 0)?) {
-            0 => (8, data.len()),
-            1 => (16, usize::try_from(u64::from_be_bytes(read(data, 8)?)).ok()?),
-            size => (8, size as usize),
-        };
-        let content = data.get(header..size)?;
-        data = &data[size..];
-        Some((kind, content))
-    })
+    std::iter::from_fn(move || next_box(&mut data))
 }
 
 fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
@@ -169,7 +175,7 @@ pub(super) fn edit(bytes: &[u8], track: u32, params: &CodecParameters, rate: Non
 mod tests {
     use super::*;
 
-    fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    pub(super) fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let size = (body.len() as u32 + 8).to_be_bytes();
         [size.as_slice(), kind, body].concat()
     }
