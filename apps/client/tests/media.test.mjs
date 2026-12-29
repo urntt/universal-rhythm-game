@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Audio, elements, frame, movie, music, prefs, tones } from "./media-fixture.mjs";
+import { Audio, elements, frame, movie, music, prefs, tones, tonePeak } from "./media-fixture.mjs";
 
 const { Mixer, mediaBlob } = await import("../web/media.mjs");
 const { LAST_FRAME_INSET } = await import("../web/video-sync.mjs");
@@ -1489,10 +1489,15 @@ test("unlock prepares each enabled tone once, without starting it or reusing a c
     mixer.unlock();
     assert.deepEqual(create.mock.calls.map(({ result }) => result.type), ["triangle", "sine"]);
     assert.equal(tones.length, 0);
+    const oldOutputs = create.mock.calls.map(({ result }) => result.output.output);
+    assert.notEqual(oldOutputs[0], oldOutputs[1]);
     audio.state = "closed";
     calibrationAudio(test);
     mixer.unlock();
     assert.equal(create.mock.callCount(), 4);
+    for (const { result } of create.mock.calls.slice(2)) {
+        assert.ok(!oldOutputs.includes(result.output.output));
+    }
     mixer.sync(frame, true);
     mixer.cues(frame, [[5.3]]);
     assert.deepEqual(tones.map(({ source }) => source), create.mock.calls.slice(2).map(({ result }) => result));
@@ -1649,6 +1654,12 @@ test("calibration follows fresh output samples, compensates stale readings and s
     const trial = new AbortController();
     const elapsed = await mixer.calibration([0.9, 1.5, 2.1], trial.signal);
     assert.deepEqual(tones.map(({ when }) => when), [2.9, 3.5, 4.1]);
+    const trialPeak = prefs.music * 0.0018;
+    assert.equal(tonePeak(tones[0].source), trialPeak);
+    mixer.prefs.guide = 30;
+    mixer.volume();
+    assert.equal(tonePeak(tones[0].source), trialPeak);
+    mixer.prefs.guide = 0;
     assert.equal(elapsed(), 0);
     mixer.sync({ ...frame, playing: false });
     mixer.volume();
@@ -2015,4 +2026,29 @@ test("a lost video duration pauses the hidden decoder and ignores late events af
     movie.ondurationchange();
     assert.equal(movie.hidden, true);
     assert.equal(movie.paused, true);
+});
+
+test("changing one volume also reaches already scheduled hits and guide without a new note", (test) => {
+    const options = { ...prefs, hits: 20, guide: 50 };
+    const mixer = new Mixer(options);
+    mixer.clear();
+    test.after(() => mixer.clear());
+    const audio = calibrationAudio(test);
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    const [hit, guide] = tones.map(({ source }) => source);
+    assert.equal(tones.length, 2);
+    assert.ok(tones.every(({ when }) => when > audio.currentTime));
+    assert.ok(Math.abs(tonePeak(hit) - 0.036) < 1e-8);
+    assert.ok(Math.abs(tonePeak(guide) - 0.09) < 1e-8);
+    options.hits = 0;
+    mixer.volume();
+    assert.equal(tonePeak(hit), 0);
+    assert.ok(Math.abs(tonePeak(guide) - 0.09) < 1e-8);
+    options.guide = 25;
+    mixer.volume();
+    assert.ok(Math.abs(tonePeak(guide) - 0.045) < 1e-8);
+    assert.equal(tones.length, 2);
+    assert.ok(guide.stopAt > audio.currentTime);
 });

@@ -19,7 +19,7 @@ class Audio {
     createOscillator() {
         const source = {
             frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-            connect: (node) => node,
+            connect(node) { this.output = node; return node; },
             start(when) { tones.push({ when, source }); },
             stop(when) { this.stopAt = when; },
         };
@@ -27,8 +27,13 @@ class Audio {
     }
     createGain() {
         return {
-            gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
-            connect() {},
+            gain: {
+                value: 1,
+                setValueAtTime() {},
+                linearRampToValueAtTime(peak) { this.peak = peak; },
+                exponentialRampToValueAtTime() {},
+            },
+            connect(node) { this.output = node; return node; },
         };
     }
 }
@@ -42,5 +47,16 @@ globalThis.window = globalThis;
 globalThis.AudioContext = Audio;
 const prefs = { music: 70, hits: 20, guide: 0, pitch: true };
 const frame = { playing: true, position: 5.25, at: 5.25, visual: 5.5, auto: true, rate: 2, end: 12, laps: 0 };
+
+// Peak of the existing envelope after downstream volume controls, without starting another source.
+export function tonePeak(source) {
+    let stage = source.output;
+    let level = stage.gain.peak;
+    while (stage.output?.gain) {
+        stage = stage.output;
+        level *= stage.gain.value;
+    }
+    return level;
+}
 
 export { Audio, elements, frame, movie, music, prefs, tones };

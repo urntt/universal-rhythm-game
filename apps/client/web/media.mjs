@@ -166,6 +166,7 @@ function watchDuration(publish) {
 export class Mixer extends EventTarget {
     #audio;
     #primed = new Map();
+    #cueGains = new Map();
     #toneFailure = false;
     #queued = new Set();
     #through;
@@ -246,6 +247,7 @@ export class Mixer extends EventTarget {
         if (this.#audio && this.#audio.state !== "closed") return this.#audio;
         this.#stopCueStart();
         this.#primed.clear();
+        this.#cueGains.clear();
         const audio = this.#audio = new AudioContext();
         let running = audio.state === "running";
         audio.onstatechange = () => {
@@ -273,6 +275,8 @@ export class Mixer extends EventTarget {
             this.#clock.reset(clock());
         }
         this.#attachMovie();
+        // Update the two buses, including the notes already scheduled in the lookahead.
+        for (const [key, node] of this.#cueGains) node.gain.value = this.prefs[key] / 100;
         if (!this.prefs.hits && !this.prefs.guide) this.cancel();
     }
 
@@ -351,6 +355,7 @@ export class Mixer extends EventTarget {
         if (this.#audio !== audio || audio.state === "running") return;
         this.#audio = undefined;
         this.#primed.clear();
+        this.#cueGains.clear();
         if (audio.state !== "closed") {
             audio.close().catch((error) => console.warn("Could not close suspended audio", error?.name));
         }
@@ -1436,25 +1441,38 @@ export class Mixer extends EventTarget {
         }, timerDelay(delay));
     }
 
-    #voice(type) {
+    #cueOutput(type) {
+        const key = type === "triangle" ? "hits" : "guide";
+        if (!this.#cueGains.has(key)) {
+            const node = this.#audio.createGain();
+            node.gain.value = this.prefs[key] / 100;
+            node.connect(this.#audio.destination);
+            this.#cueGains.set(key, node);
+        }
+        return this.#cueGains.get(key);
+    }
+
+    #voice(type, playback = true) {
         const audio = this.#audio;
         const source = audio.createOscillator();
         const gain = audio.createGain();
         source.type = type;
-        source.connect(gain).connect(audio.destination);
+        // Calibration uses the music setting and must stay independent of the timing guide.
+        source.connect(gain).connect(playback ? this.#cueOutput(type) : audio.destination);
         return { source, gain };
     }
 
     #tone(at, pitch, volume, type, queue = this.#queued) {
         if (!volume || queue.size >= MAX_QUEUED_TONES) return;
-        const primed = queue === this.#queued && this.#primed.get(type);
+        const playback = queue === this.#queued;
+        const primed = playback && this.#primed.get(type);
         if (primed) this.#primed.delete(type);
-        const { source, gain } = primed || this.#voice(type);
+        const { source, gain } = primed || this.#voice(type, playback);
         at = Math.max(at, this.#audio.currentTime);
         source.frequency.setValueAtTime(pitch * 1.25, at);
         source.frequency.exponentialRampToValueAtTime(pitch * 0.75, at + 0.035);
         gain.gain.setValueAtTime(0, at);
-        gain.gain.linearRampToValueAtTime(volume * 0.0018, at + 0.0015);
+        gain.gain.linearRampToValueAtTime((playback ? 100 : volume) * 0.0018, at + 0.0015);
         gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
         source.onended = () => queue.delete(source);
         source.start(at);

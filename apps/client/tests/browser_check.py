@@ -1196,6 +1196,60 @@ def playback_notices(page: Page):
     print("Verified notices avoid playback controls and dismiss without activating them.")
 
 
+def scheduled_tone_levels(page: Page):
+    # The tab has no song open. Keep the real Web Audio nodes and replace only their
+    # clock and destination so all volume edits happen before sample zero.
+    result = page.evaluate("""async () => {
+        const { Mixer } = await import("./media.mjs");
+        const Native = window.AudioContext;
+        const state = { playing: true, auto: true, at: 0, visual: 0, position: 0, rate: 1, end: 1, laps: 0 };
+        async function render(hits, guide, changes = {}, calibration = false) {
+            const ctx = new OfflineAudioContext(1, 7200, 48000);
+            window.AudioContext = class {
+                state = "running";
+                currentTime = 0;
+                destination = ctx.destination;
+                createGain() { return ctx.createGain(); }
+                createOscillator() { return ctx.createOscillator(); }
+            };
+            const prefs = { hits, guide, music: calibration ? 70 : 0, pitch: true };
+            const mixer = new Mixer(prefs);
+            const controller = new AbortController();
+            try {
+                mixer.unlock();
+                if (calibration) {
+                    await mixer.calibration([0.04], controller.signal);
+                } else {
+                    mixer.sync(state, true);
+                    mixer.cues(state, [[0.04]]);
+                }
+                Object.assign(prefs, changes);
+                mixer.volume();
+                return (await ctx.startRendering()).getChannelData(0);
+            } finally {
+                controller.abort();
+                mixer.clear();
+            }
+        }
+        const peak = samples => samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+        function compare(actual, expected) {
+            if (peak(expected) < 0.01) throw Error("Missing reference cue");
+            return peak(actual.map((sample, i) => sample - expected[i]));
+        }
+        try {
+            return {
+                hits: compare(await render(40, 80, { hits: 25, guide: 0 }), await render(25, 0)),
+                guide: compare(await render(50, 20, { hits: 0, guide: 60 }), await render(0, 60)),
+                trial: compare(await render(30, 80, { guide: 0 }, true), await render(0, 0, {}, true)),
+            };
+        } finally {
+            window.AudioContext = Native;
+        }
+    }""")
+    assert max(result.values()) < 1e-5, result
+    print("Verified scheduled Web Audio gains and independent calibration against isolated tones.", result)
+
+
 def compact_calibration(page: Page):
     # Watch is silent and uses the real timing pattern in the offline worker.
     panel = page.locator("#panelContent")
@@ -3128,6 +3182,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
 
         # End both the HTTP server and the browser before trying the cached shell and Wasm.
         with virtual_output(root, engine) as env, launch(env=env) as context:
+            scheduled_tone_levels(offline_page(context, url + "#convert", engine == "webkit"))
             page = offline_page(context, url + "#unary-adx", engine == "webkit")
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)

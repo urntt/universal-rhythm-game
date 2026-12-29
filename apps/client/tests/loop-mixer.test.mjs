@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { Audio, elements, music, prefs, tones } from "./media-fixture.mjs";
+import { Audio, elements, music, prefs, tones, tonePeak } from "./media-fixture.mjs";
 
 const { Client } = await import("../web/client.mjs");
 const { Mixer } = await import("../web/media.mjs");
@@ -839,4 +839,21 @@ test("a waveform finishing after close cannot retry or play the old selection", 
     await setImmediate();
     assert.deepEqual(lengths, [RATE / 4]);
     assert.equal(sources.length, 0);
+});
+
+test("queued loop cues follow independent volume changes without restarting the loop", async (test) => {
+    const { mixer, options, sources } = await mixerTest(test, undefined, { hits: 30, guide: 40 });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    mixer.cues(section, [[0.15]]);
+    assert.equal(tones.length, 2);
+    const [hit, guide] = tones.map(({ source }) => source);
+    options.guide = 0;
+    options.hits = 50;
+    mixer.volume();
+    assert.equal(tonePeak(guide), 0);
+    assert.ok(Math.abs(tonePeak(hit) - 0.09) < 1e-8);
+    assert.equal(sources.length, 1);
+    assert.ok(!sources[0].stopped);
+    assert.equal(tones.length, 2);
 });
