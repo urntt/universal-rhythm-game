@@ -58,6 +58,12 @@ impl Decoder {
             return Ok(last.clone());
         }
         let result = self.decode(target, retain_from, &cancelled, &retain);
+        // Cancellation is checked between complete pipe frames. Once we know
+        // the cursor, keep it for a pause or short seek. A distant request
+        // will restart normally and decoding errors still retire the stream.
+        if matches!(result, Err(Issue::Stopped)) && self.previous.is_some() {
+            return result;
+        }
         if result.is_err() {
             self.stream = None;
         }

@@ -107,7 +107,15 @@ struct Slot {
 
 impl Slot {
     fn select_loop(&mut self, range: Option<LoopRange>) {
+        let was_linear = self.cache.end_frame().is_none();
         if self.cache.select(range) {
+            // A paused playhead can be behind the newest decoded image. Let a
+            // newly selected loop keep those exact frames before clearing lookahead.
+            if was_linear {
+                for frame in self.recent.iter().flatten() {
+                    self.cache.insert(frame);
+                }
+            }
             self.recent.fill(None);
             self.follow_from = None;
         }
@@ -214,11 +222,13 @@ impl Slot {
     }
 
     fn pending(&self) -> bool {
-        !self.stopped
-            && self.issue.is_none()
-            && self
-                .target
-                .is_some_and(|target| !self.sample.as_ref().is_some_and(|s| s.matches(target)))
+        let Some(target) = self.target else { return false };
+        if self.stopped || self.issue.is_some() || self.sample.as_ref().is_some_and(|s| s.matches(target)) {
+            return false;
+        }
+        // A pause needs the exact displayed frame, even when the decoder is two
+        // frames ahead. Loop requests can also be filling a hole in the cache.
+        self.cache.end_frame().is_some() || !self.recent.iter().flatten().any(|s| s.matches(target))
     }
 }
 
@@ -322,7 +332,10 @@ impl Session {
         } else {
             slot.linear_target(target)
         };
-        if requested == target
+        // Only a loop selects a replacement from its cache. In linear playback
+        // keep the newest sample so resuming never seeks back into the lookahead.
+        if range.is_some()
+            && requested == target
             && let Some(hit) = slot.visible(target, false)
         {
             slot.sample = Some(hit);

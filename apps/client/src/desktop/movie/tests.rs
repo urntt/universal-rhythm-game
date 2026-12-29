@@ -878,3 +878,156 @@ fn a_stalled_decoder_cannot_accumulate_unbounded_catch_up_work() -> anyhow::Resu
     assert_eq!(session.shared.lock().read_index(Some(1)), Some(target));
     Ok(())
 }
+
+#[test]
+fn pause_and_resume_keep_the_prefetched_video_window() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let draw = |index, playing| {
+        session
+            .request(index, playing, false, None)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    assert!(draw(29, true)?.is_none());
+    let images = [sample(29), sample(30), sample(31)];
+    {
+        let mut slot = session.shared.lock();
+        for frame in &images {
+            assert!(slot.publish(frame.clone()));
+        }
+    }
+    for at in [29, 30, 29] {
+        let paused = draw(at, false)?.expect("a buffered image");
+        assert!(Arc::ptr_eq(&paused, &images[(at - 29) as usize].image));
+        let slot = session.shared.lock();
+        assert!(!slot.pending());
+        for frame in &images {
+            assert!(
+                slot.visible(frame.index, false)
+                    .is_some_and(|s| Arc::ptr_eq(&s.image, &frame.image)),
+                "lost buffered frame {} when pausing at {at}",
+                frame.index
+            );
+        }
+    }
+    assert!(draw(29, true)?.is_some());
+    assert!(!session.shared.lock().pending(), "resuming must not rewind the decoder");
+    assert!(draw(30, true)?.is_some());
+    {
+        let mut slot = session.shared.lock();
+        assert_eq!(slot.target, Some(32));
+        assert!(slot.publish(sample(32)));
+    }
+    assert!(draw(31, false)?.is_some_and(|image| Arc::ptr_eq(&image, &images[2].image)));
+    assert!(draw(29, false)?.is_none(), "the oldest slot should have expired");
+    assert!(session.shared.lock().pending());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn interrupted_video_read_continues_at_the_first_unread_frame() -> anyhow::Result<()> {
+    use std::cell::Cell;
+    let source = ffmpeg::Source::new(&numbered_clip(false)?, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut decoder = decoder::Decoder::new(source, false);
+    decoder
+        .read(29, None, || false, |_| {})
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    // A pause can interrupt a single-frame prefetch or the middle of a short catch-up.
+    for completed in [0, 2] {
+        let first = decoder.next_index().expect("open stream");
+        let remaining = Cell::new(completed);
+        let read = decoder.read(
+            first + completed,
+            None,
+            || remaining.get() == 0,
+            |_| remaining.set(remaining.get() - 1),
+        );
+        assert!(matches!(read, Err(Issue::Stopped)));
+        let next = first + completed;
+        assert_eq!(decoder.next_index(), Some(next), "a pause discarded the open stream");
+        let frame = decoder
+            .read(next, None, || false, |_| {})
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+        assert_eq!(frame.index, next);
+        let expected = (next * 24 / u64::from(Grid::default().fps())) as u8;
+        assert_eq!(frame.image.get_pixel(0, 0).0, numbered_pixel(expected));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn resuming_a_numbered_video_reuses_the_whole_prefetched_window() -> anyhow::Result<()> {
+    use std::time::Instant;
+
+    let mut movie = Movie::new(numbered_clip(false)?, false);
+    let grid = Grid::default();
+    let step = |movie: &mut Movie, index, playing| {
+        movie
+            .frame(grid.time(index), playing, true, None)
+            .map_err(|e| anyhow::anyhow!("frame {index}: {e:?}"))
+    };
+    let mut cold = Duration::ZERO;
+    let mut resumed = Duration::ZERO;
+    let mut reused = 0;
+    let starts = 26..34;
+    for start in starts.clone() {
+        let play = Instant::now();
+        let _ = step(&mut movie, start, true)?;
+        let window: Vec<_> = {
+            let slot = ready_slot(&movie)?;
+            if start == starts.start {
+                cold = play.elapsed();
+            }
+            (start..=start + LOOKAHEAD as u64)
+                .map(|index| slot.visible(index, false).expect("prefetch"))
+                .collect()
+        };
+        let paused = step(&mut movie, start, false)?.expect("paused frame");
+        assert!(Arc::ptr_eq(&paused, &window[0].image));
+        let resume = Instant::now();
+        let shown = step(&mut movie, start, true)?.expect("resumed frame");
+        assert!(Arc::ptr_eq(&shown, &window[0].image));
+        let slot = ready_slot(&movie)?;
+        resumed += resume.elapsed();
+        for original in &window {
+            let now = slot.visible(original.index, false).expect("full window");
+            let source = (original.index * 24 / u64::from(grid.fps())) as u8;
+            assert_eq!(now.image.get_pixel(0, 0).0, numbered_pixel(source));
+            reused += usize::from(Arc::ptr_eq(&original.image, &now.image));
+        }
+    }
+    let slots = starts.count() * (1 + LOOKAHEAD);
+    println!("Video prefetch: cold={cold:?} resumes={resumed:?} reused={reused}/{slots}");
+    assert_eq!(reused, slots);
+    Ok(())
+}
+
+#[test]
+fn switching_a_paused_video_to_a_loop_keeps_the_displayed_and_prefetched_frames() -> anyhow::Result<()> {
+    let session = Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    };
+    let draw = |index, playing, range| {
+        session
+            .request(index, playing, false, range)
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    let grid = Grid::default();
+    assert!(draw(29, true, None)?.is_none());
+    for index in 29..32 {
+        assert!(session.shared.lock().publish(sample(index)));
+    }
+    let paused = draw(29, false, None)?.expect("paused image");
+    let range = Some(LoopRange::new(grid.time(29), grid.time(32))?);
+    assert!(draw(29, false, range)?.is_some_and(|img| Arc::ptr_eq(&img, &paused)));
+    for index in [29, 30, 31, 29] {
+        assert!(draw(index, true, range)?.is_some());
+        assert!(!session.shared.lock().pending(), "no need to reopen for {index}");
+    }
+    Ok(())
+}
