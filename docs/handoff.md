@@ -338,7 +338,7 @@
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `226d98c` 的[桌面试音、缩放与网页转换检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52439827259)六项均通过。WebKit 已复测返回转换页后再次触摸预览，网页任务结束时余 8.8 GiB。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `8447d73` 的[试音路由与低延迟回退检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52450859911)中五项通过，网页检查在滑块仍禁用时发出定位请求。本地已复现，等待滑块就绪后，三种浏览器的普通和延迟加载均通过。
 
 ### 其他跟进事项
 

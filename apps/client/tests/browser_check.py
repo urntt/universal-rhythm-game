@@ -194,9 +194,16 @@ def download(page: Page, url: str, chromium: bool):
     print("Verified download and installability on a fresh profile.")
 
 
+def wait_for_player(page: Page):
+    # The library can still be saving the visit with the whole player hidden.
+    # In that state the loading overlay also counts as hidden and synthetic input is ignored.
+    page.locator("#seek:enabled").wait_for()
+    page.locator("#loading").wait_for(state="hidden")
+
+
 def preview(page: Page, field: str):
     page.locator("#graphics canvas").wait_for()
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     expect(page.locator("#song")).to_have_text("Unary")
     expect(page.locator("#" + field)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#mapped")).to_be_hidden()
@@ -1912,7 +1919,7 @@ def archive_downloads(page: Page):
 def missing_media(page: Page):
     page.locator("#files").set_input_files(SAMPLES / "simai" / "features" / "maidata.txt")
     expect(page.locator("#song")).to_have_text("URG Sample Features")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     page.wait_for_function("""() => {
         const range = document.getElementById("seek");
         return range.max > 2 && range.max < 120;
@@ -1944,7 +1951,7 @@ def line_labels(page: Page):
         "name": "lines.json", "buffer": json.dumps(chart).encode(), "mimeType": "application/json",
     })
     expect(page.locator("#song")).to_have_text("Line labels")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     labels = page.locator("#labels")
 
     def seek(at, value):
@@ -1971,7 +1978,7 @@ def damaged_media(page: Page):
     notice = page.locator("#notice")
     expect(notice).to_contain_text("Music unavailable")
     expect(notice).to_contain_text("Artwork unavailable")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     chart = SAMPLES / "simai" / "features" / "maidata.txt"
     files.set_input_files([
         {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
@@ -1986,7 +1993,7 @@ def damaged_media(page: Page):
     expect(page.locator("#movie")).to_be_hidden()
     expect(page.locator("#illustration")).to_be_hidden()
     expect(page.locator("#cover")).to_have_attribute("src", "./icon.svg")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     page.locator("#seek").tap()
     page.wait_for_function("() => document.getElementById('seek').valueAsNumber > 2")
     print("Verified missing artwork and simultaneous audio, video and cover failures.")
@@ -2106,7 +2113,7 @@ def pez_without_info(page: Page):
     files = page.locator("#files")
     files.set_input_files(source)
     expect(page.locator("#song")).to_have_text("URG Sample Lines")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     expect(page.locator("#lines")).to_have_attribute("aria-pressed", "true")
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -2269,7 +2276,7 @@ def chart_selection(page: Page, url: str):
     start()
     files.set_input_files(chart("Second"))
     expect(page.locator("#song")).to_have_text("Second")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     release()
     expect(page.locator("#loading")).to_be_hidden()
     expect(page.locator("#song")).to_have_text("Second")
@@ -2439,7 +2446,7 @@ def video_seeks(page: Page, url: str, clip: Path):
         {"name": "pv.webm", "buffer": clip.read_bytes(), "mimeType": "video/webm"},
     ])
     expect(page.locator("#song")).to_have_text("URG Sample Features")
-    page.locator("#loading").wait_for(state="hidden")
+    wait_for_player(page)
     seek = page.locator("#seek")
     seek.evaluate("""node => {
         node.valueAsNumber = 0.5;
