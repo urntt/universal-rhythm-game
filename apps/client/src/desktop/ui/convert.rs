@@ -7,6 +7,7 @@ mod result;
 use super::*;
 use crate::Sample;
 use crate::convert::{Choice, Command, FileKind, Preview, Section, Side, Task};
+use crate::preedit::Line;
 use urg_client::exchange::Restoration;
 
 #[derive(Clone, Copy)]
@@ -17,9 +18,19 @@ enum Tone {
     Good,
 }
 
+const WIDTH_PRESET: f32 = 120.0;
+const INPUT_GAP: f32 = 6.0;
+const INPUT_PAD: f32 = 9.0;
+
 enum Row {
     Text(String, Tone),
     Choice(&'static str, String, Command),
+    LaneWidth {
+        title: &'static str,
+        hint: &'static str,
+        line: Line,
+        marked: bool,
+    },
     Actions(Vec<(&'static str, Command)>, bool),
 }
 
@@ -27,7 +38,7 @@ impl Row {
     fn height(&self) -> f32 {
         match self {
             Self::Text(_, _) => 24.0,
-            Self::Choice(..) => 46.0,
+            Self::Choice(..) | Self::LaneWidth { .. } => 46.0,
             Self::Actions(..) => 49.0,
         }
     }
@@ -230,8 +241,33 @@ impl Pane {
         };
         let form = &loaded.form;
         for key in form.controls(loaded.source.inspection.info.charts.len()) {
-            let (title, value) = choices::describe(model, loaded, key);
-            pane.set(title, value, key);
+            if key == Choice::Width {
+                let field = width - 28.0 - WIDTH_PRESET - INPUT_GAP - 2.0 * INPUT_PAD;
+                let budget = (field / 13.0) as usize;
+                let editor = model.studio.width_editor.as_ref();
+                let line = match editor {
+                    Some(editor) => editor.display(&form.width, budget),
+                    None => Line::inactive(&form.width, budget, false),
+                };
+                pane.rows.push(Row::LaneWidth {
+                    title: model.t("轨道宽度", "Lane width"),
+                    hint: model.t("自动", "Auto"),
+                    line,
+                    marked: editor.is_some_and(|editor| editor.marked()),
+                });
+                if form.lane_width().is_err() {
+                    pane.message(
+                        model.t(
+                            "请填正数或留空（示例 142.5）",
+                            "Enter a positive number, e.g. 142.5, or leave blank.",
+                        ),
+                        Tone::Alert,
+                    );
+                }
+            } else {
+                let (title, value) = choices::describe(model, loaded, key);
+                pane.set(title, value, key);
+            }
         }
         let run = if form.dest == crate::convert::Destination::Archive {
             model.t("打包并检查", "Pack and check")
@@ -352,6 +388,10 @@ impl Ui {
                     match item {
                         Row::Text(..) => {}
                         Row::Choice(_, _, cmd) => visit(cmd),
+                        Row::LaneWidth { .. } => {
+                            visit(Command::Change(Choice::Width));
+                            visit(Command::EditWidth);
+                        }
                         Row::Actions(items, _) => {
                             for (_, cmd) in items {
                                 visit(cmd);
@@ -395,6 +435,34 @@ impl Ui {
                     self.scene.icon(Icon::Right, r.right() - 13.0, r.cy(), 13.0, c.muted);
                     if enabled {
                         self.bind(r, Action::Convert(command));
+                    }
+                }
+                Row::LaneWidth {
+                    title,
+                    hint,
+                    line,
+                    marked,
+                } => {
+                    let r = row.inset(0.0, 2.0);
+                    let preset = Rect::new(r.x, r.y, WIDTH_PRESET, r.h);
+                    let x = preset.right() + INPUT_GAP;
+                    let field = Rect::new(x, r.y, r.right() - x, r.h);
+                    self.scene.panel(preset, 8.0, Paint::hex(c.raised));
+                    self.scene
+                        .label(preset.inset(10.0, 0.0), title, 13.0, c.text, 600, Align::Left);
+                    self.scene
+                        .icon(Icon::Right, preset.right() - 13.0, preset.cy(), 13.0, c.muted);
+                    let fill = if marked {
+                        Paint::hex(c.accent).fade(0.24)
+                    } else {
+                        Paint::hex(c.raised)
+                    };
+                    self.scene.panel(field, 8.0, fill);
+                    let action = Action::Convert(Command::EditWidth);
+                    self.input(action, field.inset(INPUT_PAD, 0.0), line, hint, 13.0, 650);
+                    if enabled {
+                        self.bind(preset, Action::Convert(Command::Change(Choice::Width)));
+                        self.bind(field, action);
                     }
                 }
                 Row::Actions(items, primary) => {

@@ -243,11 +243,18 @@ pub enum Update {
     OutputOpened,
 }
 
-/// Output warnings also expire when the user chooses or successfully retries an output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoticeScope {
+    General,
+    Output,
+    LaneWidth,
+}
+
+/// A field or device change can dismiss its own notice before the timeout.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoticeExpiry {
     pub at: f64,
-    on_output_change: bool,
+    scope: NoticeScope,
 }
 
 pub struct Model {
@@ -491,23 +498,35 @@ impl Model {
     }
 
     pub fn tell(&mut self, message: impl Into<String>) {
-        self.show_notice(message.into(), false);
+        self.show_notice(message.into(), NoticeScope::General);
     }
 
     pub(super) fn tell_output(&mut self, message: impl Into<String>) {
-        self.show_notice(message.into(), true);
+        self.show_notice(message.into(), NoticeScope::Output);
     }
 
-    fn show_notice(&mut self, message: String, on_output_change: bool) {
+    pub(super) fn tell_width_error(&mut self, message: String) {
+        self.show_notice(message, NoticeScope::LaneWidth);
+    }
+
+    fn show_notice(&mut self, message: String, scope: NoticeScope) {
         let expiry = NoticeExpiry {
             at: self.clock() + 4.5,
-            on_output_change,
+            scope,
         };
         self.notice = Some((message, expiry));
     }
 
     pub(super) fn clear_output_notice(&mut self) {
-        if self.notice.as_ref().is_some_and(|(_, expiry)| expiry.on_output_change) {
+        self.clear_notice(NoticeScope::Output);
+    }
+
+    pub(super) fn clear_width_error(&mut self) {
+        self.clear_notice(NoticeScope::LaneWidth);
+    }
+
+    fn clear_notice(&mut self, scope: NoticeScope) {
+        if self.notice.as_ref().is_some_and(|(_, expiry)| expiry.scope == scope) {
             self.notice = None;
         }
     }
@@ -1074,8 +1093,20 @@ impl Model {
                 self.studio.select(Input::demo(which), id)
             }
             Command::Change(key) => self.studio.change(key, reverse),
+            Command::EditWidth => {
+                self.studio.focus_width();
+                Ok(())
+            }
             Command::Run => {
-                self.studio.run()?;
+                if let Err(error) = self.studio.run() {
+                    if error.is::<crate::convert::InvalidWidth>() {
+                        return Err(error.context(self.t(
+                            "轨道宽度请填入正数或留空",
+                            "Enter a positive lane width or leave it blank.",
+                        )));
+                    }
+                    return Err(error);
+                }
                 self.logs.record(Event::ConversionStarted);
                 Ok(())
             }
@@ -1266,6 +1297,7 @@ impl Model {
                     self.outputs.refresh();
                 }
                 self.library.browser.blur();
+                self.studio.width_editor = None;
                 self.library.cancel_open();
                 self.page = page;
                 self.settings_scroll = 0.0;

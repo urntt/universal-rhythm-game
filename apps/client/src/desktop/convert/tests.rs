@@ -228,12 +228,13 @@ fn switching_strategy_resets_both_mappings_and_keeps_export_choices() -> Result<
     studio.change(Choice::Flicks, true)?;
     studio.change(Choice::Destination, true)?;
     let before = studio.loaded.as_ref().context("input")?.form.clone();
-    assert!(before.rules.lane_width.is_some());
+    assert_eq!(before.lane_width()?, Some(100.0));
     assert_ne!(before.rules.breaks, urg_converter::Options::default().breaks);
 
     studio.change(Choice::Policy, true)?;
     let after = &studio.loaded.as_ref().context("input")?.form;
     assert_eq!(after.rules, urg_converter::Options::from(Strategy::Presentation));
+    assert_eq!(after.lane_width()?, None);
     assert_eq!(after.dest, before.dest);
     assert_eq!(after.index, before.index);
     assert_eq!(after.encoding, before.encoding);
@@ -414,7 +415,7 @@ fn single_and_multi_chart_writers_never_inherit_hidden_options() -> Result<()> {
     form.encoding = Format::Pbc;
     for &dest in Destination::ALL {
         form.dest = dest;
-        let request = form.request(source);
+        let request = form.request(source)?;
         assert_eq!(request.chart.is_none(), dest.multiple());
         assert_eq!(request.keep_source, dest.keep_source());
         assert_eq!(request.pez_format.is_some(), dest == Destination::File(Format::Pez));
@@ -655,5 +656,70 @@ fn both_keyboard_and_pointer_can_reach_all_output_controls_in_a_scrolled_narrow_
     ] {
         assert!(visited.contains(&command), "cannot reach {command:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn lane_width_text_is_checked_only_for_a_ring_destination() -> Result<()> {
+    let model = app("pez")?;
+    let loaded = model.studio.loaded.as_ref().context("loaded")?;
+    let source = &loaded.source.inspection;
+    let mut form = loaded.form.clone();
+    for (text, width) in [
+        ("", None),
+        ("150", Some(150.0)),
+        ("142.75", Some(142.75)),
+        ("1.4275e+2", Some(142.75)),
+        ("0.0001", Some(0.0001)),
+    ] {
+        form.width = text.to_owned();
+        assert_eq!(form.request(source)?.options.lane_width, width);
+    }
+    for text in [
+        "1e", "1e-999", "1e999", "0", "-1", "NaN", "inf", "0x10", "1,5", "1 2", " ",
+    ] {
+        form.width = text.to_owned();
+        for &dest in Destination::ALL {
+            form.dest = dest;
+            for field in [None, Some(Target::Ring), Some(Target::Lines)] {
+                form.field = field;
+                let request = form.request(source);
+                if form.target() == Some(Target::Ring) {
+                    assert!(request.is_err(), "{text} in {dest:?}");
+                } else {
+                    assert_eq!(request?.options.lane_width, None);
+                }
+            }
+        }
+        assert_eq!(form.width, text);
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_width_survives_format_changes_but_presets_and_strategy_replace_it() -> Result<()> {
+    let mut model = app("pez")?;
+    let studio = &mut model.studio;
+    studio.change(Choice::Advanced, false)?;
+    studio.focus_width();
+    assert_eq!(studio.edit_width(Edit::Insert("142.75")), Change::Modified);
+    studio.change(Choice::Destination, true)?;
+    studio.focus_width();
+    assert!(studio.width_editor.is_none());
+    studio.change(Choice::Destination, false)?;
+    let value =
+        |studio: &Studio| -> Result<Option<f64>> { Ok(studio.loaded.as_ref().context("form")?.form.lane_width()?) };
+    assert_eq!(value(studio)?, Some(142.75));
+    studio.change(Choice::Width, false)?;
+    assert_eq!(value(studio)?, Some(100.0));
+    studio.change(Choice::Width, true)?;
+    assert_eq!(value(studio)?, None);
+    studio.change(Choice::Width, true)?;
+    assert_eq!(value(studio)?, Some(200.0));
+    studio.focus_width();
+    studio.edit_width(Edit::SelectAll);
+    studio.edit_width(Edit::Insert("1e"));
+    studio.change(Choice::Policy, true)?;
+    assert_eq!(value(studio)?, None);
     Ok(())
 }

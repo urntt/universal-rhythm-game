@@ -18,17 +18,21 @@ use urg_converter::{FileReport, Target};
 use urg_wasm::{Chart, Format};
 
 pub use files::FileKind;
-pub use form::{Choice, Destination, Form};
+pub use form::{Choice, Destination, Form, InvalidWidth};
 
 use crate::Sample;
+use crate::editor::{Change, Edit, Editor};
 use crate::model::{cycle, next};
 use crate::song::{Input, PreviewSource};
+
+const MAX_WIDTH_CHARS: usize = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Current,
     Demo(Sample),
     Change(Choice),
+    EditWidth,
     Run,
     Save(FileKind),
     Unpack(Side),
@@ -129,6 +133,7 @@ pub struct Studio {
     pub queued_input: Option<Vec<PathBuf>>,
     pub restore: bool,
     pub loaded: Option<Loaded>,
+    pub width_editor: Option<Editor>,
     pub product: Option<Arc<Product>>,
     pub error: Option<anyhow::Error>,
     pub done: Option<Done>,
@@ -243,14 +248,37 @@ impl Studio {
         // A reader can fail on valid file bytes. Keep those bytes available for a different reader.
         self.invalidate();
         self.loaded = None;
+        self.width_editor = None;
         self.input_index = 0;
         self.input = Some(selected);
         self.restore = restore;
         Ok(())
     }
 
+    pub fn focus_width(&mut self) {
+        if self.pending.is_none()
+            && let Some(loaded) = &self.loaded
+            && loaded.form.advanced
+            && loaded.form.target() == Some(Target::Ring)
+        {
+            self.width_editor = Some(Editor::at_end(&loaded.form.width));
+        }
+    }
+
+    pub fn edit_width(&mut self, edit: Edit<'_>) -> Change {
+        let (Some(editor), Some(loaded), None) = (&mut self.width_editor, &mut self.loaded, &self.pending) else {
+            return Change::Unchanged;
+        };
+        let change = editor.edit(&mut loaded.form.width, edit, MAX_WIDTH_CHARS, false);
+        if change == Change::Modified {
+            self.invalidate();
+        }
+        change
+    }
+
     pub fn change(&mut self, key: Choice, reverse: bool) -> Result<()> {
         self.idle()?;
+        self.width_editor = None;
         let input = self.input.as_ref().context("choose an input")?;
         match key {
             Choice::Reader => {
@@ -291,10 +319,18 @@ impl Studio {
     pub fn run(&mut self) -> Result<()> {
         self.idle()?;
         self.invalidate();
-        let loaded = self.loaded.as_ref().context("choose a chart")?;
+        self.width_editor = None;
+        let loaded = self.loaded.as_mut().context("choose a chart")?;
         let source = loaded.source.clone();
         let dest = loaded.form.dest;
-        let request = loaded.form.request(&source.inspection);
+        let request = match loaded.form.request(&source.inspection) {
+            Ok(request) => request,
+            Err(error) => {
+                loaded.form.advanced = true;
+                self.focus_width();
+                return Err(error.into());
+            }
+        };
         self.spawn(Task::Converting, move || {
             let output = request.write(&source.chart)?;
             Ok(Response::Product(Arc::new(Product::new(&source, dest, output))))

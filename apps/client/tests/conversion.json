@@ -6,6 +6,13 @@
         "levels": 1,
         "args": ["--chart", "chart", "--keep-source", "--lane-width", "150", "--flicks", "tap"]
     },
+    "exact": {
+        "input": "Unary.pez",
+        "to": "adx",
+        "layout": "ring",
+        "levels": 1,
+        "args": ["--chart", "chart", "--keep-source", "--lane-width", "142.75", "--flicks", "tap"]
+    },
     "preset": {
         "input": "Unary.pez",
         "to": "adx",

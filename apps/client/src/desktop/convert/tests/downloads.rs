@@ -132,6 +132,10 @@ fn saved_conversion_cases_reopen_with_their_native_layout_and_music() -> Result<
             (Width, true),
         ],
     )?;
+    model.apply(Action::Convert(Command::EditWidth), false, None)?;
+    model.studio.edit_width(Edit::SelectAll);
+    assert_eq!(model.studio.edit_width(Edit::Insert("1.4275e2")), Change::Modified);
+    run(&mut model, "exact", &[])?;
     run(&mut model, "preset", &[(Policy, true), (Policy, true)])?;
 
     model.apply(Action::Convert(Command::Demo(Sample::Adx)), false, None)?;

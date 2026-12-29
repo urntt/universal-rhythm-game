@@ -69,7 +69,10 @@ pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
 }
 
 fn is_field(action: Action) -> bool {
-    matches!(action, Action::Browse(Browse::Search) | Action::Log(Log::Edit(_)))
+    matches!(
+        action,
+        Action::Browse(Browse::Search) | Action::Log(Log::Edit(_)) | Action::Convert(Command::EditWidth)
+    )
 }
 
 enum OutputReturn {
@@ -349,7 +352,7 @@ impl App {
     }
 
     fn selected(&mut self, files: &[PathBuf]) {
-        self.blur_search();
+        self.blur_input();
         if self.model.page == Page::Convert && self.model.studio.task().is_some() {
             // Delay reading the files until the current job releases the workspace.
             self.model.library.cancel_open();
@@ -431,7 +434,7 @@ impl App {
         let mode = self.model.logs.mode;
         let confirming = self.model.backups.confirming;
         if !matches!(action, Action::Browse(Browse::Confirm)) {
-            self.blur_search();
+            self.blur_input();
         }
         let clearing = self.model.library.browser.confirming;
         match action {
@@ -508,6 +511,8 @@ impl App {
                             | Action::TestOutput(_)
                     ) {
                         self.model.tell_output(message);
+                    } else if error.is::<crate::convert::InvalidWidth>() {
+                        self.model.tell_width_error(message);
                     } else {
                         self.model.tell(message);
                     }
@@ -531,14 +536,8 @@ impl App {
         } else if action == Action::Backup(Backup::Cancel) {
             self.ui.focus = Some(Action::Backup(Backup::Arm));
         }
-        if let Some(field) = self.model.logs.fields.active {
-            self.ui.focus = Some(Action::Log(Log::Edit(field)));
-            if let Some(screen) = &self.screen {
-                screen.window.set_ime_allowed(true);
-            }
-        }
-        if self.model.library.browser.editing {
-            self.ui.focus = Some(Action::Browse(Browse::Search));
+        if let Some(input) = self.input_action() {
+            self.ui.focus = Some(input);
             if let Some(screen) = &self.screen {
                 screen.window.set_ime_allowed(true);
             }
@@ -584,6 +583,8 @@ impl App {
     }
 
     fn changed_page(&mut self, previous: Page) {
+        // A background preview can finish while the user is editing the conversion form.
+        self.blur_input();
         self.cancel_files();
         self.ui.retire_controls();
         let focus = self.ui.focus.take();
@@ -713,9 +714,9 @@ impl App {
         }
     }
 
-    fn blur_search(&mut self) {
+    fn blur_input(&mut self) {
         self.stop_text_drag();
-        if (self.model.library.browser.editing || self.model.logs.fields.active.is_some())
+        if self.input_action().is_some()
             && let Some(screen) = &self.screen
         {
             screen.window.set_ime_allowed(false);
@@ -726,6 +727,8 @@ impl App {
             self.history_prompt_changed();
         }
         self.model.logs.fields.blur();
+        self.model.studio.width_editor = None;
+        self.model.clear_width_error();
     }
 
     fn key(&mut self, code: KeyCode, repeat: bool) {
@@ -763,7 +766,7 @@ impl App {
                 if self.model.backups.confirming {
                     self.dispatch(Action::Backup(Backup::Cancel), false, None);
                 } else if self.model.library.browser.confirming {
-                    self.blur_search();
+                    self.blur_input();
                     self.redraw();
                 } else if self.screen.as_ref().is_some_and(|s| s.window.fullscreen().is_some()) {
                     self.fullscreen();
@@ -923,7 +926,7 @@ impl App {
             self.pointer_action(hit.action, reverse, value);
         } else {
             self.ui.focus = None;
-            self.blur_search();
+            self.blur_input();
             self.redraw();
         }
     }
@@ -972,7 +975,7 @@ impl App {
             };
             self.ui.focus = None;
         }
-        self.blur_search();
+        self.blur_input();
         self.model.pause();
         self.modifiers = ModifiersState::empty();
         self.redraw();

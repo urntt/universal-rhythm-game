@@ -812,6 +812,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D649](../decisions/601-700.md#d649)，网页表单把自定义映射保存在 `options.rules`。换策略时清空该对象，写出前才与导出选择合并并按目标玩法过滤。两端采用 `urg_converter::Options` 提供的策略默认值。桌面在切换时调用 `Options::from`，网页省略未覆盖的字段，由 Rust 反序列化时补全。 重绘前直接读取原有“映射细节”面板的展开状态，避免异步 `toggle` 事件晚到。新输入从收起状态开始。
 
+按 [D671](../decisions/601-700.md#d671)，桌面表单保留轨道宽度原文，预设按钮也修改同一字段。构造转换请求时只对圆环式目标解析非空值，检查有限且大于零，其他目标不传宽度。输入法组字和光标操作保留已有成品，修改文字时撤下成品并取消后台预览。
+
 按 [D650](../decisions/601-700.md#d650)，[离线页面检查](../../apps/client/tests/browser_check.py)从同一份静态目录准备完整应用与样例，关闭服务器与浏览器，再从 Service Worker 导航到转换页。[对照脚本](../../apps/client/tests/conversion_case.py)只在测试时运行显式提供的 CLI，校验包内文件、逐项下载和报告，最后从曲库重新打开下载的成品。
 
 按 [D655](../decisions/601-700.md#d655)，[桌面对照](../../apps/client/src/desktop/convert/tests/downloads.rs)与网页共用[输入与 CLI 参数](../../apps/client/tests/conversion.json)。从窗口模型逐项改变表单，经过后台任务写出成品和 JSON，再用新的临时播放器加载磁盘文件。仅在测试进程明确提供 CLI 的绝对路径时比对该程序的输出。

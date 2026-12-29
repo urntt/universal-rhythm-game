@@ -1,4 +1,4 @@
-//! Selection and cursor movement shared by the library and local diagnostic fields.
+//! Selection and cursor movement for desktop search, conversion and diagnostics.
 
 use std::ops::Range;
 

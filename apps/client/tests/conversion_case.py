@@ -110,10 +110,15 @@ def run(page: Page, samples: Path, cli: Path, root: Path, preview):
     field("Flick").select_option("tap")
     form.get_by_label("Lane width", exact=True).fill("1.5e2")
     custom = check("custom")
+    width = form.get_by_label("Lane width", exact=True)
+    expect(width).to_have_value("1.5e2")
+    width.fill("1.4275e2")
+    exact = check("exact")
     field("Strategy").select_option("gameplay")
     preset = check("preset")
-    with ZipFile(custom) as left, ZipFile(preset) as right:
+    with ZipFile(custom) as left, ZipFile(exact) as middle, ZipFile(preset) as right:
         chart = next(name for name in left.namelist() if name.endswith("maidata.txt"))
+        assert left.read(chart) != middle.read(chart), "The sample must distinguish preset and exact widths"
         assert left.read(chart) != right.read(chart), "The sample must distinguish the two mappings"
 
     source.set_input_files(samples / cases["presentation"]["input"])

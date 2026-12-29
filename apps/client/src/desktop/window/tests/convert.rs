@@ -183,3 +183,144 @@ fn rereading_a_package_keeps_the_restore_choice_in_reach() -> Result<()> {
     control(&app, restore)?;
     Ok(())
 }
+
+fn lane_mapping() -> Result<App> {
+    let options = Options::try_parse_from(["urg-player", "--convert", "--demo", "pez", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    model.studio.finish()?;
+    let mut app = App::new(model, [320, 280]);
+    app.dispatch(Action::Convert(Command::Change(Choice::Advanced)), false, None);
+    app.ui.focus = Some(Action::Convert(Command::Change(Choice::Width)));
+    app.ui.render(&mut app.model, SMALL)?;
+    Ok(app)
+}
+
+fn width(app: &App) -> Result<&str> {
+    Ok(&app.model.studio.loaded.as_ref().context("form")?.form.width)
+}
+
+#[test]
+fn an_incomplete_lane_width_reopens_mapping_details_without_starting_a_conversion() -> Result<()> {
+    let mut app = lane_mapping()?;
+    let edit = Action::Convert(Command::EditWidth);
+    app.keyboard(KeyCode::Tab, None, false);
+    assert_eq!(app.ui.focus, Some(edit));
+    app.keyboard(KeyCode::Enter, None, false);
+    app.keyboard(KeyCode::Digit1, Some("1"), false);
+    app.keyboard(KeyCode::KeyE, Some("e"), false);
+    app.keyboard(KeyCode::Enter, None, false);
+    assert!(app.model.studio.width_editor.is_none());
+    assert_eq!(width(&app)?, "1e");
+    app.dispatch(Action::Convert(Command::Change(Choice::Advanced)), false, None);
+    app.dispatch(Action::Convert(Command::Run), false, None);
+    assert!(app.model.studio.task().is_none());
+    assert!(app.model.studio.product.is_none());
+    assert!(
+        app.model
+            .notice
+            .as_ref()
+            .is_some_and(|(text, _)| text.contains("positive lane width"))
+    );
+    assert_eq!(app.ui.focus, Some(edit));
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, edit)?;
+    assert!(app.ui.ime_target().is_some());
+    assert_eq!(width(&app)?, "1e");
+    app.keyboard(KeyCode::Digit2, Some("2"), false);
+    assert!(app.model.notice.is_none());
+    app.keyboard(KeyCode::Tab, None, false);
+    assert_eq!(app.ui.focus, Some(Action::Convert(Command::Change(Choice::Drags))));
+    assert_eq!(width(&app)?, "1e2");
+    app.dispatch(Action::Convert(Command::Run), false, None);
+    assert_eq!(app.model.studio.task(), Some(Task::Converting));
+    app.model.studio.finish()?;
+    assert!(app.model.studio.product.is_some());
+    Ok(())
+}
+
+#[test]
+fn changing_width_retires_only_its_own_error_and_only_after_composition() -> Result<()> {
+    let mut app = lane_mapping()?;
+    let run = Action::Convert(Command::Run);
+    let preset = Action::Convert(Command::Change(Choice::Width));
+    app.dispatch(Action::Convert(Command::EditWidth), false, None);
+    app.ime(Ime::Commit("1e".into()));
+    app.dispatch(run, false, None);
+    let error = app.model.notice.clone().context("width error")?;
+    app.ime(Ime::Preedit("2".into(), None));
+    assert_eq!(app.model.notice.as_ref(), Some(&error));
+    app.ime(Ime::Commit("2".into()));
+    assert!(app.model.notice.is_none());
+    app.keyboard(KeyCode::Backspace, None, false);
+    app.dispatch(run, false, None);
+    assert!(app.model.notice.is_some());
+    app.dispatch(preset, false, None);
+    assert!(app.model.notice.is_none());
+    app.dispatch(Action::Convert(Command::EditWidth), false, None);
+    app.model.tell("A newer message");
+    app.ime(Ime::Commit("5".into()));
+    app.keyboard(KeyCode::Escape, None, false);
+    assert!(app.model.notice.is_some_and(|(text, _)| text == "A newer message"));
+    Ok(())
+}
+
+#[test]
+fn pointer_editing_an_exact_width_cancels_the_obsolete_preview_on_commit_only() -> Result<()> {
+    let mut app = lane_mapping()?;
+    app.dispatch(Action::Convert(Command::Run), false, None);
+    app.model.studio.finish()?;
+    app.ui.render(&mut app.model, SMALL)?;
+    app.dispatch(Action::Convert(Command::Preview(Preview::File)), false, None);
+    assert!(app.model.library.opening());
+    let edit = Action::Convert(Command::EditWidth);
+    app.ui.focus = Some(edit);
+    app.ui.render(&mut app.model, SMALL)?;
+    let field = control(&app, edit)?.area;
+    let point = [field.x + 2.0, field.cy()];
+    app.touch(3, Started, point);
+    app.touch(3, Ended, point);
+    app.ime(Ime::Preedit("142".into(), None));
+    app.keyboard(KeyCode::Enter, None, false);
+    assert_eq!(width(&app)?, "");
+    assert!(app.model.library.opening());
+    assert!(app.model.studio.product.is_some());
+    app.ime(Ime::Commit("142.75".into()));
+    assert_eq!(width(&app)?, "142.75");
+    assert!(!app.model.library.opening());
+    assert!(app.model.studio.product.is_none());
+    assert!(app.ui.hits.is_empty());
+    app.ui.render(&mut app.model, [1280.0, 800.0])?;
+    let field = control(&app, edit)?.area;
+    app.ui.mouse = Some([field.x + 2.0, field.cy()]);
+    app.press(false);
+    app.end_drag();
+    app.keyboard(KeyCode::Delete, None, false);
+    assert_eq!(width(&app)?, "42.75");
+    app.modifiers = ModifiersState::CONTROL;
+    app.keyboard(KeyCode::KeyA, None, false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Commit("1".repeat(129)));
+    assert_eq!(width(&app)?, "42.75");
+    app.keyboard(KeyCode::Backspace, None, false);
+    assert_eq!(width(&app)?, "");
+    app.keyboard(KeyCode::Escape, None, false);
+    assert!(app.model.studio.width_editor.is_none());
+    assert_eq!(app.model.page, Page::Convert);
+    Ok(())
+}
+
+#[test]
+fn a_completed_preview_never_keeps_the_width_editor_active_over_the_player() -> Result<()> {
+    let mut app = lane_mapping()?;
+    app.dispatch(Action::Convert(Command::Run), false, None);
+    app.model.studio.finish()?;
+    app.dispatch(Action::Convert(Command::Preview(Preview::File)), false, None);
+    app.dispatch(Action::Convert(Command::EditWidth), false, None);
+    assert!(app.model.studio.width_editor.is_some());
+    drain(&mut app);
+    assert_eq!(app.model.page, Page::Player);
+    app.keyboard(KeyCode::KeyC, Some("c"), false);
+    assert_eq!(app.model.page, Page::Convert);
+    assert_eq!(width(&app)?, "");
+    Ok(())
+}

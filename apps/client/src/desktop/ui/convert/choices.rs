@@ -99,13 +99,6 @@ pub fn describe(model: &Model, loaded: &Loaded, choice: Choice) -> (&'static str
                 LaneSource::Line => t("线内位置", "Line"),
             },
         ),
-        Choice::Width => {
-            return (
-                t("轨道宽度", "Lane width"),
-                o.lane_width
-                    .map_or_else(|| t("自动", "Auto").to_owned(), |w| w.to_string()),
-            );
-        }
         Choice::Drags => (
             "Drag",
             match o.drags {
@@ -159,7 +152,7 @@ pub fn describe(model: &Model, loaded: &Loaded, choice: Choice) -> (&'static str
                 SlideFlickLayout::End => t("终点", "End"),
             },
         ),
-        Choice::Reader | Choice::Restore | Choice::Level => ("", ""),
+        Choice::Reader | Choice::Restore | Choice::Level | Choice::Width => ("", ""),
     };
     (name, value.to_owned())
 }

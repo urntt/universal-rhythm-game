@@ -47,6 +47,10 @@ pub const READERS: &[Option<Format>] = &[
     Some(Format::Pgr),
 ];
 
+#[derive(Debug, thiserror::Error)]
+#[error("lane width must be a finite positive number")]
+pub struct InvalidWidth;
+
 #[derive(Clone)]
 pub struct Form {
     pub dest: Destination,
@@ -57,6 +61,8 @@ pub struct Form {
     pub keep: bool,
     pub advanced: bool,
     pub rules: Options,
+    // A partial exponent must survive blur and redraw without silently selecting automatic fitting.
+    pub width: String,
 }
 
 impl Form {
@@ -73,6 +79,7 @@ impl Form {
             keep: false,
             advanced: false,
             rules: Options::default(),
+            width: String::new(),
         }
     }
 
@@ -80,17 +87,34 @@ impl Form {
         self.dest.target(self.field)
     }
 
-    pub fn request(&self, input: &Inspection) -> Request {
+    pub fn lane_width(&self) -> Result<Option<f64>, InvalidWidth> {
+        if self.width.is_empty() {
+            return Ok(None);
+        }
+        self.width
+            .parse::<f64>()
+            .ok()
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .map(Some)
+            .ok_or(InvalidWidth)
+    }
+
+    pub fn request(&self, input: &Inspection) -> Result<Request, InvalidWidth> {
         let all = self.dest.multiple() && self.all;
         let chart = input.info.charts.get(self.index).filter(|_| !all).map(|c| c.id.clone());
-        Request {
+        let field = self.target();
+        let mut options = self.rules;
+        if field == Some(Target::Ring) {
+            options.lane_width = self.lane_width()?;
+        }
+        Ok(Request {
             to: self.dest.id().to_owned(),
             chart,
-            field: self.target(),
-            options: self.rules,
+            field,
+            options,
             keep_source: self.dest.keep_source() && self.keep,
             pez_format: (self.dest == Destination::File(Format::Pez)).then(|| self.encoding.name().to_owned()),
-        }
+        })
     }
 
     pub fn controls(&self, count: usize) -> Vec<Choice> {
@@ -153,12 +177,13 @@ impl Form {
                     Strategy::Presentation,
                 ];
                 *o = Options::from(next(&policies, o.strategy, reverse));
+                self.width.clear();
             }
             Choice::Original => self.keep = !self.keep,
             Choice::Advanced => self.advanced = !self.advanced,
             Choice::Lanes => o.lanes = next(&[LaneSource::Screen, LaneSource::Line], o.lanes, reverse),
             Choice::Width => {
-                o.lane_width = next(
+                let width = next(
                     &[
                         None,
                         Some(100.0),
@@ -168,9 +193,10 @@ impl Form {
                         Some(175.0),
                         Some(200.0),
                     ],
-                    o.lane_width,
+                    self.width.parse().ok(),
                     reverse,
-                )
+                );
+                self.width = width.map(|value| value.to_string()).unwrap_or_default();
             }
             Choice::Drags => o.drags = next(&[DragMapping::Slide, DragMapping::Tap], o.drags, reverse),
             Choice::Flicks => {

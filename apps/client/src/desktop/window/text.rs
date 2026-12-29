@@ -27,13 +27,16 @@ impl App {
         } else if browser.editing {
             Some((&browser.editor, &browser.text))
         } else {
-            None
+            let studio = &self.model.studio;
+            Some((studio.width_editor.as_ref()?, &studio.loaded.as_ref()?.form.width))
         }
     }
 
-    fn input_action(&self) -> Option<Action> {
+    pub(super) fn input_action(&self) -> Option<Action> {
         if let Some(field) = self.model.logs.fields.active {
             Some(Action::Log(Log::Edit(field)))
+        } else if self.model.studio.width_editor.is_some() {
+            Some(Action::Convert(Command::EditWidth))
         } else {
             self.model
                 .library
@@ -99,6 +102,18 @@ impl App {
                 self.retire_results();
             }
             change
+        } else if self.model.studio.width_editor.is_some() {
+            let change = self.model.studio.edit_width(edit);
+            if change == Change::Modified {
+                // A pending preview and its download buttons belong to the previous mapping.
+                if library.opening_task() == Some(LibraryTask::Output) {
+                    library.cancel_open();
+                    self.pending_preview_focus = None;
+                }
+                self.model.clear_width_error();
+                self.ui.retire_controls();
+            }
+            change
         } else {
             return;
         };
@@ -109,9 +124,9 @@ impl App {
     }
 
     fn reveal_editor(&mut self) {
-        // Scrolling can hide a log field without ending the edit. Bring it back on input.
-        if let Some(field) = self.model.logs.fields.active {
-            self.ui.focus = Some(Action::Log(Log::Edit(field)));
+        // Scrolling can hide a field without ending the edit. Bring it back on input.
+        if let Some(input) = self.input_action() {
+            self.ui.focus = Some(input);
         }
         self.redraw();
     }
@@ -128,6 +143,8 @@ impl App {
             &mut fields.editor
         } else if browser.editing {
             &mut browser.editor
+        } else if let Some(editor) = &mut self.model.studio.width_editor {
+            editor
         } else {
             return;
         };
@@ -170,22 +187,20 @@ impl App {
         let right = if shortcut { Destination::End } else { Destination::Next };
         match code {
             KeyCode::Tab => {
-                self.blur_search();
-                self.ui.focus = Some(match field {
-                    Some(field) => Action::Log(Log::Edit(field)),
-                    None => Action::Browse(Browse::Search),
-                });
+                self.ui.focus = self.input_action();
+                self.blur_input();
                 self.key(code, repeat);
             }
             KeyCode::Escape => {
-                self.blur_search();
+                self.blur_input();
                 self.ui.focus = None;
             }
             KeyCode::Enter | KeyCode::NumpadEnter if repeat => return,
             KeyCode::Enter | KeyCode::NumpadEnter => match field {
                 Some(field) if !field.multiline() => self.dispatch(Action::Log(Log::Apply), false, None),
                 Some(_) if extend => self.edit_text(Edit::Insert("\n")),
-                Some(_) => self.blur_search(),
+                Some(_) => self.blur_input(),
+                None if self.model.studio.width_editor.is_some() => self.blur_input(),
                 None => {
                     let library = &self.model.library;
                     if let Some(hit) = library.browser.hits.first() {
