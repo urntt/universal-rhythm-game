@@ -670,3 +670,33 @@ fn calibration_clicks_use_the_device_clock_and_stop_without_a_chart() -> Result<
     }
     Ok(())
 }
+
+#[test]
+fn the_output_test_plays_exactly_two_guide_clicks_at_the_music_gain() -> Result<()> {
+    let start = 12.5;
+    let pattern = urg_client::calibration::pattern();
+    assert!(Plan::output_test(f64::NAN, 0.5).is_err());
+    assert!(Plan::output_test(start, 1.01).is_err());
+    for rate in [44_100, 48_000] {
+        let (test, duration) = Plan::output_test(start, 0.5)?;
+        assert!((duration - pattern.beats[2]).abs() < 1e-9);
+        let mut mixer = Mixer::new(None, rate)?;
+        mixer.apply(test, start)?;
+        let frame = |time: f64| (time * f64::from(rate)).round() as usize;
+        let mut actual = vec![[0.0; 2]; frame(pattern.beats[3])];
+        mixer.render(&mut actual)?;
+        mixer.apply(Plan::calibration(start, 1.0)?, start)?;
+        let mut reference = vec![[0.0; 2]; actual.len()];
+        mixer.render(&mut reference)?;
+        for index in 0..2 {
+            let span = frame(pattern.beats[index])..frame(pattern.beats[index + 1]);
+            assert!(actual[span].iter().any(|s| s[0].abs() > 0.01));
+        }
+        for (sample, tone) in actual[..frame(duration)].iter().zip(&reference) {
+            assert_eq!(*sample, tone.map(|s| s * 0.5));
+        }
+        assert!(actual[frame(duration)..].iter().all(|s| *s == [0.0; 2]));
+        assert!(reference[frame(duration)..].iter().any(|s| s[0].abs() > 0.01));
+    }
+    Ok(())
+}

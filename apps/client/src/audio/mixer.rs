@@ -88,15 +88,31 @@ impl Plan {
     ///
     /// Returns an error for a non-finite clock or a gain outside the inclusive range 0 to 1.
     pub fn calibration(now: f64, gain: f32) -> Result<Self> {
+        let pattern = crate::calibration::pattern();
+        Self::tones(now, gain, pattern.beats, pattern.duration)
+    }
+
+    /// Play just two calibration clicks to check a device. Returns the plan and its length in seconds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a non-finite clock or a gain outside the inclusive range 0 to 1.
+    pub fn output_test(now: f64, gain: f32) -> Result<(Self, f64)> {
+        let pattern = crate::calibration::pattern();
+        let [first, second, ..] = pattern.beats;
+        let duration = second + pattern.period;
+        Ok((Self::tones(now, gain, [first, second], duration)?, duration))
+    }
+
+    fn tones<const N: usize>(now: f64, gain: f32, beats: [f64; N], duration: f64) -> Result<Self> {
         ensure!(
             now.is_finite() && (0.0..=1.0).contains(&gain),
             "invalid calibration trigger"
         );
-        let pattern = crate::calibration::pattern();
         let mut transport = Transport::new();
-        transport.set_length(now, Some(pattern.duration))?;
+        transport.set_length(now, Some(duration))?;
         transport.play(now);
-        let cues = pattern.beats.map(|start| Trigger {
+        let cues = beats.map(|start| Trigger {
             start,
             hit: None,
             guide: true,

@@ -489,6 +489,7 @@ impl App {
                     if matches!(
                         action,
                         Action::Calibrate(Calibrate::Listen | Calibrate::Current | Calibrate::Suggested)
+                            | Action::TestOutput(_)
                     ) {
                         self.model.tell_output(message);
                     } else {
@@ -679,6 +680,9 @@ impl App {
                 }
             }
             KeyCode::Escape if repeat => {}
+            KeyCode::Escape if self.model.testing_output() => {
+                self.dispatch(Action::StopOutputTest, false, None);
+            }
             KeyCode::Escape if self.model.calibration.active() => {
                 self.dispatch(Action::Calibrate(Calibrate::Stop), false, None);
             }

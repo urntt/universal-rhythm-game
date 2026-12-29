@@ -1,5 +1,6 @@
 //! The picker probes output endpoints only on entry and refresh. A snapshot never probes audio.
 
+mod check;
 mod probe;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
@@ -14,6 +15,16 @@ use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page, offset_at};
 use crate::profile::devices::{Buffer, Tuning};
+
+#[derive(Debug, thiserror::Error)]
+#[error("selected output unavailable for a sound test")]
+pub(crate) struct MissingOutput;
+
+pub(crate) fn check_route(preferred: Option<OutputKey>, actual: Option<OutputKey>) -> Result<()> {
+    // Never start the stream, even in silence, on a substitute device during a sound check.
+    ensure!(preferred.is_none() || preferred == actual, MissingOutput);
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -83,6 +94,7 @@ pub struct RecentStream {
     pub mixer_padding_frames: u64,
     pub last_underrun_queue: Option<usize>,
     pub recovered: bool,
+    pub is_test: bool,
 }
 
 pub fn latency_text(latency: Option<Duration>) -> String {
@@ -102,15 +114,26 @@ pub struct Outputs {
     pub probe: probe::Probe,
     pub recent: Option<RecentStream>,
     task: Option<JoinHandle<Result<Vec<Endpoint>>>>,
+    test: Option<check::Check>,
 }
 
 impl Outputs {
     pub fn busy(&self) -> bool {
+        self.scanning() || self.test.is_some()
+    }
+
+    pub fn scanning(&self) -> bool {
         self.task.is_some() || self.probe.busy()
     }
 
     pub fn remember(&mut self, output: &Output) {
-        self.recent = output.endpoint().key.map(|key| RecentStream {
+        self.recent = RecentStream::read(output, false);
+    }
+}
+
+impl RecentStream {
+    fn read(output: &Output, is_test: bool) -> Option<Self> {
+        output.endpoint().key.map(|key| Self {
             key,
             format: output.format(),
             frames: output.callback_frames(),
@@ -119,11 +142,14 @@ impl Outputs {
             mixer_padding_frames: output.mixer_padding_frames(),
             last_underrun_queue: output.last_underrun_queue(),
             recovered: output.recovered_startup(),
-        });
+            is_test,
+        })
     }
+}
 
+impl Outputs {
     pub fn refresh(&mut self) {
-        if self.busy() {
+        if self.scanning() {
             return;
         }
         self.scroll = 0.0;

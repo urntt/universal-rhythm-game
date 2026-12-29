@@ -123,6 +123,8 @@ pub enum Action {
     SelectOutput(Option<OutputKey>),
     Tune(crate::outputs::Control),
     ResetTuning,
+    TestOutput(OutputKey),
+    StopOutputTest,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -559,6 +561,7 @@ impl Model {
     }
 
     pub fn pause(&mut self) {
+        self.stop_output_test();
         self.clear_monitor();
         self.calibration.stop();
         let at = self.audible();
@@ -872,6 +875,7 @@ impl Model {
     pub fn poll(&mut self) -> Update {
         let mut changed = self.poll_studio();
         changed |= self.outputs.poll();
+        changed |= self.poll_output_test();
         changed |= self.poll_logs();
         changed |= self.poll_backup();
         if self.calibration.active() {
@@ -1147,6 +1151,9 @@ impl Model {
             self.tell(self.t("恢复完成后可继续操作", "Wait for the restore to finish."));
             return Ok(());
         }
+        if matches!(action, Action::Page(_) | Action::Tune(_) | Action::ResetTuning) {
+            self.stop_output_test();
+        }
         let before = self.settings;
         let result = self.perform(action, reverse, fraction);
         if result.is_err() {
@@ -1182,6 +1189,11 @@ impl Model {
             Action::ClearSync if self.page == Page::Sync => {
                 self.settings_scroll = 0.0;
                 self.clear_sync();
+                return Ok(());
+            }
+            Action::TestOutput(key) => return self.test_output(key),
+            Action::StopOutputTest => {
+                self.stop_output_test();
                 return Ok(());
             }
             Action::SelectOutput(key) => return self.select_output(key),

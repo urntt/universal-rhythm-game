@@ -8,6 +8,7 @@ use urg_client::calibration::{Assessment, Trial, assess, pattern};
 use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page};
+use crate::outputs::{MissingOutput, check_route};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Command {
@@ -32,16 +33,6 @@ struct Route {
     key: Option<OutputKey>,
     format: Option<StreamFormat>,
     audio_ms: i32,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("selected output unavailable for calibration")]
-struct MissingOutput;
-
-fn check_route(preferred: Option<OutputKey>, actual: Option<OutputKey>) -> Result<()> {
-    // Never start the stream, even in silence, on a substitute device during calibration.
-    ensure!(preferred.is_none() || preferred == actual, MissingOutput);
-    Ok(())
 }
 
 struct Run {

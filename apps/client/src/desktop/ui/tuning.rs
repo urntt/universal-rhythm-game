@@ -38,7 +38,34 @@ impl Ui {
         if active {
             self.bind(reset, Action::ResetTuning);
         }
-        let heading = Rect::new(left + 50.0, top, width - 134.0, 40.0);
+        let end = if endpoint.is_some() {
+            let testing = model.testing_output();
+            let action = if testing {
+                Action::StopOutputTest
+            } else {
+                Action::TestOutput(key)
+            };
+            if matches!(self.focus, Some(Action::TestOutput(_) | Action::StopOutputTest)) {
+                self.focus = Some(action);
+            }
+            let small = width < 380.0;
+            let w = if small { 64.0 } else { 104.0 };
+            let button = Rect::new(reset.x - 7.0 - w, top, w, 40.0);
+            let title = if testing {
+                model.t("停止", "Stop")
+            } else if small {
+                model.t("试音", "Test")
+            } else {
+                model.t("试音", "Test sound")
+            };
+            self.scene.panel(button, 10.0, Paint::hex(c.accent).fade(0.12));
+            self.scene.label(button, title, 14.0, c.accent, 650, Align::Center);
+            self.bind(button, action);
+            button.x
+        } else {
+            reset.x
+        };
+        let heading = Rect::new(left + 50.0, top, end - left - 60.0, 40.0);
         self.scene.name(heading, name, 17.0, c.text, 700, Align::Left);
 
         let intro = if endpoint.is_none() {
@@ -149,7 +176,11 @@ impl Ui {
         {
             let frames = recent.frames.map_or_else(|| "—".to_owned(), |n| n.to_string());
             let rate = recent.format.sample_rate;
-            let line = model.t("上次播放", "Last playback");
+            let line = if recent.is_test {
+                model.t("上次试音", "Last test")
+            } else {
+                model.t("上次播放", "Last playback")
+            };
             let recovery = if recent.recovered {
                 model.t("  ·  启动已恢复", "  ·  Startup recovered")
             } else {

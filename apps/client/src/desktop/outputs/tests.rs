@@ -285,3 +285,98 @@ fn output_loss_pauses_the_player_until_explicit_resume() -> Result<()> {
         interrupt,
     )
 }
+
+fn wait_for_test(model: &mut Model) -> Result<()> {
+    let deadline = Instant::now() + TIMEOUT;
+    while model.outputs.busy() {
+        model.poll();
+        ensure!(Instant::now() < deadline, "sound test did not finish");
+        thread::sleep(private::POLL);
+    }
+    assert!(!model.testing_output());
+    Ok(())
+}
+
+fn exercise_test(root: &Path) -> Result<()> {
+    let _server = private::Server::start()?;
+    let mut options = Options::try_parse_from(["urg-player", "--language", "en"])?;
+    options.data_dir = Some(root.join("profile"));
+    let mut model = Model::load(&options)?;
+    visit(&mut model, Page::Outputs)?;
+    let find = |system| {
+        model
+            .outputs
+            .devices
+            .iter()
+            .find(|endpoint| endpoint.is_default == system)
+            .and_then(|endpoint| endpoint.key)
+            .context("missing private output")
+    };
+    let primary = find(true)?;
+    let key = find(false)?;
+    let tuning = pin(&mut model, key)?;
+    visit(&mut model, Page::Outputs)?;
+    model.apply(Action::SelectOutput(Some(primary)), false, None)?;
+    visit(&mut model, Page::Outputs)?;
+    visit(&mut model, Page::Device(key))?;
+    let action = Action::TestOutput(key);
+    model.apply(action, false, None)?;
+    assert!(model.testing_output());
+    model.apply(action, false, None)?;
+    assert!(model.song.is_none() && !model.calibration.active() && model.live_output().is_none());
+    wait_for_test(&mut model)?;
+    let stream = model.outputs.recent.context("missing test results")?;
+    assert!(stream.is_test);
+    assert_eq!(stream.key, key);
+    assert_eq!(stream.format.sample_rate, 44_100);
+    assert_eq!(stream.format.buffer_frames, Some(1_024));
+    assert!(stream.frames.is_some_and(|frames| frames > 0));
+    assert_eq!(model.settings.preferred_output, Some(primary));
+    assert_eq!(model.profile.tuning(Some(key)), tuning);
+    let mut ui = crate::ui::Ui::default();
+    for size in [[1180.0, 795.0], [320.0, 280.0]] {
+        model.settings_scroll = f32::MAX;
+        ui.render(&mut model, size)?;
+        assert!(
+            ui.scene
+                .words
+                .iter()
+                .any(|word| word.value.starts_with("Last test  ·  44100 Hz"))
+        );
+    }
+
+    model.outputs.recent = None;
+    for stop in [
+        Action::StopOutputTest,
+        Action::Tune(Control::Voices),
+        Action::Page(Page::Outputs),
+    ] {
+        model.apply(action, false, None)?;
+        model.apply(stop, false, None)?;
+        assert!(!model.testing_output());
+        wait_for_test(&mut model)?;
+        assert!(model.outputs.recent.is_none());
+    }
+    assert_eq!(model.page, Page::Outputs);
+    assert!(model.apply(action, false, None).is_err());
+
+    // Drop the endpoint after probing, so the UI still has its settings and apparent connection.
+    visit(&mut model, Page::Device(key))?;
+    private::configure(root, false)?;
+    model.apply(action, false, None)?;
+    wait_for_test(&mut model)?;
+    assert!(model.outputs.recent.is_none());
+    let warning = &model.notice.as_ref().context("missing disconnect message")?.0;
+    assert!(warning.contains("Selected device offline"), "{warning}");
+    assert_eq!(model.settings.preferred_output, Some(primary));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pulseaudio and libasound2-plugins, checks a private non-default output"]
+fn testing_an_output_neither_pins_it_nor_plays_on_a_substitute() -> Result<()> {
+    private::isolated(
+        "outputs::tests::testing_an_output_neither_pins_it_nor_plays_on_a_substitute",
+        exercise_test,
+    )
+}

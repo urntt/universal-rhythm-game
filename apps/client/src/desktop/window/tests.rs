@@ -650,6 +650,7 @@ fn output_tuning_works_without_pinning_and_disconnected_records_can_only_be_clea
         is_default: true,
     });
     let edit = Action::Page(Page::Device(key));
+    let test = Action::TestOutput(key);
     let sound = Action::Tune(Control::Audio);
     let hits = Action::Tune(Control::Hits);
     let voices = Action::Tune(Control::Voices);
@@ -662,6 +663,19 @@ fn output_tuning_works_without_pinning_and_disconnected_records_can_only_be_clea
     app.ui.render(&mut app.model, SMALL)?;
     assert_eq!(app.model.page, Page::Device(key));
     assert!(control(&app, Action::ResetTuning).is_err());
+    let music = app.model.settings.controls.music;
+    app.model.settings.controls.music = 0.0;
+    app.ui.focus = Some(test);
+    app.key(KeyCode::Enter, false);
+    assert!(!app.model.testing_output());
+    assert!(
+        app.model
+            .notice
+            .as_ref()
+            .is_some_and(|(s, _)| s.contains("Raise the music volume"))
+    );
+    app.model.notice = None;
+    app.model.settings.controls.music = music;
     app.ui.focus = Some(sound);
     app.key(KeyCode::ArrowRight, false);
     app.ui.render(&mut app.model, SMALL)?;
@@ -679,6 +693,10 @@ fn output_tuning_works_without_pinning_and_disconnected_records_can_only_be_clea
     assert_eq!(profile.tuning(None), Tuning::default());
     for size in [SMALL, [390.0, 844.0], [1090.0, 700.0]] {
         app.ui.render(&mut app.model, size)?;
+        let check = control(&app, test)?.area;
+        assert!(check.w >= 64.0 && check.h >= 40.0);
+        assert!(check.right() < control(&app, Action::ResetTuning)?.area.x);
+        assert_eq!(app.ui.hit([check.cx(), check.cy()]).map(|hit| hit.action), Some(test));
         let a = control(&app, sound)?.area;
         let h = control(&app, hits)?.area;
         let v = control(&app, voices)?.area;
@@ -702,7 +720,7 @@ fn output_tuning_works_without_pinning_and_disconnected_records_can_only_be_clea
     app.ui.focus = Some(edit);
     app.key(KeyCode::Enter, false);
     app.ui.render(&mut app.model, SMALL)?;
-    for action in [sound, hits, voices] {
+    for action in [sound, hits, voices, test] {
         assert!(control(&app, action).is_err());
         assert!(app.model.apply(action, false, None).is_err());
     }
@@ -1491,6 +1509,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         mixer_padding_frames: 682,
         last_underrun_queue: Some(2560),
         recovered: true,
+        is_test: false,
     });
 
     app.ui.focus = Some(Action::Tune(Control::Voices));
@@ -1714,6 +1733,7 @@ fn fallback_notices_leave_the_last_playback_and_focused_buffer_visible() -> Resu
             mixer_padding_frames: padding,
             last_underrun_queue: queue,
             recovered: false,
+            is_test: false,
         });
         for language in [Language::English, Language::Chinese] {
             app.model.settings.language = language;
@@ -1866,4 +1886,71 @@ fn layout_characters_are_text_and_repeated_enter_does_not_change_the_report() ->
     app.keyboard(KeyCode::Enter, Some("\n"), true);
     assert_eq!(app.model.logs.fields.value(Field::Description), "1ą\n");
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires pulseaudio and libasound2-plugins, uses a private audio server"]
+fn sound_test_stops_on_escape_touch_and_focus_loss_without_leaving_the_device() -> Result<()> {
+    use crate::private_audio as private;
+
+    fn finish(app: &mut App) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.model.outputs.busy() {
+            app.poll_model();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(private::POLL);
+        }
+    }
+
+    private::isolated(
+        "window::tests::sound_test_stops_on_escape_touch_and_focus_loss_without_leaving_the_device",
+        |_| {
+            let _server = private::Server::start()?;
+            let mut app = settings()?;
+            app.dispatch(Action::Page(Page::Outputs), false, None);
+            finish(&mut app);
+            let key = app
+                .model
+                .outputs
+                .devices
+                .iter()
+                .find(|device| !device.is_default)
+                .and_then(|device| device.key)
+                .context("missing private output")?;
+            app.dispatch(Action::Page(Page::Device(key)), false, None);
+            finish(&mut app);
+            let test = Action::TestOutput(key);
+            for step in 0..3 {
+                app.ui.render(&mut app.model, SMALL)?;
+                app.ui.focus = Some(test);
+                app.key(KeyCode::Enter, false);
+                app.ui.render(&mut app.model, SMALL)?;
+                assert_eq!(app.ui.focus, Some(Action::StopOutputTest));
+                app.key(KeyCode::Escape, true);
+                assert!(app.model.testing_output());
+                match step {
+                    0 => app.key(KeyCode::Escape, false),
+                    1 => {
+                        let rect = control(&app, Action::StopOutputTest)?.area;
+                        let point = [rect.cx(), rect.cy()];
+                        app.touch(1, Started, point);
+                        app.touch(1, Ended, point);
+                    }
+                    _ => app.interrupted(),
+                }
+                assert!(!app.model.testing_output());
+                finish(&mut app);
+                app.ui.render(&mut app.model, SMALL)?;
+                if step == 0 {
+                    assert_eq!(app.ui.focus, Some(test));
+                }
+                assert_eq!(app.model.page, Page::Device(key));
+                assert!(app.model.outputs.recent.is_none());
+                assert!(app.model.notice.is_none());
+                control(&app, test)?;
+            }
+            Ok(())
+        },
+    )
 }

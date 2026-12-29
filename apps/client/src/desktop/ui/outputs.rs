@@ -22,7 +22,7 @@ impl Ui {
             Align::Left,
         );
         let refresh = Rect::new(left + width - 84.0, head, 84.0, 38.0);
-        let busy = model.outputs.busy();
+        let busy = model.outputs.scanning();
         let button = if busy {
             model.t("查找中", "Looking…")
         } else {
