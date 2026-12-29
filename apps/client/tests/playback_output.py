@@ -1,6 +1,7 @@
-"""Compare the player's private PulseAudio null sink with the actual short loop, on Linux only."""
+"""Check loops and sound-test routing on private PulseAudio null sinks, on Linux only."""
 
 import base64
+from contextlib import contextmanager
 from importlib.util import find_spec
 import json
 import os
@@ -19,6 +20,8 @@ PHASE_TOLERANCE = WINDOW // 2
 MIN_FORWARD_WINDOWS = 3
 CHANNELS = 2
 SINK = "urg"
+HEADPHONES = "urg_headphones"
+ROUTE_FRAMES = 4 * RATE
 MONITOR = SINK + ".monitor"
 PRIVATE_SINK = f"--load=module-null-sink sink_name={SINK} rate={RATE} channels={CHANNELS} norewinds=true"
 SAMPLE_BYTES = 2
@@ -90,8 +93,32 @@ def compare(reference, data: bytes):
     return result
 
 
+def read_frames(readers, frames: int, timeout: float):
+    # Drain both private monitors together. Reading one to completion first could overrun the other pipe.
+    if not readers or frames < 1:
+        raise ValueError("Missing monitor or empty capture")
+    length = frames * SAMPLE_BYTES * CHANNELS
+    buffers = {reader: bytearray() for reader in readers}
+    pending = list(buffers)
+    deadline = time.monotonic() + timeout
+    while pending:
+        remaining = deadline - time.monotonic()
+        ready = select.select(pending, [], [], remaining)[0] if remaining > 0 else []
+        if not ready:
+            raise TimeoutError("No samples from the private output")
+        for reader in ready:
+            data = buffers[reader]
+            block = os.read(reader.fileno(), length - len(data))
+            if not block:
+                raise RuntimeError("Private monitor stopped early")
+            data.extend(block)
+            if len(data) == length:
+                pending.remove(reader)
+    return tuple(buffers.values())
+
+
 class Monitor:
-    def __init__(self, runtime: Path, env: dict):
+    def __init__(self, runtime: Path, env: dict, *, paired=False):
         self.env = env
         self.server = "unix:" + str(runtime / "native")
         if not env or env.get("PULSE_SERVER") != self.server:
@@ -103,35 +130,35 @@ class Monitor:
         sinks = json.loads(subprocess.check_output([
             "pactl", "--server", self.server, "--format=json", "list", "sinks",
         ], env=env, timeout=5))
-        if (len(sinks) != 1 or sinks[0]["driver"] != "module-null-sink.c" or sinks[0]["name"] != SINK
-                or sinks[0]["monitor_source"] != MONITOR):
-            raise RuntimeError("The test requires its own isolated null sink")
+        names = {SINK, HEADPHONES} if paired else {SINK}
+        valid = all(sink["driver"] == "module-null-sink.c" and sink["monitor_source"] == sink["name"] + ".monitor"
+                    for sink in sinks)
+        if not valid or len(sinks) != len(names) or {sink["name"] for sink in sinks} != names:
+            raise RuntimeError("The test requires its own isolated null sinks")
+        self.names = names
         self.samples = []
+
+    @contextmanager
+    def reader(self, name: str):
+        if name not in self.names:
+            raise ValueError("Unknown private output")
+        with subprocess.Popen([
+            "parec", "--server", self.server, f"--device={name}.monitor", "--raw", "--format=s16le",
+            f"--channels={CHANNELS}", f"--rate={RATE}", "--latency-msec=100",
+        ], env=self.env, stdout=subprocess.PIPE) as child:
+            try:
+                yield child.stdout
+            finally:
+                child.terminate()
+                try:
+                    child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    child.kill()
 
     def sample(self):
         # Use two short, bounded reads even for an hour-long run. Never use a default recording device.
-        data = bytearray()
-        length = WINDOWS * WINDOW * SAMPLE_BYTES * CHANNELS
-        with subprocess.Popen([
-            "parec", "--server", self.server, f"--device={MONITOR}", "--raw", "--format=s16le",
-            f"--channels={CHANNELS}", f"--rate={RATE}", "--latency-msec=100",
-        ], env=self.env, stdout=subprocess.PIPE) as reader:
-            try:
-                deadline = time.monotonic() + 5
-                while len(data) < length:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0 or not select.select([reader.stdout], [], [], remaining)[0]:
-                        raise TimeoutError("No samples from the private output")
-                    block = os.read(reader.stdout.fileno(), length - len(data))
-                    if not block:
-                        raise RuntimeError("Private monitor stopped early")
-                    data.extend(block)
-            finally:
-                reader.terminate()
-                try:
-                    reader.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    reader.kill()
+        with self.reader(SINK) as reader:
+            data, = read_frames([reader], WINDOWS * WINDOW, timeout=5)
         self.samples.append(data)
 
     def verify_samples(self, reference):
@@ -158,10 +185,52 @@ class Output(Monitor):
         self.verify_samples(reference)
 
 
-def desktop(runtime: Path, env: dict, stream):
-    # Only the isolated player test sets this marker and runs us inside its private runtime directory.
+def check_routes(primary: bytes, selected: bytes, period: float):
+    import numpy as np
+
+    expected = ROUTE_FRAMES * CHANNELS * SAMPLE_BYTES
+    if len(primary) != expected or len(selected) != expected or not 0 < period < ROUTE_FRAMES / RATE:
+        raise ValueError("Incomplete output pair or invalid click period")
+
+    def levels(data):
+        # Do not downmix. Even a single channel routed to the wrong sink should fail.
+        stereo = np.frombuffer(data, dtype="<i2").astype(np.int32).reshape(-1, CHANNELS)
+        return np.abs(stereo).max(axis=1)
+
+    default_peak = int(levels(primary).max())
+    if default_peak > 1:  # Allow one quantization step of silence.
+        raise AssertionError(f"Sound reached the default output (peak {default_peak})")
+    audible = np.flatnonzero(levels(selected) >= QUIET_LEVEL * 32768)
+    # Group the lobes of each tone, allowing a brief gap at a device period boundary.
+    beat = period * RATE
+    groups = np.split(audible, np.flatnonzero(np.diff(audible) > beat / 4) + 1)
+    if len(groups) != 2 or any(len(group) < QUIET_FRAMES or group[-1] - group[0] > beat / 4 for group in groups):
+        raise AssertionError("Expected two distinct clicks on the selected output")
+    separation = int(groups[1][0] - groups[0][0])
+    if abs(separation - beat) > beat / 4:
+        raise AssertionError(f"Unexpected click separation on the selected output ({separation} frames)")
+    return {"defaultPeak": default_peak, "selectedClicks": len(groups), "separationMs": separation * 1000 / RATE}
+
+
+def routes(runtime: Path, env: dict, period: float):
+    require_desktop(runtime, env)
+    monitor = Monitor(runtime, env, paired=True)
+    with monitor.reader(SINK) as primary, monitor.reader(HEADPHONES) as selected:
+        readers = [primary, selected]
+        # Wait for real samples from both paths before letting the player start its sound test.
+        read_frames(readers, RATE // 20, timeout=5)
+        print("ready", flush=True)
+        data = read_frames(readers, ROUTE_FRAMES, timeout=8)
+    print(json.dumps(check_routes(*data, period)))
+
+
+def require_desktop(runtime: Path, env: dict):
     if not env.get("URG_PRIVATE_AUDIO_TEST") or env.get("PULSE_RUNTIME_PATH") != str(runtime):
         raise RuntimeError("Desktop sampling requires the private test runtime")
+
+
+def desktop(runtime: Path, env: dict, stream):
+    require_desktop(runtime, env)
     monitor = Monitor(runtime, env)
     for phase in ("start", "seek"):
         if stream.readline(16) != (phase + "\n").encode():
@@ -181,4 +250,9 @@ def desktop(runtime: Path, env: dict, stream):
 
 
 if __name__ == "__main__":
-    desktop(Path.cwd(), os.environ.copy(), sys.stdin.buffer)
+    if len(sys.argv) == 3 and sys.argv[1] == "--routes":
+        routes(Path.cwd(), os.environ.copy(), float(sys.argv[2]))
+    elif len(sys.argv) == 1:
+        desktop(Path.cwd(), os.environ.copy(), sys.stdin.buffer)
+    else:
+        raise ValueError("Expected no arguments or --routes PERIOD")

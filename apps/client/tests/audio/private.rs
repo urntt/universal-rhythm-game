@@ -14,17 +14,27 @@ pub struct Server(Child);
 
 impl Server {
     pub fn start() -> Result<Self> {
-        let child = Command::new("pulseaudio")
-            .args([
-                "-n",
-                "--daemonize=no",
-                "--use-pid-file=no",
-                "--exit-idle-time=30",
-                // The null sink's rewind buffer can add two seconds on every ALSA prepare.
-                // Disable it only on this private sink so real xruns still exercise recovery.
-                "--load=module-null-sink sink_name=urg rate=48000 channels=2 norewinds=true",
-                "--load=module-native-protocol-unix",
-            ])
+        Self::launch(None)
+    }
+
+    // Normally both ALSA names feed one private sink. Only the route test needs independent outputs.
+    pub fn launch(separate: Option<&Path>) -> Result<Self> {
+        let mut server = Command::new("pulseaudio");
+        server.args([
+            "-n",
+            "--daemonize=no",
+            "--use-pid-file=no",
+            "--exit-idle-time=30",
+            // The null sink's rewind buffer can add two seconds on every ALSA prepare.
+            // Disable it only on this private sink so real xruns still exercise recovery.
+            "--load=module-null-sink sink_name=urg rate=48000 channels=2 norewinds=true",
+        ]);
+        if let Some(root) = separate {
+            configure_outputs(root, Some("urg_headphones"))?;
+            server.arg("--load=module-null-sink sink_name=urg_headphones rate=48000 channels=2 norewinds=true");
+        }
+        let child = server
+            .arg("--load=module-native-protocol-unix")
             .spawn()
             .context("install pulseaudio and libasound2-plugins for the virtual output test")?;
         let mut server = Self(child);
@@ -49,21 +59,29 @@ impl Drop for Server {
 }
 
 pub fn configure(root: &Path, connected: bool) -> Result<()> {
+    configure_outputs(root, connected.then_some("urg"))
+}
+
+fn configure_outputs(root: &Path, headphones: Option<&str>) -> Result<()> {
     let primary = r#"pcm.default {
     type pulse
     device urg
     hint { show on description "Test default" }
 }
 "#;
-    let headphones = r#"pcm.urg_test {
+    let headphones = headphones.map_or_else(String::new, |name| {
+        format!(
+            r#"pcm.urg_test {{
     type pulse
-    device urg
-    hint { show on description "Test headphones" }
-}
-"#;
+    device {name}
+    hint {{ show on description "Test headphones" }}
+}}
+"#
+        )
+    });
     // Give ALSA a new inode even if both configurations are written during one clock tick.
     let next = root.join("next.conf");
-    fs::write(&next, [primary, if connected { headphones } else { "" }].concat())?;
+    fs::write(&next, [primary, &headphones].concat())?;
     fs::rename(next, root.join("asound.conf"))?;
     Ok(())
 }

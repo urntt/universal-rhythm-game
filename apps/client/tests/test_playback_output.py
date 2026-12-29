@@ -28,6 +28,46 @@ class PrivateOutput(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "isolated null sink"):
                         output.Output(root, env)
 
+    def test_route_probe_requires_two_distinct_private_monitors(self):
+        root = Path("/test")
+        env = {"PULSE_SERVER": "unix:/test/native", "PULSE_RUNTIME_PATH": str(root), "URG_PRIVATE_AUDIO_TEST": "1"}
+        main = {"driver": "module-null-sink.c", "name": output.SINK, "monitor_source": output.MONITOR}
+        other = dict(main, name=output.HEADPHONES, monitor_source=output.HEADPHONES + ".monitor")
+        with patch("playback_output.shutil.which", return_value=1), patch("playback_output.find_spec", return_value=1):
+            with patch("playback_output.subprocess.Popen") as capture:
+                for entries in ([main], [main, main], [other, other], [main, other, main],
+                                [main, dict(other, driver="other")],
+                                [main, dict(other, monitor_source=output.MONITOR)]):
+                    with patch("playback_output.subprocess.check_output", return_value=json.dumps(entries)):
+                        with self.assertRaisesRegex(RuntimeError, "isolated null sink"):
+                            output.routes(root, env, 0.6)
+                with patch("playback_output.subprocess.check_output", return_value=json.dumps([other, main])):
+                    with self.assertRaisesRegex(RuntimeError, "isolated null sink"):
+                        output.Monitor(root, env)
+                    pair = output.Monitor(root, env, paired=True)
+                    with self.assertRaisesRegex(ValueError, "Unknown private"):
+                        with pair.reader("default"):
+                            self.fail("unexpected stream")
+                capture.assert_not_called()
+
+    def test_private_reads_are_bounded_and_keep_the_requested_channel_order(self):
+        from tempfile import TemporaryFile
+
+        with TemporaryFile() as first, TemporaryFile() as second:
+            for stream, data in [(first, b"abcdefgh"), (second, b"12345678")]:
+                stream.write(data)
+                stream.seek(0)
+            ready = [([second], [], []), ([first], [], [])]
+            with patch("playback_output.select.select", side_effect=ready):
+                self.assertEqual(output.read_frames([first, second], 1, timeout=1), (b"abcd", b"1234"))
+            self.assertEqual(first.read(), b"efgh")
+            self.assertEqual(second.read(), b"5678")
+            with self.assertRaises(TimeoutError):
+                output.read_frames([first], 1, timeout=0)
+            with patch("playback_output.select.select", return_value=([second], [], [])):
+                with self.assertRaisesRegex(RuntimeError, "stopped early"):
+                    output.read_frames([second], 1, timeout=1)
+
     def test_desktop_never_monitors_an_unrelated_runtime_or_a_default_server(self):
         runtime = Path("/test")
         env = {
@@ -54,6 +94,45 @@ class PrivateOutput(unittest.TestCase):
                 output.desktop(runtime, env, BytesIO(b"start\n"))
             monitor.return_value.sample.assert_called_once_with()
             monitor.return_value.verify_samples.assert_not_called()
+
+
+@unittest.skipUnless(find_spec("numpy"), "NumPy is needed only for the PulseAudio output check")
+class OutputRouting(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+
+        self.quiet = np.zeros((output.ROUTE_FRAMES, output.CHANNELS), dtype="<i2")
+        self.clicks = self.quiet.copy()
+        for seconds in (0.9, 1.5):
+            first = round(output.RATE * seconds)
+            self.clicks[first:first + output.QUIET_FRAMES * 2] = 1024
+
+    def check(self, primary, selected, period=0.6):
+        return output.check_routes(primary.tobytes(), selected.tobytes(), period)
+
+    def test_detects_two_clicks_only_on_the_selected_output(self):
+        report = self.check(self.quiet, self.clicks)
+        self.assertEqual(report, {"defaultPeak": 0, "selectedClicks": 2, "separationMs": 600.0})
+        # Signed 16-bit minima and opposite channels must not overflow or cancel out.
+        self.quiet[0] = [-32768, 32767]
+        with self.assertRaisesRegex(AssertionError, "default"):
+            self.check(self.quiet, self.clicks)
+
+    def test_rejects_silence_swapped_or_mirrored_devices_and_unrelated_sounds(self):
+        single = self.clicks.copy()
+        single[output.RATE:] = 0
+        noisy = self.clicks.copy()
+        noisy[output.RATE:] = 2048
+        extra = self.clicks.copy()
+        extra[output.RATE * 2:output.RATE * 2 + output.QUIET_FRAMES] = 1024
+        for primary, selected in [(self.quiet, self.quiet), (self.clicks, self.quiet), (self.clicks, self.clicks),
+                                  (self.quiet, single), (self.quiet, noisy), (self.quiet, extra)]:
+            with self.assertRaises(AssertionError):
+                self.check(primary, selected)
+        with self.assertRaisesRegex(AssertionError, "separation"):
+            self.check(self.quiet, self.clicks, 0.35)
+        with self.assertRaises(ValueError):
+            self.check(self.quiet, self.clicks[:-1])
 
 
 @unittest.skipUnless(find_spec("numpy"), "NumPy is needed only for the PulseAudio output check")

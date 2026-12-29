@@ -297,8 +297,50 @@ fn wait_for_test(model: &mut Model) -> Result<()> {
     Ok(())
 }
 
+fn with_monitors(exercise: impl FnOnce() -> Result<()>) -> Result<()> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    let Some(enabled) = std::env::var_os("URG_OUTPUT_ROUTES") else {
+        return exercise();
+    };
+    ensure!(enabled == "1", "set URG_OUTPUT_ROUTES to 1 or leave it unset");
+    let runtime = std::env::var_os("PULSE_RUNTIME_PATH").context("missing private runtime")?;
+    let script = Path::new("tests/playback_output.py").canonicalize()?;
+    let mut monitor = Command::new("python3")
+        .arg("-B")
+        .arg(script)
+        .arg("--routes")
+        .arg(urg_client::calibration::pattern().period.to_string())
+        .current_dir(runtime)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("start the private output monitors")?;
+    // Both monitors must already be producing frames when the first click is scheduled.
+    let result = (|| -> Result<()> {
+        let mut ready = [0; 6];
+        monitor
+            .stdout
+            .as_mut()
+            .context("missing monitor output")?
+            .read_exact(&mut ready)
+            .context("private monitors failed to start")?;
+        ensure!(&ready == b"ready\n", "invalid monitor acknowledgement");
+        exercise()
+    })();
+    let capture = monitor.wait_with_output()?;
+    println!("{}", String::from_utf8_lossy(&capture.stdout));
+    ensure!(
+        capture.status.success(),
+        "private route check failed: {}",
+        capture.status
+    );
+    result
+}
+
 fn exercise_test(root: &Path) -> Result<()> {
-    let _server = private::Server::start()?;
+    let _server = private::Server::launch(Some(root))?;
     let mut options = Options::try_parse_from(["urg-player", "--language", "en"])?;
     options.data_dir = Some(root.join("profile"));
     let mut model = Model::load(&options)?;
@@ -320,11 +362,13 @@ fn exercise_test(root: &Path) -> Result<()> {
     visit(&mut model, Page::Outputs)?;
     visit(&mut model, Page::Device(key))?;
     let action = Action::TestOutput(key);
-    model.apply(action, false, None)?;
-    assert!(model.testing_output());
-    model.apply(action, false, None)?;
-    assert!(model.song.is_none() && !model.calibration.active() && model.live_output().is_none());
-    wait_for_test(&mut model)?;
+    with_monitors(|| {
+        model.apply(action, false, None)?;
+        assert!(model.testing_output());
+        model.apply(action, false, None)?;
+        assert!(model.song.is_none() && !model.calibration.active() && model.live_output().is_none());
+        wait_for_test(&mut model)
+    })?;
     let stream = model.outputs.recent.context("missing test results")?;
     assert!(stream.is_test);
     assert_eq!(stream.key, key);

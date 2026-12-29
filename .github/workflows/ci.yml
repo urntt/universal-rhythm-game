@@ -58,7 +58,7 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check --only-binary=:all: \
             --target "$RUNNER_TEMP/urg-output" "$OUTPUT_NUMPY"
-          export PYTHONPATH="$RUNNER_TEMP/urg-output" URG_PLAYBACK_OUTPUT=1
+          export PYTHONPATH="$RUNNER_TEMP/urg-output" URG_PLAYBACK_OUTPUT=1 URG_OUTPUT_ROUTES=1
           xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player \
             --run-ignored only --success-output immediate
       - name: Doc tests

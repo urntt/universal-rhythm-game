@@ -285,6 +285,13 @@ URG_PLAYBACK_OUTPUT=1 xvfb-run -a cargo nextest run --locked -p urg-client --fea
     --bin urg-player --run-ignored only --success-output immediate -E 'test(live_loops_keep_their_view_clock)'
 ```
 
+另可单独核对[设备试音的实际去向](m3-review.md#试音的两路数字输出)。沿用上面的 Linux 环境和 Python 工具，无需图形窗口。仅当设置 `URG_OUTPUT_ROUTES=1` 时，同时读取本次测试创建的 `urg.monitor` 和 `urg_headphones.monitor`。每路先读取 50 毫秒确认就绪，随后各取 4 秒，在内存中检查默认输出和所选耳机的信号。测试不访问系统默认录音源。
+
+```bash
+URG_OUTPUT_ROUTES=1 cargo nextest run --locked -p urg-client --features desktop --bin urg-player \
+    --run-ignored only --success-output immediate -E 'test(testing_an_output_neither_pins_it)'
+```
+
 ## 更新网页安装图标
 
 网页安装图标沿用项目的 [SVG 源文件](../../apps/client/web/icon.svg)。更新图形后，在仓库根目录用 librsvg 的 `rsvg-convert`（已验证 2.60.0）重新导出下列三个 PNG，随源码提交。普通网页构建直接打包这些文件。可裁剪图标用源图的底色填满四角，主要图形应落在以图像中心为圆心、边长的 40% 为半径的安全区内。
