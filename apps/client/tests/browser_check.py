@@ -1846,7 +1846,9 @@ def archive_downloads(page: Page):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
     content = BytesIO()
-    extras = [("A/info.txt", b"first"), ("B/info.txt", b"second"), ("empty.txt", b"")]
+    chart = (SAMPLES / "rpe" / "features" / "chart.json").read_bytes()
+    long_path = "notes/" + "谱" * 60 + ".rpe.json"
+    extras = [("A/info.txt", b"first"), ("B/info.txt", b"second"), ("empty.txt", b""), (long_path, chart)]
     with ZipFile(content, "w") as package:
         package.writestr("Set/maidata.txt", "&title=Archive test\n&inote_5=(120){4}1,2,3,E\n")
         for i in range(39):
@@ -1861,13 +1863,19 @@ def archive_downloads(page: Page):
     files = page.locator("#extracted")
     expect(files.locator("li")).to_have_count(40)
     files.get_by_role("button", name="Show more").tap()
-    expect(files.locator("li")).to_have_count(43)
+    expect(files.locator("li")).to_have_count(40 + len(extras))
     for path, data in extras:
         item = button(page, path)
-        expect(files.locator("li").filter(has=item)).to_contain_text(f"{len(data)} B")
+        size = f"{len(data)} B" if len(data) < 1024 else f"{len(data) / 1024:.1f} KiB"
+        expect(files.locator("li").filter(has=item)).to_contain_text(size)
         with page.expect_download() as saved:
             item.press("Enter")
-        assert saved.value.suggested_filename == path.split("/")[-1]
+        name = saved.value.suggested_filename
+        if path == long_path:
+            assert name.startswith("谱") and name.endswith(".rpe.json") and len(name.encode()) <= 170, name
+            written = {"name": name, "mimeType": "application/json", "buffer": saved.value.path().read_bytes()}
+        else:
+            assert name == path.split("/")[-1], name
         assert saved.value.path().read_bytes() == data
         expect(item).to_be_focused()
     page.get_by_role("combobox", name="Format", exact=True).select_option("urc")
@@ -1876,9 +1884,12 @@ def archive_downloads(page: Page):
     expect(files.locator("li")).to_have_count(40)
     button(page, "Remove").tap()
     expect(files).to_have_count(0)
+    page.locator("#files").set_input_files(written)
+    expect(page.locator("#checked strong")).to_have_text("URG Sample Lines")
+    button(page, "Remove").tap()
     page.locator('nav a[href="#player"]').tap()
     page.locator("#player").wait_for()
-    print("Verified paged downloads, duplicate basenames, empty files and clearing old archive results.")
+    print("Verified paged downloads, duplicate basenames, empty files, long chart names and readback.")
 
 
 def missing_media(page: Page):

@@ -57,20 +57,41 @@ export function conversion(settings) {
     return plan;
 }
 
+const NAME_BYTES = 170;
+const RESERVED = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/iu;
+
 // Keep names portable across browsers, including when a title was taken from untrusted chart metadata.
-export function safeTitle(title) {
-    const cleaned = title.replace(/[<>:"/\\|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu, "_");
-    let name = "";
-    let space = 170;
+function portableName(text, file) {
+    const normalized = text.replace(/[<>:"/\\|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu, "_")
+        .trim().replace(/^[. ]+/u, "");
+    // Scan from the end once. A greedy trailing match can rescan long runs of dots inside a title.
+    let end = normalized.length;
+    while (end > 0 && (normalized[end - 1] === "." || normalized[end - 1] === " ")) end--;
+    const cleaned = normalized.slice(0, end);
+    // An archive entry already includes its extension. Output titles get their suffix from the selected writer.
+    const suffix = file ? cleaned.match(/\.(?:(?:pgr|rpe|urc)\.json|[a-z0-9]{1,16})$/i)?.[0] ?? "" : "";
+    const stem = cleaned.slice(0, cleaned.length - suffix.length);
     const encoder = new TextEncoder();
-    for (const letter of cleaned.trim()) {
-        space -= encoder.encode(letter).length;
-        if (space < 0) break;
-        name += letter;
-    }
-    name = name.replace(/^\.+|[. ]+$/gu, "");
-    if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/iu.test(name)) name = "_" + name;
-    return name || "chart";
+    const fit = (prefix) => {
+        let name = prefix;
+        let space = NAME_BYTES - prefix.length - suffix.length;
+        for (const letter of stem) {
+            space -= encoder.encode(letter).length;
+            if (space < 0) break;
+            name += letter;
+        }
+        return (name + suffix).replace(/[. ]+$/gu, "") || "chart";
+    };
+    const name = fit("");
+    return RESERVED.test(name) ? fit("_") : name;
+}
+
+export function safeTitle(title) {
+    return portableName(title, false);
+}
+
+export function entryName(path) {
+    return portableName(path.slice(path.lastIndexOf("/") + 1), true);
 }
 
 export function fileSize(bytes) {

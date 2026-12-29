@@ -3,7 +3,7 @@ import { logEvent } from "./journal.mjs";
 import { Client, cancelSelection, selectChart } from "./client.mjs";
 import { example } from "./library.mjs";
 import { explanations } from "./messages.mjs";
-import { blockingResource, conversion, describe, fileSize, safeTitle, validLaneWidth } from "./model.mjs";
+import { blockingResource, conversion, describe, entryName, fileSize, safeTitle, validLaneWidth } from "./model.mjs";
 import { diagnostics, outcome, unpacked } from "./results.mjs";
 import { $, button, choice, download, el, notice, report, row, t, toggle } from "./ui.mjs";
 
@@ -290,7 +290,7 @@ async function saveEntry(list, name) {
     const dismiss = notice(t("正在准备下载…", "Preparing download…"));
     try {
         const file = await worker.call("archiveFile", { archive: list.archive, name });
-        if (list === extracted) download(safeTitle(name.split("/").at(-1)), file);
+        if (list === extracted) download(entryName(name), file);
     } catch (error) {
         if (list === extracted) {
             throw Error(t("无法保存文件。请重新解包后重试。", "Could not save the file. Unpack it again and retry. "),

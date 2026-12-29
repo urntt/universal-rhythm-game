@@ -6,7 +6,7 @@ import { client, frameQueue } from "../examples/worker/client.mjs";
 import { EXTENSIONS } from "../examples/worker/convert.mjs";
 import { explanation, problem } from "../examples/worker/messages.mjs";
 import {
-    clock, conversion, cue, fileSize, issues, locationOf, safeTitle, shiftText,
+    clock, conversion, cue, entryName, fileSize, issues, locationOf, safeTitle, shiftText,
 } from "../examples/worker/model.mjs";
 import { showCheck } from "../examples/worker/report.mjs";
 
@@ -51,11 +51,31 @@ test("only an empty width selects automatic mapping, and only ring outputs read 
     }
 });
 
+test("archive downloads keep format suffixes when long names are shortened", () => {
+    for (const suffix of [".rpe.json", ".PGR.JSON", ".urc.json", ".ogg", ".m4a", ".MA2", ".txt", ".jpeg"]) {
+        const name = entryName("Set/" + "谱𝄞".repeat(36) + suffix);
+        assert.ok(name.startsWith("谱𝄞") && name.endsWith(suffix));
+        assert.ok(!name.includes("�") && Buffer.byteLength(name) <= 170);
+    }
+    assert.equal(entryName("A/chart.pbc"), "chart.pbc");
+    assert.equal(entryName("B/.hidden"), "hidden");
+    assert.equal(entryName("A/..."), "chart");
+    assert.equal(entryName("A/ .. song ..1.ogg . . "), "song ..1.ogg");
+    assert.ok(entryName("A/x" + ". ".repeat(8192) + "y.rpe.json").endsWith(".rpe.json"));
+    assert.equal(entryName("A/Aux.ogg"), "_Aux.ogg");
+    assert.equal(entryName("A/x\u202ey.ogg"), "x_y.ogg");
+    assert.equal(entryName("NUL." + "x".repeat(180) + ".mp3"), "_NUL." + "x".repeat(161) + ".mp3");
+    assert.equal(entryName("A/noext".padEnd(230, "x")).length, 170);
+    assert.equal(entryName("A/not." + "x".repeat(180)).length, 170);
+});
+
 test("suggested names, file sizes, times and source locations", () => {
     assert.equal(safeTitle(" ... "), "chart");
     assert.equal(safeTitle(" A/B\\C. "), "A_B_C");
     assert.equal(safeTitle("NUL"), "_NUL");
     assert.equal(safeTitle("lpt1.mp3"), "_lpt1.mp3");
+    const reserved = safeTitle("con." + "x".repeat(180));
+    assert.ok(reserved.startsWith("_con.") && Buffer.byteLength(reserved) <= 170);
     assert.equal(safeTitle("x\u202ey\u0001"), "x_y_");
     const long = safeTitle("歌♫𐐷".repeat(160));
     assert.ok(Buffer.byteLength(long) <= 170);
