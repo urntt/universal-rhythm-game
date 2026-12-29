@@ -66,6 +66,11 @@ jobs:
         run: |
           cargo build --locked -p urg-cli
           python3 -B tests/player-checks/test_build.py
+      - name: Compare desktop conversion files and reports with the CLI
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          URG_TEST_CLI="$PWD/target/debug/urg" cargo nextest run --locked --workspace \
+            --features urg-client/desktop -E 'test(saved_conversion_cases)'
       - name: Check the separate fuzz workspace against current APIs
         if: matrix.os == 'ubuntu-latest'
         run: cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked

@@ -1,5 +1,7 @@
 //! Exercise the same asynchronous handoffs, paths and readback used by the window.
 
+mod downloads;
+
 use super::*;
 use crate::Options;
 use crate::model::{Action, Model, Page};

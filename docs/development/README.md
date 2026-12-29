@@ -195,6 +195,13 @@ python -B apps/client/tests/browser_check.py dist/player
 python -B apps/client/tests/browser_check.py dist/player --compare-cli target/debug/urg
 ```
 
+在 Linux 上也可用同一份 CLI 运行[桌面转换成品与命令行对照](m3-review.md#桌面转换成品与命令行对照)。以下命令需要桌面开发依赖。测试使用临时文件，不打开系统文件选择器。省略 `URG_TEST_CLI` 时，仍检查保存、解包和重新打开。
+
+```bash
+URG_TEST_CLI="$PWD/target/debug/urg" cargo nextest run --locked -p urg-client \
+  --features desktop --bin urg-player -E 'test(saved_conversion_cases)'
+```
+
 如已按上面的 `backup_cases` 步骤生成 `dist/backup-cases/native.zip`，用以下命令单独运行[网页离线恢复检查](m3-review.md#桌面窗口和网页离线互导)。它只下载完整应用，断网后在 320 × 280 视口中用键盘从原生 ZIP 恢复《Unary》，核对书签、偏好选择和谱面校正，再检查触摸取消、增量和完整包下载，最后退出浏览器重开。只在临时目录内保存下载，不修改输入备份。CI 也在 Firefox 和 WebKit 上运行这项检查。 另用一个独立浏览器资料目录模拟曲库数据库拒绝访问，检查[临时曲库](m3-review.md#网页临时曲库导出)的下载内容、焦点与返回。
 
 ```bash
