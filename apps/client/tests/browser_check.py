@@ -2857,6 +2857,34 @@ def wait_for_paused_seek(page: Page, seconds: float, music_only: bool = False):
         raise
 
 
+@contextmanager
+def video_startup(page: Page):
+    # Keep the last completed step even when the page stops responding.
+    # Only report fixed labels and elapsed time, never URLs or browser error messages.
+    start = time.monotonic()
+    steps = []
+
+    def mark(label):
+        steps.append(f"{label} +{time.monotonic() - start:.3f}s")
+
+    listeners = {
+        "worker": lambda _: mark("worker"),
+        "request": lambda request: mark("wasm requested") if request.url.endswith(".wasm") else None,
+        "requestfinished": lambda request: mark("wasm downloaded") if request.url.endswith(".wasm") else None,
+        "requestfailed": lambda request: mark("request failed (" + request.resource_type + ")"),
+        "crash": lambda _: mark("page crashed"),
+    }
+    for event, callback in listeners.items():
+        page.on(event, callback)
+    try:
+        yield mark
+    finally:
+        elapsed = time.monotonic() - start
+        print(f"Video startup from file selection ({elapsed:.3f}s):", ", ".join(steps), flush=True)
+        for event, callback in listeners.items():
+            page.remove_listener(event, callback)
+
+
 def video_seeks(page: Page, url: str, clip: Path):
     # Exercise the actual player and worker with the same numbered frames as the mixer test.
     track = BytesIO()
@@ -2867,13 +2895,17 @@ def video_seeks(page: Page, url: str, clip: Path):
     page.locator("#library").wait_for()
     watch_paused_seeks(page)
     chart = SAMPLES / "simai" / "features" / "maidata.txt"
-    page.locator("#files").set_input_files([
-        {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
-        {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},
-        {"name": "pv.webm", "buffer": clip.read_bytes(), "mimeType": "video/webm"},
-    ])
-    expect(page.locator("#song")).to_have_text("URG Sample Features")
-    wait_for_player(page)
+    with video_startup(page) as mark:
+        page.locator("#files").set_input_files([
+            {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
+            {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},
+            {"name": "pv.webm", "buffer": clip.read_bytes(), "mimeType": "video/webm"},
+        ])
+        mark("files set")
+        expect(page.locator("#song")).to_have_text("URG Sample Features")
+        mark("title")
+        wait_for_player(page)
+        mark("ready")
     seek = page.locator("#seek")
     seek.evaluate("""node => {
         node.valueAsNumber = 0.5;
