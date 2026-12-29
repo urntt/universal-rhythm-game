@@ -1800,7 +1800,16 @@ def convert(page: Page, local: Path):
     expect(button(page, "Save file")).to_be_focused()
     page.keyboard.press("Shift+Tab")
     expect(preview_output).to_be_focused()
+    # A hidden canvas can belong to the first preview. Check the touch activation and
+    # page transition separately so a missed tap is distinguishable from a rendering failure.
+    preview_output.evaluate("""button => {
+        window.previewActivated = false;
+        button.addEventListener("click", () => { window.previewActivated = true; }, { once: true });
+    }""")
     preview_output.tap()
+    page.wait_for_function("() => window.previewActivated")
+    page.evaluate("delete window.previewActivated")
+    page.locator("#player").wait_for()
     preview(page, "ring")
     print("Verified local PEZ validation, conversion, ADX download, unpacking and preview.")
 

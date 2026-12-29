@@ -327,11 +327,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 复核 WebKit 返回转换成品的触摸预览和 CI 剩余空间。** 然后在未并行编译的条件下重跑网页连续播放与独立定位 61 分钟。
+**继续在 `feat/player` 复测[网页连续播放与独立定位](development/m3-review.md#网页单独播放复测)。** 在未并行编译的条件下重新跑满 61 分钟，单列时钟、回环、输出波形和独立定位结果。核对 WebKit 的成品预览和两次 CI 空间读数。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `cf16c04` 的[桌面转换与播放同步复测](https://github.com/urntt/universal-rhythm-game/actions/runs/52432212417)六项均通过。Linux 完成后构建目录占 6.7 GiB，运行器余 5.0 GiB。Chrome 四组离线下载和 CLI 对照均通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `7f88f47` 的[网页时间轴与离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52435669710)五项通过。WebKit 返回转换页后再次打开成品超时，运行器同时只剩 31 MB，已分开检查触摸激活、页面切换和画布显示。
 
 ### 其他跟进事项
 

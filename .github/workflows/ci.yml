@@ -101,7 +101,7 @@ jobs:
           python3 -B tools/check_rust_packages.py
       - name: Report Linux build size and free space
         if: always() && runner.os == 'Linux'
-        run: |
+        run: &build-space |
           df -h .
           if test -d target; then du -sh target; fi
 
@@ -122,6 +122,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONUNBUFFERED: "1"
+      # Native fixture generators and the CLI share the runner with three installed browsers.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -211,6 +213,8 @@ jobs:
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -m playwright install --with-deps firefox webkit
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
+      - name: Report free space after installing the browsers
+        run: *build-space
       - name: Check offline Chrome music on a private null sink and compare draws with direct seeks
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"
@@ -255,6 +259,9 @@ jobs:
               --no-save --no-package-lock typescript@5.9.3
           python3 -B crates/wasm/release/check_install.py target/urg-wasm.tgz \
               --tsc target/sdk-tools/node_modules/typescript/bin/tsc
+      - name: Report final WebAssembly job build size and free space
+        if: always()
+        run: *build-space
 
   coverage:
     name: Coverage report

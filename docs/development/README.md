@@ -37,7 +37,7 @@ cargo test --workspace --locked
 
 CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上把[性能基准](#性能基准)各运行一次，用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 与浏览器绑定，运行冒烟测试和[网页转换示例](#网页转换示例)测试。覆盖率任务在 Ubuntu 用 `cargo-llvm-cov` [合并常规测试与独立的桌面测试](#linux-桌面覆盖率)，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
-Linux 的 `check` 任务在还原缓存前设置 `CARGO_PROFILE_DEV_DEBUG=line-tables-only`。测试配置继承这项设置，保留回溯所需的源文件和行号，减少多个测试二进制与 CLI 同时占用的空间。调试断言仍开启。任务结束时记录 `target` 大小和磁盘剩余空间。其他任务、本地构建和发行配置不变。
+Linux 的 `check` 和 `wasm` 任务在还原缓存前设置 `CARGO_PROFILE_DEV_DEBUG=line-tables-only`，让原生测试、样例生成器与 CLI 保留回溯所需的源文件和行号，减少构建文件占用。测试配置继承这一设置，调试断言仍开启。两项任务结束时记录 `target` 大小和剩余空间，网页任务另在装好浏览器后记录一次。其他任务、本地构建和发行配置不变。
 
 文档和代码风格测试共用[工作区扫描规则](../../tests/src/lib.rs)。扫描时不跟随符号链接，跳过根目录下的 `temp/`、`dist/` 和网页示例的 `crates/wasm/examples/worker/pkg/`，以及各级 `target/`、`.git/`、`node_modules/` 和 `corpus/`。风格测试还跳过 `schemas/`，检查的[源码类型](../../tests/tests/style.rs)包括手写的 Python、Shell、HTML、CSS 和 Handlebars 文件。 集成测试从 Cargo 或 nextest 运行时的 `tests/` 目录定位当前工作副本。多个工作副本共用 `CARGO_TARGET_DIR` 时，编译期写入的绝对路径可能仍指向先前的副本。若怀疑复用了旧的编译产物，可在独立构建目录复验。
 
