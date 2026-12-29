@@ -1,10 +1,10 @@
-use urg_core::{Rational, Severity, Span};
+use urg_core::{Rational, Severity, Span, TempoChange, TempoMap};
 use urg_format_simai::Simai;
 use urg_urc::geometry::{SlideTiming, slide_sections};
 use urg_urc::ring::{
     Key, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape, TapStyle, TouchArea, TouchGroup,
 };
-use urg_urc::{ChartFormat, Document, ExportOptions};
+use urg_urc::{ChartFormat, Document, ExportOptions, FormatError};
 
 use super::Ma2;
 
@@ -354,6 +354,151 @@ fn other_resolutions_read_and_write_back() {
     assert!(text.contains("NMTAP\t0\t480\t0\nNMTAP\t1\t0\t1\n"));
 }
 
+fn assert_overflow(document: &Document, field: &str) {
+    let error = Ma2.export(document, &ExportOptions::default()).unwrap_err();
+    assert!(
+        matches!(&error, FormatError::Overflow(message) if message.contains(field)),
+        "{error}"
+    );
+}
+
+#[test]
+fn checks_each_written_length_instead_of_the_complete_slide_or_end_time() {
+    for (body, field) in [
+        ("1h[384:4294967296]", "hold length"),
+        ("Ch[384:4294967296]", "hold length"),
+        ("1-3[22369622##0.5]", "slide wait"),
+        ("1-3[384:4294967296]", "slide length"),
+        ("1-3[4:1]-5[384:4294967296]", "slide length"),
+        ("1-3-5[384:8589934591]", "slide length"),
+    ] {
+        let source = format!("&inote_5=(120){{4}}{body},E\n");
+        let document = Simai.import(source.as_bytes()).unwrap().document;
+        assert_overflow(&document, field);
+    }
+
+    // The total movement needs more than 32 bits, but each part fits after the split.
+    let document = Simai
+        .import(b"&inote_5=(120){4}1-3-5[384:8589934590],E\n")
+        .unwrap()
+        .document;
+    let (text, _) = export(&document);
+    assert_eq!(text.matches("\t4294967295\t").count(), 2, "{text}");
+    let (again, codes) = import(&text);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert_eq!(export(&again).0, text);
+}
+
+#[test]
+fn the_last_readable_bar_can_carry_ticks_into_later_bars() {
+    let (document, codes) = import(&file(
+        "BPM\t4294967295\t4294967295\t90.000\nMET\t4294967295\t4294967295\t3\t4\n\
+         NMTAP\t4294967295\t384\t0\nNMHLD\t4294967295\t4294967295\t1\t4294967295\n\
+         NMTHO\t4294967295\t4294967295\t0\t4294967295\tC\t0\tM1\n\
+         NMSI_\t4294967295\t4294967293\t2\t1\t1\t4\nCNSI_\t4294967295\t4294967295\t4\t0\t4294967295\t6\n\
+         NMSI_\t4294967295\t4294967295\t5\t4294967295\t4294967295\t7\n",
+    ));
+    assert!(codes.is_empty(), "{codes:?}");
+    let (text, codes) = export(&document);
+    assert!(codes.is_empty(), "{codes:?}");
+    let (again, codes) = import(&text);
+    assert!(codes.is_empty(), "{codes:?}\n{text}");
+    assert_eq!(notes(&again), notes(&document));
+    assert_eq!(again.charts[0].timing.tempo, document.charts[0].timing.tempo);
+    assert_eq!(
+        again.charts[0].timing.meters.last(),
+        document.charts[0].timing.meters.last()
+    );
+    assert_eq!(export(&again).0, text);
+}
+
+#[test]
+fn rejects_unreadable_note_connection_tempo_and_meter_positions_after_rounding() {
+    let last = i128::from(u32::MAX) * (super::DEFAULT_RESOLUTION + 1);
+    let mut document = import(&file("NMTAP\t0\t0\t0\n")).0;
+    // A quarter tick beyond the final position still rounds back to it. A half tick carries past it.
+    document.charts[0].ring.as_mut().unwrap().notes[0].beat = Rational::new(4 * last + 1, 384).unwrap();
+    let (text, codes) = export(&document);
+    assert_eq!(codes, ["ma2.export.rounded"]);
+    assert!(text.contains("NMTAP\t4294967295\t4294967295\t0\n"), "{text}");
+    let outside = Rational::new(2 * last + 1, 192).unwrap();
+    document.charts[0].ring.as_mut().unwrap().notes[0].beat = outside;
+    assert_overflow(&document, "position");
+
+    // A final tail can go past the position limit, but a connection needs its own start record.
+    let mut connection = Simai.import(b"&inote_5=(120){4}1-3[4:1]-5[4:1],E\n").unwrap().document;
+    connection.charts[0].ring.as_mut().unwrap().notes[0].beat = Rational::new(last - 191, 96).unwrap();
+    assert_overflow(&connection, "position");
+
+    let mut meter = import(&file("MET\t0\t0\t3\t4\n")).0;
+    meter.charts[0].timing.meters[0].beat = outside;
+    assert_overflow(&meter, "position");
+    let mut tempo = import(&file("")).0;
+    let first = tempo.charts[0].timing.tempo.changes()[0];
+    tempo.charts[0].timing.tempo = TempoMap::new(vec![
+        first,
+        TempoChange {
+            beat: outside,
+            bpm: beats("150"),
+        },
+    ])
+    .unwrap();
+    assert_overflow(&tempo, "position");
+}
+
+#[test]
+fn three_decimal_bpm_must_remain_positive_and_readable() {
+    let mut document = import(&file("")).0;
+    for bpm in [beats("0.0001"), Rational::new(i128::MAX / 1000 + 1, 1).unwrap()] {
+        document.charts[0].timing.tempo = TempoMap::constant(bpm).unwrap();
+        assert_overflow(&document, "BPM");
+    }
+    for (bpm, stored) in [
+        (beats("0.0005"), beats("0.001")),
+        (Rational::new(i128::MAX, i128::MAX - 1).unwrap(), Rational::ONE),
+        (
+            Rational::new(i128::MAX, 1000).unwrap(),
+            Rational::new(i128::MAX, 1000).unwrap(),
+        ),
+    ] {
+        document.charts[0].timing.tempo = TempoMap::constant(bpm).unwrap();
+        let (text, _) = export(&document);
+        let (again, codes) = import(&text);
+        assert!(codes.is_empty(), "{codes:?}\n{text}");
+        assert_eq!(again.charts[0].timing.tempo.changes()[0].bpm, stored);
+    }
+}
+
+#[test]
+fn a_large_denominator_does_not_change_the_side_of_a_half_tick() {
+    let mut document = import(&file("NMTAP\t0\t0\t0\n")).0;
+    let unit = i128::MAX / 192;
+    // The two positions straddle tick 48.5 even though neither the scaled numerator nor a float
+    // can express the difference. The MA2 output must still land on adjacent ticks.
+    for (denominator, tick) in [(192 * unit + 1, 48), (192 * unit - 1, 49)] {
+        document.charts[0].ring.as_mut().unwrap().notes[0].beat = Rational::new(97 * unit, denominator).unwrap();
+        let (text, codes) = export(&document);
+        assert_eq!(codes, ["ma2.export.rounded"]);
+        assert!(text.contains(&format!("NMTAP\t0\t{tick}\t0\n")), "{text}");
+    }
+}
+
+#[test]
+fn position_limit_uses_the_chart_resolution() {
+    for resolution in [1, 7, 1_000_000] {
+        let text = format!(
+            "VERSION\t0\t1.04.00\nRESOLUTION\t{resolution}\nBPM\t0\t0\t120\nNMTAP\t4294967295\t4294967295\t1\n"
+        );
+        let (mut document, codes) = import(&text);
+        assert!(codes.is_empty(), "{codes:?}");
+        let (text, _) = export(&document);
+        assert!(text.contains("NMTAP\t4294967295\t4294967295\t1\n"), "{text}");
+        let note = &mut document.charts[0].ring.as_mut().unwrap().notes[0];
+        note.beat = note.beat.checked_add(Rational::new(4, resolution).unwrap()).unwrap();
+        assert_overflow(&document, "position");
+    }
+}
+
 #[test]
 fn writes_simai_charts_with_warnings() {
     let maidata = "&inote_5=(120){4}1x-3-5[2:1],2$$,3m,4,<HS*2>5,{5}6,7,E\n";
@@ -427,6 +572,15 @@ fn meters_kept_in_the_extension_by_older_files_are_still_written() {
         .insert_object("ma2", 1, data.as_object().unwrap().clone());
     let (text, _) = export(&document);
     assert!(text.contains("MET\t1\t0\t7\t8\n"), "{text}");
+
+    for part in ["numerator", "denominator"] {
+        let mut legacy = data.clone();
+        legacy["meters"][0][part] = serde_json::Value::from(u64::from(u32::MAX) + 1);
+        document.charts[0]
+            .extensions
+            .insert_object("ma2", 1, legacy.as_object().unwrap().clone());
+        assert_overflow(&document, part);
+    }
 }
 
 #[test]

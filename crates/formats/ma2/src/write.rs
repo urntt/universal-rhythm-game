@@ -40,14 +40,60 @@ fn overflow(error: impl std::fmt::Display) -> FormatError {
     FormatError::Overflow(error.to_string())
 }
 
+/// Match Reader::count on each field, not the sum of several fields or the time a note ends.
+fn count(field: &str, value: i128) -> Result<u32, FormatError> {
+    u32::try_from(value).map_err(|_| overflow(format!("MA2 {field} {value} is outside 0..={}", u32::MAX)))
+}
+
+fn elapsed(field: &str, first: i128, last: i128) -> Result<u32, FormatError> {
+    let ticks = last
+        .checked_sub(first)
+        .ok_or_else(|| overflow(format!("MA2 {field} cannot be negative")))?;
+    count(field, ticks)
+}
+
+/// Round value × units / divisor with ties up. Both scales (ticks per bar and thousandths of a BPM)
+/// are small, but the exact input fraction may already use all 128 bits.
+fn rounded_units(value: Rational, units: i128, divisor: i128) -> Result<(i128, bool), FormatError> {
+    let scale = Rational::new(units, divisor).map_err(overflow)?;
+    if let Ok(scaled) = value.checked_mul(scale) {
+        if scaled.is_integer() {
+            return Ok((scaled.numer(), true));
+        }
+        return Ok((scaled.floor() + i128::from(scaled.fract() >= Rational::HALF), false));
+    }
+
+    // The product need not fit for the rounded answer to fit. Separate the whole units and compare
+    // the remaining fraction directly with each half-step, using Rational's overflow-safe ordering.
+    let whole = value.floor().checked_mul(units).ok_or_else(|| overflow(value))?;
+    let carry = whole.rem_euclid(divisor);
+    let fraction = value.fract();
+    let (mut low, mut high) = (0, units);
+    while low < high {
+        let mid = (low + high) / 2;
+        let cutoff = Rational::new((2 * mid + 1) * divisor - 2 * carry, 2 * units).map_err(overflow)?;
+        if fraction < cutoff {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    let rounded = whole
+        .div_euclid(divisor)
+        .checked_add(low)
+        .ok_or_else(|| overflow(value))?;
+    Ok((rounded, false))
+}
+
 /// Writes a number with exactly three decimals, as MA2 writes BPM, and whether that was exact.
-fn three_decimals(value: Rational) -> (String, bool) {
-    let rounded = value.round_to(1000).unwrap_or(value);
-    let thousandths = rounded
-        .checked_mul(Rational::from_integer(1000))
-        .map_or(0, |value| value.floor());
-    let text = format!("{}.{:03}", thousandths / 1000, (thousandths % 1000).abs());
-    (text, rounded == value)
+fn three_decimals(value: Rational) -> Result<(String, bool), FormatError> {
+    let (thousandths, exact) = rounded_units(value, 1000, 1)
+        .map_err(|_| overflow(format!("MA2 BPM {value} cannot be written with three decimals")))?;
+    if thousandths == 0 {
+        return Err(overflow(format!("MA2 BPM {value} rounds to 0.000")));
+    }
+    let text = format!("{}.{:03}", thousandths / 1000, thousandths % 1000);
+    Ok((text, exact))
 }
 
 fn version_at_least(version: &str, wanted: &str) -> bool {
@@ -78,17 +124,9 @@ impl Writer<'_> {
 
     /// The tick of a beat, rounded to the nearest tick when it falls between two.
     fn tick(&mut self, beat: Rational) -> Result<i128, FormatError> {
-        let ticks = beat
-            .checked_mul(Rational::new(self.resolution, BEATS_PER_BAR).map_err(overflow)?)
-            .map_err(overflow)?;
-        if ticks.is_integer() {
-            return Ok(ticks.numer());
-        }
-        self.rounded += 1;
-        Ok(ticks
-            .checked_add(Rational::new(1, 2).map_err(overflow)?)
-            .map_err(overflow)?
-            .floor())
+        let (tick, exact) = rounded_units(beat, self.resolution, BEATS_PER_BAR)?;
+        self.rounded += usize::from(!exact);
+        Ok(tick)
     }
 
     /// The beat a span starting at `start` ends on.
@@ -96,8 +134,16 @@ impl Writer<'_> {
         span.end_beat(start, self.tempo).map_err(overflow)
     }
 
-    fn place(&self, tick: i128) -> String {
-        format!("{}\t{}", tick / self.resolution, tick % self.resolution)
+    fn place(&self, tick: i128) -> Result<String, FormatError> {
+        // Both fields are independent u32 counts. If normalizing the tick would overflow the bar,
+        // keep the last readable bar and carry the rest in its tick field (D775).
+        let max_bar = i128::from(u32::MAX);
+        let last = max_bar * self.resolution + max_bar;
+        if !(0..=last).contains(&tick) {
+            return Err(overflow(format!("MA2 position {tick} ticks is outside 0..={last}")));
+        }
+        let bar = (tick / self.resolution).min(max_bar);
+        Ok(format!("{bar}\t{}", tick - bar * self.resolution))
     }
 
     fn push(&mut self, tick: i128, order: Order, line: String) {
@@ -150,7 +196,6 @@ impl Writer<'_> {
             return Ok(());
         }
         let tick = self.tick(note.beat)?;
-        let place = self.place(tick);
         let id = note.id.0;
         match &note.kind {
             RingNoteKind::Tap { key, style } => {
@@ -170,16 +215,16 @@ impl Writer<'_> {
                 self.push(
                     tick,
                     Order::Note,
-                    format!("{prefix}{name}\t{place}\t{}", key.number() - 1),
+                    format!("{prefix}{name}\t{}\t{}", self.place(tick)?, key.number() - 1),
                 );
             }
             RingNoteKind::Hold { key, duration } => {
                 let prefix = self.prefix(note.modifiers, id);
-                let length = self.length(duration, note.beat)?;
+                let length = self.length(duration, note.beat, tick)?;
                 self.push(
                     tick,
                     Order::Note,
-                    format!("{prefix}HLD\t{place}\t{}\t{length}", key.number() - 1),
+                    format!("{prefix}HLD\t{}\t{}\t{length}", self.place(tick)?, key.number() - 1),
                 );
             }
             RingNoteKind::Touch { area, firework } => {
@@ -189,7 +234,11 @@ impl Writer<'_> {
                 self.push(
                     tick,
                     Order::Note,
-                    format!("{prefix}TTP\t{place}\t{key}\t{group}\t{}\t{size}", u8::from(*firework)),
+                    format!(
+                        "{prefix}TTP\t{}\t{key}\t{group}\t{}\t{size}",
+                        self.place(tick)?,
+                        u8::from(*firework)
+                    ),
                 );
             }
             RingNoteKind::TouchHold {
@@ -199,13 +248,14 @@ impl Writer<'_> {
             } => {
                 let prefix = self.prefix(note.modifiers, id);
                 let (key, group) = Self::touch(*area);
-                let length = self.length(duration, note.beat)?;
+                let length = self.length(duration, note.beat, tick)?;
                 let size = Self::size(note);
                 self.push(
                     tick,
                     Order::Note,
                     format!(
-                        "{prefix}THO\t{place}\t{key}\t{length}\t{group}\t{}\t{size}",
+                        "{prefix}THO\t{}\t{key}\t{length}\t{group}\t{}\t{size}",
+                        self.place(tick)?,
                         u8::from(*firework)
                     ),
                 );
@@ -214,11 +264,19 @@ impl Writer<'_> {
                 match head {
                     SlideHead::Star => {
                         let prefix = self.prefix(note.modifiers, id);
-                        self.push(tick, Order::Note, format!("{prefix}STR\t{place}\t{}", key.number() - 1));
+                        self.push(
+                            tick,
+                            Order::Note,
+                            format!("{prefix}STR\t{}\t{}", self.place(tick)?, key.number() - 1),
+                        );
                     }
                     SlideHead::Tap => {
                         let prefix = self.prefix(note.modifiers, id);
-                        self.push(tick, Order::Note, format!("{prefix}TAP\t{place}\t{}", key.number() - 1));
+                        self.push(
+                            tick,
+                            Order::Note,
+                            format!("{prefix}TAP\t{}\t{}", self.place(tick)?, key.number() - 1),
+                        );
                     }
                     SlideHead::Hidden { fade_in } => {
                         if !fade_in {
@@ -231,7 +289,7 @@ impl Writer<'_> {
                     }
                 }
                 for track in tracks {
-                    self.track(note, *key, track)?;
+                    self.track(note, *key, track, tick)?;
                 }
             }
             RingNoteKind::Raw { format, .. } => {
@@ -246,12 +304,12 @@ impl Writer<'_> {
     }
 
     /// The length in ticks of a span that starts at `start`.
-    fn length(&mut self, span: &Span, start: Rational) -> Result<i128, FormatError> {
+    fn length(&mut self, span: &Span, start: Rational, first: i128) -> Result<u32, FormatError> {
         let end = self.end(span, start)?;
-        Ok(self.tick(end)? - self.tick(start)?)
+        elapsed("hold length", first, self.tick(end)?)
     }
 
-    fn track(&mut self, note: &RingNote, start: Key, track: &SlideTrack) -> Result<(), FormatError> {
+    fn track(&mut self, note: &RingNote, start: Key, track: &SlideTrack, first: i128) -> Result<(), FormatError> {
         let id = note.id.0;
         if track.modifiers.is_ex {
             self.warn(
@@ -277,8 +335,8 @@ impl Writer<'_> {
         }
 
         let wait_end = self.end(&track.wait, note.beat)?;
-        let first = self.tick(note.beat)?;
         let moving = self.tick(wait_end)?;
+        let mut wait = elapsed("slide wait", first, moving)?;
         let spans = match &track.duration {
             SlideDuration::Total(span) => std::slice::from_ref(span),
             SlideDuration::PerSegment(spans) => spans.as_slice(),
@@ -352,9 +410,9 @@ impl Writer<'_> {
 
         let prefix = if track.modifiers.is_break { "BR" } else { "NM" };
         let mut tick = first;
-        let mut wait = moving - first;
         let mut from = start;
         for (index, (segment, length)) in segments.iter().zip(lengths).enumerate() {
+            let length = count("slide length", length)?;
             let shape = Shape::of(from, segment).unwrap_or(Shape::Straight);
             let (prefix, order) = if index == 0 {
                 (prefix, Order::Slide)
@@ -364,7 +422,7 @@ impl Writer<'_> {
             let line = format!(
                 "{prefix}{}\t{}\t{}\t{wait}\t{length}\t{}",
                 shape.code(),
-                self.place(tick),
+                self.place(tick)?,
                 from.number() - 1,
                 segment.end.number() - 1,
             );
@@ -372,7 +430,7 @@ impl Writer<'_> {
             if index > 0 {
                 self.connections.push((tick, from.number(), id));
             }
-            tick += wait + length;
+            tick += i128::from(wait) + i128::from(length);
             *self.ends.entry((tick, segment.end.number())).or_default() += 1;
             wait = 0;
             from = segment.end;
@@ -589,16 +647,16 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
     let fes = data.and_then(|data| data.get("fesMode")).and_then(Value::as_bool) == Some(true);
     let _ = writeln!(text, "FES_MODE\t{}", u8::from(fes));
     let bpms: Vec<Rational> = tempo.changes().iter().map(|change| change.bpm).collect();
-    let decimal = |bpm: Rational| three_decimals(bpm).0;
+    let decimal = |bpm: Rational| three_decimals(bpm).map(|(text, _)| text);
     let max = bpms.iter().copied().max().unwrap_or(Rational::ONE);
     let min = bpms.iter().copied().min().unwrap_or(Rational::ONE);
     let _ = writeln!(
         text,
         "BPM_DEF\t{}\t{}\t{}\t{}",
-        decimal(bpms[0]),
-        decimal(main_bpm(tempo, end)),
-        decimal(max),
-        decimal(min)
+        decimal(bpms[0])?,
+        decimal(main_bpm(tempo, end))?,
+        decimal(max)?,
+        decimal(min)?
     );
     let meter = fields(data, "meterDefault").unwrap_or_else(|| vec!["4".into(), "4".into()]);
     let _ = writeln!(text, "MET_DEF\t{}", meter.join("\t"));
@@ -612,11 +670,11 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
     let mut inexact = 0;
     for change in tempo.changes() {
         let tick = writer.tick(change.beat)?;
-        let (bpm, exact) = three_decimals(change.bpm);
+        let (bpm, exact) = three_decimals(change.bpm)?;
         if !exact {
             inexact += 1;
         }
-        let _ = writeln!(text, "BPM\t{}\t{bpm}", writer.place(tick));
+        let _ = writeln!(text, "BPM\t{}\t{bpm}", writer.place(tick)?);
     }
     if inexact > 0 {
         writer.warn(
@@ -636,7 +694,9 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
         if !wrote_meter && tick > 0 {
             text.push_str("MET\t0\t0\t4\t4\n");
         }
-        let _ = writeln!(text, "MET\t{}\t{numerator}\t{denominator}", writer.place(tick));
+        let numerator = count("meter numerator", i128::from(numerator))?;
+        let denominator = count("meter denominator", i128::from(denominator))?;
+        let _ = writeln!(text, "MET\t{}\t{numerator}\t{denominator}", writer.place(tick)?);
         wrote_meter = true;
     }
     if !wrote_meter {
