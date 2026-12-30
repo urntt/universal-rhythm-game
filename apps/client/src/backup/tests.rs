@@ -408,3 +408,16 @@ fn native_and_web_exports_share_a_manifest_identity() {
     let data = full(&[entry("maidata.txt")]);
     assert_eq!(open(&data).manifests()[0].id, vector["manifest"]);
 }
+
+#[test]
+fn the_touch_line_setting_travels_in_preferences_and_older_backups_leave_it_unset() {
+    let older = preferences();
+    assert_eq!(older.touch_line, None);
+    let mut json = serde_json::to_value(&older).unwrap();
+    assert!(json.get("touchLine").is_none());
+    json["touchLine"] = serde_json::Value::Bool(true);
+    let newer: Preferences = serde_json::from_value(json).unwrap();
+    assert_eq!(newer.touch_line, Some(true));
+    assert!(newer.valid());
+    assert_eq!(serde_json::to_value(&newer).unwrap()["touchLine"], true);
+}

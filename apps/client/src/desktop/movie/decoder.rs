@@ -67,6 +67,10 @@ impl Decoder {
         cancelled: impl Fn() -> bool,
         retain: impl Fn(&Sample),
     ) -> Result<Sample, Issue> {
+        // Without a loop no lap follows, so an idle process prepared for one would wait until the next seek.
+        if window.is_none() {
+            self.spare = None;
+        }
         if let Some(current) = &self.previous
             && current.matches(target)
         {

@@ -48,6 +48,7 @@ impl Settings {
             vsync: Some(self.vsync),
             compatibility: None,
             hide: None,
+            touch_line: Some(self.touch_line),
             brightness: Some(self.brightness),
             strategy: None,
         })
@@ -88,6 +89,7 @@ impl Settings {
             fps: source.fps,
             monitor: source.monitor,
             vsync: source.vsync.unwrap_or(self.vsync),
+            touch_line: source.touch_line.unwrap_or(self.touch_line),
             ..self
         })
     }

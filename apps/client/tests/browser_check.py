@@ -472,7 +472,7 @@ def hidden_score(page: Page):
     for label in ["Judgment and score", "Auto play"]:
         for enabled in [False, True]:
             display.press("Enter")
-            page.locator("#panel").get_by_role("checkbox", name=label, exact=True).set_checked(enabled)
+            page.locator("#panel").get_by_role("switch", name=label, exact=True).set_checked(enabled)
             page.keyboard.press("Escape")
             expect(page.locator("#panel")).to_be_hidden()
             if enabled:
@@ -942,7 +942,7 @@ def leave_preview(page: Page):
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#settings").tap()
-        toggle = page.get_by_role("checkbox", name="Performance monitor")
+        toggle = page.get_by_role("switch", name="Performance monitor")
         toggle.set_checked(enabled)
         page.locator("#close").tap()
 
@@ -2144,7 +2144,7 @@ def lane_width(page: Page):
     field = form.get_by_label("Lane width", exact=True)
     field.press_sequentially("1e")
     # A redraw must not replace an incomplete number with the automatic setting.
-    keep = form.get_by_role("checkbox", name="Keep original chart")
+    keep = form.get_by_role("switch", name="Keep original chart")
     keep.check()
     expect(field).to_have_value("1e")
     details.tap()
@@ -2206,7 +2206,7 @@ def strategy_defaults(page: Page):
     expect(field("Touch")).to_have_value("")
     expect(field("Inner format")).to_have_value("pbc")
     expect(form.get_by_text(hint)).to_be_hidden()
-    expect(form.get_by_role("checkbox", name="Keep original chart")).to_be_checked()
+    expect(form.get_by_role("switch", name="Keep original chart")).to_be_checked()
     output.select_option("adx")
     expect(width).to_have_value("")
     expect(field("Flick")).to_have_value("")
@@ -2282,7 +2282,7 @@ def convert(page: Page, local: Path):
     expect(preview_output).not_to_be_focused()
     button(page, "Use current chart").tap()
     output = page.get_by_role("combobox", name="Format", exact=True)
-    restore = page.get_by_role("checkbox", name="Restore embedded original")
+    restore = page.get_by_role("switch", name="Restore embedded original")
     source = page.get_by_role("combobox", name="Source format")
     status = page.locator("#checked [role=status]")
     expect(output).to_have_value("pez")
@@ -2793,7 +2793,7 @@ def pez_without_info(page: Page):
     expect(page.locator("#job-state")).to_contain_text("urc.json")
     reader.select_option("")
     expect(page.locator("#checked strong")).to_have_text("URG Sample Lines")
-    expect(page.get_by_role("checkbox", name="Restore embedded original")).to_be_visible()
+    expect(page.get_by_role("switch", name="Restore embedded original")).to_be_visible()
     page.get_by_role("combobox", name="Format", exact=True).select_option("urc-archive")
     button(page, "Pack and check").tap()
     with page.expect_download() as pending:
@@ -3762,7 +3762,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         # Give this installation its own decoder choice and wired calibration before importing preferences.
         content = page.locator("#panelContent")
         page.locator("#display").tap()
-        content.get_by_role("checkbox", name="Background video", exact=True).uncheck()
+        content.get_by_role("switch", name="Background video", exact=True).uncheck()
         page.locator("#close").tap()
         page.locator("#audio").tap()
         content.get_by_role("combobox", name="Calibration", exact=True).select_option("wired")

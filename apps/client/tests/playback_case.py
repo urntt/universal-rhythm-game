@@ -200,7 +200,7 @@ def music_review(page: Page):
     expect(button("Export")).to_be_enabled()
     page.locator("#close").tap()
     page.locator("#settings").tap()
-    panel.get_by_role("checkbox", name="Performance monitor").uncheck()
+    panel.get_by_role("switch", name="Performance monitor").uncheck()
     page.locator("#close").tap()
     review()
     expect(panel).to_contain_text("No sync readings")

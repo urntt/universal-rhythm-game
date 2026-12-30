@@ -196,6 +196,7 @@
 - 按 [D802](decisions/801-900.md#d802) 绘制 Phira 谱面包自带的着色器，两端的特效都覆盖背景。`global` 和 `extra.json` 视频仍未实现。
 - 按 [D803](decisions/801-900.md#d803) 两端逐页截图后统一圆环连击、开关样式、样例按钮、曲库难度按钮宽度和 BPM 写法。
 - 按 [D804](decisions/801-900.md#d804) 让两端都能打开解包后的 Phira 文件夹。参考谱面的试播结果记在 [M3 目标对照](development/m3-status.md#参考谱面试播)。
+- 按 [D805](decisions/801-900.md#d805) 修好代码审查发现的问题，审查范围、结论和缺口记在 [M3 代码审查](development/m3-code-review.md)。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。
@@ -218,6 +219,7 @@
 - [Linux 桌面测试覆盖率](development/m3-review.md#linux-桌面测试覆盖率)已纳入私有音频输出、软件绘制和视频测试。常规测试和两组隔离测试合并到一次报告中，系统默认音频输出测试仍手动运行。
 - [监视器开销和连续播放](development/m3-review.md#监视器开销和连续播放)记录 1.5 倍速、定位、换视图的两端软件设备实测。桌面两个后端各播放 305 秒，均完成 60 次切换。浏览器的媒体位置可能超过 B，需结合页面响应、声音输出和时钟读数继续查。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
+- [M3 代码审查](development/m3-code-review.md)记录 2026-12-30 按模块审查 `feat/player` 全部改动的范围、修复和剩下的缺口。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
 - 判定线 Hold 的打击特效改为按序号定位，已复现并修复松手多闪一次的问题，覆盖极小倍率（[D462](decisions/401-500.md#d462)）。

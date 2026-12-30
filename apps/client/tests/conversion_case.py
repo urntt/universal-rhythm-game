@@ -129,7 +129,7 @@ def run(page: Page, samples: Path, cli: Path, root: Path, preview, phira: Path |
     form.get_by_role("button", name="Choose chart and media").wait_for()
     source.set_input_files(samples / cases["custom"]["input"])
     expect(field("Format")).to_have_value("adx")
-    keep = form.get_by_role("checkbox", name="Keep original chart")
+    keep = form.get_by_role("switch", name="Keep original chart")
     keep.check()
     form.get_by_text("Mapping details", exact=True).tap()
     field("Flick").select_option("tap")
@@ -165,7 +165,7 @@ def run(page: Page, samples: Path, cli: Path, root: Path, preview, phira: Path |
         assert left.read("chart.json") != right.read("chart.json")
 
     field("Format").select_option("urc-archive")
-    form.get_by_role("checkbox", name="All difficulties").check()
+    form.get_by_role("switch", name="All difficulties").check()
     expect(field("Add playfield")).to_have_value("")
     check("all-levels")
     assert not cases, cases

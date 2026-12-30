@@ -606,6 +606,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "serde_json",
  "serde_norway",
+ "thiserror",
  "urg-core",
  "urg-format-pbc",
  "urg-format-pec",

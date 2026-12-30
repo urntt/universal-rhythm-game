@@ -1812,5 +1812,14 @@ fn the_next_lap_reads_from_a_process_opened_before_the_loop_end() -> anyhow::Res
         }
     }
     assert!(decoder.has_spare());
+    // Leaving the loop retires the waiting process.
+    read_linear(&mut decoder, 45)?;
+    assert!(!decoder.has_spare());
     Ok(())
+}
+
+fn read_linear(decoder: &mut decoder::Decoder, index: u64) -> anyhow::Result<Sample> {
+    decoder
+        .read(index, None, || false, |_: &Sample| {})
+        .map_err(|issue| anyhow::anyhow!("{issue:?}"))
 }

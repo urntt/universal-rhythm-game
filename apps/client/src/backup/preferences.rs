@@ -92,6 +92,9 @@ pub struct Preferences {
     /// Hide controls while playing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<bool>,
+    /// Draw falling Touch notes on the judgment line. Older backups leave it out.
+    #[serde(default, rename = "touchLine", skip_serializing_if = "Option::is_none")]
+    pub touch_line: Option<bool>,
 }
 
 impl Preferences {

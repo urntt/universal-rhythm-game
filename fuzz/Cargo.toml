@@ -151,3 +151,10 @@ path = "fuzz_targets/scores.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "shaders"
+path = "fuzz_targets/shaders.rs"
+test = false
+doc = false
+bench = false
