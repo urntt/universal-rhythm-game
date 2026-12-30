@@ -76,6 +76,9 @@ pub enum PlayerError {
     InvalidScrollRate(f64),
 }
 
+/// Phira's `backgroundDim` when a package leaves it out.
+pub const DEFAULT_BACKGROUND_DIM: f64 = 0.6;
+
 /// A single opened file and its active preview. Host times are monotonic seconds.
 pub struct Player {
     source: Arc<Chart>,
@@ -233,6 +236,20 @@ impl Player {
     /// The immutable source file, including all difficulties and their media.
     pub fn source(&self) -> &Chart {
         &self.source
+    }
+
+    /// The overlay over the background at `dim`, scaled so that Phira's default of
+    /// [`DEFAULT_BACKGROUND_DIM`] keeps the player's usual shade (D797).
+    pub fn background_shade(dim: Option<f64>, usual: f64) -> f64 {
+        dim.map_or(usual, |dim| (dim / DEFAULT_BACKGROUND_DIM * usual).clamp(0.0, 1.0))
+    }
+
+    /// How dark a Phira package asks the background to be drawn, from 0 for not at all to 1 for black, as its
+    /// information file's `backgroundDim` says (D797).
+    pub fn background_dim(&self) -> Option<f64> {
+        let info = self.source.document().metadata.extensions.object("pez")?;
+        let dim = info.get("backgroundDim")?.as_f64()?;
+        dim.is_finite().then_some(dim.clamp(0.0, 1.0))
     }
 
     /// Selected difficulty ID.

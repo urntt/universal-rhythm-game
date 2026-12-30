@@ -193,6 +193,8 @@ export class Player {
 
     #acceptView(info) {
         this.info = info;
+        const dim = info.backgroundDim;
+        $("backdrop").style.setProperty("--shade", dim == null ? "1" : String(Math.min(1, dim / 0.6)));
         // The new title and score label can appear before the worker returns its first draw.
         // Discard the old frame only after a successful switch. Keep the canvas measurable.
         const stage = $("stage");

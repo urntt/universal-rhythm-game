@@ -136,6 +136,8 @@ nav a[aria-current] svg { color: var(--action); }
 #backdrop img { filter: blur(13px) saturate(1.2); transform: scale(1.1); }
 #backdrop::after {
     content: "";
+    /* Phira packages can ask for a lighter or darker background than its default of 0.6 (D797). */
+    opacity: var(--shade, 1);
     background: radial-gradient(ellipse at 52% 48%, #27224748 3%, #12132730 55%, #090b1aaf),
         linear-gradient(130deg, #29183872 0%, #16162530 45%, #09273e5c 100%);
 }

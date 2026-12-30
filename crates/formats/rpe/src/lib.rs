@@ -352,11 +352,15 @@ impl Importer {
         let curve = match curve_from_id(id) {
             Some(curve) => curve,
             None => {
-                self.warn(
-                    "rpe.unknown_easing",
-                    format!("easing type {id} is unknown; using linear"),
-                    path,
-                );
+                // A curve between equal values changes nothing; RPE leaves such numbers in events it never eases,
+                // such as the incline events of a fresh line.
+                if from != to {
+                    self.warn(
+                        "rpe.unknown_easing",
+                        format!("easing type {id} is unknown; using linear"),
+                        path,
+                    );
+                }
                 map.insert("easingType".into(), Value::from(id));
                 urg_urc::line::EasingCurve::Linear
             }
@@ -1764,6 +1768,16 @@ mod tests {
         let text = String::from_utf8(exported.bytes).expect("UTF-8");
         assert!(text.contains("\"easingType\":99"), "{text}");
         assert!(text.contains("\"type\":9,"), "{text}");
+
+        // RPE leaves editor numbers in events that never change, such as the incline of a fresh line. Phira does
+        // not read them, and a curve between equal values changes nothing, so they are kept without a warning.
+        let still = br#"{"BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150},
+            "judgeLineList": [{"extended": {"inclineEvents": [
+                {"startTime": [0, 0, 1], "endTime": [1, 0, 1], "start": 0.0, "end": 0.0, "easingType": 31}]}}]}"#;
+        let output = Rpe.import(still).expect("reads");
+        assert!(output.diagnostics.iter().all(|d| d.code != "rpe.unknown_easing"));
+        let exported = Rpe.export(&output.document, &ExportOptions::default()).expect("writes");
+        assert!(String::from_utf8_lossy(&exported.bytes).contains("\"easingType\":31"));
 
         let output = Rpe.import(br#"{"BPMList": [], "META": {}}"#).expect("reads");
         let codes: Vec<&str> = output.diagnostics.iter().map(|d| d.code.as_str()).collect();

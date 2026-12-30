@@ -102,7 +102,8 @@ impl Ui {
                 self.scene.picture(cover, r, radius, gain);
             }
         }
-        self.scene.panel(r, radius, Paint::hex(0x100f21).fade(0.52));
+        let shade = urg_client::Player::background_shade(player.background_dim(), 0.52);
+        self.scene.panel(r, radius, Paint::hex(0x100f21).fade(shade));
         self.scene.panel(r, radius, Paint::hex(WHITE).fade(0.10).stroke(1.0));
         let compact = (narrow || r.h < REGULAR_HEIGHT).then(|| compact::Layout::new(r, !narrow && settings.monitor));
         let game = compact.as_ref().map_or(r, |layout| layout.game);

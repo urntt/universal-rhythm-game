@@ -286,6 +286,7 @@ impl WebPlayer {
             "bars": bars,
             "bucket": bucket, "density": preview.notes().density(bucket),
             "sounds": sounds,
+            "backgroundDim": player.background_dim(),
         })
         .to_string())
     }

@@ -759,3 +759,49 @@ fn replay_includes_notes_before_the_music_starts() -> Result {
     assert_eq!(player.sample(110.0, None, 0.0).at, 0.0);
     Ok(())
 }
+
+fn package(files: &[(&str, &[u8])]) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        writer.start_file(*name, zip::write::SimpleFileOptions::default())?;
+        writer.write_all(bytes)?;
+    }
+    Ok(writer.finish()?.into_inner())
+}
+
+#[test]
+fn a_phira_package_brings_its_screen_effects_and_background_dim() -> Result {
+    use urg_client::screen::{Pass, Preset};
+
+    let chart = br#"{"BPMList": [{"bpm": 60, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150, "offset": 0},
+        "judgeLineList": [{"notes": [{"type": 1, "startTime": [8, 0, 1], "endTime": [8, 0, 1], "positionX": 0,
+                                      "above": 1}]}]}"#;
+    let extra = br#"{"bpm": 60, "effects": [
+        {"start": [1, 0, 1], "end": [3, 0, 1], "shader": "grayscale", "vars": {"factor": 0.25}},
+        {"start": [2, 0, 1], "end": [4, 0, 1], "shader": "/fx.glsl"}]}"#;
+    let bytes = package(&[
+        ("info.yml", b"chart: chart.json\nbackgroundDim: 0.3\n"),
+        ("chart.json", chart),
+        ("extra.json", extra),
+        ("fx.glsl", b"void main() {}"),
+    ])?;
+    let player = Player::read(&bytes, Some(Format::Pez), None)?;
+    assert_eq!(player.background_dim(), Some(0.3));
+    assert!((Player::background_shade(player.background_dim(), 0.52) - 0.26).abs() < 1e-12);
+    assert_eq!(Player::background_shade(None, 0.52), 0.52);
+    let screen = player.view().screen().ok_or("the package has effects")?;
+    assert!(screen.has_custom());
+    assert!(screen.passes(0.5).1.is_empty());
+    let (time, passes) = screen.passes(2.5);
+    assert_eq!(time, 2.5);
+    assert_eq!(
+        passes,
+        [Pass {
+            preset: Preset::Grayscale,
+            params: [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        }],
+        "the custom shader is left out"
+    );
+    Ok(())
+}
