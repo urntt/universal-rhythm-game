@@ -390,7 +390,8 @@ export function render(player, launch) {
     bar.append(button(t("选择谱面和资源", "Choose chart and media"), () => $("open").click(), "folder", "secondary"));
     for (const type of ["adx", "pez"]) {
         // Styled like the other sources, so the samples read as choices rather than captions (D803).
-        bar.append(button("Unary · " + type.toUpperCase(), () => load((signal) => example(type, signal)), "", "secondary"));
+        const sample = () => load((signal) => example(type, signal));
+        bar.append(button("Unary · " + type.toUpperCase(), sample, "", "secondary"));
     }
     const work = el("div", undefined, "exchange");
     if (source) work.append(inputPanel());
