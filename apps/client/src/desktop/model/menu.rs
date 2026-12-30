@@ -1,0 +1,259 @@
+//! Drop-down lists opened from a button that would otherwise step through its choices (D794).
+
+use super::*;
+use crate::convert::labels;
+use crate::library::{FILTERS, Filter, ORDERS, Order};
+
+/// A list of choices shown under the button that opened it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Menu {
+    /// The button's action, which also applies a choice.
+    pub owner: Action,
+    /// The highlighted choice.
+    pub selected: usize,
+}
+
+/// Multipliers as the buttons show them.
+pub fn rate_label(rate: f64) -> String {
+    format!("{rate}×")
+}
+
+impl Model {
+    /// The names of the choices `owner` steps through and which is current, or `None` when it has no list.
+    pub fn menu_choices(&self, owner: Action) -> Option<(Vec<String>, usize)> {
+        let rates = |current: f64| {
+            let names = CHOICES.rates.iter().map(|&rate| rate_label(rate)).collect();
+            let index = CHOICES.rates.iter().position(|&rate| rate == current).unwrap_or(0);
+            (names, index)
+        };
+        match owner {
+            Action::Difficulty => {
+                let song = self.song.as_ref()?;
+                let charts = &song.player.source().document().charts;
+                if charts.len() < 2 {
+                    return None;
+                }
+                let current = charts.iter().position(|chart| chart.id == song.player.id())?;
+                let index = self.library.pending_difficulty().unwrap_or(current);
+                Some((charts.iter().map(Song::level_name).collect(), index))
+            }
+            Action::Speed => Some(rates(self.settings.rate)),
+            Action::Scroll | Action::Adjust(Setting::NoteSpeed) => Some(rates(self.settings.scroll)),
+            Action::Unit => Some((
+                self.unit_names().iter().map(|name| (*name).to_owned()).collect(),
+                self.settings.unit,
+            )),
+            Action::Adjust(key) => self.setting_choices(key),
+            Action::Convert(Command::Change(choice)) => self.conversion_choices(choice),
+            Action::Browse(Browse::Filter) => {
+                let current = self.library.browser.filter;
+                let names = FILTERS
+                    .iter()
+                    .map(|&filter| self.filter_name(filter).to_owned())
+                    .collect();
+                Some((names, FILTERS.iter().position(|&f| f == current).unwrap_or(0)))
+            }
+            Action::Browse(Browse::Order) => {
+                let current = self.library.browser.order;
+                let names = ORDERS.iter().map(|&order| self.order_name(order).to_owned()).collect();
+                Some((names, ORDERS.iter().position(|&o| o == current).unwrap_or(0)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The names of a setting's choices and which is current, for a setting with more than two that is not a
+    /// number.
+    fn setting_choices(&self, key: Setting) -> Option<(Vec<String>, usize)> {
+        fn listed<T: PartialEq>(items: &[T], current: &T, name: impl Fn(&T) -> String) -> (Vec<String>, usize) {
+            let index = items.iter().position(|item| item == current).unwrap_or(0);
+            (items.iter().map(name).collect(), index)
+        }
+        let s = &self.settings;
+        Some(match key {
+            Setting::Language => listed(&LANGUAGES, &s.language, |language| {
+                match language {
+                    Language::Chinese => "简体中文",
+                    Language::English => "English",
+                }
+                .to_owned()
+            }),
+            Setting::Theme => listed(&[false, true], &s.light, |&light| {
+                if light {
+                    self.t("浅色", "Light")
+                } else {
+                    self.t("深色", "Dark")
+                }
+                .to_owned()
+            }),
+            Setting::FrameRate => listed(&CHOICES.fps, &s.fps, |&fps| {
+                if fps == 0 {
+                    self.t("不限", "Unlimited").to_owned()
+                } else {
+                    format!("{fps} FPS")
+                }
+            }),
+            Setting::Vsync => listed(&VSYNC_MODES, &s.vsync.0, |&mode| self.vsync_name(mode).to_owned()),
+            Setting::Renderer => listed(&Backend::options(), &s.renderer, |api| api.label(s.language).to_owned()),
+            Setting::CalibrationTarget => {
+                let targets = &CHOICES.calibration_targets;
+                let index = targets
+                    .iter()
+                    .position(|target| target.id == s.outputs.group)
+                    .unwrap_or(0);
+                let names = targets
+                    .iter()
+                    .map(|target| match s.language {
+                        Language::Chinese => target.zh.clone(),
+                        Language::English => target.en.clone(),
+                    })
+                    .collect();
+                (names, index)
+            }
+            Setting::MusicLoading => listed(&loading::STRATEGIES, &s.music_loading.strategy, |&strategy| {
+                self.strategy_name(strategy).to_owned()
+            }),
+            Setting::MusicCache => listed(&loading::BUDGETS, &s.music_loading.cache_mib, |mib| {
+                format!("{mib} MiB")
+            }),
+            _ => return None,
+        })
+    }
+
+    /// The names of a conversion choice's options and which is current. Expanding the details is not a list.
+    fn conversion_choices(&self, choice: Choice) -> Option<(Vec<String>, usize)> {
+        let studio = &self.studio;
+        match choice {
+            Choice::Advanced | Choice::Original | Choice::Restore => None,
+            Choice::Reader => {
+                let input = studio.input.as_ref()?;
+                let names = crate::convert::READERS
+                    .iter()
+                    .map(|reader| reader.map_or(self.t("自动", "Auto"), labels::format).to_owned())
+                    .collect();
+                let index = crate::convert::READERS
+                    .iter()
+                    .position(|reader| *reader == input.format)?;
+                Some((names, index))
+            }
+            Choice::Level => {
+                let package = studio.levels()?;
+                let names = package
+                    .levels
+                    .iter()
+                    .map(|level| {
+                        if level.is_empty() {
+                            ".".to_owned()
+                        } else {
+                            level.clone()
+                        }
+                    })
+                    .collect();
+                let index = package.levels.iter().position(|level| level == &package.root)?;
+                Some((names, index))
+            }
+            _ => {
+                let loaded = studio.loaded.as_ref()?;
+                let count = loaded.source.inspection.info.charts.len();
+                let (len, current) = loaded.form.options(choice, count)?;
+                let names = (0..len)
+                    .map(|index| {
+                        let mut form = loaded.form.clone();
+                        form.set(choice, count, index);
+                        labels::describe_form(self, loaded, &form, choice).1
+                    })
+                    .collect();
+                Some((names, current))
+            }
+        }
+    }
+
+    /// What the list of `owner`'s choices sets, as its heading.
+    pub fn menu_title(&self, owner: Action) -> &'static str {
+        match owner {
+            Action::Difficulty => self.t("难度", "Difficulty"),
+            Action::Speed => self.t("播放速度", "Playback speed"),
+            Action::Scroll => self.t("音符流速", "Note speed"),
+            Action::Unit => self.t("步进单位", "Step by"),
+            Action::Browse(Browse::Filter) => self.t("显示", "Show"),
+            Action::Browse(Browse::Order) => self.t("排序", "Sort by"),
+            Action::Convert(Command::Change(Choice::Reader)) => self.t("读取格式", "Read as"),
+            Action::Convert(Command::Change(Choice::Level)) => self.t("曲目目录", "Level folder"),
+            Action::Convert(Command::Change(choice)) => self
+                .studio
+                .loaded
+                .as_ref()
+                .map_or("", |loaded| labels::describe(self, loaded, choice).0),
+            _ => "",
+        }
+    }
+
+    /// The name of a library filter in the interface language.
+    pub fn filter_name(&self, filter: Filter) -> &'static str {
+        match filter {
+            Filter::All => self.t("全部", "All"),
+            Filter::Favorites => self.t("收藏", "Favorites"),
+            Filter::Recent => self.t("最近", "Recent"),
+            Filter::Official => self.t("官方曲目", "Official"),
+            Filter::Ring => self.t("圆环式", "Ring"),
+            Filter::Lines => self.t("下落式", "Falling"),
+        }
+    }
+
+    /// The name of a library order in the interface language.
+    pub fn order_name(&self, order: Order) -> &'static str {
+        match order {
+            Order::Latest => self.t("最近打开", "Latest"),
+            Order::Title => self.t("曲名", "Title"),
+            Order::Artist => self.t("艺术家", "Artist"),
+            Order::Level => self.t("定数", "Level"),
+            Order::Length => self.t("时长", "Length"),
+            Order::Bpm => "BPM",
+        }
+    }
+
+    /// The names of [`UNITS`] in the interface language.
+    pub fn unit_names(&self) -> [&'static str; 4] {
+        [
+            self.t("秒", "Sec"),
+            self.t("拍", "Beat"),
+            self.t("小节", "Bar"),
+            self.t("帧", "Frame"),
+        ]
+    }
+
+    /// Open the list of `owner`'s choices with the current one highlighted. Returns whether it has one.
+    pub fn open_menu(&mut self, owner: Action) -> bool {
+        let Some((_, selected)) = self.menu_choices(owner) else {
+            return false;
+        };
+        self.menu = Some(Menu { owner, selected });
+        true
+    }
+
+    /// Move the highlight by `step` choices, stopping at either end.
+    pub fn move_menu(&mut self, step: isize) {
+        let Some(menu) = self.menu else { return };
+        let Some((names, _)) = self.menu_choices(menu.owner) else {
+            self.menu = None;
+            return;
+        };
+        let last = names.len().saturating_sub(1);
+        let selected = menu.selected.saturating_add_signed(step).min(last);
+        self.menu = Some(Menu { selected, ..menu });
+    }
+
+    /// Close the list and apply its choice `index` through its button's action.
+    pub(super) fn pick(&mut self, index: usize) -> Result<()> {
+        let Some(menu) = self.menu.take() else { return Ok(()) };
+        match self.menu_choices(menu.owner) {
+            Some((names, current)) if index < names.len() && index != current => {
+                self.picked = Some(index);
+                let result = self.perform(menu.owner, false, None);
+                self.picked = None;
+                result
+            }
+            _ => Ok(()),
+        }
+    }
+}

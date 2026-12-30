@@ -6,6 +6,7 @@ mod convert;
 mod difficulty;
 mod editing;
 mod layout;
+mod menu;
 #[cfg(any(target_os = "linux", windows))]
 mod native;
 mod navigation;
@@ -103,9 +104,9 @@ fn tap_commits_only_on_release_and_only_for_the_first_finger() -> Result<()> {
     app.touch(1, Started, pos);
     app.touch(2, Started, pos);
     app.touch(2, Ended, pos);
-    assert!(!app.model.settings.light);
+    assert!(app.model.menu.is_none());
     app.touch(1, Ended, [pos[0] + 2.0, pos[1] - 3.0]);
-    assert!(app.model.settings.light);
+    assert!(app.model.menu.is_some());
     assert!(app.ui.mouse.is_none());
     Ok(())
 }
@@ -982,8 +983,14 @@ fn loading_controls_show_the_current_fallback_and_work_by_keyboard_and_touch() -
     app.touch(1, Started, point);
     app.touch(1, Cancelled, point);
     assert_eq!(app.model.settings.music_loading.cache_mib, 32);
+    // A tap opens the list of limits (D794), and a second tap picks one.
     app.touch(2, Started, point);
     app.touch(2, Ended, point);
+    assert_eq!(app.model.settings.music_loading.cache_mib, 32);
+    app.ui.render(&mut app.model, SMALL)?;
+    let item = control(&app, Action::Pick(3))?.area;
+    app.touch(3, Started, [item.cx(), item.cy()]);
+    app.touch(3, Ended, [item.cx(), item.cy()]);
     assert_eq!(app.model.settings.music_loading.cache_mib, 64);
     assert!(matches!(state(&app), Some(LoadStatus::Preparing | LoadStatus::Ready)));
     app.ui.focus = Some(strategy);

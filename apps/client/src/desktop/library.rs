@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use urg_library::local::{Entry, Package};
 use urg_playback::{Bookmarks, SAME_BOOKMARK};
 
-pub use browse::{Browser, Command, Filter, Order};
+pub use browse::{Browser, Command, FILTERS, Filter, ORDERS, Order};
 pub use jobs::{Event, Task};
 use jobs::{Job, Request};
 pub(crate) use store::Store;

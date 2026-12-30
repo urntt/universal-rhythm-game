@@ -10,7 +10,7 @@ use urg_platform::graphics::{PresentMode, VSync};
 use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
 
 use crate::Language;
-use crate::model::{Settings, next};
+use crate::model::Settings;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -48,10 +48,11 @@ impl Backend {
         }
     }
 
-    pub fn cycle(self, reverse: bool) -> Self {
+    /// The choices offered in this build: automatic, then each interface it was built with.
+    pub fn options() -> Vec<Self> {
         let mut options = vec![Self::Auto];
         options.extend(Self::available(Instance::enabled_backend_features()));
-        next(&options, self, reverse)
+        options
     }
 
     fn available(enabled: Backends) -> impl Iterator<Item = Self> {

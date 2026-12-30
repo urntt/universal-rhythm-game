@@ -3,12 +3,14 @@
 mod layout;
 mod loading;
 mod memory;
+mod menu;
 mod monitor;
 #[cfg(all(test, target_os = "linux"))]
 mod recovery;
 
 use loading::MusicLoading;
 pub use memory::FrameMemory;
+pub use menu::{Menu, rate_label};
 pub use monitor::{FrameAudio, StageTime};
 
 use std::collections::BTreeMap;
@@ -84,6 +86,7 @@ pub enum Setting {
     Brightness,
     Wave,
     Density,
+    NoteSpeed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +130,10 @@ pub enum Action {
     ResetTuning,
     TestOutput(OutputKey),
     StopOutputTest,
+    /// Apply a choice of the open drop-down list.
+    Pick(usize),
+    /// Close the drop-down list.
+    CloseMenu,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -274,6 +281,9 @@ pub struct Model {
     explanations: BTreeMap<&'static str, &'static str>,
     pub artwork: Artwork,
     pub notice: Option<(String, NoticeExpiry)>,
+    pub menu: Option<Menu>,
+    // The choice a drop-down list applies through its button's action, instead of the next one.
+    picked: Option<usize>,
     pub monitor: Option<FrameReport>,
     frame_meter: FrameMeter,
     pub sync_history: SyncHistory,
@@ -347,6 +357,8 @@ impl Model {
             explanations: serde_json::from_str(include_str!("../../../../assets/i18n/diagnostics.zh-CN.json"))?,
             artwork: Artwork::default(),
             notice: None,
+            menu: None,
+            picked: None,
             monitor: None,
             frame_meter: FrameMeter::default(),
             sync_history: SyncHistory::default(),
@@ -493,16 +505,20 @@ impl Model {
     }
 
     pub fn sync_label(&self) -> String {
-        let label = |mode| match mode {
-            VSync::On => self.t("开启", "On"),
-            VSync::Off => self.t("关闭", "Off"),
-            VSync::Adaptive => self.t("自适应", "Adaptive"),
-            VSync::Fast => self.t("快速", "Fast"),
-        };
+        let label = |mode| self.vsync_name(mode);
         let wanted = self.settings.vsync.0;
         match self.active_sync {
             Some(actual) if actual != wanted => format!("{} → {}", label(wanted), label(actual)),
             _ => label(wanted).to_owned(),
+        }
+    }
+
+    pub fn vsync_name(&self, mode: VSync) -> &'static str {
+        match mode {
+            VSync::On => self.t("开启", "On"),
+            VSync::Off => self.t("关闭", "Off"),
+            VSync::Adaptive => self.t("自适应", "Adaptive"),
+            VSync::Fast => self.t("快速", "Fast"),
         }
     }
 
@@ -1144,7 +1160,7 @@ impl Model {
         // Reading other report sections or expanding the form leaves the requested chart and timing row intact.
         let changes_output = match command {
             Command::Change(choice) => choice != Choice::Advanced,
-            Command::Run | Command::Browse(Section::Timing) => true,
+            Command::Run | Command::Browse(Section::Timing) | Command::Back(Section::Timing) => true,
             _ => false,
         };
         if matches!(command, Command::Current | Command::Demo(_))
@@ -1162,7 +1178,10 @@ impl Model {
                 let id = (which == Sample::Adx).then(|| "remaster".to_owned());
                 self.studio.select(Input::demo(which), id)
             }
-            Command::Change(key) => self.studio.change(key, reverse),
+            Command::Change(key) => {
+                let picked = self.picked.take();
+                self.studio.change(key, reverse, picked)
+            }
             Command::EditWidth => {
                 self.studio.focus_width();
                 Ok(())
@@ -1181,6 +1200,7 @@ impl Model {
                 Ok(())
             }
             Command::Browse(section) => self.studio.browse(section, reverse),
+            Command::Back(section) => self.studio.browse(section, !reverse),
             Command::Preview(kind) => self.library.preview_output(self.studio.preview(kind)?),
             // The window handles the path picker.
             Command::Save(_) | Command::Unpack(_) => Ok(()),
@@ -1223,7 +1243,12 @@ impl Model {
                     "History cleared. Favorites, bookmarks and offsets kept.",
                 ));
             }
-            _ => self.library.browser.control(command, reverse, &self.library.entries),
+            _ => {
+                let picked = self.picked.take();
+                self.library
+                    .browser
+                    .control(command, reverse, picked, &self.library.entries);
+            }
         }
         Ok(())
     }
@@ -1293,8 +1318,19 @@ impl Model {
     }
 
     fn perform(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
+        let picked = self.picked.take();
         match action {
-            Action::Convert(command) => return self.convert(command, reverse),
+            Action::Pick(index) => return self.pick(index),
+            Action::CloseMenu => {
+                self.menu = None;
+                return Ok(());
+            }
+            Action::Convert(command) => {
+                self.picked = picked;
+                let result = self.convert(command, reverse);
+                self.picked = None;
+                return result;
+            }
             Action::Backup(Backup::Apply) => return self.start_backup(BackupTask::Restore, Vec::new()),
             Action::Backup(command) => return self.backups.change(command),
             Action::Calibrate(command) => return self.calibrate(command),
@@ -1323,7 +1359,12 @@ impl Model {
                 self.log_action(command, reverse);
                 return Ok(());
             }
-            Action::Browse(command) => return self.browse(command, reverse),
+            Action::Browse(command) => {
+                self.picked = picked;
+                let result = self.browse(command, reverse);
+                self.picked = None;
+                return result;
+            }
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
                 if page == Page::Player && self.song.is_none() {
@@ -1380,7 +1421,10 @@ impl Model {
                 return Ok(());
             }
             Action::Adjust(key) => {
-                self.adjust(key, reverse, fraction)?;
+                self.picked = picked;
+                let result = self.adjust(key, reverse, fraction);
+                self.picked = None;
+                result?;
                 if !matches!(
                     key,
                     Setting::Pitch | Setting::Auto | Setting::Music | Setting::Hits | Setting::Guide
@@ -1401,7 +1445,7 @@ impl Model {
                         .context("unknown chart")?;
                     if charts.len() > 1 {
                         let from = self.library.pending_difficulty().unwrap_or(index);
-                        let next = cycle(from, charts.len(), reverse);
+                        let next = picked.unwrap_or_else(|| cycle(from, charts.len(), reverse));
                         if next == index {
                             self.library.cancel_open();
                             return Ok(());
@@ -1487,17 +1531,23 @@ impl Model {
                 center = true;
             }
             Action::Unit => {
-                self.settings.unit = cycle(self.settings.unit, UNITS.len(), reverse);
+                self.settings.unit = picked
+                    .filter(|&index| index < UNITS.len())
+                    .unwrap_or_else(|| cycle(self.settings.unit, UNITS.len(), reverse));
                 return Ok(());
             }
             Action::Speed => {
-                let rate = next(&CHOICES.rates, self.settings.rate, reverse);
+                let rate = picked
+                    .and_then(|index| CHOICES.rates.get(index).copied())
+                    .unwrap_or_else(|| next(&CHOICES.rates, self.settings.rate, reverse));
                 player.seek(at, position)?;
                 player.set_rate(at, rate)?;
                 self.settings.rate = rate;
             }
             Action::Scroll => {
-                let scroll = next(&CHOICES.rates, self.settings.scroll, reverse);
+                let scroll = picked
+                    .and_then(|index| CHOICES.rates.get(index).copied())
+                    .unwrap_or_else(|| next(&CHOICES.rates, self.settings.scroll, reverse));
                 player.set_scroll_rate(scroll)?;
                 self.settings.scroll = scroll;
                 return Ok(());
@@ -1591,6 +1641,7 @@ impl Model {
     }
 
     fn adjust(&mut self, key: Setting, reverse: bool, fraction: Option<f64>) -> Result<()> {
+        let picked = self.picked.take();
         let s = &mut self.settings;
         let volume = |value: f32| {
             fraction.map_or_else(
@@ -1602,14 +1653,16 @@ impl Model {
             )
         };
         match key {
-            Setting::Language => {
-                s.language = if s.language == Language::Chinese {
-                    Language::English
-                } else {
-                    Language::Chinese
+            Setting::Language => s.language = choose(&LANGUAGES, s.language, reverse, picked),
+            Setting::Theme => s.light = choose(&[false, true], s.light, reverse, picked),
+            Setting::NoteSpeed => {
+                s.scroll = choose(&CHOICES.rates, s.scroll, reverse, picked);
+                let scroll = s.scroll;
+                if let Some(song) = &mut self.song {
+                    song.player.set_scroll_rate(scroll)?;
                 }
+                return Ok(());
             }
-            Setting::Theme => s.light = !s.light,
             Setting::Auto => s.auto = !s.auto,
             Setting::Pitch => {
                 s.controls.pitch = if s.controls.pitch == Pitch::Keep {
@@ -1623,10 +1676,13 @@ impl Model {
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
             Setting::OutputDevice => return self.perform(Action::Page(Page::Outputs), reverse, None),
             Setting::MusicLoading | Setting::MusicCache => {
-                self.adjust_loading(key, reverse);
+                self.adjust_loading(key, reverse, picked);
                 return Ok(());
             }
-            Setting::CalibrationTarget => s.outputs.advance(reverse),
+            Setting::CalibrationTarget => match picked.and_then(|index| CHOICES.calibration_targets.get(index)) {
+                Some(target) => s.outputs.group = target.id,
+                None => s.outputs.advance(reverse),
+            },
             Setting::Offset | Setting::ChartOffset => {
                 let limit = CHOICES.offset_limit_ms;
                 let current = if key == Setting::Offset {
@@ -1643,12 +1699,9 @@ impl Model {
                 }
                 s.set_output_offset(value);
             }
-            Setting::FrameRate => s.fps = next(&CHOICES.fps, s.fps, reverse),
-            Setting::Vsync => {
-                let modes = [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast];
-                s.vsync.0 = next(&modes, s.vsync.0, reverse);
-            }
-            Setting::Renderer => s.renderer = s.renderer.cycle(reverse),
+            Setting::FrameRate => s.fps = choose(&CHOICES.fps, s.fps, reverse, picked),
+            Setting::Vsync => s.vsync.0 = choose(&VSYNC_MODES, s.vsync.0, reverse, picked),
+            Setting::Renderer => s.renderer = choose(&Backend::options(), s.renderer, reverse, picked),
             Setting::Compatibility => s.compatibility = !s.compatibility,
             Setting::Monitor => s.monitor = !s.monitor,
             Setting::Effects => s.layers.effects = !s.layers.effects,
@@ -1698,6 +1751,16 @@ pub fn next<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool) -> T {
     let i = items.iter().position(|v| *v == current).unwrap_or(0);
     items[cycle(i, items.len(), reverse)]
 }
+
+/// The item a drop-down list picked, or else the one after `current`, before it when `reverse`.
+pub fn choose<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool, picked: Option<usize>) -> T {
+    picked
+        .and_then(|index| items.get(index).copied())
+        .unwrap_or_else(|| next(items, current, reverse))
+}
+
+pub const LANGUAGES: [Language; 2] = [Language::Chinese, Language::English];
+pub const VSYNC_MODES: [VSync; 4] = [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast];
 
 pub fn cycle(i: usize, len: usize, reverse: bool) -> usize {
     (i + if reverse { len - 1 } else { 1 }) % len

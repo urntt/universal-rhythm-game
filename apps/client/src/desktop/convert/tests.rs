@@ -47,10 +47,10 @@ fn app(demo: &str) -> Result<Model> {
 fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_without_replacement() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;
-    studio.change(Choice::Policy, true)?;
-    studio.change(Choice::Original, false)?;
+    studio.change(Choice::Policy, true, None)?;
+    studio.change(Choice::Original, false, None)?;
     studio.run()?;
-    assert!(studio.change(Choice::Encoding, false).is_err());
+    assert!(studio.change(Choice::Encoding, false, None).is_err());
     assert!(studio.select(Input::demo(Sample::Pez), None).is_err());
     wait(studio)?;
     let out = studio.product.clone().context("output")?;
@@ -103,7 +103,7 @@ fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_withou
     let written = model.studio.loaded.as_ref().context("exported chart")?;
     assert_eq!(written.source.inspection.restoration, None);
     assert_eq!(written.form.dest, Destination::File(Format::Adx));
-    model.studio.change(Choice::Restore, false)?;
+    model.studio.change(Choice::Restore, false, None)?;
     wait(&mut model.studio)?;
     let original = model.studio.loaded.as_ref().context("original")?;
     assert!(original.source.chart.chart(Some("remaster"))?.ring.is_some());
@@ -121,8 +121,8 @@ fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_withou
 
     // Pack the selected original. Neither the readback nor the live preview should inherit the restore policy.
     let studio = &mut model.studio;
-    studio.change(Choice::Destination, false)?;
-    studio.change(Choice::Destination, false)?;
+    studio.change(Choice::Destination, false, None)?;
+    studio.change(Choice::Destination, false, None)?;
     studio.run()?;
     wait(studio)?;
     let packed = studio.product.as_ref().context("URC")?.file.read(false)?;
@@ -133,10 +133,10 @@ fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_withou
         Target::Lines
     );
 
-    studio.change(Choice::Reader, true)?;
+    studio.change(Choice::Reader, true, None)?;
     assert!(!studio.restore && studio.product.is_none());
     assert!(wait(studio).is_err());
-    studio.change(Choice::Reader, false)?;
+    studio.change(Choice::Reader, false, None)?;
     wait(studio)?;
     assert_eq!(
         studio.loaded.as_ref().context("reopened")?.form.dest,
@@ -150,7 +150,7 @@ fn restoring_a_package_without_an_original_makes_the_fallback_visible() -> Resul
     let mut model = app("pez")?;
     let mut ui = Ui::default();
     for enabled in [true, false] {
-        model.studio.change(Choice::Restore, false)?;
+        model.studio.change(Choice::Restore, false, None)?;
         wait(&mut model.studio)?;
         ui.render(&mut model, [1440.0, 900.0])?;
         let reported = ui
@@ -188,7 +188,7 @@ fn a_damaged_original_is_distinct_from_an_absent_one_in_both_languages() -> Resu
     let mut model = app("pez")?;
     model.open_and_wait(&[package])?;
     wait(&mut model.studio)?;
-    model.studio.change(Choice::Restore, false)?;
+    model.studio.change(Choice::Restore, false, None)?;
     wait(&mut model.studio)?;
     let loaded = model.studio.loaded.as_ref().context("loaded")?;
     assert_eq!(loaded.source.inspection.restoration, Some(Restoration::Invalid));
@@ -218,20 +218,20 @@ fn a_damaged_original_is_distinct_from_an_absent_one_in_both_languages() -> Resu
 fn switching_strategy_resets_both_mappings_and_keeps_export_choices() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;
-    studio.change(Choice::Advanced, false)?;
-    studio.change(Choice::Difficulty, false)?;
-    studio.change(Choice::Original, false)?;
-    studio.change(Choice::Encoding, false)?;
-    studio.change(Choice::Breaks, false)?;
-    studio.change(Choice::Destination, false)?;
-    studio.change(Choice::Width, false)?;
-    studio.change(Choice::Flicks, true)?;
-    studio.change(Choice::Destination, true)?;
+    studio.change(Choice::Advanced, false, None)?;
+    studio.change(Choice::Difficulty, false, None)?;
+    studio.change(Choice::Original, false, None)?;
+    studio.change(Choice::Encoding, false, None)?;
+    studio.change(Choice::Breaks, false, None)?;
+    studio.change(Choice::Destination, false, None)?;
+    studio.change(Choice::Width, false, None)?;
+    studio.change(Choice::Flicks, true, None)?;
+    studio.change(Choice::Destination, true, None)?;
     let before = studio.loaded.as_ref().context("input")?.form.clone();
     assert_eq!(before.lane_width()?, Some(100.0));
     assert_ne!(before.rules.breaks, urg_converter::Options::default().breaks);
 
-    studio.change(Choice::Policy, true)?;
+    studio.change(Choice::Policy, true, None)?;
     let after = &studio.loaded.as_ref().context("input")?.form;
     assert_eq!(after.rules, urg_converter::Options::from(Strategy::Presentation));
     assert_eq!(after.lane_width()?, None);
@@ -246,9 +246,9 @@ fn switching_strategy_resets_both_mappings_and_keeps_export_choices() -> Result<
 fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_results() -> Result<()> {
     let mut model = app("pez")?;
     let studio = &mut model.studio;
-    studio.change(Choice::Policy, false)?;
-    studio.change(Choice::Policy, false)?;
-    studio.change(Choice::Original, false)?;
+    studio.change(Choice::Policy, false, None)?;
+    studio.change(Choice::Policy, false, None)?;
+    studio.change(Choice::Original, false, None)?;
     let f = &studio.loaded.as_ref().context("input")?.form;
     assert_eq!(f.rules.strategy, Strategy::Gameplay);
     studio.run()?;
@@ -258,15 +258,15 @@ fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_resu
     assert_eq!(studio.index(Section::Mapping), 24);
     let out = studio.product.as_ref().context("ADX")?;
     assert_eq!(out.comparisons()[0].timing.after.judged, 932);
-    studio.change(Choice::Advanced, false)?;
+    studio.change(Choice::Advanced, false, None)?;
     assert!(studio.product.is_some());
-    studio.change(Choice::Policy, true)?;
+    studio.change(Choice::Policy, true, None)?;
     assert!(studio.product.is_none());
     studio.run()?;
     assert!(wait(studio).is_err());
     assert!(studio.preview(Preview::File).is_err());
     assert!(studio.loaded.is_some());
-    studio.change(Choice::Destination, false)?;
+    studio.change(Choice::Destination, false, None)?;
     studio.run()?;
     wait(studio)?;
     let out = studio.product.as_ref().context("URC")?;
@@ -313,8 +313,8 @@ fn strict_export_explains_the_failure_without_hiding_the_original_beats() -> Res
 fn pgr_readback_shows_removed_fakes_and_nonzero_sub_microsecond_shifts() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;
-    studio.change(Choice::Policy, true)?;
-    studio.change(Choice::Encoding, true)?;
+    studio.change(Choice::Policy, true, None)?;
+    studio.change(Choice::Encoding, true, None)?;
     studio.run()?;
     wait(studio)?;
     let timing = studio.product.as_ref().context("PEZ")?.comparisons()[0].timing;
@@ -704,13 +704,13 @@ fn a_failed_level_change_can_continue_or_go_back_without_reusing_the_old_output(
         assert_eq!(loaded.source.inspection.info.package_level.as_deref(), Some(expected));
     }
     // The top-level selector is an empty string. Switching readers must not carry a failed ADX directory over.
-    model.studio.change(Choice::Level, true)?;
+    model.studio.change(Choice::Level, true, None)?;
     assert!(wait(&mut model.studio).is_err());
     assert_eq!(model.studio.level_folder(), Some("."));
-    model.studio.change(Choice::Reader, false)?;
+    model.studio.change(Choice::Reader, false, None)?;
     assert!(wait(&mut model.studio).is_err());
     assert_eq!(model.studio.level_folder(), None);
-    model.studio.change(Choice::Reader, false)?;
+    model.studio.change(Choice::Reader, false, None)?;
     assert!(wait(&mut model.studio).is_err());
     assert_eq!(model.studio.level_folder(), Some("."));
     model.apply(Action::Convert(Command::Demo(Sample::Pez)), false, None)?;
@@ -756,11 +756,11 @@ fn adx_collection(path: &std::path::Path) -> Result<()> {
 fn failed_reader_still_allows_reinterpretation_and_extraction() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;
-    studio.change(Choice::Reader, false)?;
+    studio.change(Choice::Reader, false, None)?;
     assert!(wait(studio).is_err());
     assert!(studio.loaded.is_none());
     assert!(studio.has_package());
-    studio.change(Choice::Reader, true)?;
+    studio.change(Choice::Reader, true, None)?;
     wait(studio)?;
     assert!(studio.loaded.is_some());
     let mut ui = Ui::default();
@@ -799,7 +799,7 @@ fn all_readers_and_writers_keep_identifiers_and_capabilities_in_sync() -> Result
 #[test]
 fn both_keyboard_and_pointer_can_reach_all_output_controls_in_a_scrolled_narrow_window() -> Result<()> {
     let mut model = app("adx")?;
-    model.studio.change(Choice::Advanced, false)?;
+    model.studio.change(Choice::Advanced, false, None)?;
     model.studio.run()?;
     wait(&mut model.studio)?;
     let mut ui = Ui::default();
@@ -889,26 +889,26 @@ fn lane_width_text_is_checked_only_for_a_ring_destination() -> Result<()> {
 fn exact_width_survives_format_changes_but_presets_and_strategy_replace_it() -> Result<()> {
     let mut model = app("pez")?;
     let studio = &mut model.studio;
-    studio.change(Choice::Advanced, false)?;
+    studio.change(Choice::Advanced, false, None)?;
     studio.focus_width();
     assert_eq!(studio.edit_width(Edit::Insert("142.75")), Change::Modified);
-    studio.change(Choice::Destination, true)?;
+    studio.change(Choice::Destination, true, None)?;
     studio.focus_width();
     assert!(studio.width_editor.is_none());
-    studio.change(Choice::Destination, false)?;
+    studio.change(Choice::Destination, false, None)?;
     let value =
         |studio: &Studio| -> Result<Option<f64>> { Ok(studio.loaded.as_ref().context("form")?.form.lane_width()?) };
     assert_eq!(value(studio)?, Some(142.75));
-    studio.change(Choice::Width, false)?;
+    studio.change(Choice::Width, false, None)?;
     assert_eq!(value(studio)?, Some(100.0));
-    studio.change(Choice::Width, true)?;
+    studio.change(Choice::Width, true, None)?;
     assert_eq!(value(studio)?, None);
-    studio.change(Choice::Width, true)?;
+    studio.change(Choice::Width, true, None)?;
     assert_eq!(value(studio)?, Some(200.0));
     studio.focus_width();
     studio.edit_width(Edit::SelectAll);
     studio.edit_width(Edit::Insert("1e"));
-    studio.change(Choice::Policy, true)?;
+    studio.change(Choice::Policy, true, None)?;
     assert_eq!(value(studio)?, None);
     Ok(())
 }

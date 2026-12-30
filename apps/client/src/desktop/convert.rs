@@ -5,6 +5,7 @@
 
 mod files;
 mod form;
+pub mod labels;
 #[cfg(test)]
 mod tests;
 
@@ -18,11 +19,11 @@ use urg_converter::{FileReport, Target};
 use urg_wasm::{Chart, Format, Package};
 
 pub use files::FileKind;
-pub use form::{Choice, Destination, Form, InvalidWidth};
+pub use form::{Choice, Destination, Form, InvalidWidth, READERS};
 
 use crate::Sample;
 use crate::editor::{Change, Edit, Editor};
-use crate::model::{cycle, next};
+use crate::model::cycle;
 use crate::song::{Input, PreviewSource};
 
 const MAX_WIDTH_CHARS: usize = 128;
@@ -38,6 +39,8 @@ pub enum Command {
     Unpack(Side),
     Preview(Preview),
     Browse(Section),
+    /// The previous page of a section's details.
+    Back(Section),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -290,18 +293,26 @@ impl Studio {
         change
     }
 
-    pub fn change(&mut self, key: Choice, reverse: bool) -> Result<()> {
+    /// Change `key` to the next choice, the one before it when `reverse`, or the `picked`th one of
+    /// [`Form::options`] (D794), or of the reader or level folder lists.
+    pub fn change(&mut self, key: Choice, reverse: bool, picked: Option<usize>) -> Result<()> {
         self.idle()?;
         self.width_editor = None;
         let input = self.input.as_ref().context("choose an input")?;
         match key {
             Choice::Reader => {
                 let mut input = input.clone();
-                input.format = next(form::READERS, input.format, reverse);
+                input.format = crate::model::choose(form::READERS, input.format, reverse, picked);
                 input.level = None;
                 return self.inspect(input, false, None);
             }
-            Choice::Restore => return self.inspect(input.clone(), !self.restore, None),
+            Choice::Restore => {
+                let restore = crate::model::choose(&[false, true], self.restore, reverse, picked);
+                if restore == self.restore {
+                    return Ok(());
+                }
+                return self.inspect(input.clone(), restore, None);
+            }
             Choice::Level => {
                 let package = self.levels().context("choose a multi-level ADX package")?;
                 let levels = &package.levels;
@@ -310,14 +321,19 @@ impl Studio {
                     .position(|level| level == &package.root)
                     .context("unknown level")?;
                 let mut input = input.clone();
-                input.level = Some(levels[cycle(current, levels.len(), reverse)].clone());
+                let index = picked
+                    .filter(|&index| index < levels.len())
+                    .unwrap_or_else(|| cycle(current, levels.len(), reverse));
+                input.level = Some(levels[index].clone());
                 return self.inspect(input, self.restore, None);
             }
             _ => {
                 let loaded = self.loaded.as_mut().context("choose a chart")?;
-                loaded
-                    .form
-                    .change(key, loaded.source.inspection.info.charts.len(), reverse);
+                let count = loaded.source.inspection.info.charts.len();
+                match picked {
+                    Some(index) => loaded.form.set(key, count, index),
+                    None => loaded.form.change(key, count, reverse),
+                }
                 if key != Choice::Advanced {
                     self.invalidate();
                 }
@@ -428,7 +444,7 @@ impl Studio {
         self.input.as_ref().is_some_and(|file| file.bytes.starts_with(b"PK"))
     }
 
-    fn levels(&self) -> Option<&Package> {
+    pub fn levels(&self) -> Option<&Package> {
         self.loaded
             .as_ref()
             .and_then(|loaded| loaded.source.chart.package())

@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 use urg_audio::loading::Strategy;
 use urg_client::audio::{LoadStatus, Loading};
 
-use super::{Model, Setting, next};
+use super::{Model, Setting, choose};
 
 const MIB: usize = 1024 * 1024;
-const BUDGETS: [usize; 6] = [8, 16, 32, 64, 128, 256];
-const STRATEGIES: [Option<Strategy>; 4] = [
+pub(super) const BUDGETS: [usize; 6] = [8, 16, 32, 64, 128, 256];
+pub(super) const STRATEGIES: [Option<Strategy>; 4] = [
     None,
     Some(Strategy::Stream),
     Some(Strategy::Chunks),
@@ -51,11 +51,11 @@ impl MusicLoading {
 }
 
 impl Model {
-    pub(super) fn adjust_loading(&mut self, key: Setting, reverse: bool) {
+    pub(super) fn adjust_loading(&mut self, key: Setting, reverse: bool, picked: Option<usize>) {
         let value = &mut self.settings.music_loading;
         match key {
-            Setting::MusicLoading => value.strategy = next(&STRATEGIES, value.strategy, reverse),
-            Setting::MusicCache => value.cache_mib = next(&BUDGETS, value.cache_mib, reverse),
+            Setting::MusicLoading => value.strategy = choose(&STRATEGIES, value.strategy, reverse, picked),
+            Setting::MusicCache => value.cache_mib = choose(&BUDGETS, value.cache_mib, reverse, picked),
             _ => return,
         }
         // A closed stream has no worker to apply a new retention policy.
@@ -76,7 +76,11 @@ impl Model {
     }
 
     pub fn loading_label(&self) -> &'static str {
-        match self.settings.music_loading.strategy {
+        self.strategy_name(self.settings.music_loading.strategy)
+    }
+
+    pub fn strategy_name(&self, strategy: Option<Strategy>) -> &'static str {
+        match strategy {
             None => self.t("自动", "Auto"),
             Some(Strategy::Stream) => self.t("流式", "Stream"),
             Some(Strategy::Chunks) => self.t("分块缓存", "Chunks"),

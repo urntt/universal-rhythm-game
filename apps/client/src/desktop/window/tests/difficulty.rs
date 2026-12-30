@@ -96,7 +96,12 @@ fn leaving_the_player_or_opening_another_file_supersedes_the_difficulty() -> Res
 fn a_pending_level_stays_reachable_and_focus_survives_installation() -> Result<()> {
     let mut app = preview()?;
     app.ui.focus = Some(Action::Difficulty);
+    // Enter opens the list of difficulties (D794). The next one is picked from it.
     app.key(KeyCode::Enter, false);
+    assert_eq!(app.model.menu.map(|menu| menu.owner), Some(Action::Difficulty));
+    app.key(KeyCode::ArrowDown, false);
+    app.key(KeyCode::Enter, false);
+    assert!(app.model.menu.is_none());
     for size in [SMALL, [960.0, 640.0]] {
         app.ui.render(&mut app.model, size)?;
         let badge = control(&app, Action::Difficulty)?.area;

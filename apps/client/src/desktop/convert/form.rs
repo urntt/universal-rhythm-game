@@ -7,7 +7,7 @@ use urg_converter::{
 };
 use urg_wasm::Format;
 
-use crate::model::{cycle, next};
+use crate::model::cycle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
@@ -149,88 +149,114 @@ impl Form {
     }
 
     pub fn change(&mut self, key: Choice, count: usize, reverse: bool) {
-        let o = &mut self.rules;
-        match key {
-            Choice::Destination => self.dest = next(Destination::ALL, self.dest, reverse),
+        if let Some((len, current)) = self.options(key, count) {
+            self.set(key, count, cycle(current, len, reverse));
+        }
+    }
+
+    /// How many choices `key` has among `count` difficulties and which is current, or `None` when the form
+    /// does not choose it (D794).
+    pub fn options(&self, key: Choice, count: usize) -> Option<(usize, usize)> {
+        let o = &self.rules;
+        fn at<T: PartialEq>(items: &[T], current: &T) -> (usize, usize) {
+            (items.len(), items.iter().position(|item| item == current).unwrap_or(0))
+        }
+        Some(match key {
+            Choice::Destination => at(Destination::ALL, &self.dest),
             Choice::Difficulty if count > 1 => {
                 let multiple = self.dest.multiple();
                 let current = if multiple && self.all { count } else { self.index };
-                let index = cycle(current, count + usize::from(multiple), reverse);
-                self.all = index == count;
-                if !self.all {
+                (count + usize::from(multiple), current)
+            }
+            Choice::Field => at(&FIELDS, &self.field),
+            Choice::Encoding => at(&ENCODINGS, &self.encoding),
+            Choice::Policy => at(&POLICIES, &o.strategy),
+            Choice::Original => at(&[false, true], &self.keep),
+            Choice::Advanced => at(&[false, true], &self.advanced),
+            Choice::Lanes => at(&LANES, &o.lanes),
+            Choice::Width => at(&widths(), &self.width.parse().ok()),
+            Choice::Drags => at(&DRAGS, &o.drags),
+            Choice::Flicks => at(&FLICKS, &o.flicks),
+            Choice::Touches => at(&TOUCHES, &o.touches),
+            Choice::Stars => at(&STARS, &o.stars),
+            Choice::Fireworks => at(&FIREWORKS, &o.fireworks),
+            Choice::Breaks => at(&BREAKS, &o.breaks),
+            Choice::Slides => at(&SLIDES, &o.slide_flicks),
+            _ => return None,
+        })
+    }
+
+    /// Choose the `index`th of `key`'s choices, in the order of [`Form::options`].
+    pub fn set(&mut self, key: Choice, count: usize, index: usize) {
+        let o = &mut self.rules;
+        match key {
+            Choice::Destination => self.dest = pick(Destination::ALL, self.dest, index),
+            Choice::Difficulty if count > 1 => {
+                self.all = self.dest.multiple() && index == count;
+                if !self.all && index < count {
                     self.index = index;
                 }
             }
-            Choice::Field => self.field = next(&[None, Some(Target::Ring), Some(Target::Lines)], self.field, reverse),
-            Choice::Encoding => {
-                self.encoding = next(
-                    &[Format::Rpe, Format::Pec, Format::Pbc, Format::Pgr],
-                    self.encoding,
-                    reverse,
-                )
-            }
+            Choice::Field => self.field = pick(&FIELDS, self.field, index),
+            Choice::Encoding => self.encoding = pick(&ENCODINGS, self.encoding, index),
             Choice::Policy => {
-                let policies = [
-                    Strategy::BestEffort,
-                    Strategy::Strict,
-                    Strategy::Gameplay,
-                    Strategy::Presentation,
-                ];
-                *o = Options::from(next(&policies, o.strategy, reverse));
+                *o = Options::from(pick(&POLICIES, o.strategy, index));
                 self.width.clear();
             }
-            Choice::Original => self.keep = !self.keep,
-            Choice::Advanced => self.advanced = !self.advanced,
-            Choice::Lanes => o.lanes = next(&[LaneSource::Screen, LaneSource::Line], o.lanes, reverse),
+            Choice::Original => self.keep = pick(&[false, true], self.keep, index),
+            Choice::Advanced => self.advanced = pick(&[false, true], self.advanced, index),
+            Choice::Lanes => o.lanes = pick(&LANES, o.lanes, index),
             Choice::Width => {
-                let width = next(
-                    &[
-                        None,
-                        Some(100.0),
-                        Some(125.0),
-                        Some(urg_converter::LANE_SPACING),
-                        Some(150.0),
-                        Some(175.0),
-                        Some(200.0),
-                    ],
-                    self.width.parse().ok(),
-                    reverse,
-                );
+                let width = widths().get(index).copied().flatten();
                 self.width = width.map(|value| value.to_string()).unwrap_or_default();
             }
-            Choice::Drags => o.drags = next(&[DragMapping::Slide, DragMapping::Tap], o.drags, reverse),
-            Choice::Flicks => {
-                o.flicks = next(
-                    &[
-                        FlickMapping::BreakEx,
-                        FlickMapping::Break,
-                        FlickMapping::Ex,
-                        FlickMapping::Tap,
-                    ],
-                    o.flicks,
-                    reverse,
-                )
-            }
-            Choice::Touches => {
-                o.touches = next(
-                    &[TouchLayout::Hover, TouchLayout::Converge, TouchLayout::Line],
-                    o.touches,
-                    reverse,
-                )
-            }
-            Choice::Stars => o.stars = next(&[StarLayout::Plain, StarLayout::Spin], o.stars, reverse),
-            Choice::Fireworks => {
-                o.fireworks = next(&[FireworkLayout::None, FireworkLayout::Lines], o.fireworks, reverse)
-            }
-            Choice::Breaks => o.breaks = next(&[BreakLayout::Marker, BreakLayout::Flick], o.breaks, reverse),
-            Choice::Slides => {
-                o.slide_flicks = next(
-                    &[SlideFlickLayout::None, SlideFlickLayout::Head, SlideFlickLayout::End],
-                    o.slide_flicks,
-                    reverse,
-                )
-            }
+            Choice::Drags => o.drags = pick(&DRAGS, o.drags, index),
+            Choice::Flicks => o.flicks = pick(&FLICKS, o.flicks, index),
+            Choice::Touches => o.touches = pick(&TOUCHES, o.touches, index),
+            Choice::Stars => o.stars = pick(&STARS, o.stars, index),
+            Choice::Fireworks => o.fireworks = pick(&FIREWORKS, o.fireworks, index),
+            Choice::Breaks => o.breaks = pick(&BREAKS, o.breaks, index),
+            Choice::Slides => o.slide_flicks = pick(&SLIDES, o.slide_flicks, index),
             _ => {}
         }
     }
+}
+
+const FIELDS: [Option<Target>; 3] = [None, Some(Target::Ring), Some(Target::Lines)];
+const ENCODINGS: [Format; 4] = [Format::Rpe, Format::Pec, Format::Pbc, Format::Pgr];
+const POLICIES: [Strategy; 4] = [
+    Strategy::BestEffort,
+    Strategy::Strict,
+    Strategy::Gameplay,
+    Strategy::Presentation,
+];
+const LANES: [LaneSource; 2] = [LaneSource::Screen, LaneSource::Line];
+const DRAGS: [DragMapping; 2] = [DragMapping::Slide, DragMapping::Tap];
+const FLICKS: [FlickMapping; 4] = [
+    FlickMapping::BreakEx,
+    FlickMapping::Break,
+    FlickMapping::Ex,
+    FlickMapping::Tap,
+];
+const TOUCHES: [TouchLayout; 3] = [TouchLayout::Hover, TouchLayout::Converge, TouchLayout::Line];
+const STARS: [StarLayout; 2] = [StarLayout::Plain, StarLayout::Spin];
+const FIREWORKS: [FireworkLayout; 2] = [FireworkLayout::None, FireworkLayout::Lines];
+const BREAKS: [BreakLayout; 2] = [BreakLayout::Marker, BreakLayout::Flick];
+const SLIDES: [SlideFlickLayout; 3] = [SlideFlickLayout::None, SlideFlickLayout::Head, SlideFlickLayout::End];
+
+fn pick<T: Copy>(items: &[T], current: T, index: usize) -> T {
+    items.get(index).copied().unwrap_or(current)
+}
+
+/// The common lane widths, automatic first. A width typed in that is not one of them counts as automatic.
+fn widths() -> [Option<f64>; 7] {
+    [
+        None,
+        Some(100.0),
+        Some(125.0),
+        Some(urg_converter::LANE_SPACING),
+        Some(150.0),
+        Some(175.0),
+        Some(200.0),
+    ]
 }

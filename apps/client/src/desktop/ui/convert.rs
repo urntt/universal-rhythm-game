@@ -1,7 +1,7 @@
 //! Desktop conversion, validation and readback. Wide windows align all three panes.
 //! A narrow window keeps the same order in a single scrollable column.
 
-mod choices;
+use crate::convert::labels as choices;
 mod result;
 
 use super::*;
@@ -25,6 +25,10 @@ const INPUT_PAD: f32 = 9.0;
 enum Row {
     Text(String, Tone),
     Choice(&'static str, String, Command),
+    /// A choice that is on or off, drawn as a switch (D794).
+    Switch(&'static str, bool, Command),
+    /// A page of a section's details, with buttons for the previous and the next page.
+    Pager(&'static str, String, Section),
     LaneWidth {
         title: &'static str,
         hint: &'static str,
@@ -38,7 +42,7 @@ impl Row {
     fn height(&self) -> f32 {
         match self {
             Self::Text(_, _) => 24.0,
-            Self::Choice(..) | Self::LaneWidth { .. } => 46.0,
+            Self::Choice(..) | Self::Switch(..) | Self::Pager(..) | Self::LaneWidth { .. } => 46.0,
             Self::Actions(..) => 49.0,
         }
     }
@@ -98,11 +102,8 @@ impl Pane {
         let count = studio.count(section);
         let index = studio.index(section);
         if count > 0 {
-            self.rows.push(Row::Choice(
-                label,
-                format!("{} / {count}", index + 1),
-                Command::Browse(section),
-            ));
+            self.rows
+                .push(Row::Pager(label, format!("{} / {count}", index + 1), section));
         }
         index
     }
@@ -152,11 +153,11 @@ impl Pane {
             pane.set(model.t("曲目目录", "Level folder"), level, Choice::Level);
         }
         if studio.can_restore() {
-            pane.set(
+            pane.rows.push(Row::Switch(
                 model.t("恢复原谱", "Restore source"),
-                choices::toggle(model, studio.restore),
-                Choice::Restore,
-            );
+                studio.restore,
+                Command::Change(Choice::Restore),
+            ));
         }
         if let Some(loaded) = &studio.loaded {
             let source = &loaded.source;
@@ -265,6 +266,9 @@ impl Pane {
                         Tone::Alert,
                     );
                 }
+            } else if key == Choice::Original {
+                let (title, _) = choices::describe(model, loaded, key);
+                pane.rows.push(Row::Switch(title, form.keep, Command::Change(key)));
             } else {
                 let (title, value) = choices::describe(model, loaded, key);
                 pane.set(title, value, key);
@@ -276,13 +280,6 @@ impl Pane {
             model.t("转换并检查", "Convert and check")
         };
         pane.actions(vec![(run, Command::Run)], true);
-        pane.message(
-            model.t(
-                "右键或按住 Shift 可反向切换选项。",
-                "Right-click or hold Shift to cycle in reverse.",
-            ),
-            Tone::Muted,
-        );
         pane
     }
 }
@@ -388,7 +385,11 @@ impl Ui {
                     let mut visit = |cmd| self.offscreen(Action::Convert(cmd), row, top, bottom);
                     match item {
                         Row::Text(..) => {}
-                        Row::Choice(_, _, cmd) => visit(cmd),
+                        Row::Choice(_, _, cmd) | Row::Switch(_, _, cmd) => visit(cmd),
+                        Row::Pager(_, _, section) => {
+                            visit(Command::Back(section));
+                            visit(Command::Browse(section));
+                        }
                         Row::LaneWidth { .. } => {
                             visit(Command::Change(Choice::Width));
                             visit(Command::EditWidth);
@@ -433,10 +434,50 @@ impl Ui {
                     let val = Rect::new(name.right() + 3.0, r.y, r.w - split - 28.0, r.h);
                     self.scene.label(name, title, 13.0, c.muted, 500, Align::Left);
                     self.scene.label(val, value, 13.0, c.text, 650, Align::Right);
-                    self.scene.icon(Icon::Right, r.right() - 13.0, r.cy(), 13.0, c.muted);
+                    // Expanding the details shows more rows; every other choice opens a list (D794).
+                    let icon = match command {
+                        Command::Change(Choice::Advanced) => Icon::Right,
+                        _ => Icon::Down,
+                    };
+                    self.scene.icon(icon, r.right() - 13.0, r.cy(), 13.0, c.muted);
                     if enabled {
                         self.bind(r, Action::Convert(command));
                     }
+                }
+                Row::Switch(title, on, command) => {
+                    let r = row.inset(0.0, 2.0);
+                    self.scene.panel(r, 8.0, Paint::hex(c.raised));
+                    let name = Rect::new(r.x + 10.0, r.y, r.w - 70.0, r.h);
+                    self.scene.label(name, title, 13.0, c.muted, 500, Align::Left);
+                    let knob = Rect::new(r.right() - 52.0, r.cy() - 11.0, 40.0, 22.0);
+                    let track = if on {
+                        Paint::hex(c.accent)
+                    } else {
+                        Paint::hex(c.surface)
+                    };
+                    self.scene.panel(knob, 11.0, track);
+                    if !on {
+                        self.scene.panel(knob, 11.0, Paint::hex(c.muted).fade(0.45).stroke(1.0));
+                    }
+                    let x = if on { knob.right() - 11.0 } else { knob.x + 11.0 };
+                    self.scene
+                        .disc(x, knob.cy(), 8.0, Paint::hex(if on { WHITE } else { c.muted }));
+                    if enabled {
+                        self.bind(r, Action::Convert(command));
+                    }
+                }
+                Row::Pager(title, value, section) => {
+                    let r = row.inset(0.0, 2.0);
+                    self.scene.panel(r, 8.0, Paint::hex(c.raised));
+                    let split = (r.w * 0.44).min(153.0);
+                    let name = Rect::new(r.x + 10.0, r.y, split - 10.0, r.h);
+                    self.scene.label(name, title, 13.0, c.muted, 500, Align::Left);
+                    let next = Rect::new(r.right() - 34.0, r.y + 4.0, 30.0, r.h - 8.0);
+                    let back = Rect::new(next.x - 34.0, next.y, 30.0, next.h);
+                    let val = Rect::new(name.right() + 3.0, r.y, back.x - name.right() - 9.0, r.h);
+                    self.scene.label(val, value, 13.0, c.text, 650, Align::Right);
+                    self.symbol(back, Icon::Left, c.muted, Action::Convert(Command::Back(section)));
+                    self.symbol(next, Icon::Right, c.muted, Action::Convert(Command::Browse(section)));
                 }
                 Row::LaneWidth {
                     title,

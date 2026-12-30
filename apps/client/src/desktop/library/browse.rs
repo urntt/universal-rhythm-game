@@ -43,7 +43,7 @@ pub enum Order {
     Bpm,
 }
 
-const FILTERS: &[Filter] = &[
+pub const FILTERS: &[Filter] = &[
     Filter::All,
     Filter::Favorites,
     Filter::Recent,
@@ -51,7 +51,7 @@ const FILTERS: &[Filter] = &[
     Filter::Ring,
     Filter::Lines,
 ];
-const ORDERS: &[Order] = &[
+pub const ORDERS: &[Order] = &[
     Order::Latest,
     Order::Title,
     Order::Artist,
@@ -130,14 +130,22 @@ impl Browser {
         self.confirming = false;
     }
 
-    pub fn control(&mut self, command: Command, reverse: bool, entries: &[Entry]) {
+    /// Apply `command`. `picked` is the choice a drop-down list picked for the filter or the order, which
+    /// otherwise steps to the next one (D794).
+    pub fn control(&mut self, command: Command, reverse: bool, picked: Option<usize>, entries: &[Entry]) {
         self.blur();
         match command {
             Command::Filter => {
-                self.filter = FILTERS[cycle(self.filter as usize, FILTERS.len(), reverse)];
+                let index = picked
+                    .filter(|&index| index < FILTERS.len())
+                    .unwrap_or_else(|| cycle(self.filter as usize, FILTERS.len(), reverse));
+                self.filter = FILTERS[index];
             }
             Command::Order => {
-                self.order = ORDERS[cycle(self.order as usize, ORDERS.len(), reverse)];
+                let index = picked
+                    .filter(|&index| index < ORDERS.len())
+                    .unwrap_or_else(|| cycle(self.order as usize, ORDERS.len(), reverse));
+                self.order = ORDERS[index];
             }
             Command::Reset => {
                 self.filter = Filter::default();

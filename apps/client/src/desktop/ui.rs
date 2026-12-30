@@ -6,6 +6,7 @@ mod controls;
 mod convert;
 pub(crate) mod diagnostics;
 mod library;
+mod menu;
 mod outputs;
 mod pages;
 mod player;
@@ -188,6 +189,7 @@ impl Ui {
             Page::Convert => self.convert(model, body),
         }
         self.focus_outline();
+        self.menu(model, size);
         if let Some((message, _)) = &model.notice
             && self.action_area(Action::DismissNotice).is_none()
         {

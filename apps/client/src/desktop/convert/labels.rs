@@ -6,7 +6,7 @@ use urg_converter::{
 };
 use urg_wasm::Format;
 
-use crate::convert::{Choice, Destination, Loaded};
+use crate::convert::{Choice, Destination, Form, Loaded};
 use crate::model::Model;
 
 pub fn format(value: Format) -> &'static str {
@@ -39,7 +39,11 @@ pub fn field(model: &Model, value: Target) -> &'static str {
 }
 
 pub fn describe(model: &Model, loaded: &Loaded, choice: Choice) -> (&'static str, String) {
-    let f = &loaded.form;
+    describe_form(model, loaded, &loaded.form, choice)
+}
+
+/// The name of `choice` and its value in `f`, a form for `loaded`, such as one of the choices a list offers.
+pub fn describe_form(model: &Model, loaded: &Loaded, f: &Form, choice: Choice) -> (&'static str, String) {
     let o = f.rules;
     let t = |zh, en| model.t(zh, en);
     let (name, value) = match choice {

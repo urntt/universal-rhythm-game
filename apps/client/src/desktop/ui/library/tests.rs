@@ -201,16 +201,16 @@ fn editing_reuses_the_order_and_replacing_entries_discards_their_search_text() -
     browser.refresh(entries);
     let initial = Arc::clone(&browser.hits);
     let cards = |browser: &crate::library::Browser| browser.hits.iter().map(|hit| hit.card).collect::<Vec<_>>();
-    browser.control(Command::Search, false, entries);
+    browser.control(Command::Search, false, None, entries);
     browser.edit(Edit::Insert("ぶるー"), entries);
     assert_eq!(cards(browser), [6, 14]);
     browser.edit(Edit::SelectAll, entries);
     browser.edit(Edit::Delete(Destination::Previous), entries);
     assert!(Arc::ptr_eq(&initial, &browser.hits));
     browser.edit(Edit::Insert("ﾌﾞﾙｰ"), entries);
-    browser.control(Command::Filter, false, entries);
+    browser.control(Command::Filter, false, None, entries);
     assert_eq!(cards(browser), [6]);
-    browser.control(Command::Order, false, entries);
+    browser.control(Command::Order, false, None, entries);
     assert_eq!(cards(browser), [6]);
 
     // A restore can replace every field without changing the number or IDs of the entries.
@@ -218,9 +218,9 @@ fn editing_reuses_the_order_and_replacing_entries_discards_their_search_text() -
     entries[14].card.favorite = true;
     browser.refresh(entries);
     assert_eq!(cards(browser), [14]);
-    browser.control(Command::Reset, false, entries);
+    browser.control(Command::Reset, false, None, entries);
     assert_eq!(browser.hits.len(), entries.len());
-    browser.control(Command::Search, false, entries);
+    browser.control(Command::Search, false, None, entries);
     browser.edit(Edit::Insert("new"), entries);
     assert_eq!(cards(browser), [6]);
     Ok(())
@@ -233,13 +233,13 @@ fn typing_into_an_empty_filter_keeps_the_same_empty_result() -> Result<()> {
     let mut model = library(5)?;
     let library = &mut model.library;
     let browser = &mut library.browser;
-    browser.control(Command::Filter, false, &library.entries);
+    browser.control(Command::Filter, false, None, &library.entries);
     assert!(browser.hits.is_empty());
     let initial = Arc::clone(&browser.hits);
-    browser.control(Command::Search, false, &library.entries);
+    browser.control(Command::Search, false, None, &library.entries);
     browser.edit(Edit::Insert("Track"), &library.entries);
     assert!(Arc::ptr_eq(&initial, &browser.hits));
-    browser.control(Command::Filter, true, &library.entries);
+    browser.control(Command::Filter, true, None, &library.entries);
     assert_eq!(browser.hits.len(), library.entries.len());
     Ok(())
 }

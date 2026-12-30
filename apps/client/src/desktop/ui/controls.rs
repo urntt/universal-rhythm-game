@@ -116,7 +116,7 @@ impl Ui {
                 self.scene.icon(icon, r.x + 16.0, r.cy(), 17.0, c.muted);
                 let text = Rect::new(r.x + 26.0, r.y, w - 30.0, r.h);
                 self.scene
-                    .label(text, format!("{value}×"), 14.0, c.text, 600, Align::Center);
+                    .label(text, crate::model::rate_label(value), 14.0, c.text, 600, Align::Center);
                 self.bind(r, action);
                 if small && short {
                     break;
@@ -136,12 +136,7 @@ impl Ui {
                 }
             }
         }
-        let unit = [
-            model.t("秒", "Sec"),
-            model.t("拍", "Beat"),
-            model.t("小节", "Bar"),
-            model.t("帧", "Frame"),
-        ];
+        let unit = model.unit_names();
         if !small || !short {
             let x = if small {
                 mid + 101.0

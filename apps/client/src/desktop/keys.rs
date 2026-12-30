@@ -39,7 +39,7 @@ pub fn shortcut(
             Some(
                 Action::Adjust(_)
                     | Action::Tune(_)
-                    | Action::Convert(Command::Change(_) | Command::Browse(_))
+                    | Action::Convert(Command::Change(_) | Command::Browse(_) | Command::Back(_))
                     | Action::Browse(Browse::Filter | Browse::Order)
             )
         )

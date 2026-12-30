@@ -343,22 +343,8 @@ impl Ui {
         if browser.filter != Filter::All || browser.order != Order::Latest || !browser.text.is_empty() {
             self.symbol(reset, Icon::Clear, c.muted, Action::Browse(Command::Reset));
         }
-        let filter = match browser.filter {
-            Filter::All => model.t("全部", "All"),
-            Filter::Favorites => model.t("收藏", "Favorites"),
-            Filter::Recent => model.t("最近", "Recent"),
-            Filter::Official => model.t("官方曲目", "Official"),
-            Filter::Ring => model.t("圆环式", "Ring"),
-            Filter::Lines => model.t("下落式", "Falling"),
-        };
-        let order = match browser.order {
-            Order::Latest => model.t("最近打开", "Latest"),
-            Order::Title => model.t("曲名", "Title"),
-            Order::Artist => model.t("艺术家", "Artist"),
-            Order::Level => model.t("定数", "Level"),
-            Order::Length => model.t("时长", "Length"),
-            Order::Bpm => "BPM",
-        };
+        let filter = model.filter_name(browser.filter);
+        let order = model.order_name(browser.order);
         let clear = model.t(
             if w < 108.0 {
                 "清除最近"

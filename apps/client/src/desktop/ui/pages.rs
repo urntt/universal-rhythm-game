@@ -96,6 +96,7 @@ impl Ui {
             (Language, model.t("语言", "Language")),
             (Theme, model.t("外观", "Theme")),
             (Auto, model.t("自动演示", "Auto demo")),
+            (NoteSpeed, model.t("音符流速", "Note speed")),
             (Pitch, model.t("保持音高", "Keep pitch")),
             (Music, model.t("音乐", "Music")),
             (Hits, model.t("打击音", "Hit sounds")),
@@ -202,6 +203,7 @@ impl Ui {
                 None,
             ),
             Auto => toggle(s.auto),
+            NoteSpeed => (crate::model::rate_label(s.scroll), None),
             Pitch => toggle(s.controls.pitch == PitchMode::Keep),
             Music => number(s.controls.music),
             Hits => number(s.controls.hits),
@@ -237,6 +239,19 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
+        };
+        let switch = match key {
+            Auto => Some(s.auto),
+            Pitch => Some(s.controls.pitch == PitchMode::Keep),
+            Compatibility => Some(s.compatibility),
+            Monitor => Some(s.monitor),
+            Effects => Some(s.layers.effects),
+            Trails => Some(s.layers.contacts),
+            Hud => Some(s.hud),
+            Video => Some(s.video),
+            Wave => Some(s.wave),
+            Density => Some(s.density),
+            _ => None,
         };
         self.scene.panel(r, 10.0, Paint::hex(c.surface));
         let title = Rect::new(r.x + 14.0, r.y, 115.0, r.h);
@@ -306,6 +321,23 @@ impl Ui {
                 };
                 self.symbol(reset, Icon::Clear, c.muted, action);
             }
+        } else if let Some(on) = switch {
+            // A setting that is on or off is a switch (D794). A layer the compatibility mode pauses says so.
+            let knob = Rect::new(r.right() - 58.0, r.cy() - 12.0, 44.0, 24.0);
+            if on && s.compatibility && matches!(key, Effects | Trails | Video) {
+                let note = Rect::new(r.x + 124.0, r.y, knob.x - r.x - 134.0, r.h);
+                self.scene
+                    .name(note, model.t("已暂停", "Paused"), 12.0, c.muted, 550, Align::Right);
+            }
+            let track = if on { Paint::hex(c.accent) } else { Paint::hex(c.raised) };
+            self.scene.panel(knob, 12.0, track);
+            if !on {
+                self.scene.panel(knob, 12.0, Paint::hex(c.muted).fade(0.45).stroke(1.0));
+            }
+            let x = if on { knob.right() - 12.0 } else { knob.x + 12.0 };
+            self.scene
+                .disc(x, knob.cy(), 9.0, Paint::hex(if on { WHITE } else { c.muted }));
+            self.bind(r, action);
         } else {
             let value_box = if matches!(key, OutputDevice | MusicLoading | MusicCache) {
                 Rect::new(r.x + 124.0, r.y, r.w - 159.0, r.h)
@@ -313,7 +345,9 @@ impl Ui {
                 r.inset(35.0, 0.0)
             };
             self.scene.name(value_box, value, 14.0, c.accent, 650, Align::Right);
-            self.scene.icon(Icon::Down, r.right() - 18.0, r.cy(), 13.0, c.muted);
+            // The output device opens a page of its own; the others open a list.
+            let icon = if key == OutputDevice { Icon::Right } else { Icon::Down };
+            self.scene.icon(icon, r.right() - 18.0, r.cy(), 13.0, c.muted);
             self.bind(r, action);
         }
     }

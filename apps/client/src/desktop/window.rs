@@ -753,6 +753,33 @@ impl App {
             self.cancel_input();
         }
         let page = self.model.page;
+        if let Some(menu) = self.model.menu {
+            // An open list takes the keys that move through it. Any other key closes it first.
+            match code {
+                KeyCode::ArrowDown => self.model.move_menu(1),
+                KeyCode::ArrowUp => self.model.move_menu(-1),
+                KeyCode::Home => self.model.move_menu(isize::MIN),
+                KeyCode::End => self.model.move_menu(isize::MAX),
+                KeyCode::PageDown => self.model.move_menu(5),
+                KeyCode::PageUp => self.model.move_menu(-5),
+                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space if !repeat => {
+                    self.dispatch(Action::Pick(menu.selected), false, None);
+                    self.ui.focus = Some(menu.owner);
+                }
+                _ => {
+                    self.model.menu = None;
+                    self.ui.focus = Some(menu.owner);
+                    self.redraw();
+                    if matches!(code, KeyCode::Escape | KeyCode::Tab) {
+                        return;
+                    }
+                }
+            }
+            if self.model.menu.is_some() || matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space) {
+                self.redraw();
+                return;
+            }
+        }
         match code {
             KeyCode::Space if self.model.calibration.active() => {
                 if !repeat && self.modifiers.is_empty() {
@@ -815,8 +842,15 @@ impl App {
                         .is_some_and(|s| s.player.view().field() == PlayfieldKind::Ring),
                 };
                 let binding = keys::shortcut(code, self.modifiers, page, self.ui.focus, ring, repeat);
+                let activates = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space);
                 if let Some((action, reverse)) = binding {
-                    self.dispatch(action, reverse, None);
+                    // Enter or Space on a button with a list opens it. Letter shortcuts and the arrow keys
+                    // still step to the next choice (D794).
+                    if activates && self.ui.focus == Some(action) && self.model.open_menu(action) {
+                        self.redraw();
+                    } else {
+                        self.dispatch(action, reverse, None);
+                    }
                 }
             }
         }
@@ -841,6 +875,10 @@ impl App {
             return;
         }
         self.ui.focus = None;
+        if !reverse && self.model.menu.is_none() && self.model.open_menu(action) {
+            self.redraw();
+            return;
+        }
         // Avoid one synchronous library transaction per pointer event. Cancelling drops the preview.
         if action == Action::Adjust(Setting::ChartOffset) && fraction.is_some() {
             self.ui.chart_drag = fraction;

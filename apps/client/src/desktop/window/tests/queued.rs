@@ -294,7 +294,7 @@ fn a_readable_file_with_a_broken_chart_becomes_the_input_for_reader_retry() -> R
     assert!(app.model.studio.loaded.is_none());
     assert!(app.model.studio.error.is_some());
     assert!(app.model.studio.product.is_none());
-    app.model.studio.change(Choice::Reader, false)?;
+    app.model.studio.change(Choice::Reader, false, None)?;
     finish(&mut app);
     assert!(
         app.model
