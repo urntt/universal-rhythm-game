@@ -119,7 +119,7 @@ impl Ui {
             ),
             (Compatibility, model.t("兼容模式", "Compatibility")),
             (Monitor, model.t("性能监视器", "Performance")),
-            (Effects, model.t("打击特效", "Hit effects")),
+            (Effects, model.t("打击与画面特效", "Hit and screen effects")),
             (Trails, model.t("触点轨迹", "Contacts")),
             (Hud, model.t("演示成绩", "Demo score")),
             (Video, model.t("背景视频", "Video")),

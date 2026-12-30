@@ -13,6 +13,7 @@ pub mod exchange;
 #[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
 mod mp4;
 pub mod performance;
+pub mod screen;
 pub mod stage;
 mod view;
 #[cfg(target_arch = "wasm32")]

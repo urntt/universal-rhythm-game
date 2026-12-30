@@ -1,6 +1,7 @@
 import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
+import { grayscaleOf } from "./screen-effects.mjs";
 import { Mixer } from "./media.mjs";
 import { loopEnd } from "./media-clock.mjs";
 import { FrameMonitor } from "./monitor.mjs";
@@ -657,7 +658,8 @@ export class Player {
             if (revision !== this.#revision || this.#holdExpiredLoop()) return;
             const { data, hud, size } = msg;
             const measure = msg.timing && hud.playing && this.#monitor.current(session);
-            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure);
+            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen);
+            this.#screenFilter(hud.screen);
             if (hud.playing) {
                 const readAudio = measure ? (submitted) => {
                     const audio = this.mixer.frameAudio(hud, sample);
@@ -691,6 +693,16 @@ export class Player {
                 this.#tick = requestAnimationFrame((next) => this.#update(next));
             }
         }
+    }
+
+    // WebGL draws the screen effects over the shapes. Grayscale also reaches the background picture, and every
+    // shape when the canvas cannot run them (D796).
+    #screenFilter(screen) {
+        const gray = grayscaleOf(screen);
+        const filter = gray > 0 ? `grayscale(${gray.toFixed(3)})` : "";
+        if ($("backdrop").style.filter !== filter) $("backdrop").style.filter = filter;
+        const shapes = this.#painter.name === "WebGL 2" ? "" : filter;
+        if ($("graphics").style.filter !== shapes) $("graphics").style.filter = shapes;
     }
 
     #hud(hud, [width, height], scale) {

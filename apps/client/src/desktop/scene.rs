@@ -100,6 +100,14 @@ pub enum Layer {
     Stage(Rect, Option<usize>),
 }
 
+/// Screen effects drawn over the first `layers` layers, inside `area`.
+pub struct ScreenLayer {
+    pub area: Rect,
+    pub time: f32,
+    pub passes: Vec<urg_client::screen::Pass>,
+    pub layers: usize,
+}
+
 #[derive(Default)]
 pub struct Scene {
     pub size: [f32; 2],
@@ -110,6 +118,8 @@ pub struct Scene {
     pub shapes: Batch,
     pub words: Vec<Text>,
     pub layers: Vec<Layer>,
+    /// Screen effects over the layers drawn before them (D796).
+    pub screen: Option<ScreenLayer>,
     first: usize,
     clip: Option<Rect>,
 }
@@ -123,6 +133,7 @@ impl Scene {
         self.stage_time = None;
         self.words.clear();
         self.layers.clear();
+        self.screen = None;
         self.first = 0;
         self.clip = None;
     }
@@ -144,6 +155,19 @@ impl Scene {
         self.flush();
         self.stage_time = sample;
         self.layers.push(Layer::Stage(area, sample.map(|_| self.notes.count())));
+    }
+
+    /// Draw `passes` over everything drawn so far inside `area`, at chart time `time` (D796).
+    pub fn screen_effects(&mut self, area: Rect, time: f32, passes: Vec<urg_client::screen::Pass>) {
+        self.flush();
+        if !passes.is_empty() {
+            self.screen = Some(ScreenLayer {
+                area,
+                time,
+                passes,
+                layers: self.layers.len(),
+            });
+        }
     }
 
     /// Draw a video frame separately from persistent artwork of the same size.

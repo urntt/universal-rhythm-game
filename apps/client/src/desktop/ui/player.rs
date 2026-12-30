@@ -114,6 +114,12 @@ impl Ui {
             model.sample_draw.then_some(&mut self.scene.notes),
         );
         self.scene.game(game, image);
+        if settings.active_layers().effects
+            && let Some(screen) = player.view().screen()
+        {
+            let (time, passes) = screen.passes(sampled.visual);
+            self.scene.screen_effects(r, time, passes);
+        }
 
         if let Some(layout) = compact {
             self.compact_preview(model, song, sampled, result, layout, playing);

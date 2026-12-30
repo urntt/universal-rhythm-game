@@ -79,6 +79,12 @@ Phira 把歌曲到达偏移前的谱面时钟保持在零。若此时已有需�
 - 按 [D561](../decisions/501-600.md#d561)，CLI 先检查整包目录，再从包根或单层目录按相对路径读取。`--as-written` 跳过原谱文件，即使该条目校验失败也能打开成品。完整解包仍要求每个文件都能读取。
 - Rust 使用 `urg_format_pez::export_with_encoding` 和 `ChartEncoding::chart_file()`，网页接口见 [WebAssembly](../architecture/wasm.md)。自动化已核对四种编码的写入与读回。[Phira 0.8.3 实测](player-checks.md#unary)覆盖《Unary》的 RPE 内谱，另三种编码仍待逐项验证。
 
+## 屏幕特效
+
+包内有 `extra.json` 时（[D796](../decisions/701-800.md#d796)），读取器把它作为资源 `pez_extra` 保留，其中自定义着色器和视频引用的包内文件依次保留为 `pez_extra_0`、`pez_extra_1` 等，导出 PEZ 时原样写回。`urg_format_pez::extra::parse` 按 Phira 的读法解析：`bpm` 可以是单个数值或 `{time, bpm}` 列表，各特效的 `start` 和 `end` 是 RPE 拍位，按文件自己的 BPM 换算为秒，在 `end` 时刻不再绘制；`vars` 可以是固定的数值、二维向量或 0–255 的四通道颜色，也可以是带 `easingType`、`easingLeft` 和 `easingRight` 的 RPE 式事件列表，事件之间保持上一事件的结束值，第一个事件之前取它的起始值。省略的参数取内置着色器的默认值。
+
+播放器绘制 Phira 的十种内置特效：`chromatic`、`circleBlur`、`fisheye`、`glitch`、`grayscale`、`noise`、`pixel`、`radialBlur`、`shockwave` 和 `vignette`。这些效果按各自在画面上的作用由 URG 自行实现，没有使用 Phira 的着色器代码，参数含义相同，但画面不会逐像素一致。桌面端作用于整个舞台面板，包括背景、判定线和音符；网页端作用于 WebGL 画布上的判定线和音符，灰度另外以 CSS 滤镜作用于背景图片和视频。`global` 暂不区分，所有特效都覆盖舞台。像素尺寸（`circleBlur` 和 `pixel` 的 `size`）按 1080 像素高的屏幕换算到舞台高度。
+
 ## 扩展字段
 
 命名空间 `pez`，版本 1，存在文档 `metadata.extensions` 中。`data` 是信息文件中 URC 没有对应字段的键值，键名保持 `info.yml` 原文（驼峰式）。
@@ -99,9 +105,13 @@ Phira 把歌曲到达偏移前的谱面时钟保持在零。若此时已有需�
 | `pez.export.lead_in` | 信息 | 给首音和动画留出前奏，列出谱面原点提前的时长 |
 | `pez.export.early_start` | 警告 | 保留原拍位，请在 Phira 复核首音和前奏动画 |
 | `pez.export.no_music` / `pez.export.one_chart` / `pez.export.reserved_path` | 警告 | 见“写出” |
+| `pez.extra.unreadable` | 警告 | `extra.json` 无法按 Phira 的读法解析，屏幕特效不显示；文件仍保留并随导出写回 |
+| `pez.extra.missing_file` | 警告 | `extra.json` 引用的着色器或视频不在包内 |
 | `urc.source.restored` | 提示 | 包里附带的原始 URC 数据已恢复 |
 | `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取包内的谱面 |
 
 ## 已知限制
+
+- `extra.json` 中以 `/` 开头的自定义 GLSL 着色器只保留不绘制。`videos` 列出的视频只保留不播放。网页端的 Canvas 2D 后备渲染只用 CSS 显示灰度，其余特效不显示。
 
 - `info.yml` 用 `serde_norway` 解析。它与 Phira 使用的 `serde_yaml` 同样基于 libyaml，对 YAML 的理解应当一致，但尚未用真实谱面包逐项核对。

@@ -34,6 +34,7 @@
 //! # Ok::<(), urg_urc::FormatError>(())
 //! ```
 
+pub mod extra;
 pub mod info;
 mod preroll;
 
@@ -535,6 +536,7 @@ pub fn import_with_missing(
         document.resources.push(resource);
         attach.push(id);
     }
+    attach_extra(document, &local, &root, read, diagnostics);
     if let Some(chart) = document.charts.first_mut() {
         chart.music = attach.contains(&"music").then(|| "music".into());
         chart.illustration = attach.contains(&"illustration").then(|| "illustration".into());
@@ -571,6 +573,67 @@ pub fn import_with_missing(
         chart_file,
     };
     Ok((imported, missing))
+}
+
+/// Keep a package's `extra.json`, and the shader files and videos it names, as resources, so a player can draw its
+/// effects and an export writes them back (D796).
+fn attach_extra(
+    document: &mut Document,
+    local: &[&str],
+    root: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !local.contains(&extra::FILE) {
+        return;
+    }
+    let other = |id: String, path: &str| Resource {
+        rights: None,
+        id,
+        kind: ResourceKind::Other,
+        path: path.to_owned(),
+        extensions: Extensions::new(),
+    };
+    document
+        .resources
+        .retain(|resource| !resource.id.starts_with(extra::RESOURCE_ID));
+    document.resources.push(other(extra::RESOURCE_ID.into(), extra::FILE));
+    let parsed = read(&format!("{root}{}", extra::FILE))
+        .ok_or_else(|| unreadable("the file cannot be read", extra::FILE))
+        .and_then(|bytes| extra::parse(&bytes));
+    let parsed = match parsed {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            diagnostics.push(
+                Diagnostic::warning(
+                    "pez.extra.unreadable",
+                    format!("the screen effects are not shown: {error}"),
+                )
+                .at(Location::Path(extra::FILE.into())),
+            );
+            return;
+        }
+    };
+    let named = parsed
+        .shader_files()
+        .into_iter()
+        .map(|path| (path, "shader"))
+        .chain(parsed.videos.iter().map(|video| (video.path.as_str(), "video")));
+    for (index, (path, what)) in named.enumerate() {
+        if local.contains(&path) {
+            document
+                .resources
+                .push(other(format!("{}_{index}", extra::RESOURCE_ID), path));
+        } else {
+            diagnostics.push(
+                Diagnostic::warning(
+                    "pez.extra.missing_file",
+                    format!("the package has no {what} file `{path}` that `{}` names", extra::FILE),
+                )
+                .at(Location::Path(path.to_owned())),
+            );
+        }
+    }
 }
 
 /// Preserve the part a standalone RPE file drops. Phira adds info.offset in seconds to the chart
@@ -785,6 +848,53 @@ mod tests {
 
     fn codes(imported: &Imported) -> Vec<&str> {
         imported.output.diagnostics.iter().map(|d| d.code.as_str()).collect()
+    }
+
+    #[test]
+    fn an_extra_file_and_the_files_it_names_are_kept_as_resources() {
+        let extra = br#"{"bpm": 120, "effects": [
+            {"start": [0, 0, 1], "end": [4, 0, 1], "shader": "/fx/wave.glsl"},
+            {"start": [0, 0, 1], "end": [4, 0, 1], "shader": "pixel"}],
+            "videos": [{"path": "clip.mp4", "time": [0, 0, 1]}]}"#;
+        let imported = package(&[
+            ("chart.json", CHART.as_bytes()),
+            ("info.yml", b"chart: chart.json\nmusic: meta.ogg\n"),
+            ("meta.ogg", b"audio"),
+            ("extra.json", extra),
+            ("fx/wave.glsl", b"void main() {}"),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        let kept: Vec<_> = document
+            .resources
+            .iter()
+            .filter(|resource| resource.id.starts_with(extra::RESOURCE_ID))
+            .map(|resource| (resource.id.as_str(), resource.path.as_str(), resource.kind))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("pez_extra", "extra.json", ResourceKind::Other),
+                ("pez_extra_0", "fx/wave.glsl", ResourceKind::Other),
+            ]
+        );
+        assert!(
+            codes(&imported).contains(&"pez.extra.missing_file"),
+            "the video is missing"
+        );
+
+        let broken = package(&[
+            ("chart.json", CHART.as_bytes()),
+            ("info.yml", b"chart: chart.json\nmusic: meta.ogg\n"),
+            ("meta.ogg", b"audio"),
+            ("extra.json", b"{\"effects\": []}"),
+        ])
+        .unwrap();
+        assert!(codes(&broken).contains(&"pez.extra.unreadable"));
+        assert!(
+            broken.output.document.resource(extra::RESOURCE_ID).is_some(),
+            "kept for export"
+        );
     }
 
     #[test]

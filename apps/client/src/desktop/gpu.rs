@@ -24,9 +24,10 @@ use wgpu::{
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::Window;
 
-use crate::draw::Painter;
+use crate::draw::{Painter, Part};
 use crate::font::Fonts;
 use crate::scene::Scene;
+use crate::screen::{Request, ScreenPainter};
 
 const SNAPSHOT_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
@@ -66,6 +67,7 @@ struct Renderer {
     device: Device,
     queue: Queue,
     painter: Painter,
+    screen: ScreenPainter,
     fonts: Fonts,
     format: TextureFormat,
     name: String,
@@ -116,6 +118,7 @@ impl Renderer {
         let watch = recovery::Watch::new(&device, window);
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let painter = Painter::new(&device, format);
+        let screen = ScreenPainter::new(&device, format);
         let fonts = Fonts::new(&device, &queue, format);
         if let Some(error) = device.pop_error_scope().await {
             return Err(error.into());
@@ -126,6 +129,7 @@ impl Renderer {
             device,
             queue,
             painter,
+            screen,
             fonts,
             format,
             name,
@@ -145,11 +149,22 @@ impl Renderer {
         self.painter
             .prepare(&self.device, &self.queue, scene, &mut self.fonts, dpi)?;
         self.fonts.prepare(&self.device, &self.queue, size, dpi, &scene.words)?;
+        let request = scene.screen.as_ref().map(|screen| Request {
+            area: [
+                screen.area.x * dpi,
+                screen.area.y * dpi,
+                screen.area.w * dpi,
+                screen.area.h * dpi,
+            ],
+            time: screen.time,
+            passes: &screen.passes,
+        });
+        let under = self.screen.prepare(&self.device, &self.queue, size, request).cloned();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let clear = background(scene.clear, self.format.is_srgb());
             let attachment = RenderPassColorAttachment {
-                view,
+                view: under.as_ref().unwrap_or(view),
                 resolve_target: None,
                 ops: Operations {
                     load: LoadOp::Clear(clear),
@@ -162,7 +177,29 @@ impl Renderer {
                 timestamp_writes: timing.map(timing::Timer::writes),
                 ..Default::default()
             });
-            self.painter.render(&mut pass, size, dpi);
+            if under.is_some() {
+                self.painter.render(&mut pass, size, dpi, Part::Under);
+            } else {
+                self.painter.render(&mut pass, size, dpi, Part::All);
+                self.fonts.render(&mut pass)?;
+            }
+        }
+        if under.is_some() {
+            // The screen effects end in the frame, and the rest of it is drawn over them (D796).
+            self.screen.run(&mut encoder, view);
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("URG frame over screen effects"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Load,
+                        store: StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            self.painter.render(&mut pass, size, dpi, Part::Over);
             self.fonts.render(&mut pass)?;
         }
         if let Some(timer) = timing {
@@ -330,7 +367,7 @@ impl Screen {
     pub fn graphics_memory(&self) -> GraphicsMemory {
         let stats = self.renderer.device.get_internal_counters().hal;
         GraphicsMemory::measure(stats.buffer_memory.read(), stats.texture_memory.read(), || {
-            self.renderer.painter.retained_bytes()
+            self.renderer.painter.retained_bytes() + self.renderer.screen.retained_bytes()
         })
     }
 
@@ -549,6 +586,42 @@ mod tests {
         assert_eq!(size, 1280 * 720 * 4);
         assert_eq!(renderer.painter.movie_uploads, frames.len());
         assert_eq!(frames.len(), 9);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn screen_effects_change_only_their_area_and_what_is_drawn_before_them() -> Result<()> {
+        use crate::scene::Rect;
+        use image::Rgba;
+        use urg_client::screen::{Pass, Preset};
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let mut scene = Scene::default();
+        let red = Arc::new(RgbaImage::from_pixel(8, 8, Rgba([200, 40, 40, 255])));
+        scene.begin([120.0, 40.0], 0);
+        scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
+        let gray = Pass {
+            preset: Preset::Grayscale,
+            params: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, vec![gray, gray]);
+        scene.picture(&red, Rect::new(20.0, 10.0, 20.0, 20.0), 0.0, 1.0);
+        let image = renderer.readback(&scene, 120, 40)?;
+        let [r, g, b, a] = image.get_pixel(5, 5).0;
+        assert!(r.abs_diff(g) <= 1 && g.abs_diff(b) <= 1 && a == 255, "{r} {g} {b} {a}");
+        assert_eq!(image.get_pixel(90, 20).0, [200, 40, 40, 255], "outside the area");
+        assert_eq!(image.get_pixel(30, 20).0, [200, 40, 40, 255], "drawn after the effects");
+        assert!(renderer.screen.retained_bytes() >= 2 * 120 * 40 * 4);
+        scene.begin([120.0, 40.0], 0);
+        scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
+        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, Vec::new());
+        assert_eq!(
+            renderer.readback(&scene, 120, 40)?.get_pixel(5, 5).0,
+            [200, 40, 40, 255]
+        );
         Ok(())
     }
 

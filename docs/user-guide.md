@@ -610,7 +610,7 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 ## 用自动演示观察手法
 
-在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。圆环式谱面中带烟花的 Touch 被击中时（Touch Hold 在松开时）会炸开彩虹烟花，与打击特效共用一个开关。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
+在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。圆环式谱面中带烟花的 Touch 被击中时（Touch Hold 在松开时）会炸开彩虹烟花，与打击特效共用一个开关。Phira 谱面包带有 `extra.json` 时，播放器按时显示其中的内置屏幕特效（色差、模糊、鱼眼、故障、灰度、噪点、像素化、径向模糊、冲击波和暗角），由“打击与画面特效”开关控制。桌面端的特效覆盖整个舞台，网页端覆盖判定线和音符，灰度也作用于背景。包内自定义的着色器暂不显示，详见 [PEZ 兼容说明](compatibility/pez.md#屏幕特效)。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
 
 想看接近真人的演示时，可以改用拟人自动游玩。它在自动演示的基础上让每次击打随机提前或推迟一点，偏差大小可以调整，同一个种子每次的结果相同。
 
@@ -1521,7 +1521,7 @@ Each stage can count for score, for combo, or for neither. A key stage that does
 
 ## Study a pattern with Auto Play
 
-Turn on Auto Play in the preview to see automated hits, simulated touch paths, judgment text, and hit effects. On a ring chart, a Touch with a firework bursts into a rainbow firework when it is hit, and a Touch Hold when it ends; the hit effects switch covers them too. The preview shows the demo's combo and score separately from your own results.
+Turn on Auto Play in the preview to see automated hits, simulated touch paths, judgment text, and hit effects. On a ring chart, a Touch with a firework bursts into a rainbow firework when it is hit, and a Touch Hold when it ends; the hit effects switch covers them too. When a Phira package has an `extra.json`, the player shows its built-in screen effects at their times (chromatic split, blur, fisheye, glitch, grayscale, noise, pixelation, radial blur, shockwave and vignette); the “Hit and screen effects” switch turns them off. On the desktop they cover the whole stage; on the web they cover the judgment lines and notes, and grayscale reaches the background too. Shaders that a package brings with it are not shown yet; see the [PEZ notes](compatibility/pez.md#屏幕特效) (Simplified Chinese). The preview shows the demo's combo and score separately from your own results.
 
 For a demo closer to a real player, use human-like auto play instead. It moves each hit of Auto Play a little early or late at random. You can set how far, and the same seed always plays the same way.
 

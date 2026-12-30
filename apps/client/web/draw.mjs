@@ -1,5 +1,6 @@
 import { BOX_MARGIN, fixedLayer } from "./fixed-layer.mjs";
 import { gpuTimer } from "./gpu-timer.mjs";
+import { screenEffects } from "./screen-effects.mjs";
 
 // Each instance has the exact three vec4s documented on urg_renderer::batch::Batch.
 const STRIDE = 12;
@@ -138,15 +139,17 @@ function webgl(gl) {
         }
     }
     const layer = fixedLayer(gl, STRIDE, submit);
+    const effects = screenEffects(gl);
     function release() {
         resize.clear();
         layer.clear();
+        effects.release();
         timer?.clear();
     }
     return {
         name: "WebGL 2",
         resize,
-        draw(data, width, height, fixed, measure) {
+        draw(data, width, height, fixed, measure, screen) {
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             if (measure) {
                 timer ??= gpuTimer(gl);
@@ -160,18 +163,24 @@ function webgl(gl) {
                     capacity = 2 ** Math.ceil(Math.log2(data.byteLength));
                     gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
                 }
-                submit(layer.draw(data, fixed, width, height, counts));
+                // The cached fixed layer draws into the canvas itself, so a frame with effects draws every shape.
+                const drawn = effects.run(() => submit(data), width, height, screen, () => {
+                    gl.useProgram(pipeline);
+                    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+                });
+                if (!drawn) submit(layer.draw(data, fixed, width, height, counts));
             } finally {
                 if (measure) timer.end();
             }
             resize.submitted();
-            if (counts) counts.graphicsBytes = capacity + layer.bytes();
+            if (counts) counts.graphicsBytes = capacity + layer.bytes() + effects.bytes();
             return counts;
         },
         clearTiming() { timer?.clear(); },
         release,
         dispose() {
             release();
+            effects.dispose();
             gl.deleteBuffer(buffer);
             gl.deleteProgram(pipeline);
         },
@@ -276,13 +285,13 @@ export function createPainter(container, compatibility, onLoss) {
             if (renderer.resize && !renderer.resize.ready(w, h, playbackTime)) return;
             return [w, h];
         },
-        draw(data, width, height, fixed = 0, measure = false) {
+        draw(data, width, height, fixed = 0, measure = false, screen = null) {
             if (data.length % STRIDE || !Number.isInteger(fixed) || fixed < 0 || fixed * STRIDE > data.length) {
                 throw Error("Invalid drawing data");
             }
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
-            return renderer.draw(data, width, height, fixed, measure);
+            return renderer.draw(data, width, height, fixed, measure, screen);
         },
         release() {
             renderer.release?.();

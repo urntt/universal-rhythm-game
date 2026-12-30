@@ -22,6 +22,7 @@ mod private_audio;
 mod profile;
 mod reading;
 mod scene;
+mod screen;
 mod self_check;
 mod song;
 mod startup;

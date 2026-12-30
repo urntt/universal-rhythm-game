@@ -46,6 +46,17 @@ struct Draw {
     stage_notes: Option<usize>,
 }
 
+/// Which draws a pass replays.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// Every draw.
+    All,
+    /// The draws under the screen effects.
+    Under,
+    /// The draws over them.
+    Over,
+}
+
 /// Geometry actually submitted for the playfield, excluding labels, media and UI.
 #[derive(Clone, Copy, Default)]
 pub struct StageDraw {
@@ -64,6 +75,8 @@ pub struct Painter {
     buffer: Buffer,
     data: Vec<f32>,
     draws: Vec<Draw>,
+    /// The draws before this one are drawn under the screen effects.
+    split: usize,
     pub stage: StageDraw,
     images: Vec<Uploaded>,
     #[cfg(test)]
@@ -220,6 +233,7 @@ impl Painter {
             buffer: buffer(device, INITIAL_BYTES),
             data: Vec::new(),
             draws: Vec::new(),
+            split: 0,
             stage: StageDraw::default(),
             images: Vec::new(),
             #[cfg(test)]
@@ -406,7 +420,12 @@ impl Painter {
         });
         let view = [scene.size[0], scene.size[1], dpi, if self.srgb { 1.0 } else { 0.0 }];
         queue.write_buffer(&self.globals, 0, bytemuck::cast_slice(&view));
-        for layer in &scene.layers {
+        let under = scene.screen.as_ref().map(|screen| screen.layers);
+        self.split = 0;
+        for (index, layer) in scene.layers.iter().enumerate() {
+            if under == Some(index) {
+                self.split = self.draws.len();
+            }
             let first = self.count();
             match layer {
                 Layer::Shapes(range, clip) => {
@@ -468,6 +487,9 @@ impl Painter {
                 }
             }
         }
+        if under.is_some_and(|layers| layers >= scene.layers.len()) {
+            self.split = self.draws.len();
+        }
         let data: &[u8] = bytemuck::cast_slice(&self.data);
         let bytes = data.len() as u64;
         if bytes > self.buffer.size() {
@@ -481,11 +503,19 @@ impl Painter {
         Ok(())
     }
 
-    pub fn render(&mut self, pass: &mut RenderPass<'_>, size: [u32; 2], dpi: f32) {
-        self.stage = StageDraw::default();
+    /// Replay the draws under the screen effects with `Part::Under`, the rest with `Part::Over`, or all at once.
+    pub fn render(&mut self, pass: &mut RenderPass<'_>, size: [u32; 2], dpi: f32, part: Part) {
+        let draws = match part {
+            Part::All => 0..self.draws.len(),
+            Part::Under => 0..self.split,
+            Part::Over => self.split..self.draws.len(),
+        };
+        if part != Part::Over {
+            self.stage = StageDraw::default();
+        }
         pass.set_bind_group(0, &self.bindings, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        for draw in &self.draws {
+        for draw in &self.draws[draws] {
             if draw.range.is_empty() {
                 continue;
             }

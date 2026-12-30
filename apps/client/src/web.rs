@@ -406,6 +406,7 @@ impl WebPlayer {
             hud["visibleNotes"] = json!(self.notes.count());
             hud["visualClipped"] = json!(sample.visual_clipped);
         }
+        hud["screen"] = self.screen_passes(sample.visual);
         hud["truncated"] = json!(self.stage.batch.is_truncated());
         hud["labels"] = Value::Array(labels);
         self.hud = hud.to_string();
@@ -419,6 +420,28 @@ impl WebPlayer {
 }
 
 impl WebPlayer {
+    /// The screen effects to draw over this frame (D796): the chart time and each pass as its preset's place in
+    /// `Preset::ALL` followed by its packed parameters, or null.
+    fn screen_passes(&self, visual: f64) -> Value {
+        let Some(screen) = self.player.view().screen().filter(|_| self.layers.effects) else {
+            return Value::Null;
+        };
+        let (time, passes) = screen.passes(visual);
+        if passes.is_empty() {
+            return Value::Null;
+        }
+        let passes: Vec<Value> = passes
+            .iter()
+            .map(|pass| {
+                let kind = crate::screen::Preset::ALL
+                    .iter()
+                    .position(|preset| *preset == pass.preset);
+                json!([kind, pass.params])
+            })
+            .collect();
+        json!({ "time": time, "passes": passes })
+    }
+
     fn grid(&self) -> (Vec<[f64; 2]>, Vec<f64>) {
         let player = &self.player;
         let end = player.end();

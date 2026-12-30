@@ -11,6 +11,7 @@ use urg_urc::PlayfieldKind;
 use urg_wasm::Chart;
 
 use crate::PlayerError;
+use crate::screen::Screen;
 
 /// The two hosts play the same note onsets, even when judgment occurs on release.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +73,7 @@ pub struct View {
     demo: Demo,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
+    screen: Option<Screen>,
 }
 
 impl View {
@@ -103,16 +105,23 @@ impl View {
                 file.line_scene(Some(id), None)?.with_offset_targets(mapping.is_some()),
             )),
         };
+        let screen = Screen::of(source, source.document(), chart.timing.offset.to_f64());
         Ok(Self {
             scene,
             demo,
             notes,
             mapping,
+            screen,
         })
     }
 
     pub(super) fn matches(&self, field: PlayfieldKind, options: &Options) -> bool {
         self.field() == field && self.mapping.as_ref().is_none_or(|(used, _)| used == options)
+    }
+
+    /// The package's screen effects, if it has any (D796).
+    pub fn screen(&self) -> Option<&Screen> {
+        self.screen.as_ref()
     }
 
     /// Which layout is displayed.

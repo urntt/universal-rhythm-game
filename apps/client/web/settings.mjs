@@ -302,7 +302,7 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("自动演示", "Auto play"), "auto"),
         check(t("判定和分数", "Judgment and score"), "hud"),
         check(t("触摸轨迹", "Touch trails"), "contacts"),
-        check(t("打击特效", "Hit effects"), "effects"),
+        check(t("打击与画面特效", "Hit and screen effects"), "effects"),
         check(t("背景视频", "Background video"), "video"),
         range(t("背景亮度", "Background"), "brightness"),
         check(t("音乐波形", "Waveform"), "wave"),
