@@ -748,4 +748,38 @@ mod tests {
             assert!(video_frames(&clip(&table, 80, &[], 1), 4).is_none());
         }
     }
+
+    #[test]
+    fn damaged_video_clips_are_refused_without_panicking() {
+        let reordered = [
+            atom(b"stsz", &words(&[0, 7, 3])),
+            atom(b"stts", &words(&[0, 1, 3, 60])),
+            atom(b"ctts", &words(&[1 << 24, 3, 1, 0, 1, 60, 1, (-60_i32) as u32])),
+        ]
+        .concat();
+        let list = [0, 2, 7, u32::MAX, 1 << 16, 100, 10, 1 << 16];
+        let delayed = clip(&table(), 80, &atom(b"edts", &atom(b"elst", &words(&list))), 1);
+        for (original, limit) in [(clip(&reordered, 180, &[], 1), 3), (delayed, 4)] {
+            assert!(video_timing(&original, limit).is_some());
+            damage(&original, limit);
+        }
+    }
+
+    fn damage(original: &[u8], limit: usize) {
+        crate::mp4::tests::damage(original, |bytes| {
+            if let Some(timing) = video_timing(bytes, limit) {
+                assert!(timing.frames.iter().all(|frame| frame.is_finite()));
+                // Without an edit list the clip has no end of its own, which reads as infinity.
+                let values = [timing.period, timing.offset, timing.delay];
+                assert!(
+                    values.iter().all(|n| n.is_finite()) && !timing.end.is_nan(),
+                    "{values:?} {}",
+                    timing.end
+                );
+                assert!(timing.frames.windows(2).all(|pair| pair[0] < pair[1]));
+            }
+            #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+            assert!(mp4_video_delay(bytes).is_none_or(f64::is_finite));
+        });
+    }
 }

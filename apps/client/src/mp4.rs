@@ -374,4 +374,38 @@ mod tests {
         extended[8..16].copy_from_slice(&u64::MAX.to_be_bytes());
         assert_eq!(child(&extended, b"moov"), None);
     }
+
+    /// Calls `check` on 4000 damaged copies of `original`, each with a few bytes changed, set to all ones or zeros,
+    /// or cut off. A video file is untrusted, so reading one must give an answer or nothing, never panic (D805).
+    pub(super) fn damage(original: &[u8], mut check: impl FnMut(&[u8])) {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut random = move |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        for _ in 0..4000 {
+            let mut bytes = original.to_vec();
+            for _ in 0..=random(4) {
+                let at = random(bytes.len());
+                match random(4) {
+                    0 => bytes[at] = random(256) as u8,
+                    1 => bytes[at..].iter_mut().take(4).for_each(|byte| *byte = 0xff),
+                    2 => bytes.truncate(at.max(1)),
+                    _ => bytes[at..].iter_mut().take(4).for_each(|byte| *byte = 0),
+                }
+            }
+            check(&bytes);
+        }
+    }
+
+    #[test]
+    fn damaged_audio_clips_are_refused_without_panicking() {
+        damage(&movie_with_table(&list(150_000, 0), true, &table()), |bytes| {
+            if let Some(timing) = web_timing(bytes) {
+                assert!(timing.end.is_none_or(f64::is_finite));
+            }
+        });
+    }
 }
