@@ -201,19 +201,22 @@ impl Ui {
                 let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
                 let mid = game.cx() - 100.0;
                 let align = Align::Center;
-                // A soft shade under the text keeps it readable over notes and effects, like the web player's
-                // text shadow (D799). Notes still pass underneath, as in both games.
-                let digits = state.combo.to_string().len() as f32;
-                self.scene.panel(
-                    Rect::new(
-                        game.cx() - font * (0.45 * digits + 0.9),
-                        center - font * 0.85,
-                        font * (0.9 * digits + 1.8),
-                        font * 2.3,
-                    ),
-                    font,
-                    Paint::hex(0x0e0c32).fade(0.5).glow(),
-                );
+                // Above the falling view, a soft shade keeps the text readable where Drags pass, like the web
+                // player's text shadow (D799). In the ring it would hide the Touches that gather in the middle,
+                // which the ring's own dark center already keeps the text readable over (D803).
+                if !ring {
+                    let digits = state.combo.to_string().len() as f32;
+                    self.scene.panel(
+                        Rect::new(
+                            game.cx() - font * (0.45 * digits + 0.9),
+                            center - font * 0.85,
+                            font * (0.9 * digits + 1.8),
+                            font * 2.3,
+                        ),
+                        font,
+                        Paint::hex(0x0e0c32).fade(0.5).glow(),
+                    );
+                }
                 self.scene.label(
                     Rect::new(mid, center - font * 0.73, 200.0, font * 1.32),
                     state.combo.to_string(),
@@ -267,7 +270,7 @@ impl Ui {
             let bpm = player.timeline().bpm_at(sampled.at).to_f64();
             self.scene.label(
                 Rect::new(left, y - 12.0, 87.0, 24.0),
-                format!("{bpm:.1} BPM"),
+                tempo_text(bpm),
                 12.0,
                 WHITE,
                 600,
@@ -583,4 +586,19 @@ impl Ui {
             }
         }
     }
+}
+
+/// A tempo as the web player writes it: up to two decimals, without trailing zeros (D803).
+pub(super) fn tempo_text(bpm: f64) -> String {
+    let text = format!("{bpm:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    format!("{text} BPM")
+}
+
+#[test]
+fn tempos_drop_trailing_zeros_like_the_web_player() {
+    assert_eq!(tempo_text(102.0), "102 BPM");
+    assert_eq!(tempo_text(128.5), "128.5 BPM");
+    assert_eq!(tempo_text(141.126), "141.13 BPM");
+    assert_eq!(tempo_text(0.004), "0 BPM");
 }

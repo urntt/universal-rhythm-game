@@ -304,9 +304,12 @@ export function button(text, task, name = "", style = "") {
     return node;
 }
 
+// An on/off setting shows as a switch, as on the desktop (D803). It stays a checkbox for forms and screen readers.
 export function toggle(title, checked, change) {
     const input = el("input");
     input.type = "checkbox";
+    input.className = "switch";
+    input.setAttribute("role", "switch");
     input.checked = checked;
     input.onchange = act(() => change(input.checked));
     return row(title, input);

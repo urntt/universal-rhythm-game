@@ -59,8 +59,9 @@ impl Grid {
         self.pad * 2.0 + self.cover + (index / self.columns) as f32 * self.step
     }
 
-    fn button(&self, r: Rect, count: usize, index: usize) -> Rect {
-        let columns = self.columns.min(count);
+    // Every card keeps the same button width, so a package with one difficulty shows a button, not a bar (D803).
+    fn button(&self, r: Rect, index: usize) -> Rect {
+        let columns = self.columns;
         let w = (r.w - 2.0 * self.pad + COLUMN_GAP) / columns as f32;
         let x = r.x + self.pad + (index % columns) as f32 * w;
         let y = r.y + self.level_y(index);
@@ -286,7 +287,7 @@ impl Ui {
                     self.library_card(model, hit, r, &grid);
                 }
                 for (index, &level) in hit.levels.iter().enumerate() {
-                    let cell = grid.button(r, hit.levels.len(), index);
+                    let cell = grid.button(r, index);
                     if cell.y >= y && cell.bottom() <= viewport.bottom() {
                         self.pointer_target(cell, Action::Browse(Command::Pick(hit.card, level)));
                     }
@@ -501,7 +502,7 @@ impl Ui {
         }
         for (index, &level) in hit.levels.iter().enumerate() {
             let selected = preferred == level;
-            let cell = grid.button(r, hit.levels.len(), index);
+            let cell = grid.button(r, index);
             let difficulty = &card.levels[level];
             let ink = if selected { INK } else { c.text };
             let muted = if selected { INK } else { c.muted };

@@ -202,7 +202,7 @@ impl Ui {
         } else {
             let bpm = song.player.timeline().bpm_at(sample.at).to_f64();
             self.scene
-                .label(line, format!("{bpm:.1} BPM"), 11.0, WHITE, 600, Align::Left);
+                .label(line, super::tempo_text(bpm), 11.0, WHITE, 600, Align::Left);
         }
         if model.settings.monitor {
             let h = if wide { 40.0 } else { line.h };

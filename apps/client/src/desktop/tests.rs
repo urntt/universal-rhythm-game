@@ -397,7 +397,7 @@ fn compact_score_and_status_fit_at_full_combo() -> Result<()> {
         for lang in [Language::English, Language::Chinese] {
             model.settings.language = lang;
             let labels = match field {
-                Field::Ring => [model.t("达成率", "ACHIEVEMENT"), "101.0000%", "102.0 BPM"],
+                Field::Ring => [model.t("达成率", "ACHIEVEMENT"), "101.0000%", "102 BPM"],
                 Field::Lines => [model.t("分数", "SCORE"), "1000000", model.t("近似映射", "Approximate")],
             };
             for size in [[320.0, 280.0], [320.0, 480.0]] {
