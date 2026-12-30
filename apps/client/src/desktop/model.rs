@@ -87,6 +87,7 @@ pub enum Setting {
     Wave,
     Density,
     NoteSpeed,
+    TouchLine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +177,8 @@ pub struct Settings {
     pub renderer: Backend,
     pub compatibility: bool,
     pub monitor: bool,
+    /// Approximated falling views put hovering Touches on the judgment line (D800).
+    pub touch_line: bool,
 }
 
 impl Default for Settings {
@@ -208,11 +211,21 @@ impl Default for Settings {
             renderer: Backend::Auto,
             compatibility: false,
             monitor: false,
+            touch_line: false,
         }
     }
 }
 
 impl Settings {
+    /// How the player approximates a view the chart doesn't have.
+    pub fn mapping(self) -> urg_converter::Options {
+        let mut options = urg_converter::Options::default();
+        if self.touch_line {
+            options.touches = urg_converter::TouchLayout::Line;
+        }
+        options
+    }
+
     pub fn video_enabled(self) -> bool {
         self.video && !self.compatibility && self.brightness > 0.0
     }
@@ -785,7 +798,12 @@ impl Model {
                 "Recent item not saved. Check permissions or close other writers.",
             ));
         }
+        song.player.set_mapping(self.settings.mapping());
         self.song = Some(song);
+        if self.settings.touch_line {
+            // A view chosen at startup was prepared with the default mapping.
+            self.remap_layout();
+        }
         Ok(())
     }
 
@@ -1713,6 +1731,11 @@ impl Model {
             }
             Setting::Wave => s.wave = !s.wave,
             Setting::Density => s.density = !s.density,
+            Setting::TouchLine => {
+                s.touch_line = !s.touch_line;
+                self.remap_layout();
+                return Ok(());
+            }
         }
         if !s.video_enabled()
             && let Some(movie) = self.song.as_mut().and_then(|song| song.movie.as_mut())

@@ -15,7 +15,7 @@ const defaults = {
     theme: "dark", strategy: "best_effort", rate: 1, scroll: 1, unit: "seconds",
     music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
-    fps: 0, monitor: false, compatibility: false, hide: true, video: true,
+    fps: 0, monitor: false, compatibility: false, hide: true, video: true, touchLine: false,
 };
 
 export function preferences(saved) {
@@ -308,6 +308,10 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("音乐波形", "Waveform"), "wave"),
         check(t("音符密度", "Note density"), "density"),
         check(t("播放时隐藏控件", "Hide controls during playback"), "hide"),
+        toggle(t("Touch 落到判定线", "Touches on the line"), prefs.touchLine, async (yes) => {
+            set("touchLine", yes);
+            if (player.info?.mapping) await player.layout(player.info.field);
+        }),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],

@@ -227,6 +227,8 @@ impl WebPlayer {
     pub fn layout(&mut self, field: &str, settings: &str) -> Result<(), JsError> {
         let options: Options = serde_json::from_str(settings).map_err(error)?;
         let target = urg_wasm::parse_target(field).map_err(error)?;
+        // Keep the options for later difficulties and switches, as the desktop player does (D800).
+        self.player.set_mapping(options);
         self.player.switch_with(target, &options).map_err(error)
     }
 

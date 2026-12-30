@@ -184,10 +184,27 @@ impl Ui {
             if state.combo > 0 {
                 // The combo sits where each game shows it: in the middle of the ring, as MajdataPlay does, and
                 // above the falling view, as Phira does (D798). The web player uses the same places.
-                let font = (game.w.min(game.h) * 0.075).clamp(17.0, 40.0);
-                let center = if ring { game.cy() } else { game.y + game.h * 0.155 };
+                let font = if ring {
+                    (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
+                } else {
+                    (game.h * 0.05).clamp(17.0, 30.0)
+                };
+                let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
                 let mid = game.cx() - 100.0;
                 let align = Align::Center;
+                // A soft shade under the text keeps it readable over notes and effects, like the web player's
+                // text shadow (D799). Notes still pass underneath, as in both games.
+                let digits = state.combo.to_string().len() as f32;
+                self.scene.panel(
+                    Rect::new(
+                        game.cx() - font * (0.45 * digits + 0.9),
+                        center - font * 0.85,
+                        font * (0.9 * digits + 1.8),
+                        font * 2.3,
+                    ),
+                    font,
+                    Paint::hex(0x0e0c32).fade(0.5).glow(),
+                );
                 self.scene.label(
                     Rect::new(mid, center - font * 0.73, 200.0, font * 1.32),
                     state.combo.to_string(),

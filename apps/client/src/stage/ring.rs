@@ -83,9 +83,11 @@ impl Stage {
             Paint::rgb(RAINBOW[(p * 7.0) as usize % 7]).fade(0.3 * fade).glow(),
         );
         batch.circle(point, bloom * 0.45, WHITE.fade(0.35 * fade).glow());
-        let burst = (p / 0.35).min(1.0);
-        let reach = r * 0.95 * (1.0 - (1.0 - burst).powi(3));
-        let ring_fade = (1.0 - burst) * 0.8 + 0.2 * fade;
+        // The burst opens beyond the middle of the ring at once, spreads over the first 40% and keeps drifting
+        // out while it fades, so it stays visible for its whole life as MajdataPlay's does (D799).
+        let burst = (p / 0.4).min(1.0);
+        let reach = r * (0.22 + 0.68 * (1.0 - (1.0 - burst).powi(3)) + 0.1 * p);
+        let ring_fade = (1.0 - p).powf(1.3);
         for (i, color) in RAINBOW.iter().enumerate() {
             let radius = reach * (1.0 - i as f64 * 0.07);
             if radius > 0.0 {

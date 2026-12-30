@@ -126,12 +126,13 @@ impl Ui {
             (Brightness, model.t("背景亮度", "Background")),
             (Wave, model.t("波形", "Waveform")),
             (Density, model.t("音符密度", "Note density")),
+            (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
         ];
         if model.library.active().is_none() {
             params.retain(|(setting, _)| *setting != ChartOffset);
         }
         let rows = if wide { params.len().div_ceil(2) } else { params.len() };
-        let h = (available / rows as f32).clamp(48.0, 70.0);
+        let h = (available / rows as f32).clamp(44.0, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
         let w = if wide { width * 0.5 - 10.0 } else { width };
@@ -239,6 +240,7 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
+            TouchLine => toggle(s.touch_line),
         };
         let switch = match key {
             Auto => Some(s.auto),
@@ -251,6 +253,7 @@ impl Ui {
             Video => Some(s.video),
             Wave => Some(s.wave),
             Density => Some(s.density),
+            TouchLine => Some(s.touch_line),
             _ => None,
         };
         self.scene.panel(r, 10.0, Paint::hex(c.surface));

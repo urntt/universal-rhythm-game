@@ -277,7 +277,9 @@ export class Player {
         if (!this.info || this.#busy) return;
         const revision = ++this.#revision;
         try {
-            this.#switchingViews = this.#client.call("layout", { field, settings: { strategy } });
+            // Hovering Touches can land on the line whatever the strategy (D800).
+            const settings = this.prefs.touchLine ? { strategy, touches: "line" } : { strategy };
+            this.#switchingViews = this.#client.call("layout", { field, settings });
             const { info } = await this.#switchingViews;
             // A longer track may already have supplied an updated grid for this same chart.
             if (revision < this.#gridRevision) {

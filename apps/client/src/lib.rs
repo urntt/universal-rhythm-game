@@ -86,6 +86,7 @@ pub struct Player {
     transport: Transport,
     bookmarks: Bookmarks,
     preview: urg_renderer::Preview,
+    mapping: Options,
 }
 
 /// A difficulty and its immutable package, ready to prepare independently of the live player.
@@ -94,6 +95,7 @@ pub struct DifficultyRequest {
     id: String,
     rate: f64,
     preview: urg_renderer::Preview,
+    mapping: Options,
 }
 
 impl DifficultyRequest {
@@ -106,6 +108,7 @@ impl DifficultyRequest {
         let mut next = Player::prepare(self.source, Some(&self.id))?;
         next.transport.set_rate(0.0, self.rate)?;
         next.preview = self.preview;
+        next.mapping = self.mapping;
         Ok(next)
     }
 }
@@ -115,6 +118,7 @@ pub struct ViewRequest {
     source: Arc<Chart>,
     id: String,
     field: PlayfieldKind,
+    mapping: Options,
 }
 
 impl ViewRequest {
@@ -124,7 +128,7 @@ impl ViewRequest {
     ///
     /// Reports the same mapping and scene errors as [`Player::switch`].
     pub fn prepare(self) -> Result<PreparedView, PlayerError> {
-        let view = View::prepare(&self.source, &self.id, self.field, &Options::default())?;
+        let view = View::prepare(&self.source, &self.id, self.field, &self.mapping)?;
         Ok(PreparedView {
             source: Arc::downgrade(&self.source),
             id: self.id,
@@ -230,6 +234,7 @@ impl Player {
             transport,
             bookmarks: Bookmarks::new(),
             preview: urg_renderer::Preview::default(),
+            mapping: Options::default(),
         })
     }
 
@@ -277,6 +282,7 @@ impl Player {
             id: id.to_owned(),
             rate: self.transport.rate(),
             preview: self.preview,
+            mapping: self.mapping,
         }
     }
 
@@ -297,13 +303,25 @@ impl Player {
         &self.selection.active
     }
 
-    /// Switch layouts without touching playback, using the default conversion policy for a missing layout.
+    /// How a missing layout is approximated from the other one. The views already prepared keep theirs until the
+    /// next switch; [`Self::switch`] and [`Self::begin_switch`] then prepare a view with these options (D800).
+    pub fn set_mapping(&mut self, mapping: Options) {
+        self.mapping = mapping;
+    }
+
+    /// The options [`Self::set_mapping`] chose.
+    pub fn mapping(&self) -> &Options {
+        &self.mapping
+    }
+
+    /// Switch layouts without touching playback, using the mapping options for a missing layout.
     ///
     /// # Errors
     ///
     /// A conversion failure leaves the current view and clock untouched.
     pub fn switch(&mut self, field: PlayfieldKind) -> Result<(), PlayerError> {
-        self.switch_with(field, &Options::default())
+        let mapping = self.mapping;
+        self.switch_with(field, &mapping)
     }
 
     /// Like [`Self::switch`], choosing the conversion policy. Native fields always take precedence.
@@ -323,13 +341,15 @@ impl Player {
     /// current view and return work for [`ViewRequest::prepare`]. The host can discard a superseded request.
     #[must_use]
     pub fn begin_switch(&mut self, field: PlayfieldKind) -> Option<ViewRequest> {
-        if self.switch_cached(field, &Options::default()) {
+        let mapping = self.mapping;
+        if self.switch_cached(field, &mapping) {
             return None;
         }
         Some(ViewRequest {
             source: self.source.clone(),
             id: self.selection.id.clone(),
             field,
+            mapping: self.mapping,
         })
     }
 

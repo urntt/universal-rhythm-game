@@ -26,12 +26,15 @@ pub(super) struct Layout {
     job: Option<Job>,
     requested: Option<Field>,
     other: Option<Cached>,
+    // The pending job prepares the shown layout again with new mapping options (D800).
+    remapping: bool,
 }
 
 impl Layout {
     pub(super) fn retire(&mut self) {
         self.other = None;
         self.requested = None;
+        self.remapping = false;
         if let Some(job) = &mut self.job {
             job.retired = true;
         }
@@ -46,6 +49,40 @@ impl Model {
 
     pub fn layout_busy(&self) -> bool {
         self.layout.job.is_some()
+    }
+
+    /// Use the mapping options of the settings, and prepare the shown layout again if it is approximated.
+    pub(super) fn remap_layout(&mut self) {
+        let mapping = self.settings.mapping();
+        let Some(song) = &mut self.song else { return };
+        song.player.set_mapping(mapping);
+        // The other layout is prepared again when it is next shown, since its options no longer match.
+        self.layout.other = None;
+        if song.player.view().report().is_none() || self.layout.job.is_some() {
+            return;
+        }
+        let field = match song.player.view().field() {
+            urg_urc::PlayfieldKind::Ring => Field::Ring,
+            urg_urc::PlayfieldKind::Lines => Field::Lines,
+        };
+        let Some(request) = song.player.begin_switch(field.kind()) else {
+            return;
+        };
+        self.layout.requested = Some(field);
+        self.layout.remapping = true;
+        let bucket = song.bucket;
+        let result = self.layout.wake.spawn("urg-layout", move || {
+            let ready = request.prepare()?;
+            let density = ready.view().notes().density(bucket);
+            Ok((ready, density))
+        });
+        match result {
+            Ok(handle) => self.layout.job = Some(Job { handle, retired: false }),
+            Err(error) => {
+                self.layout.remapping = false;
+                self.layout_failed(error.into());
+            }
+        }
     }
 
     pub(super) fn request_layout(&mut self, field: Field) {
@@ -95,12 +132,35 @@ impl Model {
         let Some(field) = self.layout.requested.take() else {
             return false;
         };
+        let remapping = std::mem::take(&mut self.layout.remapping);
         if job.retired {
             // A new song was installed. Only now may the next request start a worker.
-            self.request_layout(field);
+            if remapping {
+                self.remap_layout();
+            } else {
+                self.request_layout(field);
+            }
             return true;
         }
         match result {
+            Ok((ready, density)) if remapping => {
+                let shown = self.song.as_ref().map(|song| song.player.view().field());
+                if shown != Some(field.kind()) {
+                    // The other layout was asked for while the shown one was being prepared again.
+                    self.request_layout(field);
+                    return true;
+                }
+                if let Some(song) = &mut self.song
+                    && song.player.finish_switch(ready)
+                {
+                    song.density = density;
+                    self.plan = None;
+                    let at = self.audible();
+                    if let Err(error) = self.sync(at, false, true) {
+                        self.output_failure(at, error);
+                    }
+                }
+            }
             Ok((ready, density)) => {
                 if let Some(song) = &mut self.song
                     && song.player.finish_switch(ready)
@@ -166,6 +226,51 @@ mod tests {
     use urg_urc::PlayfieldKind;
 
     use crate::{Language, Options};
+
+    #[test]
+    fn the_touch_line_setting_lands_hovering_touches_on_the_line_of_the_shown_view() -> Result<()> {
+        use anyhow::Context;
+        use urg_client::Picture;
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx", "--chart", "master"])?;
+        let mut model = Model::new(&options)?;
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        let hovering = |model: &Model| -> Result<usize> {
+            let song = model.song.as_ref().context("song")?;
+            assert_eq!(song.player.view().field(), PlayfieldKind::Lines);
+            let Picture::Lines { field, .. } = song.player.frame_at(37.6).picture else {
+                return Err(anyhow!("a falling view"));
+            };
+            Ok(field.notes.iter().filter(|note| note.target.is_some()).count())
+        };
+        assert!(hovering(&model)? > 0, "Touches hover by default");
+        model.perform(
+            crate::model::Action::Adjust(crate::model::Setting::TouchLine),
+            false,
+            None,
+        )?;
+        assert!(model.layout_busy());
+        model.wait_for_layout();
+        assert!(model.settings.touch_line);
+        assert_eq!(hovering(&model)?, 0, "the shown view was prepared again");
+        let song = model.song.as_ref().context("song")?;
+        assert_eq!(song.density, song.player.view().notes().density(song.bucket));
+        // Going to the ring and back keeps the choice.
+        model.request_layout(Field::Ring);
+        model.wait_for_layout();
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        assert_eq!(hovering(&model)?, 0);
+        model.perform(
+            crate::model::Action::Adjust(crate::model::Setting::TouchLine),
+            false,
+            None,
+        )?;
+        model.wait_for_layout();
+        assert!(hovering(&model)? > 0);
+        Ok(())
+    }
 
     #[test]
     fn returning_to_a_layout_reuses_only_its_own_density_and_notes() -> Result<()> {
