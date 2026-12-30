@@ -164,8 +164,8 @@ impl ScreenPainter {
         let srgb = if self.format.is_srgb() { 1.0 } else { 0.0 };
         let scale = h / PHIRA_HEIGHT;
         let passes = &request.passes[..request.passes.len().min(MAX_PASSES)];
-        let mut bytes = vec![0u8; passes.len() * BLOCK as usize];
-        for (pass, block) in passes.iter().zip(bytes.chunks_exact_mut(BLOCK as usize)) {
+        let mut blocks = vec![[0u8; BLOCK as usize]; passes.len()];
+        for (pass, block) in passes.iter().zip(&mut blocks) {
             let kind = Preset::ALL
                 .iter()
                 .position(|preset| *preset == pass.preset)
@@ -175,7 +175,7 @@ impl ScreenPainter {
             values[8..].copy_from_slice(&pass.params);
             block[..values.len() * 4].copy_from_slice(bytemuck::cast_slice(&values));
         }
-        queue.write_buffer(&self.uniforms, 0, &bytes);
+        queue.write_buffer(&self.uniforms, 0, blocks.as_flattened());
         self.count = passes.len();
         self.targets.as_ref().map(|targets| &targets.views[0])
     }

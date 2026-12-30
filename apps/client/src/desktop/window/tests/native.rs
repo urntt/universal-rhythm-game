@@ -13,7 +13,8 @@ pub(super) fn check_inputs(app: &mut App, events: &ActiveEventLoop) -> Result<()
     app.ui.focus = None;
     app.model.settings_scroll = 0.0;
     assert!(app.paint()?);
-    let [x, y] = center(app, Setting::Theme)?;
+    // A switch acts on a single click; a list such as the theme opens instead (D794).
+    let [x, y] = center(app, Setting::Auto)?;
     let point = LogicalPosition::new(x, y).to_physical(scale);
     let touch = |phase| {
         WindowEvent::Touch(Touch {
@@ -58,33 +59,33 @@ pub(super) fn check_inputs(app: &mut App, events: &ActiveEventLoop) -> Result<()
         );
     };
 
-    let initial = app.model.settings.light;
+    let initial = app.model.settings.auto;
     app.window_event(events, id, touch(Started));
     assert!(app.finger.is_some());
     app.window_event(events, id, WindowEvent::Occluded(true));
     assert!(app.hidden && app.finger.is_none());
     app.window_event(events, id, touch(Ended));
     click(app);
-    assert_eq!(app.model.settings.light, initial, "queued click while occluded");
+    assert_eq!(app.model.settings.auto, initial, "queued click while occluded");
     assert!(!app.paint()?);
     app.window_event(events, id, WindowEvent::Occluded(false));
     app.window_event(events, id, touch(Started));
     app.window_event(events, id, touch(Ended));
-    assert_eq!(app.model.settings.light, initial, "touch before first visible redraw");
+    assert_eq!(app.model.settings.auto, initial, "touch before first visible redraw");
     assert!(!app.hidden);
     app.window_event(events, id, WindowEvent::RedrawRequested);
     assert!(app.error.is_none());
     click(app);
-    assert_ne!(app.model.settings.light, initial);
+    assert_ne!(app.model.settings.auto, initial);
     app.window_event(events, id, WindowEvent::CursorLeft { device_id });
     assert!(app.ui.mouse.is_none());
     app.window_event(events, id, WindowEvent::Focused(false));
     click(app);
-    assert_ne!(app.model.settings.light, initial, "click on the retired layout");
+    assert_ne!(app.model.settings.auto, initial, "click on the retired layout");
     assert!(app.paint()?);
     app.window_event(events, id, touch(Started));
     app.window_event(events, id, touch(Ended));
-    assert_eq!(app.model.settings.light, initial);
+    assert_eq!(app.model.settings.auto, initial);
 
     assert!(app.ui.scroll_limit > 0.0);
     wheel(app, MouseScrollDelta::LineDelta(0.0, -1.0));
