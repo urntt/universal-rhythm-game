@@ -15,9 +15,23 @@ struct Forward {
     through: Option<u64>,
 }
 
+// Reopening FFmpeg at a loop start takes a few hundred milliseconds on a busy
+// machine, longer than the retained loop prefix lasts at a high rate. Open the
+// next lap's process this many slots before the loop end, so its startup, seek
+// and preroll overlap the end of the current lap (D801).
+const SPARE_LEAD: u64 = 60;
+
+// A process opened for the next lap. It blocks on its pipe until it is used.
+struct Spare {
+    first: u64,
+    hardware: bool,
+    forward: Forward,
+}
+
 pub(super) struct Decoder {
-    // Drop the process before removing its input.
+    // Drop the processes before removing their input.
     stream: Option<Forward>,
+    spare: Option<Spare>,
     source: Source,
     hardware: bool,
     previous: Option<Sample>,
@@ -30,9 +44,15 @@ impl Decoder {
             source,
             hardware,
             stream: None,
+            spare: None,
             previous: None,
             tail: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_spare(&self) -> bool {
+        self.spare.is_some()
     }
 
     pub(super) fn next_index(&self) -> Option<u64> {
@@ -76,6 +96,7 @@ impl Decoder {
         }
         if result.is_err() {
             self.stream = None;
+            self.spare = None;
         }
         match result {
             Err(Issue::Decode | Issue::Timeout) if self.hardware && !cancelled() => {
@@ -118,10 +139,17 @@ impl Decoder {
             let skip = window.map_or(target, |w| w.first_needed).clamp(first, target) - first;
             first += skip;
             let through = window.map(|w| w.last);
-            // Count output slots after the fps filter and the leading trim, including B's last visible slot.
-            let frames = through.map(|last| last - first + 1);
-            let pipe = self.source.open(Start::At { second, skip, frames }, self.hardware)?;
-            self.stream = Some(Forward { pipe, through });
+            let spare = self.spare.take().filter(|spare| {
+                spare.first == first && spare.forward.through == through && spare.hardware == self.hardware
+            });
+            if let Some(spare) = spare {
+                self.stream = Some(spare.forward);
+            } else {
+                // Count output slots after the fps filter and the leading trim, including B's last visible slot.
+                let frames = through.map(|last| last - first + 1);
+                let pipe = self.source.open(Start::At { second, skip, frames }, self.hardware)?;
+                self.stream = Some(Forward { pipe, through });
+            }
         }
         for index in first..=target {
             let stream = self.stream.as_mut().ok_or(Issue::Decode)?;
@@ -154,8 +182,42 @@ impl Decoder {
             // A later draw may skip several video frames during startup or fast playback.
             retain(&decoded);
             self.previous = Some(decoded);
+            if let Some(window) = window {
+                self.prepare_lap(index, window);
+            }
         }
         self.previous.clone().ok_or(Issue::Decode)
+    }
+
+    // Open the process the next lap will read from, unless one is ready. A
+    // failure here only means the next lap opens on demand, as before.
+    fn prepare_lap(&mut self, index: u64, window: LoopRead) {
+        let first = window.first_needed;
+        if first >= index || index.saturating_add(SPARE_LEAD) < window.last {
+            return;
+        }
+        if self
+            .spare
+            .as_ref()
+            .is_some_and(|s| s.first == first && s.forward.through == Some(window.last) && s.hardware == self.hardware)
+        {
+            return;
+        }
+        let plan = Grid::default().read(None, first);
+        let Some(second) = plan.restart else { return };
+        let start = Start::At {
+            second,
+            skip: plan.discard,
+            frames: Some(window.last - first + 1),
+        };
+        self.spare = self.source.open(start, self.hardware).ok().map(|pipe| Spare {
+            first,
+            hardware: self.hardware,
+            forward: Forward {
+                pipe,
+                through: Some(window.last),
+            },
+        });
     }
 
     // The final source frame can start between the last grid slot and EOF. Read it once

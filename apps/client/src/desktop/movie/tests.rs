@@ -1782,3 +1782,35 @@ fn switching_a_paused_video_to_a_loop_keeps_the_displayed_and_prefetched_frames(
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires FFmpeg with libx264rgb"]
+fn the_next_lap_reads_from_a_process_opened_before_the_loop_end() -> anyhow::Result<()> {
+    let clip = numbered_clip(false)?;
+    let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut decoder = decoder::Decoder::new(source, false);
+    let window = Some(LoopRead {
+        first_needed: 25,
+        last: 44,
+    });
+    let read = |decoder: &mut decoder::Decoder, index| {
+        decoder
+            .read(index, window, || false, |_: &Sample| {})
+            .map_err(|issue| anyhow::anyhow!("{issue:?}"))
+    };
+    read(&mut decoder, 25)?;
+    // The first lap's own reopen leaves no spare until the stream passes the lap's start.
+    assert!(!decoder.has_spare());
+    let end = read(&mut decoder, 44)?;
+    assert_eq!(end.image.get_pixel(0, 0).0, numbered_pixel(35));
+    assert!(decoder.has_spare());
+    for (index, frame) in [(25, 20), (30, 24), (44, 35)] {
+        let sample = read(&mut decoder, index)?;
+        assert_eq!(sample.image.get_pixel(0, 0).0, numbered_pixel(frame), "slot {index}");
+        if index == 25 {
+            assert!(!decoder.has_spare());
+        }
+    }
+    assert!(decoder.has_spare());
+    Ok(())
+}
