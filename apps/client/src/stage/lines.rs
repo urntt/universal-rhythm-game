@@ -4,6 +4,10 @@ use urg_urc::line::LineNoteKind;
 
 use super::*;
 
+/// How far in canvas units a hovering note is from where it is judged when its mark starts to show (D793): half
+/// the default canvas height.
+const TARGET_REACH: f64 = 450.0;
+
 impl Stage {
     pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine) {
         if line.opacity <= 0.0 {
@@ -70,6 +74,23 @@ impl Stage {
             }
         }
         let height = if note.kind == LineNoteKind::Drag { h * 0.64 } else { h };
+        if let Some(target) = note.target {
+            // Outline where a hovering note is judged, brighter as it closes in, so a converted Touch that
+            // disappears in mid-air shows where it was played (D793).
+            let gap = (note.above - target.above).abs();
+            let closeness = (1.0 - gap / TARGET_REACH).clamp(0.0, 1.0);
+            if closeness > 0.0 {
+                let mark = space.place(target.x, target.y);
+                let paint = color.fade(0.35 + 0.45 * closeness).stroke((h * 0.08).max(1.0));
+                batch.rect(mark, [w * 1.1, height * 1.5], turn, h * 0.25, paint);
+                batch.line(
+                    mark.turned(turn, 0.0, -height),
+                    mark.turned(turn, 0.0, height),
+                    (h * 0.06).max(1.0),
+                    color.fade(0.3 * closeness),
+                );
+            }
+        }
         let edge = if note.is_each { GOLD.fade(note.opacity) } else { dark };
         batch.rect(point, [w * 1.04, height * 1.32], turn, h * 0.25, edge);
         batch.rect(point, [w, height], turn, h * 0.18, color);

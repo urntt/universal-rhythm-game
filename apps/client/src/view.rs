@@ -98,7 +98,10 @@ impl View {
                 scene: Box::new(file.ring_scene(Some(id), None, None)?),
                 fingers: AutoFingers::new(chart),
             },
-            PlayfieldKind::Lines => Scene::Lines(Box::new(file.line_scene(Some(id), None)?)),
+            // A layout approximated from a ring chart marks where its hovering Touches are judged (D793).
+            PlayfieldKind::Lines => Scene::Lines(Box::new(
+                file.line_scene(Some(id), None)?.with_offset_targets(mapping.is_some()),
+            )),
         };
         Ok(Self {
             scene,

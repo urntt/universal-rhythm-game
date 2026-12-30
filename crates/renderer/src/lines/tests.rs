@@ -622,3 +622,47 @@ fn a_line_too_long_once_scaled_is_left_out_and_a_length_that_is_not_a_number_is_
     let frame = scene.with_line_length(f64::MAX).auto_frame(1.0);
     assert!(frame.lines.is_empty() && frame.notes.is_empty(), "{frame:?}");
 }
+
+#[test]
+fn a_scene_asked_to_marks_where_a_note_away_from_its_line_is_judged_and_leaves_its_effect_there() {
+    let fields = line(r#", "isCover": 0"#);
+    let chart = chart(&[(
+        &fields,
+        &[
+            r#""type": 4, "positionX": 100, "yOffset": 40"#,
+            r#""type": 2, "startTime": [6, 0, 1], "endTime": [8, 0, 1], "yOffset": 40"#,
+            r#""startTime": [6, 0, 1]"#,
+        ],
+    )]);
+    let plain = LineScene::new(&chart).unwrap();
+    assert!(plain.auto_frame(1.0).notes.iter().all(|note| note.target.is_none()));
+    let marked = LineScene::new(&chart).unwrap().with_offset_targets(true);
+    let frame = marked.auto_frame(1.0);
+    let drag = frame.notes.iter().find(|note| note.kind == LineNoteKind::Drag).unwrap();
+    let target = drag.target.unwrap();
+    assert!(target.above > 0.0 && drag.above > target.above);
+    assert!(close(target.x, 100.0) && close(target.y, target.above));
+    // Only a Tap, Drag or Flick with an offset is marked.
+    assert!(
+        frame
+            .notes
+            .iter()
+            .filter(|note| note.kind != LineNoteKind::Drag)
+            .all(|note| note.target.is_none())
+    );
+    // At its time the note is where its mark is.
+    let at_time = marked.frame(2.0, |_| Played::Waiting);
+    let drag = at_time
+        .notes
+        .iter()
+        .find(|note| note.kind == LineNoteKind::Drag)
+        .unwrap();
+    assert!(close(drag.above, target.above) && close(drag.y, target.y));
+    // Its hit effect is left there too, while the plain scene leaves it on the line as Phira does.
+    let effect = |scene: &LineScene| {
+        let effects = scene.auto_effects(2.1, 1.0);
+        effects.into_iter().find(|effect| effect.id == drag.id).unwrap()
+    };
+    assert!(close(effect(&marked).y, target.y));
+    assert!(close(effect(&plain).y, 0.0));
+}

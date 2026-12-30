@@ -38,6 +38,8 @@
 //!   judged, and a Hold one when it was pressed and then every [`HOLD_EFFECT_INTERVAL`] real seconds while it is
 //!   held. An effect stays where it was left, turned as its line was (half a turn more for a note from below),
 //!   for [`HIT_EFFECT_DURATION`] real seconds.
+//! - Beyond Phira, a scene made [`LineScene::with_offset_targets`] marks where a Tap, Drag or Flick with a
+//!   `y_offset` is judged ([`DrawnNote::target`], D793) and leaves its hit effect there rather than on the line.
 //!
 //! - A line's animated GIF texture plays as Phira plays RPE `gifEvents` ([`DrawnLine::gif`], D329): with GIF
 //!   events, at its own speed from the start, looping, until an event starts, as the event says during it, and on
@@ -96,6 +98,7 @@ pub struct LineScene {
     has_alpha_codes: bool,
     has_partial_hold_cover: bool,
     has_uniform_note_scale: bool,
+    has_offset_targets: bool,
     /// Each note's line and place in it, by its ID.
     places: HashMap<ObjectId, (usize, usize)>,
 }
@@ -270,6 +273,21 @@ pub struct DrawnNote {
     pub is_each: bool,
     /// The color the note is multiplied by, as red, green and blue ([`LineNote::tint`], D332).
     pub tint: Option<[u8; 3]>,
+    /// For a Tap, Drag or Flick with a `y_offset`, in a scene made [`LineScene::with_offset_targets`]: where on
+    /// the canvas it is judged, at its `y_offset` times its speed from the line (D793), and how far above the
+    /// line that is, negative below it, as [`DrawnNote::above`] gives the note's own height.
+    pub target: Option<OffsetTarget>,
+}
+
+/// Where a note judged away from its line is judged ([`DrawnNote::target`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OffsetTarget {
+    /// The place on the canvas.
+    pub x: f64,
+    /// See [`OffsetTarget::x`].
+    pub y: f64,
+    /// How far above the line it is, in canvas units, negative below it.
+    pub above: f64,
 }
 
 /// A note hit in play, for [`LineScene::effects`].
@@ -382,6 +400,7 @@ impl LineScene {
             has_alpha_codes: false,
             has_partial_hold_cover: false,
             has_uniform_note_scale: false,
+            has_offset_targets: false,
             places,
         })
     }
@@ -425,6 +444,16 @@ impl LineScene {
     #[must_use]
     pub fn with_uniform_note_scale(mut self, is_uniform: bool) -> Self {
         self.has_uniform_note_scale = is_uniform;
+        self
+    }
+
+    /// The same scene, giving each Tap, Drag or Flick judged away from its line a [`DrawnNote::target`] when
+    /// `has_targets` (D793). The player turns this on for a layout converted from a ring chart, whose Touches
+    /// hover above their lanes (`convert.touch_to_line_note`), so a note that vanishes in mid-air shows where it
+    /// was judged. Phira draws no such mark, so a chart opened as written keeps it off.
+    #[must_use]
+    pub fn with_offset_targets(mut self, has_targets: bool) -> Self {
+        self.has_offset_targets = has_targets;
         self
     }
 
@@ -607,7 +636,14 @@ impl LineScene {
         }
         let beat = Rational::from_f64_decimal(self.timeline.beat_at(left)).unwrap_or(Rational::ZERO);
         let pose = self.poser.pose(line, beat);
-        let (x, y) = pose.point(note.position_x, 0.0);
+        let sign = if note.side == LineSide::Below { -1.0 } else { 1.0 };
+        // Where a mark shows a note judged away from its line, its effect is left there too (D793).
+        let height = if self.has_offset_targets && note.kind != LineNoteKind::Hold {
+            sign * note.y_offset * note.speed
+        } else {
+            0.0
+        };
+        let (x, y) = pose.point(note.position_x, height);
         let turn = if note.side == LineSide::Below { 180.0 } else { 0.0 };
         if ![x, y, pose.rotation].iter().all(|value| value.is_finite()) {
             return;
@@ -654,6 +690,7 @@ impl LineScene {
                     covers: line.is_cover || code == AlphaCode::Covering,
                     has_partial_hold_cover: self.has_partial_hold_cover,
                     has_uniform_note_scale: self.has_uniform_note_scale,
+                    has_offset_targets: self.has_offset_targets,
                 };
                 let reach = VEIL_REACH * self.playfield.canvas_height;
                 notes.extend(scene.notes.iter().filter_map(|note| {
@@ -729,6 +766,9 @@ impl DrawnNote {
     /// Whether every number that places and sizes the note is finite, so that it can be drawn.
     fn is_finite(&self) -> bool {
         let hold = self.hold.map_or([0.0; 3], |hold| [hold.top, hold.top_x, hold.top_y]);
+        let target = self
+            .target
+            .map_or([0.0; 3], |target| [target.x, target.y, target.above]);
         [
             self.along,
             self.above,
@@ -741,6 +781,7 @@ impl DrawnNote {
         ]
         .iter()
         .chain(&hold)
+        .chain(&target)
         .all(|value| value.is_finite())
     }
 }
@@ -826,6 +867,8 @@ struct NoteContext<'a> {
     has_partial_hold_cover: bool,
     /// Whether a note's height follows its size and size control, as its width does.
     has_uniform_note_scale: bool,
+    /// Whether a note judged away from its line says where.
+    has_offset_targets: bool,
 }
 
 impl NoteContext<'_> {
@@ -885,6 +928,7 @@ impl NoteContext<'_> {
             LineSide::Above => 1.0,
             LineSide::Below => -1.0,
         };
+        let mut target = None;
         let (along, above, hold) = if is_hold {
             let bottom = if scene.time <= at { 0.0 } else { base } + offset;
             let top = (scene.end_distance - self.scrolled) * self.scroll_rate * speed + offset;
@@ -900,6 +944,18 @@ impl NoteContext<'_> {
             let above = base + offset;
             let incline = 1.0 - self.incline * above / 360.0;
             let along = note.position_x * incline * control(&controls.position_x, at_distance);
+            if self.has_offset_targets && offset != 0.0 {
+                let rest = 1.0 - self.incline * offset / 360.0;
+                let (x, y) = self.pose.point(
+                    note.position_x * rest * control(&controls.position_x, note.y_offset),
+                    sign * offset,
+                );
+                target = Some(OffsetTarget {
+                    x,
+                    y,
+                    above: sign * offset,
+                });
+            }
             (along, above, None)
         };
         let (x, y) = self.pose.point(along, sign * above);
@@ -920,6 +976,7 @@ impl NoteContext<'_> {
             hold,
             is_each: scene.is_each,
             tint: note.tint,
+            target,
         })
     }
 }
