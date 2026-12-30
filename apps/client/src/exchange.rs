@@ -46,6 +46,9 @@ pub enum Error {
     /// The writer skipped a chart, or the reader could not find it again.
     #[error("difficulty missing from the exported file: {0}")]
     MissingChart(String),
+    /// The selected files of an unpacked package could not be put together.
+    #[error("cannot open the selected files as one package: {0}")]
+    Loose(String),
 }
 
 impl Error {
@@ -436,6 +439,42 @@ impl Request {
         }
         Ok(Readback { diagnostics, charts })
     }
+}
+
+/// Phira's information files. A selection of several files with one of them is an unpacked package (D804).
+pub const PHIRA_INFO: [&str; 3] = ["info.yml", "info.txt", "info.csv"];
+
+/// Whether several selected files, by name, are the files of an unpacked Phira package.
+pub fn is_loose_package<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut count = 0;
+    let mut info = false;
+    for name in names {
+        count += 1;
+        info |= PHIRA_INFO.iter().any(|known| name.eq_ignore_ascii_case(known));
+    }
+    count > 1 && info
+}
+
+/// Pack the files of an unpacked Phira package into a PEZ in memory, so it opens like the package itself (D804).
+/// Each file keeps its name at the top of the archive, as in a package Phira writes.
+///
+/// # Errors
+///
+/// Fails when two files share a name or the archive cannot be written.
+pub fn pack_loose<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Result<Vec<u8>, Error> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut names = BTreeSet::new();
+    let failed = |error: &dyn std::fmt::Display| Error::Loose(error.to_string());
+    for (name, bytes) in files {
+        if !names.insert(name.to_owned()) {
+            return Err(Error::Loose(format!("two selected files are named `{name}`")));
+        }
+        zip.start_file(name, options).map_err(|e| failed(&e))?;
+        zip.write_all(bytes).map_err(|e| failed(&e))?;
+    }
+    Ok(zip.finish().map_err(|e| failed(&e))?.into_inner())
 }
 
 /// Open the original package, including unreferenced files, with the same path and size checks as the SDK.

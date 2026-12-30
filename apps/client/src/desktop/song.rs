@@ -98,6 +98,10 @@ impl Input {
         let limit_message = || SelectionLimit(CHOICES.max_open_mib);
         let mut source = None;
         let mut attachments = Vec::new();
+        let names = paths
+            .iter()
+            .filter_map(|path| path.file_name().and_then(|s| s.to_str()));
+        let loose = urg_client::exchange::is_loose_package(names);
         for path in paths {
             control.check()?;
             let name = path
@@ -117,11 +121,23 @@ impl Input {
             let data = control.read(file, remaining)?;
             remaining = remaining.checked_sub(data.len() as u64).with_context(limit_message)?;
             let blob = (name, Arc::from(data));
-            if paths.len() == 1 || is_chart {
+            if loose {
+                attachments.push(blob);
+            } else if paths.len() == 1 || is_chart {
                 ensure!(source.replace(blob).is_none(), "choose one chart and its media");
             } else {
                 attachments.push(blob);
             }
+        }
+        if loose {
+            // The files of an unpacked Phira package open as the package itself (D804).
+            let files = attachments
+                .iter()
+                .map(|(name, bytes): &(String, Arc<[u8]>)| (name.as_str(), &bytes[..]));
+            let packed = urg_client::exchange::pack_loose(files)?;
+            let folder = paths[0].parent().and_then(|p| p.file_name()).and_then(|s| s.to_str());
+            source = Some((format!("{}.pez", folder.unwrap_or("package")), Arc::from(packed)));
+            attachments.clear();
         }
         let (name, bytes) = source.context("no chart selected")?;
         Ok(Self {

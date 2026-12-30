@@ -700,3 +700,30 @@ fn vertical_sync_changes_both_ways_and_shows_only_real_substitutions() -> Result
     assert_eq!(state.settings.fps, 0);
     Ok(())
 }
+
+#[test]
+fn an_unpacked_phira_folder_opens_from_its_selected_files() -> Result<()> {
+    use crate::song::Input;
+
+    let folder = tempfile::tempdir()?;
+    let root = folder.path().join("Loose song");
+    std::fs::create_dir(&root)?;
+    let chart = r#"{"BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150, "offset": 0},
+        "judgeLineList": [{"notes": [{"type": 1, "startTime": [4, 0, 1], "endTime": [4, 0, 1], "positionX": 0,
+                                      "above": 1}]}]}"#;
+    let mut paths = Vec::new();
+    for (name, text) in [
+        ("1234.json", chart),
+        ("info.yml", "name: Loose\nchart: 1234.json\n"),
+        ("info.txt", "#\n"),
+    ] {
+        let path = root.join(name);
+        std::fs::write(&path, text)?;
+        paths.push(path);
+    }
+    let input = Input::selected(&paths)?;
+    assert_eq!(input.name, "Loose song.pez");
+    assert!(input.attachments.is_empty());
+    assert_eq!(input.read(false)?.document().metadata.title, "Loose");
+    Ok(())
+}

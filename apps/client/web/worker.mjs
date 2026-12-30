@@ -1,6 +1,6 @@
 import init, {
-    WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, playerModule, stretchLoop,
-    summarizeSync,
+    LoosePackage, WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, playerModule,
+    stretchLoop, summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
@@ -47,6 +47,7 @@ function describe(includeMedia, current = player, reusable) {
 }
 
 function read({ files, format, level, restore = false }, catalog = false) {
+    files = gathered(files);
     const chart = new WebDocument(files[0].data, format, level, restore, files[0].name, catalog);
     try {
         for (const file of files.slice(1)) chart.attach(file.name, file.data);
@@ -54,6 +55,19 @@ function read({ files, format, level, restore = false }, catalog = false) {
     } catch (error) {
         chart.free();
         throw error;
+    }
+}
+
+// The files of an unpacked Phira package open as the package itself (D804).
+function gathered(files) {
+    if (files.length < 2 || !LoosePackage.isLoose(files.map((file) => file.name).join("\n"))) return files;
+    const loose = new LoosePackage();
+    try {
+        for (const file of files) loose.add(file.name, file.data);
+        const stem = files.find((file) => /\.json$/i.test(file.name))?.name.replace(/\.json$/i, "") ?? "package";
+        return [{ name: `${stem}.pez`, data: loose.pack() }];
+    } finally {
+        loose.free();
     }
 }
 

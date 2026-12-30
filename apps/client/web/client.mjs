@@ -106,7 +106,10 @@ export async function localFiles(files) {
         const dot = name.lastIndexOf(".");
         return dot > 0 && options.extensions.includes(name.slice(dot + 1).toLowerCase());
     });
-    if (list.length !== 1 && charts.length !== 1) {
+    // An unpacked Phira package has several chart-like files, and the worker packs them (D804).
+    const loose = list.length > 1 && list.some(({ name }) => ["info.yml", "info.txt", "info.csv"]
+        .includes(name.toLowerCase()));
+    if (list.length !== 1 && charts.length !== 1 && !loose) {
         throw Error(t("请选择一张谱面及其媒体文件", "Choose one chart and its media files."));
     }
     if (new Set(list.map((file) => file.name)).size !== list.length) {
@@ -116,7 +119,7 @@ export async function localFiles(files) {
     if (list.reduce((sum, file) => sum + file.size, 0) > limit * 1024 * 1024) {
         throw Error(t(`所选文件超过 ${limit} MiB`, `Selected files exceed ${limit} MiB.`));
     }
-    const chart = charts[0] ?? list[0];
+    const chart = (loose ? list.find(({ name }) => /\.json$/i.test(name)) : charts[0]) ?? list[0];
     const ordered = [chart, ...list.filter((file) => file !== chart).sort(compareName)];
     return Promise.all(ordered.map(async (file) => ({
         name: file.name,

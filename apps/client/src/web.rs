@@ -31,6 +31,40 @@ pub fn bookmark_tolerance() -> f64 {
     urg_playback::SAME_BOOKMARK
 }
 
+/// The files of an unpacked Phira package, gathered one by one and packed into a PEZ (D804).
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct LoosePackage(Vec<(String, Vec<u8>)>);
+
+#[wasm_bindgen]
+impl LoosePackage {
+    /// Start an empty package.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> LoosePackage {
+        Self::default()
+    }
+
+    /// Whether several selected files, by these newline-separated names, are an unpacked Phira package.
+    #[wasm_bindgen(js_name = isLoose)]
+    pub fn is_loose(names: &str) -> bool {
+        crate::exchange::is_loose_package(names.split('\n'))
+    }
+
+    /// Add one selected file.
+    pub fn add(&mut self, name: String, bytes: Vec<u8>) {
+        self.0.push((name, bytes));
+    }
+
+    /// The PEZ of the added files.
+    ///
+    /// # Errors
+    ///
+    /// Fails when two files share a name.
+    pub fn pack(&self) -> Result<Vec<u8>, JsError> {
+        crate::exchange::pack_loose(self.0.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()))).map_err(error)
+    }
+}
+
 /// Share compiled code with a short-lived audio worker without sharing player memory.
 #[wasm_bindgen(js_name = playerModule)]
 pub fn player_module() -> JsValue {

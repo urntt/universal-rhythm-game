@@ -823,3 +823,23 @@ fn a_phira_package_brings_its_screen_effects_and_background_dim() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn the_files_of_an_unpacked_phira_package_open_as_the_package() -> Result {
+    use urg_client::exchange::{is_loose_package, pack_loose};
+
+    let chart = br#"{"BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150, "offset": 0},
+        "judgeLineList": [{"notes": [{"type": 1, "startTime": [4, 0, 1], "endTime": [4, 0, 1], "positionX": 0,
+                                      "above": 1}]}]}"#;
+    let info = b"name: Loose\nchart: 1234.json\nmusic: song.ogg\n";
+    let legacy = b"#\nName: Loose\nChart: 1234.json\n";
+    assert!(is_loose_package(["1234.json", "Info.yml", "info.txt"]));
+    assert!(!is_loose_package(["info.yml"]), "a lone file opens as itself");
+    assert!(!is_loose_package(["maidata.txt", "track.mp3"]));
+    let files: [(&str, &[u8]); 3] = [("1234.json", chart), ("info.yml", info), ("info.txt", legacy)];
+    let packed = pack_loose(files)?;
+    let player = Player::read(&packed, Some(Format::Pez), None)?;
+    assert_eq!(player.source().document().metadata.title, "Loose");
+    assert!(pack_loose([("a.json", &b""[..]), ("a.json", &b""[..])]).is_err());
+    Ok(())
+}
