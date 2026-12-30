@@ -194,7 +194,7 @@ export class Player {
     #acceptView(info) {
         this.info = info;
         const dim = info.backgroundDim;
-        $("backdrop").style.setProperty("--shade", dim == null ? "1" : String(Math.min(1, dim / 0.6)));
+        $("backdrop")?.style.setProperty("--shade", dim == null ? "1" : String(Math.min(1, dim / 0.6)));
         // The new title and score label can appear before the worker returns its first draw.
         // Discard the old frame only after a successful switch. Keep the canvas measurable.
         const stage = $("stage");
@@ -702,9 +702,11 @@ export class Player {
     #screenFilter(screen) {
         const gray = grayscaleOf(screen);
         const filter = gray > 0 ? `grayscale(${gray.toFixed(3)})` : "";
-        if ($("backdrop").style.filter !== filter) $("backdrop").style.filter = filter;
         const shapes = this.#painter.name === "WebGL 2" ? "" : filter;
-        if ($("graphics").style.filter !== shapes) $("graphics").style.filter = shapes;
+        for (const [id, value] of [["backdrop", filter], ["graphics", shapes]]) {
+            const style = $(id)?.style;
+            if (style && style.filter !== value) style.filter = value;
+        }
     }
 
     #hud(hud, [width, height], scale) {
