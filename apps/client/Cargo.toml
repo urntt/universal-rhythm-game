@@ -43,6 +43,7 @@ desktop = [
     "dep:glyphon",
     "dep:image",
     "dep:memory-stats",
+    "dep:naga",
     "dep:pollster",
     "dep:rfd",
     "dep:rusqlite",
@@ -90,6 +91,7 @@ fs2 = { workspace = true, optional = true }
 glyphon = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 memory-stats = { workspace = true, optional = true }
+naga = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }
@@ -100,7 +102,7 @@ tempfile = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
 urg-video = { workspace = true, optional = true }
-wgpu = { workspace = true, optional = true, features = ["counters"] }
+wgpu = { workspace = true, optional = true, features = ["counters", "glsl", "naga-ir"] }
 winit = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

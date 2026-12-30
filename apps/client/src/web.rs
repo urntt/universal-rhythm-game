@@ -289,6 +289,7 @@ impl WebPlayer {
             "bucket": bucket, "density": preview.notes().density(bucket),
             "sounds": sounds,
             "backgroundDim": player.background_dim(),
+            "screenPrograms": screen_programs(player),
         })
         .to_string())
     }
@@ -422,6 +423,19 @@ impl WebPlayer {
     }
 }
 
+/// The web text of each package shader of the shown chart (D802), or the reason the player refused it, in the
+/// order the passes name them.
+fn screen_programs(player: &Player) -> Value {
+    let Some(screen) = player.view().screen() else {
+        return Value::Array(Vec::new());
+    };
+    let programs = screen.programs().iter().map(|(path, program)| match program {
+        Ok(program) => json!({ "path": path, "web": program.web }),
+        Err(reason) => json!({ "path": path, "refused": reason.to_string() }),
+    });
+    Value::Array(programs.collect())
+}
+
 impl WebPlayer {
     /// The screen effects to draw over this frame (D796): the chart time and each pass as its preset's place in
     /// `Preset::ALL` followed by its packed parameters, or null.
@@ -435,11 +449,13 @@ impl WebPlayer {
         }
         let passes: Vec<Value> = passes
             .iter()
-            .map(|pass| {
-                let kind = crate::screen::Preset::ALL
-                    .iter()
-                    .position(|preset| *preset == pass.preset);
-                json!([kind, pass.params])
+            .map(|pass| match pass {
+                crate::screen::Pass::Preset { preset, params } => {
+                    let kind = crate::screen::Preset::ALL.iter().position(|known| known == preset);
+                    json!([kind, params])
+                }
+                // A package shader by its place in `screenPrograms`, with its values from slot FIRST_PARAM.
+                crate::screen::Pass::Custom { program, values } => json!(["custom", program, values]),
             })
             .collect();
         json!({ "time": time, "passes": passes })

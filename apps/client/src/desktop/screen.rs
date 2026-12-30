@@ -1,6 +1,11 @@
 //! Phira screen effects over the stage (D796): the frame up to the stage is drawn into a texture, each effect
-//! reads the last picture and writes the next, and the last one writes into the frame.
+//! reads the last picture and writes the next, and the last one writes into the frame. A package's own shader
+//! (D802) is checked with naga before it becomes a pipeline, and a pipeline wgpu refuses is left out.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use urg_client::screen::custom::{FIRST_PARAM, SLOTS};
 use urg_client::screen::{PARAMS, Pass, Preset};
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry,
@@ -11,8 +16,12 @@ use wgpu::{
     TextureDimension, TextureFormat, TextureUsages, TextureView, VertexState,
 };
 
-/// Uniform blocks start at multiples of this many bytes, the largest offset alignment WebGPU allows a device.
-const BLOCK: u64 = 256;
+/// Uniform blocks start at multiples of 256 bytes, the largest offset alignment WebGPU allows a device. A package
+/// shader reads [`SLOTS`] four-number slots.
+const BLOCK: u64 = 512;
+const SLOT_BYTES: u64 = SLOTS as u64 * 16;
+/// Package shaders kept compiled. A chart rarely brings more than a few.
+const MAX_PROGRAMS: usize = 32;
 /// The most effects drawn in one frame. A chart rarely overlaps more than a few.
 pub const MAX_PASSES: usize = 16;
 /// Phira's sizes in pixels are for a screen of this height.
@@ -22,6 +31,7 @@ struct Targets {
     size: [u32; 2],
     views: [TextureView; 2],
     reads: [BindGroup; 2],
+    custom_reads: [BindGroup; 2],
     _textures: [Texture; 2],
 }
 
@@ -33,6 +43,16 @@ pub struct Request<'a> {
     pub time: f32,
     /// The effects, in order.
     pub passes: &'a [Pass],
+    /// The desktop text of each package shader a pass names, or `None` where it was refused.
+    pub programs: &'a [Option<String>],
+}
+
+struct Custom {
+    layout: BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    vertex: wgpu::ShaderModule,
+    // By desktop text, so the same shader in another chart is compiled once.
+    pipelines: HashMap<String, Option<RenderPipeline>>,
 }
 
 pub struct ScreenPainter {
@@ -42,7 +62,9 @@ pub struct ScreenPainter {
     uniforms: Buffer,
     format: TextureFormat,
     targets: Option<Targets>,
-    count: usize,
+    custom: Custom,
+    // The pipeline of each prepared pass: `None` for a built-in effect.
+    plan: Vec<Option<String>>,
 }
 
 impl ScreenPainter {
@@ -124,6 +146,7 @@ impl ScreenPainter {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let custom = Custom::new(device);
         Self {
             pipeline,
             layout,
@@ -131,7 +154,8 @@ impl ScreenPainter {
             uniforms,
             format,
             targets: None,
-            count: 0,
+            custom,
+            plan: Vec::new(),
         }
     }
 
@@ -152,7 +176,7 @@ impl ScreenPainter {
         size: [u32; 2],
         request: Option<Request<'_>>,
     ) -> Option<&TextureView> {
-        self.count = 0;
+        self.plan.clear();
         let request = request.filter(|request| !request.passes.is_empty())?;
         let [x, y, w, h] = request.area;
         if !(w >= 1.0 && h >= 1.0 && x.is_finite() && y.is_finite()) {
@@ -163,20 +187,47 @@ impl ScreenPainter {
         }
         let srgb = if self.format.is_srgb() { 1.0 } else { 0.0 };
         let scale = h / PHIRA_HEIGHT;
-        let passes = &request.passes[..request.passes.len().min(MAX_PASSES)];
-        let mut blocks = vec![[0u8; BLOCK as usize]; passes.len()];
-        for (pass, block) in passes.iter().zip(&mut blocks) {
-            let kind = Preset::ALL
-                .iter()
-                .position(|preset| *preset == pass.preset)
-                .unwrap_or(0) as f32;
-            let mut values = [0.0f32; 8 + PARAMS];
-            values[..8].copy_from_slice(&[x, y, w, h, request.time, srgb, kind, scale]);
-            values[8..].copy_from_slice(&pass.params);
-            block[..values.len() * 4].copy_from_slice(bytemuck::cast_slice(&values));
+        let mut blocks = Vec::new();
+        for pass in request.passes {
+            if blocks.len() == MAX_PASSES {
+                break;
+            }
+            let mut block = [0u8; BLOCK as usize];
+            match pass {
+                Pass::Preset { preset, params } => {
+                    let kind = Preset::ALL.iter().position(|known| known == preset).unwrap_or(0) as f32;
+                    let mut values = [0.0f32; 8 + PARAMS];
+                    values[..8].copy_from_slice(&[x, y, w, h, request.time, srgb, kind, scale]);
+                    values[8..].copy_from_slice(params);
+                    block[..values.len() * 4].copy_from_slice(bytemuck::cast_slice(&values));
+                    self.plan.push(None);
+                }
+                Pass::Custom { program, values } => {
+                    let Some(Some(text)) = request.programs.get(*program) else {
+                        continue;
+                    };
+                    if !self.custom.ready(device, self.format, text) {
+                        continue;
+                    }
+                    let [width, height] = size.map(|n| n.max(1) as f32);
+                    let mut slots = [[0.0f32; 4]; SLOTS];
+                    slots[0] = [w, h, request.time, srgb];
+                    // GL's view of the stage: from its bottom left corner, up.
+                    slots[1] = [x / width, (y + h) / height, w / width, -h / height];
+                    slots[2] = [x, y + h, width, height];
+                    for (slot, value) in slots[FIRST_PARAM..].iter_mut().zip(values) {
+                        *slot = *value;
+                    }
+                    block[..SLOT_BYTES as usize].copy_from_slice(bytemuck::cast_slice(slots.as_flattened()));
+                    self.plan.push(Some(text.clone()));
+                }
+            }
+            blocks.push(block);
+        }
+        if blocks.is_empty() {
+            return None;
         }
         queue.write_buffer(&self.uniforms, 0, blocks.as_flattened());
-        self.count = passes.len();
         self.targets.as_ref().map(|targets| &targets.views[0])
     }
 
@@ -223,10 +274,35 @@ impl ScreenPainter {
                 ],
             })
         });
+        let custom_reads = [0, 1].map(|index| {
+            device.create_bind_group(&BindGroupDescriptor {
+                label: Some("package screen effect"),
+                layout: &self.custom.layout,
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.uniforms,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(SLOT_BYTES),
+                        }),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::TextureView(&views[index]),
+                    },
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            })
+        });
         Targets {
             size,
             views,
             reads,
+            custom_reads,
             _textures: textures,
         }
     }
@@ -234,9 +310,10 @@ impl ScreenPainter {
     /// Run the prepared effects, the last one into `frame`.
     pub fn run(&self, encoder: &mut CommandEncoder, frame: &TextureView) {
         let Some(targets) = &self.targets else { return };
-        for index in 0..self.count {
+        let count = self.plan.len();
+        for (index, program) in self.plan.iter().enumerate() {
             let read = index % 2;
-            let target = if index + 1 == self.count {
+            let target = if index + 1 == count {
                 frame
             } else {
                 &targets.views[1 - read]
@@ -253,9 +330,142 @@ impl ScreenPainter {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &targets.reads[read], &[(index as u64 * BLOCK) as u32]);
+            let offset = [(index as u64 * BLOCK) as u32];
+            let custom = program
+                .as_ref()
+                .and_then(|text| self.custom.pipelines.get(text))
+                .and_then(Option::as_ref);
+            if let Some(pipeline) = custom {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &targets.custom_reads[read], &offset);
+            } else {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &targets.reads[read], &offset);
+            }
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+// GLSL like the package shaders, so naga gives `uv` the same interpolation at both ends.
+const CUSTOM_VERTEX: &str = "#version 450
+layout(set = 0, binding = 0, std140) uniform UrgParams { vec4 urg_p[32]; };
+layout(location = 0) out vec2 urg_uv;
+void main() {
+    vec2 corner = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
+    vec2 clip = corner * 2.0 - 1.0;
+    vec2 pixel = vec2((clip.x * 0.5 + 0.5) * urg_p[2].z, (0.5 - clip.y * 0.5) * urg_p[2].w);
+    // GL's uv: from the stage's bottom left corner, up.
+    urg_uv = vec2((pixel.x - urg_p[2].x) / urg_p[0].x, (urg_p[2].y - pixel.y) / urg_p[0].y);
+    gl_Position = vec4(clip, 0.0, 1.0);
+}
+";
+
+impl Custom {
+    fn new(device: &Device) -> Self {
+        let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+            label: Some("package screen effect"),
+            entries: &[
+                BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::VERTEX_FRAGMENT,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(SLOT_BYTES),
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("package screen effect"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let vertex = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("package screen effect"),
+            source: ShaderSource::Glsl {
+                shader: CUSTOM_VERTEX.into(),
+                stage: naga::ShaderStage::Vertex,
+                defines: Default::default(),
+            },
+        });
+        Self {
+            layout,
+            pipeline_layout,
+            vertex,
+            pipelines: HashMap::new(),
+        }
+    }
+
+    // Whether the shader with this desktop text has a pipeline, compiling it on first use.
+    fn ready(&mut self, device: &Device, format: TextureFormat, text: &str) -> bool {
+        if !self.pipelines.contains_key(text) {
+            if self.pipelines.len() >= MAX_PROGRAMS {
+                self.pipelines.clear();
+            }
+            let pipeline = self.compile(device, format, text);
+            self.pipelines.insert(text.to_owned(), pipeline);
+        }
+        self.pipelines.get(text).is_some_and(Option::is_some)
+    }
+
+    fn compile(&self, device: &Device, format: TextureFormat, text: &str) -> Option<RenderPipeline> {
+        let options = naga::front::glsl::Options::from(naga::ShaderStage::Fragment);
+        let module = naga::front::glsl::Frontend::default().parse(&options, text).ok()?;
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .ok()?;
+        // Errors here would otherwise end the frame loop as a device fault.
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let fragment = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("package screen effect"),
+            source: ShaderSource::Naga(Cow::Owned(module)),
+        });
+        let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: Some("package screen effect"),
+            layout: Some(&self.pipeline_layout),
+            vertex: VertexState {
+                module: &self.vertex,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &fragment,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: ColorWrites::ALL,
+                })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        pollster::block_on(device.pop_error_scope())
+            .is_none()
+            .then_some(pipeline)
     }
 }

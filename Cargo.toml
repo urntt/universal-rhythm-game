@@ -97,6 +97,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 insta = { version = "1", features = ["json"] }
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
 miniz_oxide = "0.9"
+naga = { version = "25", default-features = false, features = ["glsl-in"] }
 pollster = "0.4"
 proptest = "1"
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }

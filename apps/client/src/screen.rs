@@ -1,11 +1,13 @@
 //! Phira screen effects over the stage (D796).
 //!
 //! A package's `extra.json` ([`urg_format_pez::extra`]) lists effects such as a grayscale fade or a shockwave. Each
-//! host draws the stage, then runs one pass for each effect active at that moment, in the file's order. The passes
-//! read the numbers [`Pass::params`] packs, in the order [`Preset::params`] gives, so the desktop WGSL and the web
-//! GLSL agree on them.
+//! host draws the stage, then runs one pass for each effect active at that moment, in the file's order. A built-in
+//! effect reads the numbers [`Pass::Preset`] packs, in the order [`Preset::params`] gives, so the desktop WGSL and
+//! the web GLSL agree on them. A shader of the package runs as [`custom`] prepares it (D802).
 
+use custom::{Program, Rejection};
 pub use urg_format_pez::extra::Preset;
+pub use urg_format_pez::extra::shader as custom;
 use urg_format_pez::extra::{self, Extra, Shader, Uniform};
 use urg_urc::Document;
 use urg_wasm::Chart;
@@ -14,12 +16,23 @@ use urg_wasm::Chart;
 pub const PARAMS: usize = 8;
 
 /// One effect to draw over a frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Pass {
-    /// The built-in effect.
-    pub preset: Preset,
-    /// Its uniforms, packed as [`Preset::params`] lists them; a color fills four places.
-    pub params: [f32; PARAMS],
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pass {
+    /// A built-in effect.
+    Preset {
+        /// Which one.
+        preset: Preset,
+        /// Its uniforms, packed as [`Preset::params`] lists them; a color fills four places.
+        params: [f32; PARAMS],
+    },
+    /// A shader of the package.
+    Custom {
+        /// Its place in [`Screen::programs`].
+        program: usize,
+        /// A value for each of its own uniforms, in the order of [`Program::params`], for slots from
+        /// [`custom::FIRST_PARAM`].
+        values: Vec<[f32; 4]>,
+    },
 }
 
 /// The screen effects of a chart, with the time of its first beat.
@@ -27,6 +40,7 @@ pub struct Pass {
 pub struct Screen {
     extra: Extra,
     offset: f64,
+    programs: Vec<(String, Result<Program, Rejection>)>,
 }
 
 /// The order of the uniforms each preset reads. A name taken by a color, `color`, fills four places.
@@ -80,10 +94,26 @@ impl Screen {
     pub fn of(source: &Chart, document: &Document, chart_offset: f64) -> Option<Self> {
         let resource = document.resource(extra::RESOURCE_ID)?;
         let extra = extra::parse(source.file_bytes(&resource.path)?).ok()?;
+        let programs = extra
+            .shader_files()
+            .into_iter()
+            .map(|path| {
+                let program = source
+                    .file_bytes(path)
+                    .map_or(Err(Rejection::Missing), Program::prepare);
+                (path.to_owned(), program)
+            })
+            .collect();
         (!extra.effects.is_empty()).then_some(Self {
             extra,
             offset: chart_offset,
+            programs,
         })
+    }
+
+    /// The package's shaders, by path, each ready or with why it is not drawn.
+    pub fn programs(&self) -> &[(String, Result<Program, Rejection>)] {
+        &self.programs
     }
 
     /// The passes at song time `seconds`, with chart time, the shaders' `time`.
@@ -93,20 +123,32 @@ impl Screen {
             .extra
             .active(time)
             .into_iter()
-            .filter_map(|active| match active.effect.shader {
-                Shader::Preset(preset) => Some(Pass {
-                    preset,
-                    params: pack(preset, &active.uniforms),
+            .filter_map(|active| match &active.effect.shader {
+                Shader::Preset(preset) => Some(Pass::Preset {
+                    preset: *preset,
+                    params: pack(*preset, &active.uniforms),
                 }),
-                Shader::Custom(_) => None,
+                Shader::Custom(path) => {
+                    let index = self.programs.iter().position(|(known, _)| known == path)?;
+                    let program = self.programs[index].1.as_ref().ok()?;
+                    let values = program
+                        .params
+                        .iter()
+                        .map(|param| {
+                            let set = active.uniforms.iter().rev().find(|(name, _)| *name == param.name);
+                            match set.map(|(_, value)| *value) {
+                                Some(Uniform::Float(x)) => [x, 0.0, 0.0, 0.0],
+                                Some(Uniform::Vec2([x, y])) => [x, y, 0.0, 0.0],
+                                Some(Uniform::Color(color)) => color,
+                                None => param.default,
+                            }
+                        })
+                        .collect();
+                    Some(Pass::Custom { program: index, values })
+                }
             })
             .collect();
         (time as f32, passes)
-    }
-
-    /// Whether some effects use a shader of the package, which the player does not draw yet.
-    pub fn has_custom(&self) -> bool {
-        !self.extra.shader_files().is_empty()
     }
 }
 
@@ -142,5 +184,44 @@ mod tests {
             pack(Preset::RadialBlur, &uniforms),
             [0.5, 0.25, 0.5, 6.0, 0.0, 0.0, 0.0, 0.0]
         );
+    }
+
+    fn sample(body: &str) -> String {
+        format!(
+            "precision mediump float;\nvarying vec2 uv;\nuniform sampler2D screenTexture;\nvoid main() {{\n{body}\n}}\n"
+        )
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn the_desktop_text_passes_naga_validation() -> Result<(), Box<dyn std::error::Error>> {
+        let samples = [
+            sample("gl_FragColor = texture2D(screenTexture, uv, 1.0);"),
+            "#ifdef GL_ES\nprecision highp float;\n#endif\nuniform sampler2D screenTexture;\nvarying vec2 uv;\n\
+             uniform int count; uniform bool on;\nvoid main() { vec4 c = texture2D(screenTexture, uv);\n\
+             if (on && count > 2) c.rgb = 1.0 - c.rgb; gl_FragColor = c; }"
+                .to_owned(),
+            "uniform sampler2D screenTexture;\nvarying vec2 uv;\n\
+             vec4 pick(sampler2D tex, vec2 at) { return texture2D(tex, at); }\n\
+             void main() { gl_FragColor = pick(screenTexture, uv); }"
+                .to_owned(),
+            sample(
+                "float s = 0.0; int k = 0; for (int i = 0; i < 8; i++) { s += 1.0; } while (k < 2) k++; \
+                    gl_FragColor = vec4(s);",
+            ),
+            // A shader that ignores the picture and never declares `uv`.
+            "void main() { gl_FragColor = vec4(gl_FragCoord.xy / 100.0, 0.0, 1.0); }".to_owned(),
+        ];
+        for source in samples {
+            let program = custom::Program::prepare(source.as_bytes())?;
+            let mut frontend = naga::front::glsl::Frontend::default();
+            let options = naga::front::glsl::Options::from(naga::ShaderStage::Fragment);
+            let module = frontend
+                .parse(&options, &program.desktop)
+                .map_err(|error| format!("{error:?}\n{}", program.desktop))?;
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+                .validate(&module)?;
+        }
+        Ok(())
     }
 }

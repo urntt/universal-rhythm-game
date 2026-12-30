@@ -3,6 +3,8 @@
 mod compact;
 
 use urg_client::performance::GRAPH_SAMPLES;
+use urg_client::screen::Pass;
+use urg_client::screen::custom::Program;
 use urg_gameplay::demo::{State, Value};
 use urg_urc::PlayfieldKind;
 
@@ -119,7 +121,14 @@ impl Ui {
             && let Some(screen) = player.view().screen()
         {
             let (time, passes) = screen.passes(sampled.visual);
-            self.scene.screen_effects(r, time, passes);
+            let programs = if passes.iter().any(|pass| matches!(pass, Pass::Custom { .. })) {
+                let text =
+                    |(_, program): &(String, Result<Program, _>)| program.as_ref().ok().map(|p| p.desktop.clone());
+                screen.programs().iter().map(text).collect()
+            } else {
+                Vec::new()
+            };
+            self.scene.screen_effects(r, time, passes, programs);
         }
 
         if let Some(layout) = compact {

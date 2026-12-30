@@ -779,29 +779,47 @@ fn a_phira_package_brings_its_screen_effects_and_background_dim() -> Result {
                                       "above": 1}]}]}"#;
     let extra = br#"{"bpm": 60, "effects": [
         {"start": [1, 0, 1], "end": [3, 0, 1], "shader": "grayscale", "vars": {"factor": 0.25}},
-        {"start": [2, 0, 1], "end": [4, 0, 1], "shader": "/fx.glsl"}]}"#;
+        {"start": [2, 0, 1], "end": [4, 0, 1], "shader": "/fx.glsl", "vars": {"amount": 0.75}},
+        {"start": [2, 0, 1], "end": [4, 0, 1], "shader": "/loop.glsl"}]}"#;
+    let shader = b"uniform float amount;\nuniform vec4 tint; // %1.0, 0.5, 0.0, 1.0%\n\
+                   void main() { gl_FragColor = tint * amount; }";
     let bytes = package(&[
         ("info.yml", b"chart: chart.json\nbackgroundDim: 0.3\n"),
         ("chart.json", chart),
         ("extra.json", extra),
-        ("fx.glsl", b"void main() {}"),
+        ("fx.glsl", shader),
+        (
+            "loop.glsl",
+            b"uniform sampler2D noise;\nvoid main() { gl_FragColor = texture2D(noise, vec2(0.0)); }",
+        ),
     ])?;
     let player = Player::read(&bytes, Some(Format::Pez), None)?;
     assert_eq!(player.background_dim(), Some(0.3));
     assert!((Player::background_shade(player.background_dim(), 0.52) - 0.26).abs() < 1e-12);
     assert_eq!(Player::background_shade(None, 0.52), 0.52);
     let screen = player.view().screen().ok_or("the package has effects")?;
-    assert!(screen.has_custom());
+    let programs: Vec<_> = screen
+        .programs()
+        .iter()
+        .map(|(path, program)| (path.as_str(), program.is_ok()))
+        .collect();
+    assert_eq!(programs, [("fx.glsl", true), ("loop.glsl", false)]);
     assert!(screen.passes(0.5).1.is_empty());
     let (time, passes) = screen.passes(2.5);
     assert_eq!(time, 2.5);
     assert_eq!(
         passes,
-        [Pass {
-            preset: Preset::Grayscale,
-            params: [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-        }],
-        "the custom shader is left out"
+        [
+            Pass::Preset {
+                preset: Preset::Grayscale,
+                params: [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            },
+            Pass::Custom {
+                program: 0,
+                values: vec![[0.75, 0.0, 0.0, 0.0], [1.0, 0.5, 0.0, 1.0]]
+            }
+        ],
+        "the shader that reads another texture is left out"
     );
     Ok(())
 }

@@ -85,6 +85,7 @@ export class Player {
             logEvent("deviceLost");
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
+        this.#painter.programs(this.info?.screenPrograms);
         journal.renderer = this.#painter.name;
         this.#configureMonitor(true);
         logEvent("rendererReady");
@@ -193,8 +194,8 @@ export class Player {
 
     #acceptView(info) {
         this.info = info;
-        const dim = info.backgroundDim;
-        $("backdrop")?.style.setProperty("--shade", dim == null ? "1" : String(Math.min(1, dim / 0.6)));
+        $("backdrop")?.style.setProperty("--shade", String(this.#shade()));
+        this.#painter?.programs(info.screenPrograms);
         // The new title and score label can appear before the worker returns its first draw.
         // Discard the old frame only after a successful switch. Keep the canvas measurable.
         const stage = $("stage");
@@ -662,7 +663,8 @@ export class Player {
             if (revision !== this.#revision || this.#holdExpiredLoop()) return;
             const { data, hud, size } = msg;
             const measure = msg.timing && hud.playing && this.#monitor.current(session);
-            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen);
+            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen,
+                () => this.#backdropScene(size));
             this.#screenFilter(hud.screen);
             if (hud.playing) {
                 const readAudio = measure ? (submitted) => {
@@ -699,10 +701,34 @@ export class Player {
         }
     }
 
-    // WebGL draws the screen effects over the shapes. Grayscale also reaches the background picture, and every
-    // shape when the canvas cannot run them (D796).
+    #shade() {
+        const dim = this.info?.backgroundDim;
+        return dim == null ? 1 : Math.min(1, dim / 0.6);
+    }
+
+    // The background as #backdrop shows it, in the canvas's pixels, for screen effects that cover it (D802).
+    #backdropScene([width]) {
+        const graphics = $("graphics")?.getBoundingClientRect();
+        const backdrop = $("backdrop");
+        const box = backdrop?.getBoundingClientRect();
+        if (!graphics || !box || !graphics.width) return undefined;
+        const scale = width / graphics.width;
+        const shown = [...backdrop.children].filter((element) => !element.hidden &&
+            element.matches("img, video, canvas"));
+        return {
+            source: shown.at(-1) ?? null,
+            brightness: this.prefs.brightness / 100,
+            shade: this.#shade(),
+            box: [(box.left - graphics.left) * scale, (box.top - graphics.top) * scale,
+                box.width * scale, box.height * scale],
+            scale,
+        };
+    }
+
+    // WebGL draws the screen effects over the shapes and the background. Grayscale also reaches the background
+    // picture, and every shape when the canvas cannot run them (D796).
     #screenFilter(screen) {
-        const gray = grayscaleOf(screen);
+        const gray = screen?.drawn ? 0 : grayscaleOf(screen);
         const filter = gray > 0 ? `grayscale(${gray.toFixed(3)})` : "";
         const shapes = this.#painter.name === "WebGL 2" ? "" : filter;
         for (const [id, value] of [["backdrop", filter], ["graphics", shapes]]) {

@@ -149,7 +149,10 @@ function webgl(gl) {
     return {
         name: "WebGL 2",
         resize,
-        draw(data, width, height, fixed, measure, screen) {
+        programs(list) {
+            effects.programs(list);
+        },
+        draw(data, width, height, fixed, measure, screen, backdrop) {
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             if (measure) {
                 timer ??= gpuTimer(gl);
@@ -167,7 +170,7 @@ function webgl(gl) {
                 const drawn = effects.run(() => submit(data), width, height, screen, () => {
                     gl.useProgram(pipeline);
                     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-                });
+                }, backdrop?.());
                 if (!drawn) submit(layer.draw(data, fixed, width, height, counts));
             } finally {
                 if (measure) timer.end();
@@ -285,13 +288,18 @@ export function createPainter(container, compatibility, onLoss) {
             if (renderer.resize && !renderer.resize.ready(w, h, playbackTime)) return;
             return [w, h];
         },
-        draw(data, width, height, fixed = 0, measure = false, screen = null) {
+        // `backdrop` describes the background for screen effects that cover it, when called.
+        draw(data, width, height, fixed = 0, measure = false, screen = null, backdrop = undefined) {
             if (data.length % STRIDE || !Number.isInteger(fixed) || fixed < 0 || fixed * STRIDE > data.length) {
                 throw Error("Invalid drawing data");
             }
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
-            return renderer.draw(data, width, height, fixed, measure, screen);
+            return renderer.draw(data, width, height, fixed, measure, screen, backdrop);
+        },
+        // The package shaders of the shown chart (D802).
+        programs(list) {
+            renderer.programs?.(list);
         },
         release() {
             renderer.release?.();

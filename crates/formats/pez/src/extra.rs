@@ -499,5 +499,7 @@ pub fn parse(bytes: &[u8]) -> Result<Extra, FormatError> {
     Ok(Extra { effects, videos })
 }
 
+pub mod shader;
+
 #[cfg(test)]
 mod tests;

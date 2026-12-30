@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 serde_json.workspace = true
 serde_norway.workspace = true
+thiserror.workspace = true
 urg-core.workspace = true
 urg-format-pbc.workspace = true
 urg-format-pec.workspace = true

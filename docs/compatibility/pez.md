@@ -83,7 +83,11 @@ Phira 把歌曲到达偏移前的谱面时钟保持在零。若此时已有需�
 
 包内有 `extra.json` 时（[D796](../decisions/701-800.md#d796)），读取器把它作为资源 `pez_extra` 保留，其中自定义着色器和视频引用的包内文件依次保留为 `pez_extra_0`、`pez_extra_1` 等，导出 PEZ 时原样写回。`urg_format_pez::extra::parse` 按 Phira 的读法解析：`bpm` 可以是单个数值或 `{time, bpm}` 列表，各特效的 `start` 和 `end` 是 RPE 拍位，按文件自己的 BPM 换算为秒，在 `end` 时刻不再绘制；`vars` 可以是固定的数值、二维向量或 0–255 的四通道颜色，也可以是带 `easingType`、`easingLeft` 和 `easingRight` 的 RPE 式事件列表，事件之间保持上一事件的结束值，第一个事件之前取它的起始值。省略的参数取内置着色器的默认值。
 
-播放器绘制 Phira 的十种内置特效：`chromatic`、`circleBlur`、`fisheye`、`glitch`、`grayscale`、`noise`、`pixel`、`radialBlur`、`shockwave` 和 `vignette`。这些效果按各自在画面上的作用由 URG 自行实现，没有使用 Phira 的着色器代码，参数含义相同，但画面不会逐像素一致。桌面端作用于整个舞台面板，包括背景、判定线和音符；网页端作用于 WebGL 画布上的判定线和音符，灰度另外以 CSS 滤镜作用于背景图片和视频。`global` 暂不区分，所有特效都覆盖舞台。像素尺寸（`circleBlur` 和 `pixel` 的 `size`）按 1080 像素高的屏幕换算到舞台高度。
+播放器绘制 Phira 的十种内置特效：`chromatic`、`circleBlur`、`fisheye`、`glitch`、`grayscale`、`noise`、`pixel`、`radialBlur`、`shockwave` 和 `vignette`。这些效果按各自在画面上的作用由 URG 自行实现，没有使用 Phira 的着色器代码，参数含义相同，但画面不会逐像素一致。两端都作用于整个舞台面板，包括背景、判定线和音符。网页端在有特效时把背景按页面样式画进 WebGL 画面，再在上面运行特效（[D802](../decisions/801-900.md#d802)）；画布不能运行 WebGL 2 时，灰度仍以 CSS 滤镜作用于背景图片和视频。像素尺寸（`circleBlur` 和 `pixel` 的 `size`）按 1080 像素高的屏幕换算到舞台高度。
+
+`shader` 以 `/` 开头时是包内的 GLSL ES 1.00 片段着色器（[D802](../decisions/801-900.md#d802)），与 Phira 相同，可以读取 `uv`、`screenTexture`、`time`、`screenSize`、`UVScale` 和 `vars` 给出的 uniform，`uniform float power; // %0.5%` 这样的注释给出默认值。着色器来自谱面包，按不可信输入处理。`urg_format_pez::extra::shader` 先检查：文件不超过 64 KiB，是 UTF-8 文本，有 `main`，只读取 `screenTexture` 这一张纹理，不用数组 uniform、`attribute`、带参数的宏或会藏起循环的宏，自有 uniform 不超过 29 个，默认值是对应类型的数字。通过后，每个 `for`、`while` 和 `do` 循环体开头都会插入同一个计数器，一个像素的所有循环合计运行 1024 次后全部提前结束，着色器不会无限运行。桌面端把它改写为 GLSL 4.50，交给 naga 解析和校验，再在 wgpu 的错误范围内建立管线，任何一步失败都只略过这个特效。网页端在 WebGL 2 中按 GLSL ES 1.00 编译，失败时在控制台说明并略过。图形设备因此丢失时，网页会像其他设备丢失一样切换到兼容模式。
+
+`global` 在 Phira 中决定特效是否也盖住分数、连击数等界面。URG 的这些界面在桌面端由最后一次文字绘制画出，在网页端是页面元素，所以两种特效都只覆盖舞台，界面始终在特效上方。
 
 ## 扩展字段
 
@@ -107,11 +111,14 @@ Phira 把歌曲到达偏移前的谱面时钟保持在零。若此时已有需�
 | `pez.export.no_music` / `pez.export.one_chart` / `pez.export.reserved_path` | 警告 | 见“写出” |
 | `pez.extra.unreadable` | 警告 | `extra.json` 无法按 Phira 的读法解析，屏幕特效不显示；文件仍保留并随导出写回 |
 | `pez.extra.missing_file` | 警告 | `extra.json` 引用的着色器或视频不在包内 |
+| `pez.extra.shader_refused` | 警告 | 包内着色器没有通过检查（消息中注明原因），用到它的特效不显示 |
 | `urc.source.restored` | 提示 | 包里附带的原始 URC 数据已恢复 |
 | `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取包内的谱面 |
 
 ## 已知限制
 
-- `extra.json` 中以 `/` 开头的自定义 GLSL 着色器只保留不绘制。`videos` 列出的视频只保留不播放。网页端的 Canvas 2D 后备渲染只用 CSS 显示灰度，其余特效不显示。
+- `videos` 列出的视频只保留不播放。播放它们需要为每段视频另开一路解码，按 `alpha`、`dim` 动画混合，附着到判定线时还要随线移动和缩放，目前桌面端每路视频需要一个 FFmpeg 进程，尚未实现。网页端的 Canvas 2D 后备渲染只用 CSS 显示灰度，其余特效不显示。
+- `global` 特效不盖住曲名、分数和连击数，原因见“屏幕特效”。
+- 包内着色器的循环合计超过每像素 1024 次时会提前结束，画面可能与 Phira 不同。
 
 - `info.yml` 用 `serde_norway` 解析。它与 Phira 使用的 `serde_yaml` 同样基于 libyaml，对 YAML 的理解应当一致，但尚未用真实谱面包逐项核对。

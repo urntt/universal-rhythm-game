@@ -158,6 +158,7 @@ impl Renderer {
             ],
             time: screen.time,
             passes: &screen.passes,
+            programs: &screen.programs,
         });
         let under = self.screen.prepare(&self.device, &self.queue, size, request).cloned();
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -603,11 +604,16 @@ mod tests {
         let red = Arc::new(RgbaImage::from_pixel(8, 8, Rgba([200, 40, 40, 255])));
         scene.begin([120.0, 40.0], 0);
         scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
-        let gray = Pass {
+        let gray = Pass::Preset {
             preset: Preset::Grayscale,
             params: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         };
-        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, vec![gray, gray]);
+        scene.screen_effects(
+            Rect::new(0.0, 0.0, 60.0, 40.0),
+            0.0,
+            vec![gray.clone(), gray],
+            Vec::new(),
+        );
         scene.picture(&red, Rect::new(20.0, 10.0, 20.0, 20.0), 0.0, 1.0);
         let image = renderer.readback(&scene, 120, 40)?;
         let [r, g, b, a] = image.get_pixel(5, 5).0;
@@ -617,11 +623,58 @@ mod tests {
         assert!(renderer.screen.retained_bytes() >= 2 * 120 * 40 * 4);
         scene.begin([120.0, 40.0], 0);
         scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
-        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, Vec::new());
+        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, Vec::new(), Vec::new());
         assert_eq!(
             renderer.readback(&scene, 120, 40)?.get_pixel(5, 5).0,
             [200, 40, 40, 255]
         );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn a_package_shader_reads_gl_coordinates_and_a_broken_one_is_left_out() -> Result<()> {
+        use crate::scene::Rect;
+        use image::Rgba;
+        use urg_client::screen::Pass;
+        use urg_client::screen::custom::Program;
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let mut scene = Scene::default();
+        let red = Arc::new(RgbaImage::from_pixel(8, 8, Rgba([200, 40, 40, 255])));
+        // The lower half of the stage turns blue where uv.y < 0.5, with the picture's red kept by amount.
+        let source = "precision mediump float;\nvarying vec2 uv;\nuniform sampler2D screenTexture;\n\
+                      uniform float amount; // %1.0%\nvoid main() { vec4 c = texture2D(screenTexture, uv);\n\
+                      float s = 0.0; for (int i = 0; i < 4000; i++) s += 1.0;\n\
+                      gl_FragColor = uv.y < 0.5 ? vec4(c.r * amount, 0.0, min(s, 1.0), 1.0) : c; }";
+        let program = Program::prepare(source.as_bytes()).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let pass = Pass::Custom {
+            program: 1,
+            values: vec![[0.5, 0.0, 0.0, 0.0]],
+        };
+        scene.begin([120.0, 40.0], 0);
+        scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
+        let broken = Pass::Custom {
+            program: 0,
+            values: Vec::new(),
+        };
+        let programs = vec![Some("not glsl".to_owned()), Some(program.desktop)];
+        scene.screen_effects(Rect::new(20.0, 0.0, 60.0, 40.0), 0.0, vec![broken, pass], programs);
+        let image = renderer.readback(&scene, 120, 40)?;
+        let [r, g, b, a] = image.get_pixel(50, 35).0;
+        assert!(
+            r.abs_diff(100) <= 2 && g == 0 && b == 255 && a == 255,
+            "{r} {g} {b} {a}"
+        );
+        assert_eq!(
+            image.get_pixel(50, 5).0,
+            [200, 40, 40, 255],
+            "the upper half is GL's uv.y > 0.5"
+        );
+        assert_eq!(image.get_pixel(10, 35).0, [200, 40, 40, 255], "outside the area");
+        renderer.watch.check()?;
         Ok(())
     }
 

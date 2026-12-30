@@ -624,6 +624,19 @@ fn attach_extra(
             document
                 .resources
                 .push(other(format!("{}_{index}", extra::RESOURCE_ID), path));
+            let refused = match read(&format!("{root}{path}")) {
+                Some(bytes) if what == "shader" => extra::shader::Program::prepare(&bytes).err(),
+                _ => None,
+            };
+            if let Some(reason) = refused {
+                diagnostics.push(
+                    Diagnostic::warning(
+                        "pez.extra.shader_refused",
+                        format!("the effects that use `{path}` are not shown: {reason}"),
+                    )
+                    .at(Location::Path(path.to_owned())),
+                );
+            }
         } else {
             diagnostics.push(
                 Diagnostic::warning(
@@ -882,6 +895,23 @@ mod tests {
             codes(&imported).contains(&"pez.extra.missing_file"),
             "the video is missing"
         );
+        assert!(!codes(&imported).contains(&"pez.extra.shader_refused"));
+
+        let refused = package(&[
+            ("chart.json", CHART.as_bytes()),
+            ("info.yml", b"chart: chart.json\nmusic: meta.ogg\n"),
+            ("meta.ogg", b"audio"),
+            ("extra.json", extra),
+            ("fx/wave.glsl", b"uniform sampler2D noise;\nvoid main() {}"),
+        ])
+        .unwrap();
+        let warning = refused
+            .output
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "pez.extra.shader_refused")
+            .expect("the shader reads a texture the player does not have");
+        assert!(warning.message.contains("fx/wave.glsl") && warning.message.contains("`noise`"));
 
         let broken = package(&[
             ("chart.json", CHART.as_bytes()),

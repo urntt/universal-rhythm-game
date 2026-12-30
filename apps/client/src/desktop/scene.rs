@@ -105,6 +105,8 @@ pub struct ScreenLayer {
     pub area: Rect,
     pub time: f32,
     pub passes: Vec<urg_client::screen::Pass>,
+    /// The desktop text of each package shader, or `None` where it was refused (D802).
+    pub programs: Vec<Option<String>>,
     pub layers: usize,
 }
 
@@ -158,13 +160,20 @@ impl Scene {
     }
 
     /// Draw `passes` over everything drawn so far inside `area`, at chart time `time` (D796).
-    pub fn screen_effects(&mut self, area: Rect, time: f32, passes: Vec<urg_client::screen::Pass>) {
+    pub fn screen_effects(
+        &mut self,
+        area: Rect,
+        time: f32,
+        passes: Vec<urg_client::screen::Pass>,
+        programs: Vec<Option<String>>,
+    ) {
         self.flush();
         if !passes.is_empty() {
             self.screen = Some(ScreenLayer {
                 area,
                 time,
                 passes,
+                programs,
                 layers: self.layers.len(),
             });
         }
