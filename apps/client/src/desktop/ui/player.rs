@@ -182,26 +182,12 @@ impl Ui {
             let points = Rect::new(side, top + 12.0, score_width, 46.0);
             self.scene.label(points, score, 34.0, WHITE, 800, Align::Right);
             if state.combo > 0 {
-                // Keep the middle clear for crossing slides and simultaneous notes when the frame allows it.
-                let aside = r.w >= r.h + 388.0;
-                let font = if aside {
-                    39.0
-                } else {
-                    (game.w.min(game.h) * 0.06).clamp(17.0, 33.0)
-                };
-                let center = if aside {
-                    points.bottom() + 58.0
-                } else if ring {
-                    game.cy()
-                } else {
-                    game.y + game.h * 0.155
-                };
-                let mid = if aside {
-                    r.right() - pad - 200.0
-                } else {
-                    game.cx() - 100.0
-                };
-                let align = if aside { Align::Right } else { Align::Center };
+                // The combo sits where each game shows it: in the middle of the ring, as MajdataPlay does, and
+                // above the falling view, as Phira does (D798). The web player uses the same places.
+                let font = (game.w.min(game.h) * 0.075).clamp(17.0, 40.0);
+                let center = if ring { game.cy() } else { game.y + game.h * 0.155 };
+                let mid = game.cx() - 100.0;
+                let align = Align::Center;
                 self.scene.label(
                     Rect::new(mid, center - font * 0.73, 200.0, font * 1.32),
                     state.combo.to_string(),

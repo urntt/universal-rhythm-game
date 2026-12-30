@@ -84,11 +84,18 @@ impl Ui {
             Rect::new(mid - radius, cy - radius, radius * 2.0, radius * 2.0),
             Action::Toggle,
         );
+        // The step unit sits beside the step buttons it sets, and zoom joins the other tools on the right, as on
+        // the web player (D798). Narrow windows keep the unit on the second row.
+        let zoom_offset = if small {
+            100.0
+        } else {
+            area.right() - inset - 80.0 - mid
+        };
         for (offset, icon, action) in [
             (-100.0, Icon::Start, Action::Start),
             (-54.0, Icon::Left, Action::Step(-1)),
             (54.0, Icon::Right, Action::Step(1)),
-            (100.0, Icon::Zoom, Action::Zoom),
+            (zoom_offset, Icon::Zoom, Action::Zoom),
         ] {
             self.symbol(
                 Rect::new(mid + offset - 18.0, cy - 18.0, 36.0, 36.0),
@@ -114,7 +121,9 @@ impl Ui {
                 self.scene.panel(r, 9.0, Paint::hex(c.surface));
                 self.scene.panel(r, 9.0, Paint::hex(c.muted).fade(0.22).stroke(1.0));
                 self.scene.icon(icon, r.x + 16.0, r.cy(), 17.0, c.muted);
-                let text = Rect::new(r.x + 26.0, r.y, w - 30.0, r.h);
+                // A chevron shows that the button opens a list (D794).
+                self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
+                let text = Rect::new(r.x + 26.0, r.y, w - 46.0, r.h);
                 self.scene
                     .label(text, crate::model::rate_label(value), 14.0, c.text, 600, Align::Center);
                 self.bind(r, action);
@@ -138,15 +147,27 @@ impl Ui {
         }
         let unit = model.unit_names();
         if !small || !short {
-            let x = if small {
-                mid + 101.0
+            let r = if small {
+                Rect::new(
+                    mid + 91.0,
+                    row - 17.0,
+                    72.0_f32.min(area.right() - 6.0 - mid - 91.0),
+                    34.0,
+                )
             } else {
-                area.right() - inset - 128.0
+                Rect::new(mid + 82.0, cy - 17.0, 86.0, 34.0)
             };
-            let r = Rect::new(x - 10.0, row - 17.0, if small { 62.0 } else { 86.0 }, 34.0);
             self.scene.panel(r, 9.0, Paint::hex(c.surface));
-            self.scene
-                .label(r, unit[model.settings.unit], 13.0, c.text, 600, Align::Center);
+            let text = Rect { w: r.w - 18.0, ..r };
+            self.scene.label(
+                text,
+                format!("1 {}", unit[model.settings.unit]),
+                13.0,
+                c.text,
+                600,
+                Align::Center,
+            );
+            self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
             self.bind(r, Action::Unit);
         }
         if !small || area.w >= 430.0 {

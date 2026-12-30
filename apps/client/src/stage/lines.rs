@@ -61,7 +61,9 @@ impl Stage {
             let tail = space.place(hold.top_x, hold.top_y);
             let middle = Point((tail.0 + point.0) * 0.5, (tail.1 + point.1) * 0.5);
             let height = (tail.0 - point.0).hypot(tail.1 - point.1);
-            batch.rect(middle, [w * 0.88, height], turn, 0.0, color.fade(0.25));
+            // A filled body with a light core reads as one long note, as in Phira, rather than an empty frame (D798).
+            batch.rect(middle, [w * 0.88, height], turn, 0.0, color.fade(0.5));
+            batch.rect(middle, [w * 0.34, height], turn, 0.0, white.fade(0.28));
             for side in [-1.0, 1.0] {
                 let edge = middle.turned(turn, side * w * 0.43, 0.0);
                 batch.rect(edge, [w * 0.046, height], turn, 0.0, color);
