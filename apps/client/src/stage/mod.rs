@@ -125,6 +125,12 @@ impl Stage {
                 };
                 self.disc(space);
                 self.fixed_instances = self.batch.instances();
+                if layers.effects && frame.demo.is_some() {
+                    // Fireworks bloom under the notes, so the notes after them stay readable (D795).
+                    for firework in scene.auto_fireworks(seconds, player.transport().rate()) {
+                        self.firework(space, &firework);
+                    }
+                }
                 for note in &notes.notes {
                     let first = self.batch.instances();
                     self.ring_note(space, scene, note);

@@ -1,7 +1,7 @@
 use urg_gameplay::demo::Target;
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
-use urg_renderer::ring::{DrawnRingNote, RingPart, RingScene};
+use urg_renderer::ring::{DrawnFirework, DrawnRingNote, RingPart, RingScene};
 use urg_urc::geometry::{Path, Point as ChartPoint};
 use urg_urc::ring::TapStyle;
 
@@ -9,6 +9,17 @@ use super::*;
 
 /// Time from a ring judgment to the last visible particle, in real seconds.
 const FLASH_SECONDS: f64 = 0.34;
+
+/// The colors of a firework's rings and sparks, outermost first.
+const RAINBOW: [[u8; 3]; 7] = [
+    [255, 88, 120],
+    [255, 160, 72],
+    [255, 226, 92],
+    [112, 236, 128],
+    [84, 214, 255],
+    [112, 140, 255],
+    [196, 120, 255],
+];
 
 impl Stage {
     pub(super) fn disc(&mut self, space: Space) {
@@ -53,6 +64,48 @@ impl Stage {
                     tint,
                 );
             }
+        }
+    }
+
+    /// A Touch's firework (D795): a wide glow that blooms over its whole life, rainbow rings that burst out in the
+    /// first half second, and sparks that fly with them. Original artwork, after the shape and timing of the firework
+    /// MajdataPlay draws, not its images.
+    pub(super) fn firework(&mut self, space: Space, firework: &DrawnFirework) {
+        let p = firework.progress.clamp(0.0, 1.0);
+        let point = space.place(firework.point.x, firework.point.y);
+        let r = space.scale;
+        let fade = (1.0 - p) * (1.0 - p);
+        let batch = &mut self.batch;
+        let bloom = r * (0.3 + 1.0 * (1.0 - (1.0 - p).powi(3)));
+        batch.circle(
+            point,
+            bloom,
+            Paint::rgb(RAINBOW[(p * 7.0) as usize % 7]).fade(0.3 * fade).glow(),
+        );
+        batch.circle(point, bloom * 0.45, WHITE.fade(0.35 * fade).glow());
+        let burst = (p / 0.35).min(1.0);
+        let reach = r * 0.95 * (1.0 - (1.0 - burst).powi(3));
+        let ring_fade = (1.0 - burst) * 0.8 + 0.2 * fade;
+        for (i, color) in RAINBOW.iter().enumerate() {
+            let radius = reach * (1.0 - i as f64 * 0.07);
+            if radius > 0.0 {
+                let paint = Paint::rgb(*color)
+                    .fade(ring_fade * 0.85)
+                    .stroke((r * 0.018 * (1.0 - p)).max(1.0));
+                batch.circle(point, radius, paint);
+            }
+        }
+        for i in 0..21 {
+            let turn = f64::from(i) * (360.0 / 21.0) + p * 50.0;
+            let far = reach * if i % 3 == 0 { 1.18 } else { 1.04 };
+            let near = far - r * 0.16 * (1.0 - p);
+            let color = Paint::rgb(RAINBOW[i as usize % 7]).fade(fade);
+            batch.line(
+                point.turned(turn, near, 0.0),
+                point.turned(turn, far, 0.0),
+                (r * 0.014 * (1.0 - p)).max(0.6),
+                color,
+            );
         }
     }
 

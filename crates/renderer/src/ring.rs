@@ -122,6 +122,20 @@ impl RingSettings {
     }
 }
 
+/// How many real seconds the firework of a Touch lasts, as MajdataPlay's firework animation (D795).
+pub const FIREWORK_DURATION: f64 = 1.5;
+
+/// A firework set off by a Touch or Touch Hold that has one (D795).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnFirework {
+    /// The Touch's ID.
+    pub id: ObjectId,
+    /// Where it bursts: the center of the Touch's area, in the units of [`touch_center`].
+    pub point: Point,
+    /// How far through its life it is, from 0 as it is set off to just below 1.
+    pub progress: f64,
+}
+
 /// The notes of a ring chart, ready to say what is drawn at each moment.
 #[derive(Debug, Clone)]
 pub struct RingScene {
@@ -160,6 +174,8 @@ enum SceneShape {
         speed: f64,
         /// The absolute end of a Touch Hold in song seconds.
         end: Option<f64>,
+        /// Whether a firework plays when it is hit, or when a Touch Hold ends.
+        firework: bool,
     },
     Path {
         track: usize,
@@ -366,15 +382,21 @@ impl RingScene {
                     speed: speed.abs(),
                     end: seconds(duration.end_beat(note.beat, tempo).ok()),
                 }),
-                RingNoteKind::Touch { area, .. } => push(SceneShape::Touch {
+                RingNoteKind::Touch { area, firework } => push(SceneShape::Touch {
                     area: *area,
                     speed: touch_speed,
                     end: None,
+                    firework: *firework,
                 }),
-                RingNoteKind::TouchHold { area, duration, .. } => push(SceneShape::Touch {
+                RingNoteKind::TouchHold {
+                    area,
+                    duration,
+                    firework,
+                } => push(SceneShape::Touch {
                     area: *area,
                     speed: touch_speed,
                     end: Some(seconds(duration.end_beat(note.beat, tempo).ok())),
+                    firework: *firework,
                 }),
                 RingNoteKind::Slide { key, head, tracks } => {
                     let mut paths = tracks
@@ -515,6 +537,40 @@ impl RingScene {
             },
             |_, _| None,
         )
+    }
+
+    /// The fireworks shown at song time `at` in auto play at `rate` times the song's speed (D795): a Touch with a
+    /// firework sets one off at its time, and a Touch Hold at its end, as MajdataPlay does for a hit. A mine sets
+    /// none off, since auto play does not touch it. Each lasts [`FIREWORK_DURATION`] real seconds.
+    #[must_use]
+    pub fn auto_fireworks(&self, at: f64, rate: f64) -> Vec<DrawnFirework> {
+        if !(rate.is_finite() && rate > 0.0 && at.is_finite()) {
+            return Vec::new();
+        }
+        let life = FIREWORK_DURATION * rate;
+        self.notes
+            .iter()
+            .filter_map(|note| {
+                let SceneShape::Touch {
+                    area,
+                    end,
+                    firework: true,
+                    ..
+                } = note.shape
+                else {
+                    return None;
+                };
+                if note.modifiers.is_mine {
+                    return None;
+                }
+                let progress = (at - end.unwrap_or(note.time)) / life;
+                (0.0..1.0).contains(&progress).then(|| DrawnFirework {
+                    id: note.id,
+                    point: touch_center(area),
+                    progress,
+                })
+            })
+            .collect()
     }
 
     /// The lines that slide path `track` of note `id` is drawn along, with the judgment ring as radius 1 (D320):
@@ -663,7 +719,7 @@ impl RingScene {
                         note.is_each,
                     );
                 }
-                SceneShape::Touch { area, speed, end } => {
+                SceneShape::Touch { area, speed, end, .. } => {
                     match end {
                         Some(end) if at >= *end => continue,
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,

@@ -526,3 +526,27 @@ fn settings_out_of_range_are_taken_at_their_defaults() {
         assert!(!svg.contains("NaN") && !svg.contains("inf"), "{svg}");
     }
 }
+
+#[test]
+fn auto_play_sets_off_a_firework_from_a_touch_at_its_time_and_from_a_touch_hold_at_its_end() {
+    let scene = scene("(120){4}B1f,Chf[1:1],E2,E");
+    assert!(scene.auto_fireworks(-0.01, 1.0).is_empty());
+    let started = scene.auto_fireworks(0.75, 1.0);
+    assert_eq!(started.len(), 1, "only the Touch at 0 s has gone off");
+    assert!(close(started[0].progress, 0.5));
+    assert_eq!(
+        started[0].point,
+        touch_center(TouchArea::new(TouchGroup::B, 1).unwrap())
+    );
+    assert!(
+        scene.auto_fireworks(1.6, 1.0).is_empty(),
+        "the Touch without a firework sets none off"
+    );
+    let held = scene.auto_fireworks(2.5, 1.0);
+    assert_eq!(held.len(), 1, "the Touch Hold goes off when it ends");
+    assert_eq!(held[0].progress, 0.0);
+    assert_eq!(held[0].point, touch_center(TouchArea::new(TouchGroup::C, 1).unwrap()));
+    // At double speed the firework covers twice as much song time, so it lasts as long in real time.
+    assert_eq!(scene.auto_fireworks(1.6, 2.0).len(), 1);
+    assert!(scene.auto_fireworks(1.0, 0.0).is_empty());
+}
