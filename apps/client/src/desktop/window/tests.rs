@@ -17,8 +17,8 @@ mod output;
 mod playback;
 mod queued;
 mod samples;
-mod shortcuts;
 mod selection;
+mod shortcuts;
 mod sync;
 
 use anyhow::Context;

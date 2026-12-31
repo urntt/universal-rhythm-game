@@ -23,7 +23,10 @@ fn the_favorite_button_sits_beside_the_title_and_not_in_the_header() -> Result<(
     // The chart has no music, so the notice that says so covers the title for now, and the button waits beside it.
     let heart = control(&app, Action::Favorite)?.area;
     let title = app.ui.hud_box(Part::Title).context("title part")?;
-    assert!(heart.x > title.x && heart.cy() > title.y && heart.cy() < title.bottom(), "{heart:?} by {title:?}");
+    assert!(
+        heart.x > title.x && heart.cy() > title.y && heart.cy() < title.bottom(),
+        "{heart:?} by {title:?}"
+    );
     assert!(heart.y > 68.0, "below the header");
     let notice = control(&app, Action::DismissNotice)?.area;
     assert!(heart.x >= notice.right(), "beside the notice");
