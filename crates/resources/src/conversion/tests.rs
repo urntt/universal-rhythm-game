@@ -123,6 +123,15 @@ fn sheets_pack_frames_as_squarely_as_the_width_allows() {
 }
 
 #[test]
+fn huge_frames_pack_without_wrapping_around() {
+    let wide = Sheet::pack(MAX_FRAMES, (u32::MAX / 2, 1), u32::MAX).unwrap();
+    assert_eq!((wide.columns, wide.rows), (1, MAX_FRAMES));
+    let tall = Sheet::pack(4, (1 << 20, 1 << 20), u32::MAX).unwrap();
+    assert_eq!((tall.columns, tall.rows), (2, 2));
+    assert_eq!(Sheet::pack(2, (1, u32::MAX), 1), None);
+}
+
+#[test]
 fn sheets_cut_images_and_find_frames() {
     let sheet = Sheet::cut((500, 200), 5, 2).unwrap();
     assert_eq!(sheet.frame, (100, 100));

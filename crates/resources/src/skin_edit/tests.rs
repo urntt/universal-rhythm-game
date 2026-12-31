@@ -81,3 +81,19 @@ fn dropped_widgets_take_the_nearest_point() {
     assert_eq!((outside.anchor, outside.offset), (Anchor::BottomLeft, [0.0, 0.0]));
     assert_eq!(drop_at(&combo, [0.0, 0.0], 0.0, 0.0).offset, [0.0, 0.0]);
 }
+
+#[test]
+fn a_screen_with_no_usable_size_puts_the_widget_in_its_corner() {
+    let combo = Placement::at(Anchor::Center);
+    for (point, width, height) in [
+        ([10.0, 10.0], -100.0, 50.0),
+        ([10.0, 10.0], f64::NAN, f64::NAN),
+        ([f64::NAN, f64::NAN], 1920.0, 1080.0),
+    ] {
+        let placed = drop_at(&combo, point, width, height);
+        assert!(
+            placed.offset.iter().all(|share| share.is_finite()),
+            "{point:?} on {width} by {height}"
+        );
+    }
+}

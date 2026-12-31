@@ -189,8 +189,10 @@ pub fn drop_at(placement: &Placement, point: [f64; 2], width: f64, height: f64) 
         Anchor::Bottom,
         Anchor::BottomRight,
     ];
-    let x = point[0].clamp(0.0, width);
-    let y = point[1].clamp(0.0, height);
+    // A screen with no size, or a size that is not a number, has only its corner; `clamp` would panic on it.
+    let (width, height) = (width.max(0.0), height.max(0.0));
+    let within = |value: f64, side: f64| if value.is_nan() { 0.0 } else { value.clamp(0.0, side) };
+    let (x, y) = (within(point[0], width), within(point[1], height));
     let distance = |anchor: Anchor| {
         let [ax, ay] = anchor.point();
         (ax * width - x).hypot(ay * height - y)

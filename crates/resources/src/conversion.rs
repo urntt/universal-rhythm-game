@@ -275,21 +275,23 @@ pub struct Cell {
 
 impl Sheet {
     /// A sheet for `count` frames of `frame` pixels, as square as `max_width` pixels allow, or `None` when there
-    /// are no frames, more than [`MAX_FRAMES`], a frame has no size or is wider than `max_width`.
+    /// are no frames, more than [`MAX_FRAMES`], a frame has no size or is wider than `max_width`, or the sheet would be
+    /// taller than `u32::MAX` pixels.
     pub fn pack(count: u32, frame: (u32, u32), max_width: u32) -> Option<Self> {
         if count == 0 || count > MAX_FRAMES || frame.0 == 0 || frame.1 == 0 || frame.0 > max_width {
             return None;
         }
-        // The smallest number of columns that makes the sheet at least as wide as it is tall.
+        // The smallest number of columns that makes the sheet at least as wide as it is tall, counted in 64 bits
+        // so that large frames cannot wrap around.
+        let (width, height) = (u64::from(frame.0), u64::from(frame.1));
         let square = (1..=count)
-            .find(|columns| columns * frame.0 >= count.div_ceil(*columns) * frame.1)
+            .find(|&columns| u64::from(columns) * width >= u64::from(count.div_ceil(columns)) * height)
             .unwrap_or(count);
         let columns = square.min(max_width / frame.0).max(1);
-        Some(Self {
-            columns,
-            rows: count.div_ceil(columns),
-            frame,
-        })
+        let rows = count.div_ceil(columns);
+        // A sheet taller than a `u32` can count has no size to give.
+        rows.checked_mul(frame.1)?;
+        Some(Self { columns, rows, frame })
     }
 
     /// The sheet that cuts an image of `size` pixels into `columns` by `rows` frames, as Phira's hit effect is cut,

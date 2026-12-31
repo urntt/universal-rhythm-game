@@ -18,7 +18,7 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
-| 其余代码 | 未统计 | 95 | 8 | 8 | 0 |
+| 其余代码 | 未统计 | 112 | 10 | 10 | 0 |
 
 ## D828 到 D833
 
@@ -129,4 +129,6 @@
 | `crates/playback/src/` 下的 `lib`、`veil`、`offsets`、`waveform`、`resume`、`sync_check`、`benchmark`（不在 245 个之列，计入其余代码） | 全文；核对了恢复播放的回退不早于开头、波形按块和粗块取峰值时不越界、漂移拟合要求至少 10 秒跨度、基准对比在 0 起点和单位不同时的判断 | 无需修改 |
 | `crates/audio/src/` 下的 `cues`、`devices`、`effects`、`keysound`、`loading`、`mix`、`speed`（不在 245 个之列，计入其余代码） | 全文；`cues::schedule` 把节拍提示结束之后的拍子也算进 65536 个的上限，一个只到第 10 拍的提示在很长的区间里会被误报为声音太多 | 已修复：按提示自己的结束拍封顶计数；新增测试 `a_cue_that_ends_early_fits_in_a_long_stretch`，修复前失败 |
 | `crates/editor/src/` 下未改动的 25 个文件（`lib`、`area`、`compare`、`delete`、`draw`、`filter`、`flip`、`import`、`line_spot`、`lookup`、`notes`、`nudge`、`overlay`、`properties`、`reparent`、`shared`、`shift`、`snap`、`stress`、`sync`、`templates`、`tempo`、`urt`、`versions`、`workbench`；不在 245 个之列，计入其余代码） | 全文；核对了撤销记录的批量删除和移动在恢复时下标一致、读回历史前先在副本上整段重放、换父线时检查循环、删除被跟随的判定线时按深度从下往上删、插入和删减拍子时设置合并、按小节吸附和跨小节步进 | 无需修改 |
+| `crates/platform/src/` 下的 9 个文件（`lib`、`accessibility`、`background`、`fallback`、`graphics`、`locale`、`network`、`start`、`updates`；不在 245 个之列，计入其余代码） | 全文；核对了离线时只有玩家自己发起的下载会询问联网、语言标签按语种和书写系统匹配、更新渠道只提供该渠道的版本、退回旧版本时按语义化版本判断是否不兼容 | 无需修改 |
+| `crates/resources/src/` 下的 8 个文件（`lib`、`colors`、`conversion`、`phira`、`skin`、`skin_edit`、`theme`、`urs`；不在 245 个之列，计入其余代码） | 全文；查出两处：`conversion::Sheet::pack` 用 `u32` 乘帧宽帧高，网页端 `packSheet` 传入很大的帧时会溢出（调试版崩溃，发布版算出错误的排布）；`skin_edit::drop_at` 在网页端 `dropWidget` 传入负数或不是数字的画面尺寸时 `clamp` 会崩溃 | 已修复：排布改用 64 位计算，整张图高过 `u32` 时返回无法排布；放置时把无效尺寸当作 0、把不是数字的坐标当作 0。新增测试 `huge_frames_pack_without_wrapping_around` 和 `a_screen_with_no_usable_size_puts_the_widget_in_its_corner`，修复前都失败 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
