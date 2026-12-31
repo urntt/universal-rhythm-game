@@ -243,7 +243,7 @@ fn local_library_selection_reuses_only_the_active_package() -> Result<()> {
     model.apply(Action::Browse(Command::Pick(official, 4)), false, None)?;
     model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("official song")?;
-    assert_eq!(song.player.transport().position(0.0).position, 68.25);
+    assert_eq!(song.player.transport().position(0.0).position, 0.0);
     assert!(!Arc::ptr_eq(&audio, song.audio.as_ref().context("separate")?));
     assert_ne!(model.library.active().context("demo card")?.card.id, local);
     Ok(())
@@ -259,6 +259,7 @@ fn changing_loading_preserves_a_loop_and_only_replaces_incompatible_preloads() -
     let pending = song.scan.as_ref().context("waveform")?.cancel.clone();
     let now = model.clock();
     let song = model.song.as_mut().context("demo")?;
+    song.player.seek(now, 68.25)?;
     song.player.set_loop(now, Some((67.0, 87.0)))?;
     song.player.play(now);
     let loading = Action::Adjust(Setting::MusicLoading);
@@ -329,7 +330,7 @@ fn picking_another_level_from_the_library_preserves_ready_media() -> Result<()> 
     model.wait_for_difficulty()?;
     let song = model.song.as_ref().context("featured song")?;
     assert_eq!(song.player.id(), "remaster");
-    assert_eq!(song.player.transport().position(0.0).position, 68.25);
+    assert_eq!(song.player.transport().position(0.0).position, 0.0);
     assert!(Arc::ptr_eq(&cover, song.cover.as_ref().context("same artwork")?));
     Ok(())
 }

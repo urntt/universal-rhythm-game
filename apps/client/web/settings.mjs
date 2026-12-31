@@ -21,7 +21,7 @@ const defaults = {
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
     music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
-    fps: 0, monitor: false, compatibility: false, hide: true, video: true, touchLine: false, hudLayout: {},
+    fps: 0, monitor: false, compatibility: false, hide: false, video: true, touchLine: false, hudLayout: {},
 };
 
 export function preferences(saved) {
@@ -393,7 +393,11 @@ export function panels(player, library, refresh, offline, backups) {
         button(t("离线备份", "Offline backups"), backups, "save"),
         button(t("离线使用", "Offline use"), offline, "save"),
     ]);
-    $("settings").onclick = settings;
+    $("settings").onclick = () => {
+        // Full settings leave the preview. Quick overlays keep the current transport intent.
+        player.suspend().catch(report);
+        settings();
+    };
     $("display").onclick = display;
     $("audio").onclick = audio;
     $("shortcuts").onclick = shortcuts;

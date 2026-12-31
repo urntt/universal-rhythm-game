@@ -534,7 +534,7 @@ export class Library {
             updateText(count, t(n + " 个谱包", n === 1 ? "1 package" : n + " packages"));
             this.#grid = new SongGrid(grid, visible, (entry) => {
                 const launch = (id, trigger) => this.#files(entry, (source) =>
-                    open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined, { trigger }));
+                    open(source, id, undefined, { trigger }));
                 return card(entry, launch);
             });
             if (!visible.length) {

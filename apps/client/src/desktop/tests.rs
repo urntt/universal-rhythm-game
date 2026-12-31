@@ -11,9 +11,54 @@ fn model() -> Result<Model> {
         "urg-player",
         "--demo",
         "adx",
+        "--at",
+        "68.25",
         "--language",
         "en",
     ])?)
+}
+
+#[test]
+fn quick_panels_keep_playing_but_settings_pause_the_loop_until_explicit_play() -> Result<()> {
+    use crate::model::Popup;
+
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+    let now = model.clock();
+    let player = &mut model.song.as_mut().context("demo")?.player;
+    assert_eq!(player.transport().position(now).position, 0.0);
+    player.seek(now, 42.0)?;
+    player.set_loop(now, Some((40.0, 48.0)))?;
+    player.play(now);
+    for popup in [Popup::View, Popup::Mixer] {
+        model.apply(Action::Popup(popup), false, None)?;
+        assert!(model.is_playing());
+    }
+    model.apply(Action::Page(Page::Settings), false, None)?;
+    assert!(!model.is_playing());
+    assert!(model.popup.is_none());
+    let position = |m: &Model| {
+        m.song
+            .as_ref()
+            .map(|song| song.player.transport().position(m.clock()).position)
+    };
+    let paused = position(&model).context("paused")?;
+    assert!((42.0..48.0).contains(&paused));
+    for page in [Page::Player, Page::Library, Page::Settings, Page::Player] {
+        model.apply(Action::Page(page), false, None)?;
+        assert!(!model.is_playing());
+        assert_eq!(position(&model), Some(paused));
+    }
+    assert!(
+        model
+            .song
+            .as_ref()
+            .context("demo")?
+            .player
+            .transport()
+            .loop_range()
+            .is_some()
+    );
+    Ok(())
 }
 
 #[test]

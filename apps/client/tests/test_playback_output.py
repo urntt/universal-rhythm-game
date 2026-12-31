@@ -31,7 +31,11 @@ class PrivateOutput(unittest.TestCase):
 
     def test_route_probe_requires_two_distinct_private_monitors(self):
         root = Path("/test")
-        env = {"PULSE_SERVER": "unix:/test/native", "PULSE_RUNTIME_PATH": str(root), "URG_PRIVATE_AUDIO_TEST": "1"}
+        env = {
+            "PULSE_SERVER": "unix:" + str(root / "native"),
+            "PULSE_RUNTIME_PATH": str(root),
+            "URG_PRIVATE_AUDIO_TEST": "1",
+        }
         main = {"driver": "module-null-sink.c", "name": output.SINK, "monitor_source": output.MONITOR}
         other = dict(main, name=output.HEADPHONES, monitor_source=output.HEADPHONES + ".monitor")
         with patch("playback_output.shutil.which", return_value=1), patch("playback_output.find_spec", return_value=1):

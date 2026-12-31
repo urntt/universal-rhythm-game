@@ -34,6 +34,7 @@ let navigation = 0;
 let converter;
 let opening;
 let picker;
+let sampleEntry;
 
 player.preferred = (record, source) => library.preferred(record, source);
 player.onopen = async () => {
@@ -57,6 +58,14 @@ function open(input, id, at, { link, field, trigger } = {}) {
             await loading;
             if (signal.aborted || location.hash !== from) return;
             if (active === "convert") converter?.rememberPreview(source, trigger);
+            if (link) {
+                // Only Back to this entry can reuse the still-loaded song. A fresh link starts at the chart start.
+                const visit = performance.now();
+                history.replaceState({ ...history.state, visit }, "", from);
+                sampleEntry = { visit, hash: from, source };
+            } else {
+                sampleEntry = undefined;
+            }
             // Preserve Back without a native hash jump blurring the library selection.
             if (!link && from !== "#player") history.pushState(null, "", "#player");
             await show("player", Boolean(link), trigger);
@@ -229,11 +238,14 @@ async function navigate() {
     cancelSelection();
     const hash = location.hash;
     if (!["#unary-adx", "#unary-pez"].includes(hash)) return show(hash.slice(1));
+    if (sampleEntry?.hash === hash && sampleEntry.visit === history.state?.visit
+        && sampleEntry.source === player.source) {
+        return show("player", true);
+    }
     // Keep the sample link for reload and Back, including on an already open page.
     const format = hash.slice(-3);
     try {
-        const start = format === "adx" ? 68.25 : undefined;
-        await open((signal) => example(format, signal), undefined, start, { link: true });
+        await open((signal) => example(format, signal), undefined, undefined, { link: true });
     } catch (error) {
         if (location.hash !== hash) return;
         report(error);

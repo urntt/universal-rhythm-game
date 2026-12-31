@@ -256,7 +256,7 @@ impl Default for Settings {
             compatibility: false,
             monitor: false,
             touch_line: false,
-            hide: true,
+            hide: false,
             hud_layout: urg_client::hud::HudLayout::default(),
         }
     }
@@ -879,8 +879,7 @@ impl Model {
         player.set_scroll_rate(self.settings.scroll)?;
         player.set_ring_speeds([self.settings.ring_speed, self.settings.touch_speed])?;
         player.set_auto(self.settings.auto);
-        let featured = song.input.sample == Some(Sample::Adx) && player.id() == "remaster";
-        if let Some(at) = at.or(featured.then_some(68.25)) {
+        if let Some(at) = at {
             player.seek(0.0, at)?;
         }
         self.layout.retire();
@@ -1616,13 +1615,14 @@ impl Model {
                 }
                 match page {
                     Page::Outputs | Page::Device(_) => self.pause_for_devices(),
+                    Page::Player => {}
                     Page::Library
+                    | Page::Settings
                     | Page::Convert
                     | Page::Backups
                     | Page::Calibration
                     | Page::Sync
                     | Page::Diagnostics => self.pause(),
-                    _ => {}
                 }
                 self.sync_report = if page == Page::Sync {
                     self.sync_history.report()

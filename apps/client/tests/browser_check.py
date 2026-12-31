@@ -593,6 +593,7 @@ def ring_layout(page: Page):
 def touch(page: Page, chromium: bool):
     preview(page, "ring")
     expect(page.locator("#chart")).to_have_value("remaster")
+    expect(page.locator("#seek")).to_have_value("0")
     if chromium:
         assert page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))")
         fixed_stage(page)
@@ -1042,6 +1043,20 @@ def rapid_difficulties(page: Page):
 
 
 def leave_preview(page: Page):
+    seek_music(page, 42)
+    play_button = page.locator("#play")
+    play_button.tap()
+    expect(play_button).to_have_attribute("data-icon", "pause")
+    for quick in ("#audio", "#display"):
+        page.locator(quick).tap()
+        expect(page.locator("#panel")).to_be_visible()
+        expect(play_button).to_have_attribute("data-icon", "pause")
+        page.locator("#close").tap()
+    page.locator("#settings").tap()
+    expect(play_button).to_have_attribute("data-icon", "play")
+    page.locator("#close").tap()
+    expect(play_button).to_have_attribute("data-icon", "play")
+    seek_music(page, 42)
     # Hold the pause acknowledgement. Count requests without allowing a stale Play to make sound.
     page.locator("#stage").focus()
     play = page.locator("#play").bounding_box()
@@ -1073,6 +1088,8 @@ def leave_preview(page: Page):
     page.locator("#library").wait_for()
     page.go_back()
     preview(page, "ring")
+    expect(page.locator("#seek")).to_have_value("42")
+    expect(play_button).to_have_attribute("data-icon", "play")
     page.locator("#stage").focus()
     expect(page.locator("#stage")).to_be_focused()
     print("Verified that leaving the preview blocks playback until the next visit.")
@@ -1080,6 +1097,12 @@ def leave_preview(page: Page):
 
 def frame_monitor(page: Page):
     def setting(enabled):
+        page.locator("#display").tap()
+        hide = page.get_by_role("switch", name="Hide controls during playback")
+        if enabled:
+            expect(hide).not_to_be_checked()
+        hide.set_checked(enabled)
+        page.locator("#close").tap()
         page.locator("#settings").tap()
         toggle = page.get_by_role("switch", name="Performance monitor")
         toggle.set_checked(enabled)
@@ -3756,6 +3779,8 @@ def session_backup(page: Page, url: str, root: Path):
     """)
     page.goto(url + "#unary-adx")
     preview(page, "ring")
+    expect(page.locator("#seek")).to_have_value("0")
+    seek_music(page, 68.25)
     page.locator("#marks").press("Enter")
     button(page, "Bookmark this position").press("Enter")
     expect(page.locator("#panelContent [aria-label^='Remove bookmark']")).to_have_count(1)

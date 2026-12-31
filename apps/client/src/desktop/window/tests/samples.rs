@@ -78,7 +78,8 @@ fn accepting_a_sample_uses_the_exact_keyboard_choice_and_returns_to_it() -> Resu
     drain(&mut app);
     let player = &app.model.song.as_ref().context("demo")?.player;
     assert_eq!(player.id(), "remaster");
-    assert_eq!(player.transport().position(0.0).position, 68.25);
+    assert_eq!(player.transport().position(0.0).position, 0.0);
+    assert!(!app.model.is_playing());
     app.key(KeyCode::Escape, false);
     assert_eq!(app.ui.focus, Some(action));
     app.key(KeyCode::Enter, false);

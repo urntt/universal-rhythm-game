@@ -17,6 +17,10 @@ fn playing() -> Result<App> {
     app.ui.render(&mut app.model, SIZE)?;
     app.key(KeyCode::Space, false);
     assert!(app.model.is_playing());
+    assert!(!app.model.settings.hide);
+    idle(&mut app)?;
+    assert!(!app.ui.quiet, "controls stay visible by default");
+    app.model.apply(Action::Adjust(Setting::Hide), false, None)?;
     Ok(app)
 }
 
