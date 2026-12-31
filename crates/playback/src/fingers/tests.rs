@@ -63,12 +63,10 @@ fn slides_follow_their_path_after_the_wait() {
     assert!(close(fingers.at(0.75)[0].point, Point::CENTER));
     assert!(close(fingers.at(1.0)[0].point, key(5)));
     // The second slide has a hidden head, so its finger only comes down for the path.
-    let hidden = fingers.at(1.0 + 0.5 - 1e-6);
-    assert!(
-        hidden
-            .iter()
-            .all(|finger| finger.track.is_none() || finger.track == Some(0))
-    );
+    let hidden = fingers.at(1.5 - 1e-6);
+    assert_eq!(hidden.len(), 1, "only the second path is down: {hidden:?}");
+    assert_eq!(hidden[0].track, Some(0));
+    assert!((hidden[0].point.x - key(5).x).hypot(hidden[0].point.y - key(5).y) < 1e-3);
     assert!(fingers.at(0.5 + 0.02).iter().all(|finger| finger.track.is_some()));
 }
 
