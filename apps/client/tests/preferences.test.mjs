@@ -89,5 +89,12 @@ test("the shared sample survives a web backup except the desktop's vertical sync
     const sample = JSON.parse(readFileSync(new URL("./preferences-sample.json", import.meta.url))).preferences;
     const { vsync, ...expected } = sample;
     assert.equal(vsync, "fast");
+    // A value equal to the starting one would pass even if the page dropped that preference. The default
+    // language follows the browser's, so start from the language the sample does not use.
+    const start = portablePreferences(read({ lang: "zh-CN" }));
+    assert.deepEqual(Object.keys(start).filter((key) => !(key in sample)), [], "the sample covers every preference");
+    for (const [key, value] of Object.entries(expected)) {
+        assert.notDeepEqual(start[key], value, `${key} matches the web default`);
+    }
     assert.deepEqual(portablePreferences(sample), expected);
 });

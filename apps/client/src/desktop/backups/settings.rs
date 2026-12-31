@@ -233,7 +233,11 @@ mod tests {
             ..Settings::default()
         };
         let before = serde_json::to_value(start.portable()?)?;
-        for (key, value) in sample["preferences"].as_object().context("sample preferences")? {
+        let preferences = sample["preferences"].as_object().context("sample preferences")?;
+        for key in before.as_object().context("desktop preferences")?.keys() {
+            assert!(preferences.contains_key(key), "the sample leaves out {key}");
+        }
+        for (key, value) in preferences {
             assert_ne!(before.get(key), Some(value), "{key} matches the desktop default");
         }
         let sample: Preferences = serde_json::from_value(sample["preferences"].clone())?;
