@@ -53,6 +53,11 @@ test("a typed music speed moves to the listed rates next to it, as on the deskto
     assert.equal(movedRate(0.3, -1), 0.25);
     assert.equal(movedRate(3.9, 1), 4);
     assert.equal(movedRate(0.83, 0), 0.83);
+    // R goes round past either end, as on the desktop (D817).
+    assert.equal(movedRate(4, 1, true), 0.25);
+    assert.equal(movedRate(0.25, -1, true), 4);
+    assert.equal(movedRate(3.9, 1, true), 4);
+    assert.equal(movedRate(1.37, 1, true), 1.5);
     assert.equal(clampSpeed(options.rate, readSpeed("0.833")), 0.83);
     assert.equal(clampSpeed(options.rate, readSpeed("9")), 4);
     assert.ok(options.rates.every((rate) => containsSpeed(options.rate, rate)));

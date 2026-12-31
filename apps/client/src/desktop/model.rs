@@ -1737,7 +1737,7 @@ impl Model {
 
     fn set_chart_offset(&mut self, ms: i32) -> Result<()> {
         let message = self.t(
-            "无法保存本谱画面校正，请检查曲库权限后重试",
+            "无法保存本谱画面偏移，请检查曲库权限后重试",
             "Cannot save this chart offset. Check library permissions and retry.",
         );
         self.library.set_chart_offset(ms).context(message)?;
@@ -1838,7 +1838,7 @@ impl Model {
             self.tell(self.t("下次启动时尝试所选后端", "The selection applies on the next launch."));
         } else if key == Setting::Compatibility && self.settings.compatibility {
             self.tell(self.t(
-                "兼容模式已暂停视频、打击特效与触点轨迹",
+                "兼容模式已暂停视频、打击特效与触摸轨迹",
                 "Compatibility mode pauses video, hit effects and contacts.",
             ));
         }

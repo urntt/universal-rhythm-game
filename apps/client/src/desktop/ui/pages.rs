@@ -95,8 +95,8 @@ impl Ui {
         let available = area.bottom() - top - 14.0;
         let mut params = vec![
             (Language, model.t("语言", "Language")),
-            (Theme, model.t("外观", "Theme")),
-            (Auto, model.t("自动演示", "Auto demo")),
+            (Theme, model.t("主题", "Theme")),
+            (Auto, model.t("自动演示", "Auto play")),
             (RingSpeed, model.t("圆环流速", "Ring speed")),
             (TouchSpeed, model.t("Touch 速度", "Touch speed")),
             (NoteSpeed, model.t("下落流速", "Falling speed")),
@@ -123,11 +123,11 @@ impl Ui {
             (Compatibility, model.t("兼容模式", "Compatibility")),
             (Monitor, model.t("性能监视器", "Performance")),
             (Effects, model.t("打击与画面特效", "Hit and screen effects")),
-            (Trails, model.t("触点轨迹", "Contacts")),
-            (Hud, model.t("演示成绩", "Demo score")),
-            (Video, model.t("背景视频", "Video")),
+            (Trails, model.t("触摸轨迹", "Touch trails")),
+            (Hud, model.t("判定和分数", "Judgment and score")),
+            (Video, model.t("背景视频", "Background video")),
             (Brightness, model.t("背景亮度", "Background")),
-            (Wave, model.t("波形", "Waveform")),
+            (Wave, model.t("音乐波形", "Waveform")),
             (Density, model.t("音符密度", "Note density")),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
         ];

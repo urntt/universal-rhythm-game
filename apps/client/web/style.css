@@ -19,7 +19,10 @@
     --mint: #62efcc;
     --gap: clamp(12px, 2.5vw, 42px);
     --bar: 72px;
-    font: 15px/1.5 Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, "URG Interface", sans-serif;
+    /* The desktop's faces in the same order: Segoe UI on Windows, Helvetica Neue on macOS, then common Linux faces,
+       with the bundled subset for characters they lack (D817). */
+    font: 15px/1.5 "Segoe UI", "Helvetica Neue", "Noto Sans", "DejaVu Sans", "Liberation Sans", "PingFang SC",
+        "Microsoft YaHei", "URG Interface", sans-serif;
     background: var(--bg);
     color: var(--fg);
     font-variant-numeric: tabular-nums;
@@ -90,7 +93,7 @@ input[type=text], input[type=search], input[type=number], textarea {
     gap: clamp(16px, 5vw, 84px);
 }
 .brand { display: flex; align-items: center; gap: 9px; }
-.brand strong { font: italic 950 25px/1 "Arial Black", Arial, sans-serif; letter-spacing: -1.6px; }
+.brand strong { font-size: 25px; font-weight: 800; line-height: 1; letter-spacing: -.5px; }
 nav { display: flex; align-items: stretch; height: 100%; gap: clamp(4px, 1.5vw, 28px); }
 nav a { padding: 0 5px; border-radius: 0; position: relative; }
 nav a:hover, nav a[aria-current] { color: var(--fg); }
@@ -250,7 +253,8 @@ option { color: CanvasText; background: Canvas; }
     line-height: 1.2;
     letter-spacing: -1px;
 }
-#scoreUnit:not(:empty) { font-size: .54em; margin-left: 2px; }
+/* The same size as the number, as on the desktop (D817). */
+#scoreUnit:not(:empty) { margin-left: 1px; }
 /* Anchor the combo to the same region as the note canvas, even when controls move. */
 #streak {
     --position: .5;
@@ -269,15 +273,18 @@ option { color: CanvasText; background: Canvas; }
 #stage.written #streak { z-index: 0; opacity: 1; }
 /* As large as the desktop's ring combo, so Touches gathering in the middle stay visible around it (D803). */
 #combo { display: block; font-size: clamp(22px, min(4.5vw, 6vh), 56px); letter-spacing: -.05em; font-weight: 800; }
-#streak span { font-size: clamp(9px, 1vw, 13px); font-weight: 700; letter-spacing: .25em; color: #ffffffa8; }
+/* The same solid gray and upright weight as the desktop's caption and grade (D817). */
+#streak span { font-size: clamp(9px, 1vw, 13px); font-weight: 700; letter-spacing: .25em; color: #b8bace; }
 #grade {
     display: block;
     position: absolute;
     width: max-content;
     pointer-events: none;
-    font: italic 900 clamp(11px, 1.25vw, 18px)/1 "Arial Black", sans-serif;
-    color: #ffdf83;
-    letter-spacing: .5px;
+    font-size: clamp(11px, 1vw, 13px);
+    font-style: normal;
+    font-weight: 800;
+    line-height: 1;
+    color: #ffdd84;
 }
 #streak #grade { left: 50%; top: 122%; transform: translateX(-50%); }
 #result:has(#grade) small { display: block; line-height: 1.1; }
@@ -383,7 +390,9 @@ option { color: CanvasText; background: Canvas; }
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font: 700 12px/1.3 Arial, sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
     letter-spacing: .08em;
     color: var(--mint);
 }
@@ -402,7 +411,14 @@ option { color: CanvasText; background: Canvas; }
     color: var(--fg);
 }
 .timeline { display: flex; align-items: center; gap: 18px; }
-.timeline time { font: 600 13px/1.2 Consolas, monospace; min-width: 58px; white-space: nowrap; }
+.timeline time {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    min-width: 58px;
+    white-space: nowrap;
+}
 #duration { color: var(--sub); text-align: right; }
 #wave { height: 53px; position: relative; flex: 1; min-width: 0; }
 #wave canvas { width: 100%; height: 100%; }

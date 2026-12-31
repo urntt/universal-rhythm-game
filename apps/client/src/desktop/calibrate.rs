@@ -297,7 +297,7 @@ impl Model {
             Ok(_) => {
                 self.settings.set_output_offset(check.suggestion);
                 self.logs.record(urg_client::diagnostics::Event::Calibrated);
-                self.tell(self.t("已采用画面校正", "Visual offset applied."));
+                self.tell(self.t("已采用画面偏移", "Visual offset applied."));
             }
         }
         true

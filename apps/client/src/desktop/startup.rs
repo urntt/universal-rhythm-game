@@ -27,7 +27,7 @@ const FEATURES: &[(&str, (&str, &str))] = &[
     (RENDERER, ("渲染后端", "renderer")),
     ("video", ("背景视频", "background video")),
     ("effects", ("打击特效", "hit effects")),
-    ("contacts", ("触点轨迹", "contacts")),
+    ("contacts", ("触摸轨迹", "touch trails")),
     ("vsync", ("垂直同步", "vertical sync")),
 ];
 

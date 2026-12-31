@@ -9,7 +9,8 @@ import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.
 import { diagnostics } from "./diagnostics.mjs";
 import { ZOOM_LEVELS } from "./timeline.mjs";
 import {
-    SPEED_KEYS, clampSpeed, containsSpeed, movedRate, readSpeed, speedEditor, speedLabel, speedTitle, stepper,
+    SPEED_KEYS, clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedEditor, speedLabel, speedTitle,
+    stepper,
 } from "./speed.mjs";
 
 const KEY = "urg.preferences.1";
@@ -179,7 +180,7 @@ function chartOffsets(player, library) {
                     if (pending.get(session) !== request) return;
                     if (session === player.chartSession) request.restore?.(player.chartOffsetMs);
                     const error = Error(t(
-                        "本谱画面校正未保存，请检查浏览器存储空间和权限后重试。",
+                        "本谱画面偏移未保存，请检查浏览器存储空间和权限后重试。",
                         "Chart offset not saved. Check site storage and permissions, then try again.",
                     ), { cause });
                     warnings.set(session, report(error));
@@ -265,7 +266,7 @@ export function panels(player, library, refresh, offline, backups) {
                 output.querySelector("input").focus();
             }, "back");
             inherit.disabled = prefs[key] == null;
-            output.replaceChildren(slider(t("画面校正", "Visual offset"), outputOffset(prefs), (n) => {
+            output.replaceChildren(slider(t("画面偏移", "Visual offset"), outputOffset(prefs), (n) => {
                 set(key, n);
                 inherit.disabled = false;
                 if (Number.isInteger(adjustment)) sum();
@@ -279,7 +280,7 @@ export function panels(player, library, refresh, offline, backups) {
             range(t("音乐", "Music"), "music"),
             range(t("打击音", "Hit sounds"), "hits"),
             range(t("正解音", "Timing guide"), "guide"),
-            check(t("变速保调", "Preserve pitch"), "pitch"),
+            check(t("保持音高", "Keep pitch"), "pitch"),
             choice(t("校正方案", "Calibration"), targets, prefs.calibrationTarget, (id) => {
                 set("calibrationTarget", id);
                 updateOutput();
@@ -301,7 +302,7 @@ export function panels(player, library, refresh, offline, backups) {
         const launch = button(t("音画校准", "Timing calibration"),
             () => calibration(player, set, returnToButton), "pulse");
         controls.push(
-            el("p", t("画面偏晚时调大校正。切换方案不更改声音输出。",
+            el("p", t("画面偏晚时调大偏移。切换方案不更改声音输出。",
                 "Increase the offset if notes appear late. Profiles leave audio routing unchanged."), "hint"),
             launch,
         );
@@ -349,9 +350,16 @@ export function panels(player, library, refresh, offline, backups) {
         [t("切换视图", "Switch layout"), "V"],
         [t("设置或清除循环", "Loop A / B / Off"), "L"],
         [t("切换书签", "Toggle bookmark"), "B"],
+        [t("跳到下一个书签", "Next bookmark"), "Shift + B"],
+        [t("下一档播放倍速", "Next playback speed"), "R"],
+        [t("调快当前视图的流速", "Faster notes in this view"), "S"],
+        [t("下一个难度", "Next difficulty"), "D"],
+        [t("下一个步进单位", "Next step size"), "U"],
+        [t("按住 Shift 反向", "Hold Shift to go back"), "Shift"],
         [t("全屏", "Fullscreen"), "F"],
         [t("音量和同步", "Mixer & sync"), "M"],
         [t("打开文件", "Open file"), "Ctrl + O"],
+        [t("收藏", "Favorite"), "Ctrl + D"],
     ].map(([label, key]) => row(label, el("kbd", key))));
     const settings = () => panel(t("设置", "Settings"), [
         choice(t("语言", "Language"), [["zh-CN", "简体中文"], ["en", "English"]], prefs.lang, (value) => {
@@ -548,6 +556,8 @@ function rateButton(player) {
         if (document.activeElement !== input) show(rate);
     };
     show(player.prefs.rate);
+    // R moves to the next listed rate and past the last back to the first, as on the desktop (D814, D817).
+    return (steps) => apply(movedRate(player.prefs.rate, steps, true));
 }
 
 // The player's speed button shows the value and becomes a typed field when pressed, with the slider above it.
@@ -705,8 +715,26 @@ export function playbackControls(player, library) {
     const prefs = player.prefs;
     const timeline = player.timeline;
     const unit = $("unit");
-    rateButton(player);
+    const nextRate = rateButton(player);
     noteSpeedButton(player);
+    // One step of the current view's own speed, as the desktop's S does (D813, D817).
+    const nextSpeed = (steps) => {
+        const key = viewSpeed(player);
+        return setSpeed(player, key, movedSpeed(stepper(key), player.prefs[key], steps));
+    };
+    // The next difficulty or step size in their lists, wrapping round, as the desktop's D and U do (D817).
+    const cycle = (select, steps) => {
+        const count = select.options.length;
+        if (count < 2 || select.disabled) return;
+        select.selectedIndex = (select.selectedIndex + steps + count) % count;
+        select.dispatchEvent(new Event("change"));
+    };
+    // The first bookmark after the current position, or the first one, as the desktop's Shift+B does (D817).
+    const nextMark = () => {
+        const marks = timeline.marks;
+        if (!marks.length) return notice(t("按 B 添加书签", "Press B to set a bookmark."));
+        return player.control("seek", marks.find((at) => at > player.state.at + 1e-6) ?? marks[0]);
+    };
     unit.onchange = () => { prefs.unit = unit.value; save(prefs); };
     const step = (direction, which = unit.value) => player.control(which, direction, 60);
     const fromStart = () => player.control("seek", player.info.start);
@@ -749,6 +777,8 @@ export function playbackControls(player, library) {
         } else if (event.target.closest("input, select, textarea, [contenteditable]")) {
             return;
         }
+        // Shift goes the other way through a list.
+        const back = event.shiftKey ? -1 : 1;
         const actions = {
             ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: fromStart,
             End: () => player.control("seek", player.state.end),
@@ -756,9 +786,13 @@ export function playbackControls(player, library) {
             z: () => $("zoom").click(),
             v: () => player.layout(player.info.field === "ring" ? "lines" : "ring"),
             b: () => bookmark(), l: loop, f: () => $("fullscreen").click(), m: () => $("audio").click(),
+            r: () => nextRate(back), s: () => nextSpeed(back), d: () => cycle($("chart"), back),
+            u: () => cycle(unit, back), B: nextMark,
         };
         if (!event.target.closest("button, a")) actions[" "] = () => player.toggle();
-        const action = actions[event.key] ?? actions[event.key.toLowerCase()];
+        // With Shift, B goes to the next bookmark. Caps Lock alone changes nothing.
+        const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+        const action = actions[event.shiftKey && name === "b" ? "B" : name];
         if (action) {
             event.preventDefault();
             if (event.repeat && !["ArrowLeft", "ArrowRight", ",", "."].includes(event.key)) return;

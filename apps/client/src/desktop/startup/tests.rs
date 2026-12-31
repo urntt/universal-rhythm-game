@@ -93,7 +93,7 @@ fn cancelling_does_not_consume_a_failure_and_secondary_windows_do_not_take_over(
     let mut normal = Session::begin(&Profile::load(&request), &mut request, |check, lang| {
         assert_eq!(check.failed_starts_in_a_row, 2);
         assert_eq!(check.suspect.as_ref().map(|item| item.id.as_str()), Some("contacts"));
-        assert!(prompt::message(check, lang).contains("contacts"));
+        assert!(prompt::message(check, lang).contains("touch trails"));
         Some(false)
     })
     .context("normal launch")?;

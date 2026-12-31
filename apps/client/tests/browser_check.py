@@ -723,6 +723,28 @@ def timeline_shortcuts(page: Page):
         const next = (Math.floor((at + 1e-9) * 60) + 1) / 60;
         return Math.abs(range.valueAsNumber - next) < 0.00001;
     }""", arg=at)
+    # The desktop's R, S, D, U and Shift+B, each with Shift going the other way (D817).
+    rate = page.locator("#rate")
+    before = rate.input_value()
+    page.keyboard.press("r")
+    expect(rate).not_to_have_value(before)
+    page.keyboard.press("Shift+R")
+    expect(rate).to_have_value(before)
+    speed = page.locator("#speedChip input")
+    original = speed.input_value()
+    page.keyboard.press("s")
+    expect(speed).not_to_have_value(original)
+    page.keyboard.press("Shift+S")
+    expect(speed).to_have_value(original)
+    unit = page.locator("#unit")
+    first = unit.input_value()
+    page.keyboard.press("u")
+    expect(unit).not_to_have_value(first)
+    page.keyboard.press("Shift+U")
+    expect(unit).to_have_value(first)
+    page.keyboard.press("Shift+B")
+    expect(notice).to_have_text("Press B to set a bookmark.")
+    seek.focus()
     page.keyboard.press("Space")
     expect(play).to_have_accessible_name("Pause Space")
     expect(page.locator("#stage")).to_have_accessible_description("")
@@ -3891,7 +3913,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
 
         restored_preferences(page)
         page.locator("#audio").tap()
-        profile = content.get_by_role("slider", name="画面校正", exact=True)
+        profile = content.get_by_role("slider", name="画面偏移", exact=True)
         expect(profile).to_have_attribute("aria-valuetext", "1 毫秒")
         offset = source["visual_offsets_ms"][level]
         chart = content.get_by_role("slider", name="本谱画面", exact=True)
