@@ -671,6 +671,9 @@ fn nearest_f64(num: u128, den: u128) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
     #[test]
     fn the_smallest_numerator_reduces_without_overflow() {
         assert_eq!(Rational::new(i128::MIN, 1).unwrap().numer(), i128::MIN);
@@ -717,9 +720,6 @@ mod tests {
         let half = Rational::new(den / 2 + 1, den).unwrap();
         assert_eq!(half.round_to(1).unwrap(), Rational::ONE);
     }
-
-    use super::*;
-    use proptest::prelude::*;
 
     fn r(text: &str) -> Rational {
         text.parse().unwrap()
