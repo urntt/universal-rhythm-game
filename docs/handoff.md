@@ -226,7 +226,7 @@
 - [Linux 桌面测试覆盖率](development/m3-review.md#linux-桌面测试覆盖率)已纳入私有音频输出、软件绘制和视频测试。常规测试和两组隔离测试合并到一次报告中，系统默认音频输出测试仍手动运行。
 - [监视器开销和连续播放](development/m3-review.md#监视器开销和连续播放)记录 1.5 倍速、定位、换视图的两端软件设备实测。桌面两个后端各播放 305 秒，均完成 60 次切换。浏览器的媒体位置可能超过 B，需结合页面响应、声音输出和时钟读数继续查。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
-- [M3 代码审查](development/m3-code-review.md)记录 2026-12-30 按模块审查 `feat/player` 全部改动的范围、修复和剩下的缺口。
+- [M3 代码审查](development/m3-code-review.md)记录 2026-12-30 按模块审查 `feat/player` 全部改动的范围、修复和剩下的缺口；2026-12-31 的复查补上了视频容器模糊测试（D824）和两端共用的偏好样例，每个文件的检查结果在[逐文件检查](development/m3-code-review-files.md)。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
 - 判定线 Hold 的打击特效改为按序号定位，已复现并修复松手多闪一次的问题，覆盖极小倍率（[D462](decisions/401-500.md#d462)）。
