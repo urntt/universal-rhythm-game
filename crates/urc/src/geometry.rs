@@ -805,16 +805,22 @@ mod tests {
         for (start, shape, end, expected) in cases {
             assert_eq!(areas(start, shape.clone(), end), expected, "{start} {shape:?} {end}");
         }
-        let grand_v = [SlideSegment {
-            shape: SlideShape::ViaKey,
-            end: key(2),
-            via: Some(key(7)),
-        }];
-        let visits: Vec<String> = judgment_areas(&slide_path(key(1), &grand_v))
-            .iter()
-            .map(|visit| visit.area.to_string())
-            .collect();
-        assert_eq!(visits, ["A1", "A8", "A7", "B8", "B1", "A2"]);
+        let grand_v: [(u8, &[&str]); 2] = [
+            (2, &["A1", "A8", "A7", "B8", "B1", "A2"]),
+            (5, &["A1", "A8", "A7", "A6", "A5"]),
+        ];
+        for (end, expected) in grand_v {
+            let segments = [SlideSegment {
+                shape: SlideShape::ViaKey,
+                end: key(end),
+                via: Some(key(7)),
+            }];
+            let visits: Vec<String> = judgment_areas(&slide_path(key(1), &segments))
+                .iter()
+                .map(|visit| visit.area.to_string())
+                .collect();
+            assert_eq!(visits, expected, "1V7{end}");
+        }
     }
 
     #[test]
