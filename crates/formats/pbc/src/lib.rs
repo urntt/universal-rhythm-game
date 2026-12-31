@@ -885,6 +885,8 @@ impl ChartFormat for Pbc {
 
         let mut document = Document::new();
         document.charts.push(chart);
+        urg_format_rpe::declare_hitsounds(&mut document);
+        urg_format_rpe::declare_textures(&mut document);
         Ok(ImportOutput {
             document,
             diagnostics: converter.diagnostics,

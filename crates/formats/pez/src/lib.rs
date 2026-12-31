@@ -538,6 +538,7 @@ pub fn import_with_missing(
     }
     attach_extra(document, &local, &root, read, diagnostics);
     attach_hitsounds(document, &local, diagnostics);
+    attach_textures(document, &local, diagnostics);
     if let Some(chart) = document.charts.first_mut() {
         chart.music = attach.contains(&"music").then(|| "music".into());
         chart.illustration = attach.contains(&"illustration").then(|| "illustration".into());
@@ -666,6 +667,31 @@ fn attach_hitsounds(document: &mut Document, local: &[&str], diagnostics: &mut V
                 "pez.hitsound.missing_file",
                 format!(
                     "the package has no hit sound `{}`; its notes play their usual sound",
+                    resource.path
+                ),
+            )
+            .at(Location::Path(resource.path)),
+        );
+    }
+}
+
+/// Keep the images that judgment lines are drawn with and the package holds as resources, so a player can draw
+/// them and a conversion or export carries them along (D821). Phira refuses a chart that names a file the package
+/// lacks; here the line is drawn without its image, with a warning.
+fn attach_textures(document: &mut Document, local: &[&str], diagnostics: &mut Vec<Diagnostic>) {
+    urg_format_rpe::declare_textures(document);
+    let (kept, missing): (Vec<_>, Vec<_>) = document
+        .resources
+        .drain(..)
+        .partition(|resource| resource.kind != ResourceKind::Texture || local.contains(&resource.path.as_str()));
+    document.resources = kept;
+    for resource in missing {
+        diagnostics.push(
+            Diagnostic::warning(
+                "pez.texture.missing_file",
+                format!(
+                    "the package has no image `{}` for a judgment line; Phira cannot open the chart, and here the \
+                     line is drawn without it",
                     resource.path
                 ),
             )
@@ -930,6 +956,42 @@ mod tests {
             notes[3].hitsound.as_deref(),
             Some("gone.ogg"),
             "the note keeps the name for an export"
+        );
+    }
+
+    #[test]
+    fn the_images_the_lines_are_drawn_with_are_kept_as_resources() {
+        let chart = r#"{"BPMList": [{"bpm": 120.0, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150},
+            "judgeLineList": [{"notes": [], "Texture": "art/glow.png"}, {"notes": [], "Texture": "line.png"},
+                              {"notes": [], "Texture": "art/glow.png"}, {"notes": [], "Texture": "gone.png"}]}"#;
+        let imported = package(&[
+            ("chart.json", chart.as_bytes()),
+            ("info.yml", b"chart: chart.json\nmusic: meta.ogg\n"),
+            ("meta.ogg", b"audio"),
+            ("art/glow.png", b"image"),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        let kept: Vec<_> = document
+            .resources
+            .iter()
+            .filter(|resource| resource.kind == ResourceKind::Texture)
+            .map(|resource| (resource.id.as_str(), resource.path.as_str()))
+            .collect();
+        assert_eq!(kept, [("texture_0", "art/glow.png")], "Phira's default line is no file");
+        let missing: Vec<_> = imported
+            .output
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "pez.texture.missing_file")
+            .map(|d| &d.location)
+            .collect();
+        assert_eq!(missing, [&Some(Location::Path("gone.png".into()))]);
+        let lines = &document.charts[0].lines.as_ref().unwrap().lines;
+        assert_eq!(
+            lines[3].texture.as_deref(),
+            Some("gone.png"),
+            "the line keeps the name for an export"
         );
     }
 

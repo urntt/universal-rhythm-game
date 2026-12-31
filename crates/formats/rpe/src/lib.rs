@@ -93,6 +93,37 @@ pub fn declare_hitsounds(document: &mut Document) {
     }
 }
 
+/// The prefix of the IDs of the resources for the images that judgment lines are drawn with (D821).
+pub const TEXTURE_ID: &str = "texture";
+
+/// List each image that a judgment line of `document` is drawn with once, sorted, as a texture resource with an ID
+/// from [`TEXTURE_ID`], so a host gives the chart the file and a conversion or export carries it along (D821).
+/// Paths that leave the chart's folder are left out. Replaces the texture resources the document had.
+pub fn declare_textures(document: &mut Document) {
+    let mut named: Vec<String> = document
+        .charts
+        .iter()
+        .filter_map(|chart| chart.lines.as_ref())
+        .flat_map(|field| &field.lines)
+        .filter_map(|line| line.texture.clone())
+        .filter(|path| urg_urc::validate::check_relative_path(path).is_ok())
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    document
+        .resources
+        .retain(|resource| resource.kind != ResourceKind::Texture);
+    for (index, path) in named.into_iter().enumerate() {
+        document.resources.push(Resource {
+            rights: None,
+            id: format!("{TEXTURE_ID}_{index}"),
+            kind: ResourceKind::Texture,
+            path,
+            extensions: Extensions::new(),
+        });
+    }
+}
+
 /// The RPE format adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Rpe;
@@ -908,6 +939,7 @@ impl ChartFormat for Rpe {
         }
         document.charts.push(chart);
         declare_hitsounds(&mut document);
+        declare_textures(&mut document);
         Ok(ImportOutput {
             document,
             diagnostics: importer.diagnostics,
@@ -1096,10 +1128,7 @@ impl ChartFormat for Rpe {
                         if events.is_empty() {
                             object.remove(*key);
                         } else {
-                            object.insert(
-                                (*key).into(),
-                                Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
-                            );
+                            object.insert((*key).into(), track_json(events, &mut triples));
                         }
                     }
                     Value::Object(object)
@@ -1136,23 +1165,14 @@ impl ChartFormat for Rpe {
                 ("inclineEvents", &line.extended.incline),
             ] {
                 if !events.is_empty() {
-                    extended.insert(
-                        key.into(),
-                        Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
-                    );
+                    extended.insert(key.into(), track_json(events, &mut triples));
                 }
             }
             if let Some(events) = &line.extended.gif {
-                extended.insert(
-                    "gifEvents".into(),
-                    Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
-                );
+                extended.insert("gifEvents".into(), track_json(events, &mut triples));
             }
             if let Some(events) = &line.extended.paint {
-                extended.insert(
-                    "paintEvents".into(),
-                    Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
-                );
+                extended.insert("paintEvents".into(), track_json(events, &mut triples));
             }
             if !extended.is_empty() {
                 map.insert("extended".into(), Value::Object(extended));
@@ -1261,6 +1281,73 @@ fn take_rgb(map: &mut Map<String, Value>, key: &str) -> Option<[u8; 3]> {
     };
     map.shift_remove(key);
     read
+}
+
+/// The events of one track as RPE writes them. Phira works out how far through an event a moment is by dividing
+/// by its length, so at the very beat of an event that starts and ends there it computes no value and the line
+/// vanishes for that frame (D821). Such an instant change, as PEC's `cp` and a URC jump give, is written as an event
+/// that holds its new value until the next event starts, or for a beat when none follows; one that a later event
+/// starting at the same beat replaces is left out, and one that opens its track keeps its starting value up to the
+/// jump. Phira draws the same values either way.
+fn track_json(events: &[Event], triples: &mut Triples) -> Value {
+    let mut written: Vec<Event> = Vec::with_capacity(events.len());
+    for (index, event) in events.iter().enumerate() {
+        if event.start != event.end {
+            written.push(event.clone());
+            continue;
+        }
+        // A later event that starts at the same beat takes over there anyway. After a longer event that starts at
+        // the same beat the jump lasts only that instant, so it stays as written.
+        let same = |other: usize| events[other].start == event.start;
+        if (index + 1..events.len()).any(same) {
+            continue;
+        }
+        if (0..index).any(same) {
+            written.push(event.clone());
+            continue;
+        }
+        let end = events
+            .iter()
+            .map(|later| later.start)
+            .filter(|start| *start > event.start)
+            .min()
+            .or_else(|| event.start.checked_add(Rational::ONE).ok());
+        match end {
+            Some(end) => written.push(Event {
+                end,
+                from: event.to.clone(),
+                ..event.clone()
+            }),
+            None => written.push(event.clone()),
+        }
+    }
+    // Before the first event Phira shows its starting value, so when a jump opened the track the value before it
+    // is kept in an event of its own.
+    let opening = events.iter().map(|event| event.start).min();
+    let first = opening.and_then(|start| events.iter().find(|event| event.start == start));
+    let shown = opening.and_then(|start| written.iter().find(|event| event.start == start));
+    if let (Some(first), Some(shown)) = (first, shown)
+        && first.start == first.end
+        && first.from != shown.from
+    {
+        let before = if first.start > Rational::ZERO {
+            Some(Rational::ZERO)
+        } else {
+            first.start.checked_sub(Rational::ONE).ok()
+        };
+        if let Some(before) = before {
+            written.insert(
+                0,
+                Event {
+                    start: before,
+                    end: first.start,
+                    to: first.from.clone(),
+                    ..first.clone()
+                },
+            );
+        }
+    }
+    Value::Array(written.iter().map(|event| event_json(event, triples)).collect())
 }
 
 fn event_json(event: &Event, triples: &mut Triples) -> Value {

@@ -11,15 +11,17 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{Map, Value, json};
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap};
 use urg_urc::animation::{ExportLine, Track, appearance_lines};
-use urg_urc::line::{EasingCurve, Event, EventLayer, JudgeLine, LineNote, LineNoteKind, LineSide};
+use urg_urc::line::{EasingCurve, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LineSide};
 use urg_urc::{Chart, FormatError};
 
 use crate::{END_TIME, NOTE_X_TO_SCREEN, RPE_HALF_HEIGHT, RPE_HALF_WIDTH, SPEED_TO_RPE, UNITS_PER_BEAT};
 
 /// The start time official charts give the first event, meaning "from the beginning".
 const START_TIME: f64 = -999_999.0;
-/// How many linear pieces a curved event becomes.
+/// How many linear pieces a curved event becomes at least, and how many steps a speed change becomes.
 const PIECES: i64 = 16;
+/// The finest a curved event is cut: a 1024th of its length.
+const FINEST: i64 = 1024;
 /// Digits after the decimal point kept in values, enough to stay within a millionth of an RPE unit.
 const VALUE_DECIMALS: i32 = 10;
 /// Default digits after the decimal point kept in times that are not exact decimals.
@@ -53,22 +55,101 @@ fn is_linear(event: &Event) -> bool {
     event.easing.curve == EasingCurve::Linear && event.easing.bezier.is_none()
 }
 
-fn curve_breaks(event: &Event) -> impl Iterator<Item = Rational> + '_ {
+/// What an animated value is, for how closely the linear pieces of a curve have to follow it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Position,
+    Rotation,
+    Opacity,
+    Speed,
+}
+
+impl Kind {
+    /// The largest gap between a curve and its pieces, in RPE units, degrees and 0–255 opacity: below a pixel or
+    /// a tenth of a degree on a 1080p screen.
+    fn tolerance(self) -> f64 {
+        match self {
+            Self::Position => 0.5,
+            Self::Rotation => 0.1,
+            Self::Opacity => 0.5,
+            Self::Speed => f64::INFINITY,
+        }
+    }
+}
+
+fn number(value: &EventValue) -> f64 {
+    match value {
+        EventValue::Number(number) => *number,
+        _ => 0.0,
+    }
+}
+
+/// The beats inside `event` where its linear pieces meet. A speed change becomes [`PIECES`] equal steps. A curve
+/// starts as [`PIECES`] equal pieces, with each piece halved while its middle strays from the curve by more than
+/// the kind's [tolerance](Kind::tolerance), down to a [`FINEST`]th of the event, so a steep curve such as an
+/// exponential one is followed where it bends and a gentle one stays at sixteen pieces (D821).
+fn curve_breaks(event: &Event, kind: Kind) -> Vec<Rational> {
+    let (from, to) = (number(&event.from), number(&event.to));
+    if from == to || (kind != Kind::Speed && is_linear(event)) {
+        return Vec::new();
+    }
     let length = event.end.checked_sub(event.start).unwrap_or(Rational::ZERO);
-    (1..PIECES).filter_map(move |piece| {
-        Rational::new(i128::from(piece), i128::from(PIECES))
-            .and_then(|share| length.checked_mul(share))
-            .and_then(|offset| event.start.checked_add(offset))
-            .ok()
-    })
+    let step = FINEST / PIECES;
+    let mut shares: Vec<i64> = (0..=PIECES).map(|piece| piece * step).collect();
+    if kind != Kind::Speed {
+        let beats = length.to_f64();
+        #[expect(clippy::cast_precision_loss, reason = "shares are at most 1024")]
+        let eased = |share: i64| event.easing.apply_over(share as f64 / FINEST as f64, beats) * (to - from);
+        // Sharp corners of a curve are kept, at the nearest point of the grid.
+        #[expect(clippy::cast_possible_truncation, reason = "shares lie between 0 and 1")]
+        shares.extend(
+            event
+                .easing
+                .bends()
+                .iter()
+                .map(|bend| (bend * FINEST as f64).round() as i64),
+        );
+        shares.sort_unstable();
+        shares.dedup();
+        let mut index = 0;
+        while index + 1 < shares.len() {
+            let (low, high) = (shares[index], shares[index + 1]);
+            let middle = (low + high) / 2;
+            let straight = f64::midpoint(eased(low), eased(high));
+            if high - low > 1 && (eased(middle) - straight).abs() > kind.tolerance() {
+                shares.insert(index + 1, middle);
+            } else {
+                index += 1;
+            }
+        }
+    }
+    shares
+        .into_iter()
+        .filter(|share| *share > 0 && *share < FINEST)
+        .filter_map(|share| {
+            Rational::new(i128::from(share), i128::from(FINEST))
+                .and_then(|share| length.checked_mul(share))
+                .and_then(|offset| event.start.checked_add(offset))
+                .ok()
+        })
+        .collect()
 }
 
 /// Includes generated curve keys and both endpoints of a hold. All properties on all
 /// lines must agree on one timestamp even if only one of them has a nearby key.
 fn line_times(line: &ExportLine<'_>) -> impl Iterator<Item = Rational> {
-    let events = line.layers.iter().flat_map(EventLayer::events).flat_map(|event| {
-        let curve = (event.from != event.to && !is_linear(event)).then(|| curve_breaks(event));
-        [event.start, event.end].into_iter().chain(curve.into_iter().flatten())
+    let events = line.layers.iter().flat_map(|layer| {
+        [
+            (&layer.move_x, Kind::Position),
+            (&layer.move_y, Kind::Position),
+            (&layer.rotate, Kind::Rotation),
+            (&layer.alpha, Kind::Opacity),
+            (&layer.speed, Kind::Speed),
+        ]
+        .into_iter()
+        .flat_map(|(events, kind)| events.iter().map(move |event| (event, kind)))
+        .flat_map(|(event, kind)| [event.start, event.end].into_iter().chain(curve_breaks(event, kind)))
+        .collect::<Vec<_>>()
     });
     let notes =
         line.notes.iter().filter(|note| !note.is_fake).flat_map(|note| {
@@ -81,7 +162,7 @@ fn line_times(line: &ExportLine<'_>) -> impl Iterator<Item = Rational> {
 ///
 /// `properties[i]` holds the event lists, one per layer, whose values add up to property `i`, which is 0 where it
 /// has no events. A segment in motion must end at each change of tempo.
-fn sample(properties: &[Vec<&[Event]>], changes: &[TempoChange]) -> Segments {
+fn sample(properties: &[Vec<&[Event]>], changes: &[TempoChange], kind: Kind) -> Segments {
     let tracks: Vec<Vec<Track<'_>>> = properties
         .iter()
         .map(|layers| layers.iter().map(|events| Track::new(events)).collect())
@@ -98,8 +179,9 @@ fn sample(properties: &[Vec<&[Event]>], changes: &[TempoChange]) -> Segments {
         motion = Some((first.min(event.start), last.max(event.end)));
         if !is_linear(event) {
             approximated = true;
-            breaks.extend(curve_breaks(event));
         }
+        // Official speeds are constant, so every speed change becomes pieces too, each at its own average (D821).
+        breaks.extend(curve_breaks(event, kind));
     }
     // A split helper may move for only a fraction of a second. Do not resample its constant
     // sections at every tempo change in the song, especially for step-only opacity tracks.
@@ -235,12 +317,12 @@ fn loss_message(code: &str, count: usize) -> String {
             format!("{count} line(s) have several event layers; official charts have one, so the values were added")
         }
         "pgr.export.easing" => format!(
-            "{count} line(s) have curved events; official events are linear, so each curve became {PIECES} linear \
-             pieces"
+            "{count} line(s) have curved events; official events are linear, so each curve became at least {PIECES} \
+             linear pieces, more where it bends"
         ),
         "pgr.export.speed_tween" => format!(
-            "{count} gradual speed change(s) became steps to the average speed, since official speed events are \
-             constant"
+            "{count} gradual speed change(s) became {PIECES} steps, each to the average speed over its part, since \
+             official speed events are constant"
         ),
         "pgr.export.parent" => {
             format!("{count} line(s) had a parent line; official lines move on their own, so they no longer follow it")
@@ -602,7 +684,11 @@ fn write_line(prepared: &ExportLine<'_>, clock: &mut Clock<'_>, bpm: f64) -> Val
     let changes = clock.tempo.changes();
     let mut curved = false;
 
-    let moves = sample(&[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)], changes);
+    let moves = sample(
+        &[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)],
+        changes,
+        Kind::Position,
+    );
     curved |= moves.approximated;
     let move_events = events(&moves.segments, clock, true, |segment, object| {
         object.insert("start".into(), json!(position_x(segment.from[0])));
@@ -610,14 +696,14 @@ fn write_line(prepared: &ExportLine<'_>, clock: &mut Clock<'_>, bpm: f64) -> Val
         object.insert("start2".into(), json!(position_y(segment.from[1])));
         object.insert("end2".into(), json!(position_y(segment.to[1])));
     });
-    let rotates = sample(&[pick(|layer| &layer.rotate)], changes);
+    let rotates = sample(&[pick(|layer| &layer.rotate)], changes, Kind::Rotation);
     curved |= rotates.approximated;
     // Phira negates RPE angles but not official ones.
     let rotate_events = events(&rotates.segments, clock, true, |segment, object| {
         object.insert("start".into(), json!(round(0.0 - segment.from[0], VALUE_DECIMALS)));
         object.insert("end".into(), json!(round(0.0 - segment.to[0], VALUE_DECIMALS)));
     });
-    let alphas = sample(&[pick(|layer| &layer.alpha)], changes);
+    let alphas = sample(&[pick(|layer| &layer.alpha)], changes, Kind::Opacity);
     curved |= alphas.approximated;
     let alpha_events = events(&alphas.segments, clock, true, |segment, object| {
         object.insert("start".into(), json!(round(segment.from[0] / 255.0, VALUE_DECIMALS)));
@@ -627,9 +713,9 @@ fn write_line(prepared: &ExportLine<'_>, clock: &mut Clock<'_>, bpm: f64) -> Val
         clock.losses.add("pgr.export.easing", Some(line.id.0));
     }
 
-    let segments = sample(&[pick(|layer| &layer.speed)], changes).segments;
-    for segment in &segments {
-        if !segment.is_constant() {
+    let segments = sample(&[pick(|layer| &layer.speed)], changes, Kind::Speed).segments;
+    for layer in prepared.layers.iter() {
+        for _ in layer.speed.iter().filter(|event| event.from != event.to) {
             clock.losses.add("pgr.export.speed_tween", Some(line.id.0));
         }
     }
@@ -987,15 +1073,56 @@ mod tests {
         let (written, codes) = write(&chart(vec![line(vec![layer], Vec::new())]));
         assert_eq!(codes, ["pgr.export.easing"]);
         let rotates = spans(&written["judgeLineList"][0], "judgeLineRotateEvents", "start");
-        assert_eq!(rotates.len(), PIECES as usize + 1);
+        assert!(
+            rotates.len() > PIECES as usize,
+            "at least sixteen pieces and the hold after them"
+        );
         // Halfway through, sine out has turned sin(45°) of the way; official angles are not negated.
-        let (start, _, value, _) = rotates[PIECES as usize / 2];
-        assert_eq!(start, 64.0);
+        let (_, _, value, _) = rotates
+            .iter()
+            .find(|span| span.0 == 64.0)
+            .expect("a piece starts halfway");
         assert!((value + 90.0 * std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-9, "{value}");
     }
 
     #[test]
-    fn gradual_speed_becomes_its_average_and_note_heights_follow_it() {
+    fn a_steep_curve_is_cut_finer_where_it_bends_and_stays_within_a_tenth_of_a_degree() {
+        let layer = EventLayer {
+            rotate: vec![event(0, 4, 0.0, 360.0, EasingCurve::ExpoIn)],
+            ..EventLayer::default()
+        };
+        let (written, _) = write(&chart(vec![line(vec![layer], Vec::new())]));
+        let rotates = spans(&written["judgeLineList"][0], "judgeLineRotateEvents", "start");
+        let curve = |time: f64| {
+            -360.0
+                * Easing {
+                    curve: EasingCurve::ExpoIn,
+                    ..Easing::LINEAR
+                }
+                .apply(time / 128.0)
+        };
+        let mut first_half = 0;
+        for &(start, end, from, to) in rotates.iter().filter(|span| span.1 <= 128.0) {
+            first_half += usize::from(end <= 64.0);
+            // The middle of each piece is where a straight line strays furthest from a curve this smooth. Expo in
+            // jumps by a thousandth of its change at its very start, which only the finest piece can hold.
+            let middle = f64::midpoint(start, end);
+            #[expect(clippy::cast_precision_loss, reason = "a small constant")]
+            let finest = end - start <= 128.0 / FINEST as f64 + 1e-9;
+            assert!(
+                finest || (f64::midpoint(from, to) - curve(middle)).abs() <= 0.1 + 1e-6,
+                "{start}..{end}"
+            );
+        }
+        let pieces = rotates.iter().filter(|span| span.1 <= 128.0).count();
+        assert!(
+            pieces > 2 * first_half,
+            "most pieces are where the curve bends: {first_half} of {pieces}"
+        );
+    }
+
+    #[test]
+    fn gradual_speed_becomes_steps_at_their_averages_and_note_heights_follow_it() {
         let layer = EventLayer {
             speed: vec![event(0, 2, 0.0, 9.0, EasingCurve::Linear)],
             ..EventLayer::default()
@@ -1004,10 +1131,15 @@ mod tests {
         let (written, codes) = write(&chart(vec![line(vec![layer], notes)]));
         assert_eq!(codes, ["pgr.export.speed_tween"]);
         let line = &written["judgeLineList"][0];
-        assert_eq!(
-            spans(line, "speedEvents", "value"),
-            [(0.0, 64.0, 1.0, 1.0), (64.0, END_TIME, 2.0, 2.0)]
-        );
+        // Sixteen steps, each at the average of its sixteenth of the change (D821).
+        let mut expected: Vec<_> = (0..16)
+            .map(|piece| {
+                let speed = f64::from(2 * piece + 1) / 16.0;
+                (f64::from(piece) * 4.0, f64::from(piece + 1) * 4.0, speed, speed)
+            })
+            .collect();
+        expected.push((64.0, END_TIME, 2.0, 2.0));
+        assert_eq!(spans(line, "speedEvents", "value"), expected);
         // One second at speed 1, then one more at speed 2.
         assert_eq!(line["notesAbove"][0]["floorPosition"], 1.0);
         assert_eq!(line["notesAbove"][1]["floorPosition"], 3.0);

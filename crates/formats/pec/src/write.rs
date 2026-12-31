@@ -3,7 +3,7 @@
 //! PEC has one event layer per line and sets x and y together, so the writer reads the summed layers at every
 //! point where any event starts or ends, and writes the values in between as tweens. Splitting a tween this way is
 //! exact for linear easing; other easings are kept only when one event covers the whole stretch, and are otherwise
-//! written as linear and reported.
+//! cut into [`PIECES`] linear pieces and reported, as PEC's linear fades and instant speed changes are (D821).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -15,6 +15,9 @@ use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, LineNote, LineNoteKi
 use urg_urc::{Chart, FormatError};
 
 use crate::{NOTE_UNIT, OFFSET_SHIFT, Property, RPE_HALF_WIDTH};
+
+/// How many pieces a stretch that PEC cannot write as one curve is cut into.
+const PIECES: i64 = 16;
 
 /// Usual precision for visual values and repeating beat fractions.
 const DECIMALS: usize = 6;
@@ -37,9 +40,25 @@ enum Step {
 /// The result of sampling one or more properties.
 struct Steps {
     steps: Vec<Step>,
-    /// Some stretch had an easing that PEC cannot write there, and was written as linear.
-    approximated: bool,
+    /// How many stretches had an easing that PEC cannot write there, and were cut into linear pieces.
+    approximated: usize,
+    /// How many stretches change a value.
+    changing: usize,
 }
+
+/// What a PEC command can do between two of its keys.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tweens {
+    /// Follow an easing curve: positions and rotations. Pieces stay within this many RPE units or degrees.
+    Curved(f64),
+    /// Move in a straight line: fades. Pieces stay within this much of 255.
+    Linear(f64),
+    /// Jump: speeds, whose every change is instant.
+    Instant,
+}
+
+/// The finest a stretch is cut: a 1024th of it.
+const FINEST: i128 = 1024;
 
 /// Whether an easing is a plain curve with no range or Bézier handles.
 fn plain(easing: &Easing) -> Option<EasingCurve> {
@@ -52,7 +71,7 @@ fn plain(easing: &Easing) -> Option<EasingCurve> {
 /// property's value where it has no events. A stretch between two breakpoints keeps the curve of the events that
 /// cover exactly that stretch when they share a plain curve; otherwise it is linear, which is exact when the
 /// covering events are linear too. Only speed tracks need extra cuts at tempo changes.
-fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[TempoChange]) -> Steps {
+fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[TempoChange], tweens: Tweens) -> Steps {
     let tracks: Vec<Vec<Track<'_>>> = properties
         .iter()
         .map(|layers| layers.iter().map(|events| Track::new(events)).collect())
@@ -84,7 +103,8 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[Tempo
             .collect()
     };
     let mut steps = Vec::new();
-    let mut approximated = false;
+    let mut approximated = 0;
+    let mut changing = 0;
     let mut current: Option<Vec<f64>> = None;
     // A jump at the first breakpoint needs the preceding value set at beat zero.
     // The writer also anchors constant speeds there, since Phira integrates from the first cv.
@@ -121,6 +141,7 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[Tempo
         if covering.is_empty() {
             continue;
         }
+        changing += 1;
         let shared = covering
             .iter()
             .all(|event| event.start == beat && event.end == next)
@@ -133,24 +154,74 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[Tempo
             .flatten()
             .filter(|curves| curves.iter().all(|curve| *curve == curves[0]))
             .map(|curves| curves[0]);
-        let curve = shared.unwrap_or_else(|| {
-            if covering
-                .iter()
-                .any(|event| plain(&event.easing) != Some(EasingCurve::Linear))
-            {
-                approximated = true;
-            }
-            EasingCurve::Linear
-        });
+        let linear = covering
+            .iter()
+            .all(|event| plain(&event.easing) == Some(EasingCurve::Linear));
+        let curve = match tweens {
+            Tweens::Curved(_) => shared.or(linear.then_some(EasingCurve::Linear)),
+            Tweens::Linear(_) => linear.then_some(EasingCurve::Linear),
+            Tweens::Instant => None,
+        };
+        if curve.is_none() && !linear {
+            approximated += 1;
+        }
         // Speed ramps interpolate in beats but scroll distance integrates over seconds. Only
         // average each constant-tempo stretch. Skip unrelated changes on short helper lines.
         let first = tempo_changes.partition_point(|change| change.beat <= beat);
-        let cuts = tempo_changes[first..]
+        let mut cuts: Vec<Rational> = tempo_changes[first..]
             .iter()
             .take_while(|change| change.beat < next)
-            .map(|change| change.beat);
+            .map(|change| change.beat)
+            .collect();
+        // A stretch PEC cannot follow becomes short pieces that each take the true value at their end: sixteen,
+        // each halved while its middle strays from the true values by more than the tolerance.
+        if curve.is_none()
+            && let Ok(length) = next.checked_sub(beat)
+        {
+            let at = |share: i128| {
+                Rational::new(share, FINEST)
+                    .and_then(|share| length.checked_mul(share))
+                    .and_then(|offset| beat.checked_add(offset))
+                    .ok()
+            };
+            let step = FINEST / i128::from(PIECES);
+            let mut shares: Vec<i128> = (0..=i128::from(PIECES)).map(|piece| piece * step).collect();
+            let tolerance = match tweens {
+                Tweens::Curved(tolerance) | Tweens::Linear(tolerance) => tolerance,
+                Tweens::Instant => f64::INFINITY,
+            };
+            let mut index = 0;
+            while tolerance.is_finite() && index + 1 < shares.len() {
+                let (low, high) = (shares[index], shares[index + 1]);
+                let middle = (low + high) / 2;
+                let strays = match (at(low), at(middle), at(high)) {
+                    (Some(low), Some(middle), Some(high)) => {
+                        let (low, middle, high) = (values(low, false), values(middle, false), values(high, true));
+                        low.iter()
+                            .zip(&middle)
+                            .zip(&high)
+                            .any(|((low, middle), high)| (middle - f64::midpoint(*low, *high)).abs() > tolerance)
+                    }
+                    _ => false,
+                };
+                if high - low > 1 && strays {
+                    shares.insert(index + 1, middle);
+                } else {
+                    index += 1;
+                }
+            }
+            cuts.extend(
+                shares
+                    .into_iter()
+                    .filter(|share| *share > 0 && *share < FINEST)
+                    .filter_map(at),
+            );
+            cuts.sort();
+            cuts.dedup();
+        }
+        let curve = curve.unwrap_or(EasingCurve::Linear);
         let mut start = beat;
-        for end in cuts.chain(std::iter::once(next)) {
+        for end in cuts.into_iter().chain(std::iter::once(next)) {
             // An event starting at the endpoint may jump. The next breakpoint writes that jump.
             let before = values(end, true);
             steps.push(Step::Tween {
@@ -163,7 +234,11 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64], tempo_changes: &[Tempo
             start = end;
         }
     }
-    Steps { steps, approximated }
+    Steps {
+        steps,
+        approximated,
+        changing,
+    }
 }
 
 /// Formats a number with at most [`DECIMALS`] digits after the point, without trailing zeros.
@@ -207,10 +282,15 @@ impl Motion {
             &[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)],
             &[0.0, 0.0],
             &[],
+            Tweens::Curved(0.5),
         );
-        let rotation = sample(&[pick(|layer| &layer.rotate)], &[0.0], &[]);
-        let opacity = sample(&[pick(|layer| &layer.alpha)], &[0.0], &[]);
-        let speed = sample(&[pick(|layer| &layer.speed)], &[0.0], changes);
+        let rotation = sample(&[pick(|layer| &layer.rotate)], &[0.0], &[], Tweens::Curved(0.1));
+        let opacity = sample(&[pick(|layer| &layer.alpha)], &[0.0], &[], Tweens::Linear(0.5));
+        let speed = sample(&[pick(|layer| &layer.speed)], &[0.0], changes, Tweens::Instant);
+        for _ in 0..speed.changing {
+            // Each is a run of instant steps to the average speed over a sixteenth of the change.
+            losses.add("pec.export.speed_tween", line.source.id.0);
+        }
         let mut speeds = Vec::new();
         let mut last = None;
         for step in speed.steps {
@@ -227,7 +307,6 @@ impl Motion {
                 }
                 Step::Tween { start, end, values, .. } => {
                     // An instantaneous step to the average covers a linear ramp's distance.
-                    losses.add("pec.export.speed_tween", line.source.id.0);
                     let average = f64::midpoint(last.unwrap_or(values[0]), values[0]);
                     speeds.extend([(start, average), (end, values[0])]);
                     last = Some(values[0]);
@@ -369,13 +448,17 @@ fn loss_message(code: &str, count: usize) -> String {
         }
         "pec.export.easing" => format!(
             "{count} line animation(s) had easings that PEC cannot write where they overlap other events, or partial \
-             easings; they were written as linear"
+             easings; each such stretch became at least {PIECES} linear pieces, more where it bends"
         ),
         "pec.export.fade_curve" => {
-            format!("{count} opacity fade(s) had a curve; PEC fades are always linear")
+            format!(
+                "{count} opacity fade(s) had a curve; PEC fades are always linear, so each became at least {PIECES} \
+                 pieces"
+            )
         }
         "pec.export.speed_tween" => format!(
-            "{count} gradual speed change(s) became a step to the average speed, since PEC speed changes are instant"
+            "{count} gradual speed change(s) became {PIECES} steps, each to the average speed over its part, since \
+             PEC speed changes are instant"
         ),
         "pec.export.parent" => {
             format!("{count} line(s) had a parent line; PEC lines move on their own, so they no longer follow it")
@@ -542,7 +625,7 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, motion
         opacity,
         speeds,
     } = motion;
-    if position.approximated {
+    if position.approximated > 0 {
         beats.losses.add("pec.export.easing", id);
     }
     for step in position.steps {
@@ -566,8 +649,11 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, motion
         }
     }
 
-    if rotation.approximated {
+    if rotation.approximated > 0 {
         beats.losses.add("pec.export.easing", id);
+    }
+    for _ in 0..opacity.approximated {
+        beats.losses.add("pec.export.fade_curve", id);
     }
     for (property, sampled, set, tween) in [
         (Property::Rotate, rotation, "cd", "cr"),
@@ -590,9 +676,6 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, motion
                     if property == Property::Rotate {
                         let _ = writeln!(text, "{tween} {index} {start} {end} {value} {}", curve_to_id(curve));
                     } else {
-                        if curve != EasingCurve::Linear || sampled.approximated {
-                            beats.losses.add("pec.export.fade_curve", id);
-                        }
                         let _ = writeln!(text, "{tween} {index} {start} {end} {value}");
                     }
                 }
@@ -867,16 +950,16 @@ mod tests {
             line(vec![layer(-1, -1, 6.0, 6.0)]),
         ]);
         let speeds: Vec<_> = commands(&text).into_iter().filter(|s| s.starts_with("cv ")).collect();
-        assert_eq!(
-            speeds,
-            [
-                format!("cv 0 0 {}", speed(10.0)),
-                format!("cv 1 0 {}", speed(4.0)),
-                format!("cv 1 2 {}", speed(7.0)),
-                format!("cv 1 4 {}", speed(10.0)),
-                format!("cv 2 -1 {}", speed(6.0)),
-            ]
-        );
+        let mut expected = vec![format!("cv 0 0 {}", speed(10.0)), format!("cv 1 0 {}", speed(4.0))];
+        for piece in 0..16 {
+            let at = number(2.0 + f64::from(piece) / 8.0);
+            expected.push(format!(
+                "cv 1 {at} {}",
+                speed(4.0 + 6.0 * f64::from(2 * piece + 1) / 32.0)
+            ));
+        }
+        expected.extend([format!("cv 1 4 {}", speed(10.0)), format!("cv 2 -1 {}", speed(6.0))]);
+        assert_eq!(speeds, expected);
         assert!(codes.iter().any(|code| code == "pec.export.speed_tween"));
         let read = Pec.import(text.as_bytes()).unwrap().document;
         assert_eq!(write_chart(&read.charts[0]).unwrap().0, text);
@@ -934,14 +1017,26 @@ mod tests {
         };
         let (text, codes) = write(vec![line(vec![layer])]);
         let speed = |value| number(from_rpe(Property::Speed, value));
-        let expected = [
+        // Both become sixteen pieces: the fade follows its curve at each piece's end, and each speed step is the
+        // average over its piece (D821).
+        let beat = |piece: i32| number(f64::from(piece) / 8.0);
+        let mut expected = vec![
             "cp 0 0 1024 700".to_owned(),
             "cd 0 0 0".to_owned(),
             "ca 0 0 0".to_owned(),
-            "cf 0 0 2 255".to_owned(),
-            format!("cv 0 0 {}", speed(5.0)),
-            format!("cv 0 2 {}", speed(10.0)),
         ];
+        for piece in 1..=16 {
+            let alpha = 255.0 * (f64::from(piece) / 16.0).powi(2);
+            expected.push(format!("cf 0 {} {} {}", beat(piece - 1), beat(piece), number(alpha)));
+        }
+        for piece in 0..16 {
+            expected.push(format!(
+                "cv 0 {} {}",
+                beat(piece),
+                speed(10.0 * f64::from(2 * piece + 1) / 32.0)
+            ));
+        }
+        expected.push(format!("cv 0 2 {}", speed(10.0)));
         assert_eq!(commands(&text), expected);
         assert_eq!(codes, ["pec.export.fade_curve", "pec.export.speed_tween"]);
     }
@@ -958,14 +1053,20 @@ mod tests {
         };
         let (text, _) = write(vec![line(vec![layer])]);
         let speed = |value| number(from_rpe(Property::Speed, value));
-        let expected = [
+        let mut expected = vec![
             "cp 0 0 1024 700".to_owned(),
             "cd 0 0 0".to_owned(),
             "ca 0 0 0".to_owned(),
             format!("cv 0 0 {}", speed(10.0)),
-            format!("cv 0 2 {}", speed(7.5)),
-            format!("cv 0 4 {}", speed(0.0)),
         ];
+        for piece in 0..16 {
+            let at = number(2.0 + f64::from(piece) / 8.0);
+            expected.push(format!(
+                "cv 0 {at} {}",
+                speed(10.0 - 5.0 * f64::from(2 * piece + 1) / 32.0)
+            ));
+        }
+        expected.push(format!("cv 0 4 {}", speed(0.0)));
         assert_eq!(commands(&text), expected);
         let read = Pec.import(text.as_bytes()).unwrap().document;
         assert_eq!(write_chart(&read.charts[0]).unwrap().0, text);

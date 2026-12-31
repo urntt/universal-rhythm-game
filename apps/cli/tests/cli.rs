@@ -4697,3 +4697,42 @@ fn validate_warns_when_a_resource_holds_the_wrong_kind_of_file() {
     );
     assert!(output.status.success(), "a warning keeps the exit status");
 }
+
+#[test]
+fn the_images_a_chart_folder_draws_its_lines_with_travel_with_every_conversion() -> std::io::Result<()> {
+    // Phira refuses a package that names a line image it lacks, so a conversion has to carry the file (D821).
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("song");
+    fs::create_dir_all(input.join("art"))?;
+    fs::write(
+        input.join("chart.json"),
+        r#"{"BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150, "offset": 0},
+            "judgeLineList": [{"Texture": "art/glow.png", "notes": [{"type": 1, "startTime": [4, 0, 1],
+                               "endTime": [4, 0, 1], "positionX": 0, "above": 1}]}]}"#,
+    )?;
+    fs::write(input.join("info.yml"), "name: Glow\nchart: chart.json\n")?;
+    fs::write(input.join("art/glow.png"), b"\x89PNG\r\n\x1a\n")?;
+    for (to, name) in [("pez", "out.pez"), ("urc", "out.urc")] {
+        let out = temp.path().join(name);
+        let result = urg(&["convert", path(&input), "--to", to, "-o", path(&out)]);
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(
+            zip_names(&out).iter().any(|entry| entry == "art/glow.png"),
+            "{to}: {:?}",
+            zip_names(&out)
+        );
+    }
+    let out = temp.path().join("rpe");
+    let result = urg(&["convert", path(&input), "--to", "rpe", "-o", path(&out)]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(out.join("art/glow.png").is_file());
+
+    fs::remove_file(input.join("art/glow.png"))?;
+    let result = urg(&["info", path(&input)]);
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("pez.texture.missing_file"),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}

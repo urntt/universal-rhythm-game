@@ -379,6 +379,12 @@ fn loose_charts_convert_unpack_and_reopen_without_inheriting_the_previous_previe
             for name in ["music.ogg", "illustration.png"] {
                 assert!(missing.iter().any(|item| item.path == name));
             }
+        } else if file.starts_with("pbc/") {
+            // One line names an image the sample leaves out, so the conversion would carry it along (D821).
+            assert_eq!(
+                missing.iter().map(|item| item.path.as_str()).collect::<Vec<_>>(),
+                ["line2.png"]
+            );
         } else {
             assert!(missing.is_empty(), "{file}");
         }
