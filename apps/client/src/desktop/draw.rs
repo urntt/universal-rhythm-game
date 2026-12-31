@@ -348,6 +348,40 @@ impl Painter {
         }
     }
 
+    /// Draw `label` as a picture, turned and scaled about its center point, with `anchor` of its width left of it
+    /// (D808).
+    fn caption(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        fonts: &mut Fonts,
+        label: &urg_client::stage::Label,
+        (weight, anchor): (u16, f32),
+        dpi: f32,
+    ) {
+        let image = fonts.caption(label, dpi, weight);
+        let index = self.upload(device, queue, &image, false);
+        let (sin, cos) = label.angle.to_radians().sin_cos();
+        let [sx, sy] = label.scale;
+        // The picture's center lies along the turned text from the point it is anchored at.
+        let shift = (0.5 - f64::from(anchor)) * f64::from(image.width()) / f64::from(dpi) * sx;
+        let instance = [
+            (label.center.0 + shift * cos) as f32,
+            (label.center.1 + shift * sin) as f32,
+            cos as f32,
+            sin as f32,
+            image.width() as f32 * (sx.abs() as f32 * 0.5 / dpi),
+            image.height() as f32 * (sy.abs() as f32 * 0.5 / dpi),
+            0.0,
+            0.0,
+            1.0,
+            label.opacity as f32,
+            sx.signum() as f32,
+            sy.signum() as f32,
+        ];
+        self.art(index, instance, None);
+    }
+
     fn count(&self) -> u32 {
         (self.data.len() / STRIDE) as u32
     }
@@ -442,27 +476,7 @@ impl Painter {
                 }
                 Layer::Picture(picture) => self.photo(device, queue, picture),
                 Layer::Caption(label, weight, anchor) => {
-                    let image = fonts.caption(label, dpi, *weight);
-                    let index = self.upload(device, queue, &image, false);
-                    let (sin, cos) = label.angle.to_radians().sin_cos();
-                    let [sx, sy] = label.scale;
-                    // The picture's center lies along the turned text from the point it is anchored at.
-                    let shift = (0.5 - f64::from(*anchor)) * f64::from(image.width()) / f64::from(dpi) * sx;
-                    let instance = [
-                        (label.center.0 + shift * cos) as f32,
-                        (label.center.1 + shift * sin) as f32,
-                        cos as f32,
-                        sin as f32,
-                        image.width() as f32 * (sx.abs() as f32 * 0.5 / dpi),
-                        image.height() as f32 * (sy.abs() as f32 * 0.5 / dpi),
-                        0.0,
-                        0.0,
-                        1.0,
-                        label.opacity as f32,
-                        sx.signum() as f32,
-                        sy.signum() as f32,
-                    ];
-                    self.art(index, instance, None);
+                    self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
                 }
                 Layer::Stage(area, notes) => {
                     let begin = self.data.len();
@@ -475,7 +489,27 @@ impl Painter {
                     let strip = ring_strip(&instances[..scene.stage.fixed_instances], dpi);
                     let start = first + strip.start as u32;
                     let end = first + strip.end as u32;
-                    for (range, vertices) in [(first..start, QUAD), (start..end, RING), (end..self.count(), QUAD)] {
+                    // Without words on the floor the shapes after the strip stay one draw.
+                    let last = self.count();
+                    let floor = if scene.floor.is_empty() {
+                        last
+                    } else {
+                        first + scene.stage.fixed_instances as u32
+                    };
+                    let parts = [
+                        (first..start, QUAD),
+                        (start..end, RING),
+                        (end..floor, QUAD),
+                        (floor..floor, QUAD),
+                        (floor..last, QUAD),
+                    ];
+                    for (index, (range, vertices)) in parts.into_iter().enumerate() {
+                        // Between the ring's own shapes and the notes go the words drawn on the floor (D809).
+                        if index == 3 {
+                            for (label, weight, anchor) in &scene.floor {
+                                self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
+                            }
+                        }
                         if !range.is_empty() {
                             self.draws.push(Draw {
                                 range,

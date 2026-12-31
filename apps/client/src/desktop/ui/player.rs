@@ -68,6 +68,17 @@ pub(super) type Effects = (f32, Vec<Pass>, Vec<Option<String>>);
 /// How opaque the combo under the notes is (D807): faded enough to read the notes over it, and readable alone.
 const COMBO_OPACITY: f32 = 0.62;
 
+/// Where the combo is drawn among the stage's layers (D809).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// On the ring's disc, under the notes.
+    Floor,
+    /// Under the whole stage, for a falling view approximated from a ring chart.
+    Under,
+    /// Over the lines and notes, for a chart shown as written, as Phira draws it.
+    Over,
+}
+
 impl Ui {
     pub(super) fn player(&mut self, model: &mut Model, area: Rect, footer: Rect) {
         let Some(song) = model.song.as_ref() else { return };
@@ -127,11 +138,20 @@ impl Ui {
         // Lines of a chart shown as written can carry parts of the HUD (D808).
         let carried = urg_client::attach::carried(player, sampled.visual, [f64::from(game.w), f64::from(game.h)]);
         let carry = |element| carried.iter().copied().find(|part: &Carried| part.element == element);
-        if compact.is_none()
-            && let Some(state) = result.filter(|state| settings.hud && state.combo > 0)
-        {
-            let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
-            self.combo(state, ring, game, (sampled.visual, settings.rate), parts);
+        // The ring's combo lies on its disc under the notes, and an approximated falling view's under the whole
+        // stage, both faded; a chart shown as written draws it over its lines, as Phira does (D809).
+        let place = if ring {
+            Place::Floor
+        } else if player.view().report().is_some() {
+            Place::Under
+        } else {
+            Place::Over
+        };
+        let combo = result.filter(|state| compact.is_none() && settings.hud && state.combo > 0);
+        let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
+        let timing = (sampled.visual, settings.rate);
+        if let Some(state) = combo.filter(|_| place != Place::Over) {
+            self.combo(state, ring, game, timing, parts, place);
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
@@ -150,6 +170,9 @@ impl Ui {
         });
         if !covers_interface && let Some((time, passes, programs)) = effects.take() {
             self.scene.screen_effects(r, time, passes, programs, false);
+        }
+        if let Some(state) = combo.filter(|_| place == Place::Over) {
+            self.combo(state, ring, game, timing, parts, place);
         }
 
         if let Some(layout) = compact {
@@ -366,7 +389,8 @@ impl Ui {
     /// The demo's combo where each game shows it, in the middle of the ring as MajdataPlay does and above the
     /// falling view as Phira does (D798), under the notes and faded, so the Touches that gather in the middle of
     /// the ring stay readable over it (D807). The web player uses the same places.
-    /// The combo, drawn under the notes and faded (D807), each part where the line that carries it puts it (D808).
+    /// The combo at `place`, faded under the notes (D807, D809), each part where the line that carries it puts it
+    /// (D808).
     fn combo(
         &mut self,
         state: State,
@@ -374,6 +398,7 @@ impl Ui {
         game: Rect,
         (visual, rate): (f64, f64),
         (count, word): (Option<Carried>, Option<Carried>),
+        place: Place,
     ) {
         let font = if ring {
             (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
@@ -400,11 +425,28 @@ impl Ui {
             let at = (x, center + font * 0.48 + 28.0);
             (word, at, grade.to_owned(), (12.0, 0xffdd84, 800, COMBO_OPACITY))
         });
-        for (part, at, text, style) in parts.into_iter().chain(grade) {
-            match part {
-                Some(part) => self.carried_text(part, at, 0.5, at, &text, style),
-                None => self.scene.caption(at, text, style.0, style.1, style.2, style.3),
+        for (part, at, text, (size, color, weight, faded)) in parts.into_iter().chain(grade) {
+            // Over the lines the combo is drawn in full, as Phira draws it.
+            let opacity = if place == Place::Over { 1.0 } else { faded };
+            if let Some(part) = part {
+                self.carried_text(part, at, 0.5, at, &text, (size, color, weight, opacity));
+                continue;
             }
+            if place != Place::Floor {
+                self.scene.caption(at, text, size, color, weight, opacity);
+                continue;
+            }
+            let [_, red, green, blue] = color.to_be_bytes();
+            let label = urg_client::stage::Label {
+                text,
+                center: crate::scene::point(at.0, at.1),
+                angle: 0.0,
+                scale: [1.0, 1.0],
+                size: size.into(),
+                color: [red, green, blue],
+                opacity: opacity.into(),
+            };
+            self.scene.floor_caption(label, weight, 0.5);
         }
     }
 

@@ -336,6 +336,8 @@ export class Player {
             $(field).setAttribute("aria-pressed", String(info.field === field));
         }
         $("stage").classList.toggle("falling", info.field === "lines");
+        // A chart shown as written draws its combo over the notes, as Phira does (D809).
+        $("stage").classList.toggle("written", info.field === "lines" && !info.mapping);
         this.#placeGrade();
         $("mapped").hidden = !info.mapping;
         $("scoreLabel").textContent = info.field === "ring" ? t("达成率", "Achievement") : t("分数", "Score");
@@ -672,13 +674,13 @@ export class Player {
             this.#hud(hud, size, scale);
             let covered = [];
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen,
-                () => this.#backdropScene(size), () => {
-                    const words = this.#stageText(hud, size);
+                () => this.#backdropScene(size), (effects) => {
+                    const words = this.#stageText(hud, size, effects);
                     covered = words?.covered ?? [];
                     return words;
-                });
+                }, hud.fixed);
             this.#screenFilter(hud.screen);
-            this.#coverText(hud.screen?.drawn ? covered : []);
+            this.#coverText(covered);
             if (hud.playing) {
                 const readAudio = measure ? (submitted) => {
                     const audio = this.mixer.frameAudio(hud, sample);
@@ -712,25 +714,51 @@ export class Player {
         }
     }
 
-    // The text that the page draws with the stage, in 2D canvases of the stage's pixels, for screen effects that
-    // cover it (D807). `under` holds the combo, drawn under the notes; `over` the chart's own text, and for a
-    // global effect the song's title, cover and score. The effects make the canvas opaque, so the combo goes in
-    // whatever the effect. Returns the elements it copied, which the page then hides, or nothing.
-    #stageText(hud, [width, height]) {
+    // The text that the page draws with the stage, in 2D canvases of the stage's pixels (D807, D809). `under`
+    // holds the combo: on the ring, always, drawn over the disc and under the notes (`floor`); in a falling view
+    // approximated from a ring chart, under the whole stage while screen effects run, as the effects make the canvas
+    // opaque. `over` holds, while effects run, the chart's own text and for a global effect the song's title, cover
+    // and score, and the combo of a chart shown as written. Returns the elements it copied, which the page then
+    // hides, or nothing.
+    #stageText(hud, [width, height], effects) {
         const graphics = $("graphics")?.getBoundingClientRect();
         if (!graphics?.width || !graphics.height) return undefined;
+        const place = this.info.field === "ring" ? "floor" : this.info.mapping ? "under" : "over";
         const shown = (ids) => ids.map((id) => $(id)).filter((element) => element && !element.closest("[hidden]"));
-        const beneath = shown(["combo", "comboLabel", "grade"]);
-        const above = hud.screen?.global ? shown(["cover", "song", "artist", "scoreLabel", "scoreValue", "scoreUnit"])
-            : [];
+        // The judgment joins the combo only while it is under it; a narrow stage puts it beside the score.
+        const streak = shown(["combo", "comboLabel", "grade"]).filter((element) => element.closest("#streak"));
+        const beneath = place === "floor" || (place === "under" && effects) ? streak : [];
+        const global = effects && hud.screen?.global;
+        const above = global ? shown(["cover", "song", "artist", "scoreLabel", "scoreValue", "scoreUnit"]) : [];
+        if (global && place === "over") above.push(...streak);
+        const labels = effects ? hud.labels : [];
         this.#words ??= [document.createElement("canvas"), document.createElement("canvas")];
         const scale = width / graphics.width;
         const covered = [];
-        const paint = (canvas, elements, labels) => {
+        // Only the part of the stage that `elements` cover, with a margin, when `fit`; otherwise all of it.
+        const area = (elements, fit) => {
+            if (!fit) return { x: 0, y: 0, w: width, h: height };
+            const boxes = elements.map((element) => element.getBoundingClientRect()).filter((box) => box.width);
+            if (!boxes.length) return undefined;
+            const margin = 8;
+            const x = Math.max(0, Math.floor((Math.min(...boxes.map((b) => b.left)) - graphics.left - margin) * scale));
+            const y = Math.max(0, Math.floor((Math.min(...boxes.map((b) => b.top)) - graphics.top - margin) * scale));
+            const right = Math.ceil((Math.max(...boxes.map((b) => b.right)) - graphics.left + margin) * scale);
+            const bottom = Math.ceil((Math.max(...boxes.map((b) => b.bottom)) - graphics.top + margin) * scale);
+            const w = Math.min(width, right) - x, h = Math.min(height, bottom) - y;
+            return w > 0 && h > 0 ? { x, y, w, h } : undefined;
+        };
+        const paint = (canvas, elements, labels, fit) => {
             if (!elements.length && !labels.length) return undefined;
-            if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+            const rect = area(elements, fit);
+            if (!rect) return undefined;
+            if (canvas.width !== rect.w || canvas.height !== rect.h) {
+                Object.assign(canvas, { width: rect.w, height: rect.h });
+            }
             const context = canvas.getContext("2d");
-            context.clearRect(0, 0, width, height);
+            context.setTransform(1, 0, 0, 1, 0, 0);
+            context.clearRect(0, 0, rect.w, rect.h);
+            context.setTransform(1, 0, 0, 1, -rect.x, -rect.y);
             if (labels.length) {
                 const family = getComputedStyle($("labels")).fontFamily;
                 context.textAlign = "center";
@@ -754,11 +782,11 @@ export class Player {
                 covered.push(element);
                 drawn = true;
             }
-            return drawn ? canvas : undefined;
+            return drawn ? { canvas, rect: fit ? rect : undefined } : undefined;
         };
-        const under = paint(this.#words[0], beneath, []);
-        const over = paint(this.#words[1], above, hud.labels);
-        return { under, over, covered };
+        const under = paint(this.#words[0], beneath, [], true);
+        const over = paint(this.#words[1], above, labels, false);
+        return { under, over, covered, floor: place === "floor" };
     }
 
     // Copy one element of the page into `context`, in the stage's pixels, if it lies inside the stage's canvas. An

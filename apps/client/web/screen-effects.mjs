@@ -200,11 +200,14 @@ void main() {
 const OVERLAY = `#version 300 es
 precision highp float;
 uniform sampler2D source;
+// The lower left corner of the viewport the picture fills.
+uniform vec2 origin;
 out vec4 outputColor;
 
 void main() {
     vec2 size = vec2(textureSize(source, 0));
-    outputColor = texture(source, vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / size);
+    vec2 at = gl_FragCoord.xy - origin;
+    outputColor = texture(source, vec2(at.x, size.y - at.y) / size);
 }`;
 
 // One direction of a Gaussian blur of sigma `step.z` texels, for the cover.
@@ -413,10 +416,13 @@ export function screenEffects(gl) {
     }
 
     // Blend the 2D canvas `words`, already in the stage's pixels, over the first picture.
-    function drawOverlay(words, width, height, framebuffer) {
+    // Draw the 2D canvas of `words` over a canvas of width × height pixels: over all of it, or over `rect`, its
+    // part from the top left, when given, so a small picture such as the combo uploads only its own pixels.
+    function drawOverlay(words, width, height, framebuffer, rect) {
         overlay ??= { program: compile(gl, VERTEX, OVERLAY), texture: texture(gl) };
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-        gl.viewport(0, 0, width, height);
+        const origin = rect ? [rect.x, height - rect.y - rect.h] : [0, 0];
+        gl.viewport(...origin, rect?.w ?? width, rect?.h ?? height);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, overlay.texture);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -426,6 +432,7 @@ export function screenEffects(gl) {
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.useProgram(overlay.program);
         gl.uniform1i(gl.getUniformLocation(overlay.program, "source"), 0);
+        gl.uniform2f(gl.getUniformLocation(overlay.program, "origin"), ...origin);
         gl.bindVertexArray(vao);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindVertexArray(null);
@@ -469,6 +476,10 @@ export function screenEffects(gl) {
     }
 
     return {
+        // Draw a picture of the page's text into the canvas itself, between the stage's own drawing calls (D809).
+        overlay(words, width, height) {
+            drawOverlay(words.canvas, width, height, null, words.rect);
+        },
         bytes() {
             const cover = backdrop?.size ? backdrop.size[0] * backdrop.size[1] * 4 : 0;
             return (targets ? 2 * targets.width * targets.height * 4 : 0) + cover;
@@ -477,7 +488,8 @@ export function screenEffects(gl) {
         programs(list) {
             shown = Array.isArray(list) ? list : [];
         },
-        // Draw the stage with drawStage() under the effects of `screen`, in a canvas of width × height pixels,
+        // Draw the stage with drawStage() under the effects of `screen` (drawStage("floor") and drawStage("rest") for
+        // its fixed shapes and the rest), in a canvas of width × height pixels,
         // over `scene`, the background, when given. Returns false, having drawn nothing, when the effects cannot
         // run, so the caller draws as usual.
         run(drawStage, width, height, screen, restore, scene, overlay) {
@@ -515,19 +527,26 @@ export function screenEffects(gl) {
             }
             // Text the page draws with the stage goes under the effects too (D807): the combo under the notes, and
             // over them the chart's own text and, for a global effect, the song's title and score.
+            // On the ring the combo lies over the disc and under the notes (D809).
             const words = overlay?.();
-            const layer = (canvas) => {
-                if (!canvas) return;
+            const layer = (picture) => {
+                if (!picture) return;
                 try {
-                    drawOverlay(canvas, width, height, pictures[0].framebuffer);
+                    drawOverlay(picture.canvas, width, height, pictures[0].framebuffer, picture.rect);
                 } catch (error) {
                     console.warn(error.message);
                 }
                 restore();
                 gl.viewport(0, 0, width, height);
             };
-            layer(words?.under);
-            drawStage();
+            if (words?.floor) {
+                drawStage("floor");
+                layer(words.under);
+                drawStage("rest");
+            } else {
+                layer(words?.under);
+                drawStage();
+            }
             layer(words?.over);
             gl.disable(gl.BLEND);
             gl.useProgram(program);

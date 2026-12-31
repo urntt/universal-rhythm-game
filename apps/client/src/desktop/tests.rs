@@ -611,14 +611,8 @@ fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame(
     ui.render(&mut model, size)?;
     let stage = ui.scene.stage.batch.data().to_vec();
     assert!(ui.scene.words.iter().any(|t| t.value == "38.5466%"));
-    // The combo is drawn under the notes (D807).
-    let caption = |text: &str| {
-        ui.scene
-            .layers
-            .iter()
-            .any(|layer| matches!(layer, crate::scene::Layer::Caption(label, _, _) if label.text == text))
-    };
-    assert!(caption("441"));
+    // The ring's combo lies on its disc, under the notes (D807, D809).
+    assert!(ui.scene.floor.iter().any(|(label, _, _)| label.text == "441"));
     assert!(!ui.scene.words.iter().any(|t| t.value == "441"));
     let say = |m: &mut Model, a| m.apply(a, false, None);
     say(&mut model, Action::Mark)?;
@@ -733,5 +727,48 @@ fn an_unpacked_phira_folder_opens_from_its_selected_files() -> Result<()> {
     assert_eq!(input.name, "Loose song.pez");
     assert!(input.attachments.is_empty());
     assert_eq!(input.read(false)?.document().metadata.title, "Loose");
+    Ok(())
+}
+
+#[test]
+fn the_combo_lies_on_the_ring_under_an_approximation_and_over_a_chart_shown_as_written() -> Result<()> {
+    use crate::scene::Layer;
+    // Where the combo's caption comes among the layers: before the stage, after it, or on its floor (D809).
+    fn place(ui: &Ui) -> Option<&'static str> {
+        if ui.scene.floor.iter().any(|(label, _, _)| label.text == "C O M B O") {
+            return Some("floor");
+        }
+        let stage = ui
+            .scene
+            .layers
+            .iter()
+            .position(|layer| matches!(layer, Layer::Stage(..)))?;
+        let combo = ui
+            .scene
+            .layers
+            .iter()
+            .position(|layer| matches!(layer, Layer::Caption(label, _, _) if label.text == "C O M B O"))?;
+        Some(if combo < stage { "under" } else { "over" })
+    }
+    let size = [1280.0, 800.0];
+    let mut ui = Ui::default();
+    let mut model = model()?;
+    model.apply(Action::Seek, false, Some(0.4))?;
+    ui.render(&mut model, size)?;
+    assert_eq!(place(&ui), Some("floor"));
+    model.apply(Action::Switch(Field::Lines), false, None)?;
+    model.wait_for_layout();
+    ui.render(&mut model, size)?;
+    assert_eq!(place(&ui), Some("under"));
+    let mut model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "pez",
+        "--language",
+        "en",
+    ])?)?;
+    model.apply(Action::Seek, false, Some(0.4))?;
+    ui.render(&mut model, size)?;
+    assert_eq!(place(&ui), Some("over"));
     Ok(())
 }

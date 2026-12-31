@@ -152,7 +152,7 @@ function webgl(gl) {
         programs(list) {
             effects.programs(list);
         },
-        draw(data, width, height, fixed, measure, screen, backdrop, overlay) {
+        draw(data, width, height, fixed, measure, screen, backdrop, overlay, floor = 0) {
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             if (measure) {
                 timer ??= gpuTimer(gl);
@@ -167,11 +167,35 @@ function webgl(gl) {
                     gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
                 }
                 // The cached fixed layer draws into the canvas itself, so a frame with effects draws every shape.
-                const drawn = effects.run(() => submit(data), width, height, screen, () => {
+                const split = floor * STRIDE;
+                const stage = (part) => submit(part === "floor" ? data.subarray(0, split)
+                    : part === "rest" ? data.subarray(split) : data);
+                const restore = () => {
                     gl.useProgram(pipeline);
                     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-                }, backdrop?.(), overlay);
-                if (!drawn) submit(layer.draw(data, fixed, width, height, counts));
+                };
+                const drawn = effects.run(stage, width, height, screen, restore, backdrop?.(),
+                    overlay && (() => overlay(true)));
+                if (!drawn) {
+                    // Text that lies on the floor of the stage, the ring's combo, goes between its fixed shapes and
+                    // the notes (D809).
+                    const words = overlay?.(false);
+                    if (words?.under && floor) {
+                        let rest;
+                        if (fixed === floor) rest = layer.draw(data, fixed, width, height, counts);
+                        else {
+                            stage("floor");
+                            rest = data.subarray(split);
+                        }
+                        try {
+                            effects.overlay(words.under, width, height);
+                        } catch (error) {
+                            console.warn(error.message);
+                        }
+                        restore();
+                        submit(rest);
+                    } else submit(layer.draw(data, fixed, width, height, counts));
+                }
             } finally {
                 if (measure) timer.end();
             }
@@ -289,13 +313,15 @@ export function createPainter(container, compatibility, onLoss) {
             return [w, h];
         },
         // `backdrop` describes the background for screen effects that cover it, when called.
-        draw(data, width, height, fixed = 0, measure = false, screen = null, backdrop = undefined, overlay) {
+        draw(data, width, height, fixed = 0, measure = false, screen = null, backdrop = undefined, overlay,
+            floor = 0) {
             if (data.length % STRIDE || !Number.isInteger(fixed) || fixed < 0 || fixed * STRIDE > data.length) {
                 throw Error("Invalid drawing data");
             }
+            if (!Number.isInteger(floor) || floor < 0 || floor * STRIDE > data.length) floor = 0;
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
-            return renderer.draw(data, width, height, fixed, measure, screen, backdrop, overlay);
+            return renderer.draw(data, width, height, fixed, measure, screen, backdrop, overlay, floor);
         },
         // The package shaders of the shown chart (D802).
         programs(list) {

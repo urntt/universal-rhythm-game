@@ -261,6 +261,8 @@ option { color: CanvasText; background: Canvas; }
     /* Between the background and the notes, which come after it at the same level (D807). */
     z-index: -1;
 }
+/* A chart shown as written draws its combo over the notes in full, as Phira does (D809). */
+#stage.written #streak { z-index: 0; opacity: 1; }
 /* As large as the desktop's ring combo, so Touches gathering in the middle stay visible around it (D803). */
 #combo { display: block; font-size: clamp(22px, min(4.5vw, 6vh), 56px); letter-spacing: -.05em; font-weight: 800; }
 #streak span { font-size: clamp(9px, 1vw, 13px); font-weight: 700; letter-spacing: .25em; color: #ffffffa8; }

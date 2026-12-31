@@ -754,6 +754,10 @@ mod tests {
         ui.render(&mut model, [997.0, 641.0])?;
         assert!(ui.scene.stage.fixed_instances > 0);
         let ring = renderer.readback(&ui.scene, 997, 641)?;
+        // The combo on the ring's disc goes after the fixed prefix (D809), so compare the shapes without it.
+        let floor = std::mem::take(&mut ui.scene.floor);
+        assert!(!floor.is_empty());
+        let rings = renderer.readback(&ui.scene, 997, 641)?;
         ui.scene.stage.fixed_instances = 0;
         let quads = renderer.readback(&ui.scene, 997, 641)?;
         // A non-aligned row and a narrow intermediate window exercise stride,
@@ -763,7 +767,7 @@ mod tests {
             renderer.readback(&ui.scene, width, height)
         };
         assert_eq!(ring.dimensions(), (997, 641));
-        let difference = ring
+        let difference = rings
             .as_raw()
             .iter()
             .zip(quads.as_raw())

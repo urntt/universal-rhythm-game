@@ -521,7 +521,9 @@ def ring_layout(page: Page):
     for width, height in [(320, 425), (681, 670), (320, 280)]:
         page.set_viewport_size({"width": width, "height": height})
         check_ring_overlays(page, expect_combo=True)
-    print("Verified the paused canvas, centered combo and clear ring controls after resizing.")
+        # The ring's combo is drawn into the canvas over the disc and under the notes (D809).
+        expect(page.locator("#combo")).to_have_class(re.compile(r"\bin-canvas\b"))
+    print("Verified the paused canvas, centered combo drawn on the disc and clear ring controls after resizing.")
 
 
 def touch(page: Page, chromium: bool):
@@ -2559,7 +2561,7 @@ def grade_clearance(page: Page, beside: bool):
     wait_for_canvas(page)
     grade = page.locator("#grade")
     expect(grade).to_have_text("CRITICAL PERFECT")
-    expect(grade).to_be_visible()
+    shown_on_disc(grade)
     # Protect both edges of the judgment ring: keep the whole label inside
     # or outside the band where notes arrive, including on a paused resize.
     gap = grade.evaluate("""grade => {
@@ -2574,6 +2576,14 @@ def grade_clearance(page: Page, beside: bool):
         return { inside: 1 - far / radius, outside: near / radius - 1 };
     }""")
     assert gap["outside" if beside else "inside"] >= 0.12, gap
+
+
+def shown_on_disc(locator):
+    # The ring's combo, and the judgment under it, are drawn into the canvas over the disc, and the page keeps their
+    # elements, unseen, for assistive technology (D809). A judgment beside the score stays on the page.
+    expect(locator).not_to_have_attribute("hidden", "")
+    locator.page.wait_for_function("""node => node.closest("#streak") ? node.classList.contains("in-canvas")
+        : node.checkVisibility()""", arg=locator.element_handle())
 
 
 def quiet_grade(page: Page):
@@ -2594,7 +2604,7 @@ def quiet_grade(page: Page):
         }""", at)
 
     seek(1.1)
-    expect(grade).to_be_visible()
+    shown_on_disc(grade)
     expect(page.locator("#combo")).to_have_text("1")
     expect(page.locator("#score")).to_have_text("50.0000%")
     paused_score(page, "Achievement")
@@ -2613,7 +2623,7 @@ def quiet_grade(page: Page):
     expect(stage).to_have_accessible_description("Achievement 0.0000 %")
     expect(grade).to_be_hidden()
     seek(1.1)
-    expect(grade).to_be_visible()
+    shown_on_disc(grade)
     grade_clearance(page, True)
     page.set_viewport_size({"width": 1280, "height": 720})
     grade_clearance(page, False)

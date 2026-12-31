@@ -128,6 +128,9 @@ pub struct Scene {
     pub layers: Vec<Layer>,
     /// Screen effects over the layers drawn before them (D796).
     pub screen: Option<ScreenLayer>,
+    /// Words drawn with the stage over its fixed shapes and under its notes, such as the combo on the ring's disc
+    /// (D809), each with its weight and anchor.
+    pub floor: Vec<(urg_client::stage::Label, u16, f32)>,
     first: usize,
     clip: Option<Rect>,
 }
@@ -142,6 +145,7 @@ impl Scene {
         self.words.clear();
         self.layers.clear();
         self.screen = None;
+        self.floor.clear();
         self.first = 0;
         self.clip = None;
     }
@@ -211,6 +215,11 @@ impl Scene {
             opacity: opacity.into(),
         };
         self.styled_caption(label, weight, 0.5);
+    }
+
+    /// Draw `label` with the stage drawn next, over its fixed shapes and under its notes (D809).
+    pub fn floor_caption(&mut self, label: urg_client::stage::Label, weight: u16, anchor: f32) {
+        self.floor.push((label, weight, anchor));
     }
 
     /// Draw `label` at this point among the layers, turned and scaled about `label.center`, with `anchor` of its
