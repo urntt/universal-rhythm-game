@@ -719,7 +719,7 @@ export function playbackControls(player, library) {
     const unit = $("unit");
     const nextRate = rateButton(player);
     noteSpeedButton(player);
-    bindHudLayout(prefs, save);
+    bindHudLayout(prefs, save, () => player.info?.canvas);
     // One step of the current view's own speed, as the desktop's S does (D813, D817).
     const nextSpeed = (steps) => {
         const key = viewSpeed(player);

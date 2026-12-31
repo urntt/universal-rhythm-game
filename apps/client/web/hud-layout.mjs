@@ -187,9 +187,9 @@ const NAMES = {
 
 /**
  * Move the stage's HUD parts to where `prefs.hudLayout` puts them, and let the user drag them in an editor opened
- * from the Layout button. `save` keeps the preferences.
+ * from the Layout button. `save` keeps the preferences, and `canvas` gives the shown falling chart's canvas size.
  */
-export function bindHudLayout(prefs, save) {
+export function bindHudLayout(prefs, save, canvas = () => null) {
     const stage = $("stage");
     const parts = {
         title: [stage.querySelector(".now")],
@@ -233,13 +233,17 @@ export function bindHudLayout(prefs, save) {
         const { width, height } = stage.getBoundingClientRect();
         return { x: 0, y: 0, w: width, h: height };
     };
+    // The chart's own drawing area: the ring's square, or a falling chart's canvas fitted into the stage, as the
+    // desktop finds it.
     const canvasBox = (panel) => {
         const origin = stage.getBoundingClientRect();
         const area = $("graphics").getBoundingClientRect();
         const box = { x: area.left - origin.left, y: area.top - origin.top, w: area.width, h: area.height };
-        if (stage.classList.contains("falling")) return box;
-        const side = Math.min(box.w, box.h);
-        return side > 0 ? { x: box.x + (box.w - side) / 2, y: box.y + (box.h - side) / 2, w: side, h: side } : panel;
+        const [width, height] = stage.classList.contains("falling") ? canvas() ?? [box.w, box.h] : [1, 1];
+        const scale = Math.min(box.w / width, box.h / height);
+        if (!(scale > 0)) return panel;
+        const [w, h] = [width * scale, height * scale];
+        return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
     };
     // The union of a part's shown elements, where the page lays them out.
     const measure = (part, origin) => {

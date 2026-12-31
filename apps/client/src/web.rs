@@ -341,6 +341,11 @@ impl WebPlayer {
             "charts": charts,
             "id": player.id(),
             "field": field_name(field),
+            // The falling view's canvas, which the layout editor outlines as the desktop does (D819).
+            "canvas": match preview.scene() {
+                crate::Scene::Lines(scene) => Some(<[f64; 2]>::from(scene.canvas_size())),
+                crate::Scene::Ring { .. } => None,
+            },
             "mapping": preview.report().map(|report| &report.summary),
             "media": media,
             "musicEnd": music.end,
