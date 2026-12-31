@@ -8,8 +8,20 @@ use urg_video_system::{Decoder, Error};
 const PICTURES: usize = 60;
 const RATE: f64 = 24.0;
 
-/// A copy of the client's test clip, in a directory of its own.
-fn clip() -> Option<(PathBuf, PathBuf)> {
+/// A copy of the client's test clip in a directory of its own, which goes when the copy is dropped, whether the test
+/// ends early, passes or fails.
+struct Clip {
+    dir: PathBuf,
+    path: PathBuf,
+}
+
+impl Drop for Clip {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn clip() -> Option<Clip> {
     let stored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/client/tests/video/bars.mp4");
     let bytes = std::fs::read(stored).ok()?;
     let dir = std::env::temp_dir().join(format!(
@@ -18,9 +30,12 @@ fn clip() -> Option<(PathBuf, PathBuf)> {
         std::thread::current().id()
     ));
     std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join("bars.mp4");
-    std::fs::write(&path, bytes).ok()?;
-    Some((dir, path))
+    let clip = Clip {
+        path: dir.join("bars.mp4"),
+        dir,
+    };
+    std::fs::write(&clip.path, bytes).ok()?;
+    Some(clip)
 }
 
 fn open(path: &Path) -> Option<Decoder> {
@@ -43,8 +58,8 @@ fn times(decoder: &mut Decoder) -> Result<Vec<f64>, Error> {
 
 #[test]
 fn a_clip_reads_in_order_and_a_seek_past_its_end_reads_nothing() {
-    let Some((dir, path)) = clip() else { return };
-    let Some(mut decoder) = open(&path) else { return };
+    let Some(clip) = clip() else { return };
+    let Some(mut decoder) = open(&clip.path) else { return };
     let duration = decoder.duration().expect("the clip's duration");
     assert!((duration - PICTURES as f64 / RATE).abs() < 0.05, "duration {duration}");
     let all = times(&mut decoder).expect("reading from the start");
@@ -69,6 +84,4 @@ fn a_clip_reads_in_order_and_a_seek_past_its_end_reads_nothing() {
     // And a seek back after that reads again.
     decoder.seek(0.0).expect("seeking to the start");
     assert_eq!(times(&mut decoder).expect("reading again").len(), PICTURES);
-    drop(decoder);
-    let _ = std::fs::remove_dir_all(dir);
 }
