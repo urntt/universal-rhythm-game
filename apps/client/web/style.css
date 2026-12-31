@@ -549,7 +549,8 @@ dialog {
     border-radius: 20px;
     box-shadow: 0 20px 90px #02041166;
 }
-dialog::backdrop { background: #08091ca1; backdrop-filter: blur(6px); }
+/* Dim the player without blurring it, as the desktop panels do, so the chart stays readable while it plays (D827). */
+dialog::backdrop { background: #00000073; }
 /* Keep keyboard focus out from under the header when tabbing backwards. */
 dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
 dialog header {
