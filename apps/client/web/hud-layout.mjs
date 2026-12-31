@@ -400,10 +400,26 @@ export function bindHudLayout(prefs, save) {
         event.stopImmediatePropagation();
         finish();
     }, true);
-    const resized = new ResizeObserver(schedule);
-    resized.observe(stage);
-    for (const nodes of Object.values(parts)) for (const node of nodes) if (node) resized.observe(node);
+    // Only the stage's own size is observed. The player resizes the score and combo while it handles a resize of
+    // the chart, which is deeper in the page, and observing them too would make the browser report a resize loop.
+    // A part that is shown, hidden or given other content is laid out again on the next frame instead. The score's
+    // and combo's own numbers change every frame and are not watched.
+    new ResizeObserver(schedule).observe(stage);
     new MutationObserver(schedule).observe(stage, { attributes: true, attributeFilter: ["class"] });
+    // The player sets `hidden` on every frame, so only a real change counts. The style this editor writes is not
+    // watched, or each layout would ask for another.
+    const changed = new MutationObserver((records) => {
+        const real = (record) => record.attributeName !== "hidden"
+            || (record.oldValue !== null) !== record.target.hidden;
+        if (records.some(real)) schedule();
+    });
+    const shown = { attributes: true, attributeFilter: ["hidden", "class"], attributeOldValue: true };
+    // The status line's bar and beat change several times a second, so only its shown parts are watched.
+    for (const node of [...parts.title, ...parts.difficulty]) {
+        if (node) changed.observe(node, { ...shown, childList: true, characterData: true, subtree: true });
+    }
+    for (const node of parts.status) if (node) changed.observe(node, { ...shown, childList: true, subtree: true });
+    for (const node of [...parts.score, ...parts.combo]) if (node) changed.observe(node, { ...shown, childList: true });
     schedule();
     return { apply, open, finish, get editing() { return !editor.hidden; }, boxes: () => ({ ...boxes }) };
 }
