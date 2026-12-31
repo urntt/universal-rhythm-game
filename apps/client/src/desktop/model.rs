@@ -373,6 +373,8 @@ pub struct Model {
     pub backend: String,
     pub active_sync: Option<VSync>,
     pub settings_scroll: f32,
+    /// How far the open panel over the player is scrolled, in pixels (D826).
+    pub popup_scroll: f32,
     output: Option<Output>,
     // Kept only while visiting the output settings for the current song.
     device_track: Option<Track>,
@@ -453,6 +455,7 @@ impl Model {
             backend: String::new(),
             active_sync: None,
             settings_scroll: 0.0,
+            popup_scroll: 0.0,
             outputs: Outputs::default(),
             output: None,
             device_track: None,
@@ -1487,6 +1490,7 @@ impl Model {
             }
             Action::Popup(popup) => {
                 self.popup = (self.popup != Some(popup) && self.page == Page::Player).then_some(popup);
+                self.popup_scroll = 0.0;
                 self.shortcuts = false;
                 self.menu = None;
                 return Ok(());
@@ -1784,6 +1788,7 @@ impl Model {
                 &mut self.studio.scroll
             }
             Page::Settings | Page::Sync | Page::Device(_) => &mut self.settings_scroll,
+            Page::Player if self.popup.is_some() => &mut self.popup_scroll,
             Page::Outputs => &mut self.outputs.scroll,
             Page::Library => &mut self.library.browser.scroll,
             Page::Backups => &mut self.backups.scroll,

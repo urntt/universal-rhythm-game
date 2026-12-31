@@ -8,6 +8,8 @@ const HEAD: f32 = 52.0;
 const WIDTH: f32 = 460.0;
 const ROW: f32 = 46.0;
 const BUTTON: f32 = 40.0;
+/// The rows shrink this far to fit a short window; past that the panel scrolls.
+const MIN_SCALE: f32 = 0.8;
 
 /// What a panel shows, top to bottom.
 enum Line {
@@ -83,8 +85,8 @@ impl Ui {
         let content: f32 = lines.iter().map(height).sum();
         let width = WIDTH.min(size[0] - 2.0 * EDGE);
         let room = size[1] - 2.0 * EDGE - HEAD - 12.0;
-        let scale = (room / content).min(1.0);
-        let card_h = HEAD + content * scale + 12.0;
+        let scale = (room / content).clamp(MIN_SCALE, 1.0);
+        let card_h = HEAD + (content * scale).min(room) + 12.0;
         let card = Rect::new(
             (size[0] - width) * 0.5,
             ((size[1] - card_h) * 0.5).max(EDGE),
@@ -127,7 +129,14 @@ impl Ui {
         self.symbol(close, Icon::Clear, c.text, Action::Popup(popup));
         let rule = Rect::new(card.x, card.y + HEAD, card.w, 1.0);
         self.scene.panel(rule, 0.0, Paint::hex(c.muted).fade(0.25));
-        let mut y = card.y + HEAD + 8.0;
+        // A window too short for the rows at MIN_SCALE scrolls them under the heading.
+        let viewport = Rect::new(card.x, card.y + HEAD + 2.0, card.w, card_h - HEAD - 6.0);
+        let limit = (HEAD + 8.0 + content * scale - (viewport.bottom() - card.y)).max(0.0);
+        self.scroll_limit = limit;
+        let offset = model.popup_scroll.clamp(0.0, limit);
+        let rows = self.hits.len();
+        self.scene.clip(Some(viewport));
+        let mut y = card.y + HEAD + 8.0 - offset;
         let inner = Rect::new(card.x + 12.0, 0.0, card.w - 24.0, 0.0);
         for line in lines {
             let h = height(&line) * scale;
@@ -151,13 +160,48 @@ impl Ui {
             }
             y += h;
         }
-        // A focus left on the page underneath goes; one on the panel's own control, a typed note speed among them,
-        // stays.
+        self.scene.clip(None);
+        self.clip_rows(rows, viewport);
+        if limit > 0.0 {
+            let total = viewport.h + limit;
+            let h = (viewport.h * viewport.h / total).max(12.0);
+            let y = viewport.y + offset / limit * (viewport.h - h);
+            let bar = Rect::new(card.right() - 6.0, y, 3.0, h);
+            self.scene.panel(bar, 1.5, Paint::hex(c.muted).fade(0.65));
+        }
+        // A focus left on the page underneath goes; one on the panel's own control, a typed note speed or a row
+        // scrolled out of view among them, stays.
         if let Some(focus) = self.focus
             && !self.hits[own..].iter().any(|hit| hit.action == focus)
+            && !self.stops.iter().any(|&(action, _)| action == focus)
         {
             self.focus = None;
         }
         Some(card)
+    }
+
+    /// Keep the rows scrolled out of `viewport` from taking a click there, and let Tab scroll them into view.
+    fn clip_rows(&mut self, from: usize, viewport: Rect) {
+        let mut shifts = Vec::new();
+        for hit in &mut self.hits[from..] {
+            let shown = hit.area.intersection(viewport);
+            if shown.h < hit.area.h {
+                let shift = if hit.area.y < viewport.y {
+                    hit.area.y - viewport.y - 3.0
+                } else {
+                    hit.area.bottom() - viewport.bottom() + 3.0
+                };
+                shifts.push((hit.action, shift));
+            }
+            hit.area = shown;
+        }
+        let mut rows = self.hits.split_off(from);
+        rows.retain(|hit| hit.area.w > 0.0 && hit.area.h > 0.0);
+        self.hits.extend(rows);
+        for (action, shift) in shifts {
+            if let Some(stop) = self.stops.iter_mut().find(|(item, _)| *item == action) {
+                stop.1 = shift;
+            }
+        }
     }
 }

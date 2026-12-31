@@ -152,3 +152,41 @@ fn the_panel_moves_the_keyboard_focus_onto_its_own_controls() -> Result<()> {
     assert!(card.contains([area.cx(), area.cy()]), "{focus:?} is on the panel");
     Ok(())
 }
+
+#[test]
+fn a_short_window_scrolls_the_panel_and_keeps_hidden_rows_from_taking_clicks() -> Result<()> {
+    let size = [480.0, 360.0];
+    let mut app = player()?;
+    app.model.apply(Action::Popup(Popup::View), false, None)?;
+    app.ui.render(&mut app.model, size)?;
+    let card = control(&app, Action::CloseMenu)?.area;
+    assert!(card.bottom() <= size[1], "{card:?}");
+    assert!(app.ui.scroll_limit > 0.0);
+    // The last row starts out of view: a click where it would be lands outside the card and closes the panel.
+    assert!(control(&app, Action::Adjust(Setting::TouchLine)).is_err());
+    for hit in app.ui.hits.iter().filter(|hit| matches!(hit.action, Action::Adjust(_))) {
+        assert!(hit.area.y >= card.y && hit.area.bottom() <= card.bottom(), "{hit:?}");
+    }
+    // The wheel scrolls the panel instead of stepping the chart.
+    let position = |app: &App| -> Result<f64> {
+        let song = app.model.song.as_ref().context("song")?;
+        Ok(song.player.transport().position(app.model.audible()).position)
+    };
+    let before = position(&app)?;
+    app.scroll(1000.0);
+    app.ui.render(&mut app.model, size)?;
+    assert_eq!(app.model.popup_scroll, app.ui.scroll_limit);
+    control(&app, Action::Adjust(Setting::TouchLine))?;
+    assert!(control(&app, Action::Adjust(Setting::Zoom)).is_err());
+    assert_eq!(position(&app)?, before, "the chart stays where it was");
+    // Tab reaches a row scrolled out of view and scrolls it back in.
+    app.ui.focus = Some(Action::Adjust(Setting::Auto));
+    app.ui.render(&mut app.model, size)?;
+    assert_eq!(app.ui.focus, Some(Action::Adjust(Setting::Auto)));
+    control(&app, Action::Adjust(Setting::Auto))?;
+    // Closing and opening it again starts from the top.
+    app.model.apply(Action::Popup(Popup::View), false, None)?;
+    app.model.apply(Action::Popup(Popup::View), false, None)?;
+    assert_eq!(app.model.popup_scroll, 0.0);
+    Ok(())
+}
