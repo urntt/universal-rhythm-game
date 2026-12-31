@@ -1,7 +1,7 @@
 use urg_gameplay::demo::Target;
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
-use urg_renderer::ring::{DrawnFirework, DrawnRingNote, RingPart, RingScene};
+use urg_renderer::ring::{DrawnEachLine, DrawnFirework, DrawnRingNote, RingPart, RingScene};
 use urg_urc::geometry::{Path, Point as ChartPoint};
 use urg_urc::ring::TapStyle;
 
@@ -109,6 +109,23 @@ impl Stage {
                 color,
             );
         }
+    }
+
+    /// An arc that joins two notes on one beat (D811), thicker as it moves out with them.
+    pub(super) fn each_line(&mut self, space: Space, line: &DrawnEachLine) {
+        let radius = space.scale * line.radius;
+        let width = (space.scale * 0.022 * line.radius).max(1.0);
+        // The batch measures angles clockwise from the right, the ring clockwise from the top.
+        let angles = [line.from - 90.0, line.span];
+        self.batch.arc(
+            space.center,
+            radius,
+            angles,
+            width * 2.2,
+            GOLD.fade(0.22 * line.opacity).glow(),
+        );
+        self.batch
+            .arc(space.center, radius, angles, width, GOLD.fade(0.9 * line.opacity));
     }
 
     pub(super) fn ring_note(&mut self, space: Space, scene: &RingScene, note: &DrawnRingNote) {

@@ -24,9 +24,13 @@
 //! - Notes are listed in the order they are drawn: slide paths, then Holds, Taps and heads, then slide stars, then
 //!   Touch Holds and Touches. Within a layer, a later note is drawn below an earlier one, so it comes first.
 //!
+//! - Notes on one beat are joined by each-lines ([`RingFrame::each_lines`], D811): the Taps, Holds and slide heads
+//!   of a beat, mines left out, in chart order, each with the next one on another key, by an arc of the ring from
+//!   one key to the other the short way (from the later key when they are opposite). The arc is at the distance of
+//!   the notes from the center and shows while both are drawn more than 0.3 grown and neither has been played.
+//!
 //! `<SV*x>` changes ([`SpeedTarget::Slides`]) are not drawn, as in MajdataPlay. Slide paths come from
-//! [`slide_path`], so loops and fans are only roughly the shape the player sees. Each-lines between notes on the same
-//! beat are left to the backend, which can find them with [`DrawnRingNote::is_each`].
+//! [`slide_path`], so loops and fans are only roughly the shape the player sees.
 
 use std::collections::HashMap;
 
@@ -143,6 +147,16 @@ pub struct RingScene {
     visuals: Visuals,
     notes: Vec<SceneNote>,
     paths: HashMap<(ObjectId, usize), usize>,
+    /// The notes that each-lines join, by their place in `notes`, with the key each arc starts from and how many
+    /// keys clockwise it spans (D811).
+    pairs: Vec<EachPair>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct EachPair {
+    notes: [usize; 2],
+    from: Key,
+    keys: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -242,6 +256,21 @@ impl PathTiming {
 pub struct RingFrame {
     /// The notes, in the order they are drawn.
     pub notes: Vec<DrawnRingNote>,
+    /// The arcs that join notes on one beat (D811), drawn under the notes.
+    pub each_lines: Vec<DrawnEachLine>,
+}
+
+/// An arc of the ring that joins two notes on one beat, as MajdataPlay draws its each-lines (D811).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnEachLine {
+    /// Where it starts, in degrees clockwise from the top: the angle of the key it starts from.
+    pub from: f64,
+    /// How far it reaches clockwise, in degrees: 45 for each key it spans, from 45 to 180.
+    pub span: f64,
+    /// Its distance from the center, with the judgment ring as radius 1.
+    pub radius: f64,
+    /// Its opacity from 0 to 1, the lower of its two notes'.
+    pub opacity: f64,
 }
 
 /// A ring note, or one part of a slide, as it is drawn.
@@ -453,6 +482,7 @@ impl RingScene {
         // is put in time order first. The sort is stable, so notes at one time keep the chart's order (D352).
         notes.sort_by(|a, b| a.time.total_cmp(&b.time));
         mark_eaches(&mut notes);
+        let pairs = each_pairs(&notes);
         if !settings.is_star_rotation {
             for note in &mut notes {
                 if let SceneShape::Tap { spin, .. } = &mut note.shape {
@@ -471,6 +501,7 @@ impl RingScene {
             visuals: Visuals::default(),
             notes,
             paths,
+            pairs,
         })
     }
 
@@ -826,9 +857,44 @@ impl RingScene {
         // Earlier notes are drawn on top, so later ones come first within each layer; the sort is stable for the
         // parts of one note.
         drawn.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        let each_lines = self.each_lines(&drawn, &played);
         RingFrame {
             notes: drawn.into_iter().map(|(_, _, note)| note).collect(),
+            each_lines,
         }
+    }
+
+    fn each_lines(
+        &self,
+        drawn: &[(u8, f64, DrawnRingNote)],
+        played: impl Fn(&SceneNote) -> Played,
+    ) -> Vec<DrawnEachLine> {
+        let head = |index: usize| {
+            let note = &self.notes[index];
+            if played(note) != Played::Waiting {
+                return None;
+            }
+            drawn.iter().map(|(_, _, drawn)| drawn).find(|drawn| {
+                drawn.id == note.id
+                    && matches!(
+                        drawn.part,
+                        RingPart::Tap { guide: Some(_), .. } | RingPart::Hold { guide: Some(_), .. }
+                    )
+            })
+        };
+        self.pairs
+            .iter()
+            .filter_map(|pair| {
+                let [a, b] = pair.notes.map(head);
+                let (a, b) = (a?, b?);
+                Some(DrawnEachLine {
+                    from: key_angle(pair.from),
+                    span: 45.0 * f64::from(pair.keys),
+                    radius: a.x.hypot(a.y).max(START / RING),
+                    opacity: a.opacity.min(b.opacity),
+                })
+            })
+            .collect()
     }
 }
 
@@ -982,6 +1048,41 @@ fn mark_eaches(notes: &mut [SceneNote]) {
         }
         start = end;
     }
+}
+
+/// The notes that each-lines join (D811): on each beat, the Taps, Holds and slide heads that are not mines, in the
+/// order of `notes`, each with the next on another key. An arc goes the short way round, from the later note's key
+/// when the two keys are opposite, as MajdataPlay picks it.
+fn each_pairs(notes: &[SceneNote]) -> Vec<EachPair> {
+    let key = |note: &SceneNote| match note.shape {
+        SceneShape::Tap { key, .. } | SceneShape::Hold { key, .. } if !note.modifiers.is_mine => Some(key),
+        _ => None,
+    };
+    let mut pairs = Vec::new();
+    let mut start = 0;
+    while start < notes.len() {
+        let time = notes[start].time;
+        let end = start + notes[start..].iter().take_while(|note| note.time == time).count();
+        let heads: Vec<(usize, Key)> = (start..end)
+            .filter_map(|index| Some((index, key(&notes[index])?)))
+            .collect();
+        for pair in heads.windows(2) {
+            let [(first, a), (second, b)] = [pair[0], pair[1]];
+            let clockwise = |from: Key, to: Key| (to.number() + 8 - from.number()) % 8;
+            let ahead = clockwise(a, b);
+            if ahead == 0 {
+                continue;
+            }
+            let (from, keys) = if ahead < 4 { (a, ahead) } else { (b, clockwise(b, a)) };
+            pairs.push(EachPair {
+                notes: [first, second],
+                from,
+                keys,
+            });
+        }
+        start = end;
+    }
+    pairs
 }
 
 #[cfg(test)]

@@ -550,3 +550,47 @@ fn auto_play_sets_off_a_firework_from_a_touch_at_its_time_and_from_a_touch_hold_
     assert_eq!(scene.auto_fireworks(1.6, 2.0).len(), 1);
     assert!(scene.auto_fireworks(1.0, 0.0).is_empty());
 }
+
+#[test]
+fn notes_on_one_beat_are_joined_by_arcs_the_short_way_while_they_approach() {
+    // Beat 1 at 0.5 s: keys 1, 7h, the head of a slide from 3, a Touch that is not joined and an EX Tap on 5.
+    let chart = scene("(120){4},1/7h[4:1]/3-6[4:1]/B2/5x,E");
+    let at = 0.45;
+    let frame = chart.frame(at, |_| Played::Waiting);
+    // 1 to 7 is two keys counterclockwise, so the arc starts at 7; 7 to 3 is opposite, so it starts at 3; the
+    // Touch is skipped, so 3 joins 5.
+    let arcs: Vec<_> = frame.each_lines.iter().map(|line| (line.from, line.span)).collect();
+    let key = |number| key_angle(Key::new(number).unwrap());
+    assert_eq!(arcs, [(key(7), 90.0), (key(3), 180.0), (key(3), 90.0)]);
+    let tap = frame
+        .notes
+        .iter()
+        .find(|note| matches!(note.part, RingPart::Tap { is_head: false, .. }))
+        .unwrap();
+    for line in &frame.each_lines {
+        assert!(close(line.radius, tap.x.hypot(tap.y)), "{line:?}");
+        assert!(line.radius < 1.0 && line.opacity > 0.0);
+    }
+    // Not yet more than 0.3 grown, then hit in auto play: no arcs.
+    let appears = 0.5 - (RING + (1.0 - 0.265 * START) / 0.265) / speed();
+    let growing = chart.frame(appears + 0.01, |_| Played::Waiting);
+    assert!(!growing.notes.is_empty() && growing.each_lines.is_empty());
+    assert!(chart.auto_frame(0.5).each_lines.is_empty());
+    // One played note takes away the arcs that reach it.
+    let played = frame
+        .notes
+        .iter()
+        .find(|note| matches!(note.part, RingPart::Hold { .. }))
+        .unwrap()
+        .id;
+    let rest = chart.frame(at, |id| if id == played { Played::Holding } else { Played::Waiting });
+    let left: Vec<_> = rest.each_lines.iter().map(|line| (line.from, line.span)).collect();
+    assert_eq!(left, [(key(3), 90.0)]);
+    // Two notes on one key are not joined.
+    assert!(
+        scene("(120){4},1/1h[4:1],E")
+            .frame(at, |_| Played::Waiting)
+            .each_lines
+            .is_empty()
+    );
+}

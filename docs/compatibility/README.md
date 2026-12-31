@@ -188,6 +188,8 @@ Wasm 库用 `Chart.readAsWritten` 读取两份原包，校验无诊断。CLI 和
 
 已知限制：MA2 不保存 `&first` 偏移，写出 Unary 时报告 `ma2.export.offset`，读回后整体提前 2.361 秒。单文件 RPE/PEC/官方谱面/PBC/MA2 不附带音乐和曲绘。官方包装入的谱面本身不含授权字段，`urg credits` 会把授权标为未知。已用 Windows 版 [Phira 与 MajdataPlay](player-checks.md#unary)核对部分谱面的导入、播放和结算。MajdataPlay 读取的是解包后的 Simai，AstroDX 直接导入 ADX 仍待验证。
 
+播放器显示的判定线、音符、打击和界面效果与 Phira、MajdataPlay 的逐项对照见[演出对照](effects.md)。
+
 ## 已知问题
 
 - MA2 第 0 小节对应的时间尚未用游戏实际数据核实，见 [MA2 谱面兼容说明](ma2.md#时间)。

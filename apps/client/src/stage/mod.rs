@@ -136,6 +136,10 @@ impl Stage {
                         self.firework(space, &firework);
                     }
                 }
+                // Notes on one beat are joined under the notes, as MajdataPlay joins them (D811).
+                for line in &notes.each_lines {
+                    self.each_line(space, line);
+                }
                 for note in &notes.notes {
                     let first = self.batch.instances();
                     self.ring_note(space, scene, note);

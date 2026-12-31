@@ -14,7 +14,7 @@
 //! gray, with a white outline on EX notes. A slide's path is a dashed line from as far as its arrows are hidden to
 //! its end, a fan's with its two outer lines; its star is a five-pointed star. A Touch is four dots around its center
 //! that close in, with a ring once its time comes, which a Touch Hold fills around as it is held. Guide circles are
-//! drawn faintly.
+//! drawn faintly. Notes on one beat are joined by yellow arcs (D811).
 
 mod gif_frames;
 
@@ -352,6 +352,23 @@ fn ring_open(size: f64) -> String {
 fn ring_frame(svg: &mut String, scene: &RingScene, frame: &RingFrame, ring: f64) {
     let at = |value: f64| number(value * ring);
     let note_radius = RING_NOTE_RADIUS * ring;
+    // Arcs that join notes on one beat, under the notes (D811).
+    for line in &frame.each_lines {
+        let steps = (line.span / 7.5).ceil().max(1.0) as u32;
+        let points: Vec<String> = (0..=steps)
+            .map(|step| {
+                let point = Point::polar(line.radius, line.from + line.span * f64::from(step) / f64::from(steps));
+                format!("{},{}", at(point.x), at(point.y))
+            })
+            .collect();
+        let _ = write!(
+            svg,
+            r##"<polyline points="{}" fill="none" stroke="#ffd700" stroke-width="{}" opacity="{}"/>"##,
+            points.join(" "),
+            number(ring * 0.015),
+            number(line.opacity),
+        );
+    }
     for note in &frame.notes {
         if note.opacity <= 0.0 {
             continue;
@@ -1162,6 +1179,10 @@ mod tests {
             ("<polygon ", "a slide star"),
             ("stroke-dasharray=\"", "a Touch Hold filling"),
             ("#ffd700", "notes on the same beat"),
+            (
+                r##"fill="none" stroke="#ffd700""##,
+                "an arc joining notes on the same beat",
+            ),
             ("#ff8c1a", "a break"),
             (r#"stroke="white""#, "an EX note"),
             ("#ff6fb5", "a Tap"),
