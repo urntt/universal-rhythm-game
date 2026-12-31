@@ -1013,8 +1013,8 @@ export class Player {
 /**
  * The style of a HUD part that a judgment line carries: moved by `part.offset` chart pixels, `css` CSS pixels each,
  * then turned and scaled about `origin`, with the page's own transform `own`, which centers the judgment, before the
- * turn and scale. The move goes into `transform`, as the HUD layout's `translate` puts the part where the user placed it
- * and the carry starts from there, as on the desktop (D808, D819).
+ * turn and scale. The move goes into `transform`, as the HUD layout's `translate` puts the part where the user
+ * placed it and the carry starts from there, as on the desktop (D808, D819).
  */
 export function carriedStyle(part, origin, own, opacity, css) {
     const [x, y] = part.offset.map((value) => value * css);
