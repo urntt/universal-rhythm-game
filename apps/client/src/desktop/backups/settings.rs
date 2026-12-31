@@ -226,8 +226,18 @@ mod tests {
     #[test]
     fn the_shared_preferences_sample_survives_a_desktop_backup_except_the_web_only_choices() -> Result<()> {
         let sample: serde_json::Value = serde_json::from_str(include_str!("../../../tests/preferences-sample.json"))?;
+        // A value equal to the starting one would pass even if the desktop dropped that preference. The default
+        // language follows the system's, so start from the language the sample does not use.
+        let start = Settings {
+            language: Language::Chinese,
+            ..Settings::default()
+        };
+        let before = serde_json::to_value(start.portable()?)?;
+        for (key, value) in sample["preferences"].as_object().context("sample preferences")? {
+            assert_ne!(before.get(key), Some(value), "{key} matches the desktop default");
+        }
         let sample: Preferences = serde_json::from_value(sample["preferences"].clone())?;
-        let restored = Settings::default().importing(&sample)?;
+        let restored = start.importing(&sample)?;
         assert!(restored.valid());
         // The conversion strategy and the compatibility mode are set on the web only.
         let expected = Preferences {

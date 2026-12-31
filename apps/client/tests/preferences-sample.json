@@ -1,5 +1,5 @@
 {
-    "about": "Every portable preference, unlike both hosts' defaults. Both hosts back it up and restore it.",
+    "about": "Every portable preference, unlike both hosts' defaults (the default language follows the system). Both hosts back it up and restore it.",
     "preferences": {
         "lang": "en",
         "theme": "light",
