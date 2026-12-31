@@ -887,9 +887,6 @@ fn dynamic_speed_multiplies_the_written_speed_bar_by_bar() {
         for beat in 0..12 {
             let beat = urg_core::Rational::from(beat);
             let factor = multiplier_at(changes, beat).to_f64() / multiplier_at(&written, beat).to_f64();
-            if beat >= urg_core::Rational::from(12) {
-                assert_eq!(factor, 1.0);
-            }
             assert!((0.7..=1.45).contains(&factor), "seed {seed} beat {beat}: {factor}");
             factors.insert(factor.to_bits());
         }
