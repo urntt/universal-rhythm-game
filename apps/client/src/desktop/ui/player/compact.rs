@@ -122,8 +122,11 @@ impl Ui {
                 title.x += 42.0;
                 title.w -= 42.0;
             }
+            // The favorite button closes the title's row, and the name stops short of it (D823).
+            title.w -= 26.0;
             let heading = Rect { h: 20.0, ..title };
             let byline = Rect::new(title.x, title.y + 20.0, title.w, 16.0);
+            self.heart(model, title.right() + 2.0, heading.cy(), 24.0);
             let artist = &song.player.source().document().metadata.artist;
             if let Some(part) = name {
                 let pivot = (title.x, heading.cy());

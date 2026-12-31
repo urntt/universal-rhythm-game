@@ -10,6 +10,7 @@ mod menu;
 mod outputs;
 mod pages;
 mod player;
+mod shortcuts;
 mod sync;
 mod text;
 mod tuning;
@@ -219,6 +220,7 @@ impl Ui {
         }
         self.focus_outline();
         self.menu(model, size);
+        self.shortcuts(model, size);
         if let Some((message, _)) = &model.notice
             && self.action_area(Action::DismissNotice).is_none()
         {
@@ -420,21 +422,27 @@ impl Ui {
         ];
         for (page, icon, title) in tabs {
             let active = model.page == page;
-            let w = if tiny { 36.0 } else { 110.0 };
+            // As on the web player, each tab is as wide as its icon and name, and the open one is underlined in
+            // the accent color, with its icon in that color too (D823).
+            let text = title.chars().map(wrap_units).sum::<usize>() as f32 * WRAP_UNIT;
+            let w = if tiny { 36.0 } else { 38.0 + text };
             let r = Rect::new(x, cy - 18.0, w, 36.0);
             let color = if active { c.text } else { c.muted };
             if active {
-                self.scene.panel(r, 10.0, Paint::hex(c.raised));
+                let bar = if tiny { 6.0 } else { 5.0 };
+                let under = Rect::new(r.x + bar, area.bottom() - 12.0, r.w - 2.0 * bar, 3.0);
+                self.scene.panel(under, 1.5, Paint::hex(PINK));
             }
+            let tint = if active { PINK } else { color };
             self.scene
-                .icon(icon, x + if tiny { 18.0 } else { 23.0 }, cy, 18.0, color);
+                .icon(icon, x + if tiny { 18.0 } else { 14.0 }, cy, 18.0, tint);
             if !tiny {
                 self.scene.label(
-                    Rect::new(x + 40.0, r.y, w - 42.0, r.h),
+                    Rect::new(x + 30.0, r.y, w - 30.0, r.h),
                     title,
                     14.0,
                     color,
-                    600,
+                    if active { 700 } else { 600 },
                     Align::Left,
                 );
             }
@@ -445,40 +453,35 @@ impl Ui {
                 Action::Page(page)
             };
             self.bind(r, action);
-            x += w + 4.0;
+            x += w + if tiny { 4.0 } else { 22.0 };
         }
-        let width = if tiny { 42.0 } else { 132.0 };
+        let opening = model.library.opening();
+        let caption = if opening {
+            model.t("正在打开…", "Opening…")
+        } else {
+            model.t("打开文件", "Open file")
+        };
+        // The icon and the words sit together, as on the web player (D823).
+        let words = caption.chars().map(wrap_units).sum::<usize>() as f32 * WRAP_UNIT;
+        let width = if tiny { 42.0 } else { 58.0 + words };
         let open = Rect::new(area.right() - pad - width, cy - 18.0, width, 36.0);
         let gap = if tiny { 43.0 } else { 52.0 };
         let preferences = Rect::new(open.x - gap, cy - 19.0, 38.0, 38.0);
-        if model.page == Page::Player && model.song.is_some() {
-            let favorite = Rect::new(preferences.x - gap, cy - 19.0, 38.0, 38.0);
-            let color = if model.library.favorite() {
-                self.scene.panel(favorite, 11.0, Paint::hex(PINK));
-                INK
-            } else {
-                c.text
-            };
-            self.symbol(favorite, Icon::Heart, color, Action::Favorite);
-        }
+        // The heart sits beside the song's title on the stage, since it acts on that song (D823).
         self.symbol(preferences, Icon::Settings, c.text, Action::Page(Page::Settings));
-        let opening = model.library.opening();
         self.scene
             .panel(open, 10.0, Paint::hex(if opening { MINT } else { PINK }));
         let icon = if opening { Icon::Loop } else { Icon::Folder };
-        self.scene.icon(icon, open.x + 22.0, cy, 19.0, INK);
+        let icon_x = if tiny { open.cx() } else { open.x + 24.0 };
+        self.scene.icon(icon, icon_x, cy, 19.0, INK);
         if !tiny {
             self.scene.label(
-                Rect::new(open.x + 38.0, open.y, 84.0, open.h),
-                if opening {
-                    model.t("正在打开…", "Opening…")
-                } else {
-                    model.t("打开文件", "Open file")
-                },
+                Rect::new(open.x + 42.0, open.y, words + 8.0, open.h),
+                caption,
                 14.0,
                 INK,
                 700,
-                Align::Center,
+                Align::Left,
             );
         }
         self.bind(open, Action::Open);

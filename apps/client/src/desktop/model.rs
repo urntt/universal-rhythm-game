@@ -151,6 +151,8 @@ pub enum Action {
     Pick(usize),
     /// Close the drop-down list.
     CloseMenu,
+    /// Show or hide the list of keyboard shortcuts over the player (D823).
+    Shortcuts,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -343,6 +345,8 @@ pub struct Model {
     pub sample_draw: bool,
     /// The parts of the HUD can be dragged (D819).
     pub editing_layout: bool,
+    /// The list of keyboard shortcuts is open over the player (D823).
+    pub shortcuts: bool,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
     pub memory_reading: Option<FrameMemory>,
@@ -421,6 +425,7 @@ impl Model {
             sync_audio: None,
             sample_draw: false,
             editing_layout: false,
+            shortcuts: false,
             stage_draw: None,
             audio_reading: None,
             memory_reading: None,
@@ -1458,6 +1463,10 @@ impl Model {
                 self.menu = None;
                 return Ok(());
             }
+            Action::Shortcuts => {
+                self.shortcuts = !self.shortcuts && self.page == Page::Player;
+                return Ok(());
+            }
             Action::Convert(command) => {
                 self.picked = picked;
                 let result = self.convert(command, reverse);
@@ -1501,6 +1510,7 @@ impl Model {
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
                 self.editing_layout = false;
+                self.shortcuts = false;
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
                 }

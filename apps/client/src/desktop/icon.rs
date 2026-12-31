@@ -28,6 +28,7 @@ pub enum Icon {
     Full,
     Speed,
     Zoom,
+    Keys,
 }
 
 impl Scene {
@@ -91,15 +92,16 @@ impl Scene {
                 }
                 stroke(self, &[(18, 5), (21, 19)]);
             }
+            // A cog: eight square teeth standing on the rim, as the web player's icon draws it (D823).
             Icon::Settings => {
-                circle(self, (12, 12), 8.5);
-                circle(self, (12, 12), 3.8);
+                circle(self, (12, 12), 7.0);
+                circle(self, (12, 12), 3.0);
                 let center = pos((12, 12));
                 for i in 0..8 {
                     let angle = f64::from(i) * 45.0;
-                    let start = center.turned(angle, f64::from(k * 8.0), 0.0);
+                    let start = center.turned(angle, f64::from(k * 7.0), 0.0);
                     let end = center.turned(angle, f64::from(k * 10.0), 0.0);
-                    self.shapes.line(start, end, f64::from(k * 3.0), paint);
+                    self.shapes.line(start, end, f64::from(k * 3.6), paint);
                 }
             }
             Icon::Folder => {
@@ -169,6 +171,16 @@ impl Scene {
                 line(self, &[(15, 15), (21, 21)], 2.5);
                 stroke(self, &[(10, 7), (10, 13)]);
                 stroke(self, &[(7, 10), (13, 10)]);
+            }
+            Icon::Keys => {
+                let r = Rect::new(x + 2.0 * k, y + 5.0 * k, 20.0 * k, 14.0 * k);
+                self.panel(r, 2.5 * k, paint.stroke(f64::from(k * 2.0)));
+                for row in [9.0, 12.0] {
+                    for column in [6.0, 10.0, 14.0, 18.0] {
+                        self.disc(x + column * k, y + row * k, 1.2 * k, paint);
+                    }
+                }
+                stroke(self, &[(8, 15), (16, 15)]);
             }
         }
     }

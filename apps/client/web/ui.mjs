@@ -4,7 +4,9 @@ const icons = {
     disc: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 11a6 6 0 0 1 5-5",
     library: "M3 4v16 M7 4v16 M12 5v15 M16 4l5 15",
     convert: "M3 8h17l-4-4 M21 16H4l4 4",
-    settings: "M4 6h6 M14 6h6 M4 18h10 M18 18h2 M4 12h1 M9 12h11 M10 4h4v4h-4z M5 10h4v4H5z M14 16h4v4h-4z",
+    // A cog, as the desktop player draws it (D823).
+    settings: "M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M12 2v3 M12 19v3 M2 12h3 "
+        + "M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1l2.1-2.1 M17 7l2.1-2.1",
     folder: "M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2 M3 19l2-8h17l-2 8z",
     heart: "M12 21l-8-8C-2 6 7 0 12 7c5-7 14-1 8 6z",
     fall: "M4 19h16 M5 4h5 M14 9h5 M7 12v3 M5 14l2 2 2-2 M16 3v2",
@@ -15,9 +17,10 @@ const icons = {
     scroll: "M6 4l6 6 6-6 M6 12l6 6 6-6",
     loop: "M3 10V8a2 2 0 0 1 2-2h14l-3-3 M21 14v2a2 2 0 0 1-2 2H5l3 3 M19 6l-3 3 M5 18l3-3",
     mark: "M6 3h12v18l-6-4-6 4z",
-    start: "M5 5v14 M19 5L8 12l11 7z",
-    back: "M5 5v14 M18 6l-7 6 7 6",
-    next: "M19 5v14 M6 6l7 6-7 6",
+    // To the start, and a step either way, as on the desktop player (D823).
+    start: "M5 5v14 M18 5l-8 7 8 7",
+    back: "M15 5l-7 7 7 7",
+    next: "M9 5l7 7-7 7",
     play: "M7 4l13 8-13 8z",
     pause: "M6 5h4v14H6z M14 5h4v14h-4z",
     volume: "M3 9h4l5-5v16l-5-5H3z M16 9a4 4 0 0 1 0 6 M19 6a8 8 0 0 1 0 12",

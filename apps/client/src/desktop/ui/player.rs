@@ -109,7 +109,7 @@ fn hud_defaults(model: &Model, song: &Song, r: Rect, ring: bool) -> [Rect; Part:
     let title_width = (r.cx() - left - cover_room - 5.0).min(270.0);
     // As wide as the title or artist is likely drawn, so a part docked to a side takes no more than it needs.
     let artist = &song.player.source().document().metadata.artist;
-    let words = rough_width(song.title(), 23.0).max(rough_width(artist, 14.0));
+    let words = (rough_width(song.title(), 23.0) + 6.0 + HEART).max(rough_width(artist, 14.0));
     let title = Rect::new(
         left,
         top,
@@ -126,6 +126,22 @@ fn hud_defaults(model: &Model, song: &Song, r: Rect, ring: bool) -> [Rect; Part:
     let width = if model.settings.monitor { room } else { room.min(310.0) };
     let status = Rect::new(left, r.bottom() - status_inset(r) - 12.0, width, 24.0);
     [title, difficulty, score, Rect::default(), status]
+}
+
+/// The side of the favorite button beside the title (D823).
+const HEART: f32 = 30.0;
+
+impl Ui {
+    /// The button that adds the open song to the favorites or takes it out, at `x` from its left and `cy`, filled
+    /// in the accent color while the song is a favorite.
+    fn heart(&mut self, model: &Model, x: f32, cy: f32, side: f32) {
+        let r = Rect::new(x, cy - side * 0.5, side, side);
+        let favorite = model.library.favorite();
+        if favorite {
+            self.scene.panel(r, side * 0.3, Paint::hex(PINK).fade(0.22));
+        }
+        self.symbol(r, Icon::Heart, if favorite { PINK } else { WHITE }, Action::Favorite);
+    }
 }
 
 /// About how wide `text` is drawn at `size` pixels in the interface's bold face, erring wide: full-width characters
@@ -344,7 +360,11 @@ impl Ui {
         let title_width = (r.cx() - left_edge - cover_room - 5.0).min(270.0);
         let (dx, dy) = movable(self, Part::Title, title_box);
         let (x, top) = (left_edge + dx, top_edge + dy);
-        if !self.media_notice(model, song, Rect::new(x, top, 216.0, cover_size)) {
+        let notice = Rect::new(x, top, 216.0, cover_size);
+        if self.media_notice(model, song, notice) {
+            // While the notice covers the title, the favorite button waits beside it.
+            self.heart(model, notice.right() + 6.0, notice.cy(), HEART);
+        } else {
             let mut text_x = x;
             let name = carry(UiElement::Name);
             if song.has_cover_slot() {
@@ -373,6 +393,9 @@ impl Ui {
                 self.scene.label(title, song.title(), 23.0, WHITE, 800, Align::Left);
                 self.scene.label(byline, artist, 14.0, MUTED, 500, Align::Left);
             }
+            // Just after the title, as on the web player (D823).
+            let words = rough_width(song.title(), 23.0).min(title_width - HEART);
+            self.heart(model, text_x + words + 6.0, title.cy() + 1.0, HEART);
         }
         if let Some(state) = result.filter(|_| settings.hud) {
             let score_box = boxes[Part::Score as usize];

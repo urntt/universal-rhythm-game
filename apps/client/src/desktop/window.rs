@@ -830,6 +830,9 @@ impl App {
                 }
                 self.redraw();
             }
+            KeyCode::Escape if self.model.shortcuts => {
+                self.dispatch(Action::Shortcuts, false, None);
+            }
             KeyCode::Escape if self.model.editing_layout => {
                 self.ui.hud_drag = None;
                 self.dispatch(Action::EditLayout, false, None);
