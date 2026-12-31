@@ -68,7 +68,11 @@ pub struct Picture {
 }
 
 /// A system decoder reading one clip forward from a keyframe.
-pub struct Decoder(platform::Decoder);
+pub struct Decoder {
+    platform: platform::Decoder,
+    // Set by a seek to the clip's end or past it, which reads nothing on every platform.
+    ended: bool,
+}
 
 impl Decoder {
     /// Opens the video file at `path`, preferring pictures that fit in `limit` (width, height) where the system
@@ -79,26 +83,33 @@ impl Decoder {
     /// [`Error::Missing`] when the system has no decoder, [`Error::Codec`] when it can't read this clip, and
     /// [`Error::Path`] for a path the system can't take.
     pub fn open(path: &Path, limit: (u32, u32), hardware: bool) -> Result<Self, Error> {
-        platform::Decoder::open(path, limit, hardware).map(Self)
+        platform::Decoder::open(path, limit, hardware).map(|platform| Self { platform, ended: false })
     }
 
     /// The size of the pictures that [`Decoder::next_picture`] returns, as far as is known before decoding.
     pub fn size(&self) -> (u32, u32) {
-        self.0.size()
+        self.platform.size()
     }
 
     /// The clip's length in seconds, when the container says.
     pub fn duration(&self) -> Option<f64> {
-        self.0.duration()
+        self.platform.duration()
     }
 
-    /// Moves to the keyframe at or before `seconds`. The next picture may start a little earlier than asked.
+    /// Moves to the keyframe at or before `seconds`. The next picture may start a little earlier than asked. At
+    /// the clip's end or past it there is nothing more to read, as with FFmpeg.
     ///
     /// # Errors
     ///
     /// [`Error::Decode`] when the system refuses the seek.
     pub fn seek(&mut self, seconds: f64) -> Result<(), Error> {
-        self.0.seek(seconds)
+        // Platforms disagree past the end: Media Foundation may refuse the seek and GStreamer replays the last
+        // keyframe's pictures, so the decoder doesn't ask them.
+        self.ended = self.duration().is_some_and(|duration| seconds >= duration);
+        if self.ended {
+            return Ok(());
+        }
+        self.platform.seek(seconds)
     }
 
     /// The next picture in presentation order, or `None` at the end of the clip.
@@ -108,7 +119,10 @@ impl Decoder {
     /// [`Error::Decode`] when decoding fails, and [`Error::Codec`] when the system turns out unable to decode the
     /// clip's pictures.
     pub fn next_picture(&mut self) -> Result<Option<Picture>, Error> {
-        self.0.next_picture()
+        if self.ended {
+            return Ok(None);
+        }
+        self.platform.next_picture()
     }
 }
 
