@@ -9,7 +9,7 @@
 ### 现在的状态
 
 - **分支。** 全部 M3 工作在 `feat/player`，`main` 只有 M1 和 M2。交接时代码停在 `c462d821`，随后只有本页等文档提交。之前最后一次推送是 `11d0f358`，`cf608586` 到 `c462d821` 的 7 个提交和本页一起推送。
-- **CI。** `11d0f358` 的主 CI（[运行 53034378509](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378509)）中，三个系统的格式、Lint 和测试、最低 Rust 版本和覆盖率均通过；“WebAssembly library”在 WebKit 检查失败，见下面的“未查清的 WebKit 失败”。交接时已重跑这一项，结果还没出来。之后的提交各有一次新的 CI，先看最新一次。
+- **CI。** `11d0f358` 的主 CI（[运行 53034378509](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378509)）中，三个系统的格式、Lint 和测试、最低 Rust 版本和覆盖率均通过；“WebAssembly library”在 WebKit 检查失败，见下面的“未查清的 WebKit 失败”。这一项重跑到一半，被交接时的推送取消（CI 对同一分支会取消进行中的运行），没有结果。之后的 CI 会重新跑这项检查，先看最新一次。
 - **试玩包。** `11d0f358` 的试玩构建（[运行 53034378426](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378426)）通过，产物保留 14 天，这是维护者现在可以拿去试的版本，怎么下载和试什么见 [M3 试玩说明](development/m3-tryout.md)。本页推送后会再生成一次试玩构建，只多了测试和文档改动。
 - **M3 进度。** 按 VISION 逐项的现状、已知限制、待真机确认和待用户决定的事项见 [M3 目标对照](development/m3-status.md)。按 VISION 全文核对 M1 至 M3 的缺口见 [VISION 对照表](development/vision-audit.md)。
 
@@ -17,7 +17,7 @@
 
 - **现象。** `11d0f358` 的 CI 在 “Check offline media and conversion in WebKit” 一步失败，位置是 `apps/client/tests/browser_check.py` 的 `chart_selection`（约第 3120 行）：在没有歌曲时点导航里的“播放器”，会打开文件选择框；转换页已选 `Convert.txt`，这时选择 `Preview.txt`，30 秒内 `#player` 一直没有显示，“打开文件”按钮保持禁用。这说明 `apps/client/web/app.mjs` 的 `open()` 已调用 `player.open`，却一直没有返回。
 - **已知情况。** 上一次推送 `af4ae23a` 的同一检查通过，用时约 3 秒。`af4ae23a` 到 `11d0f358` 之间没改网页代码、Wasm 代码和这个检查脚本，只改了 Rust 测试和文档。所以可能是 WebKit 偶尔卡住，也可能是本来就有、偶尔才出现的问题，**还没查清**。前一位助手所在的云端机器不能下载 Playwright 浏览器，没在本机复现过。
-- **下一步。** 先看重跑和之后提交的结果。再失败就当作真问题，从 `app.mjs` 的 `open()` 查到 `apps/client/web/player.mjs` 的 `open`，再查 `#replace`、`#read`、`#present`，重点看 `mixer.load`、`onopen` 和 `library.opened` 有没有在转换页已有文件时等不到结果。修好后在 [M3 分支检查记录](development/m3-review.md#分支检查记录)记一笔。
+- **下一步。** 先看之后提交的 CI 结果。再失败就当作真问题，从 `app.mjs` 的 `open()` 查到 `apps/client/web/player.mjs` 的 `open`，再查 `#replace`、`#read`、`#present`，重点看 `mixer.load`、`onopen` 和 `library.opened` 有没有在转换页已有文件时等不到结果。修好后在 [M3 分支检查记录](development/m3-review.md#分支检查记录)记一笔。
 
 ### 没读完的代码审查
 
