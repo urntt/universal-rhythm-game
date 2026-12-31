@@ -195,3 +195,18 @@ fn cues_read_and_write_as_tagged_json() {
         r#"{"sound":"bell","trigger":{"kind":"beats","every":4.0,"from":0.0}}"#
     );
 }
+
+#[test]
+fn a_cue_that_ends_early_fits_in_a_long_stretch() {
+    let cue = Cue::new(
+        "tick",
+        Trigger::Beats {
+            every: MIN_EVERY,
+            from: 0.0,
+            to: Some(10.0),
+        },
+    );
+    let plays = schedule(&[cue], &[], 0.0, 1.0e6).unwrap();
+    assert_eq!(plays.len(), 161);
+    assert_eq!(plays.last().map(|play| play.beat), Some(10.0));
+}

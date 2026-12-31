@@ -238,7 +238,12 @@ pub fn schedule(cues: &[Cue], moments: &[Moment], from: f64, to: f64) -> Result<
             } => {
                 // Only the beats whose sound can land in the stretch are visited.
                 let earliest = ((from - cue.offset - first) / every).ceil().max(0.0);
-                let latest = ((to - cue.offset - first) / every).ceil().max(earliest);
+                let mut latest = ((to - cue.offset - first) / every).ceil();
+                // A cue that ends inside the stretch has no beats past its end to count against the limit.
+                if let Some(last) = last {
+                    latest = latest.min(((last - first) / every).floor() + 1.0);
+                }
+                let latest = latest.max(earliest);
                 let count = latest - earliest;
                 if count > MAX_PLAYS as f64 {
                     return Err(ScheduleError::TooMany);
