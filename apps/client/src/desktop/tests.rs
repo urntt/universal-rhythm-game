@@ -814,3 +814,87 @@ fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layou
     std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires FFmpeg with libvpx-vp9"]
+fn a_package_video_plays_from_its_start_under_the_lines_and_moves_with_its_line() -> Result<()> {
+    use crate::scene::Layer;
+    use std::io::Read;
+    // The demo package's chart and song, with a clip of numbered pictures that plays from beat 8 (D810).
+    let dir = tempfile::tempdir()?;
+    let pez = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.pez"))?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pez))?;
+    let mut files = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        let path = dir.path().join(entry.name());
+        std::fs::write(&path, bytes)?;
+        files.push(path);
+    }
+    let clip = crate::movie::tests::numbered_clip(true)?;
+    std::fs::write(dir.path().join("clip.webm"), &*clip)?;
+    files.push(dir.path().join("clip.webm"));
+    let extra = br#"{"bpm": 102, "videos": [{"path": "clip.webm", "time": [8, 0, 1], "scale": "fit", "dim": 0.5,
+        "attach": {"line": 0, "positionYFactor": 0, "rotationFactor": 0}}]}"#;
+    std::fs::write(dir.path().join("extra.json"), extra)?;
+    files.push(dir.path().join("extra.json"));
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    model.open_and_wait(&files)?;
+    let song = model.song.as_mut().context("song")?;
+    assert_eq!(song.extras.len(), 1);
+    assert!(
+        song.extras[0]
+            .duration
+            .is_some_and(|seconds| (seconds - 3.75).abs() < 0.05)
+    );
+    let mut ui = Ui::default();
+    let size = [1280.0, 800.0];
+    let video = |ui: &Ui| {
+        let stage = ui
+            .scene
+            .layers
+            .iter()
+            .position(|layer| matches!(layer, Layer::Stage(..)));
+        ui.scene
+            .layers
+            .iter()
+            .enumerate()
+            .find_map(|(index, layer)| match layer {
+                Layer::Video(video) => Some((index, video.placed)),
+                _ => None,
+            })
+            .map(|(index, placed)| (stage.is_some_and(|stage| index < stage), placed))
+    };
+    // Beat 8 is at 4.71 s; the clip lasts 3.75 s.
+    for (at, shown) in [(4.0, false), (6.0, true), (9.0, false)] {
+        let now = model.audible();
+        let song = model.song.as_mut().context("song")?;
+        song.player.seek(now, at)?;
+        // The decoder runs on its own thread, so give it a moment for the first picture.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        ui.render(&mut model, size)?;
+        while shown && video(&ui).is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            ui.render(&mut model, size)?;
+        }
+        match video(&ui) {
+            Some((under, placed)) => {
+                assert!(shown, "a video at {at} s");
+                assert!(under, "the video goes under the lines");
+                // The chart's own offset of 8 ms moves its clock, and the video's with it.
+                assert!(
+                    (placed.elapsed - (at - 0.008 - 8.0 * 60.0 / 102.0)).abs() < 1e-6,
+                    "{placed:?}"
+                );
+                assert_eq!(
+                    placed.color,
+                    [0.5 * 255.0 / 255.0, 0.5 * 247.0 / 255.0, 0.5 * 215.0 / 255.0]
+                );
+            }
+            None => assert!(!shown, "no video at {at} s"),
+        }
+    }
+    Ok(())
+}

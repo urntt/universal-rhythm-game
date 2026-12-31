@@ -73,5 +73,11 @@ fn picture(v: Vertex) -> @location(0) vec4f {
     let uv = v.local / (2.0 * v.style.xy) * v.tint.zw + 0.5;
     let color = textureSample(art, filtering, uv);
     let alpha = cover(box_distance(v.local, v.style)) * color.a * v.tint.y;
-    return output(color.rgb * v.tint.x, alpha);
+    // A video picture carries the color it is multiplied by, packed as 1 + 0xRRGGBB, where a shape has its stroke.
+    var multiply = vec3f(1.0);
+    if v.style.w > 0.5 {
+        let rgb = u32(v.style.w - 0.5);
+        multiply = vec3f(f32((rgb >> 16u) & 255u), f32((rgb >> 8u) & 255u), f32(rgb & 255u)) / 255.0;
+    }
+    return output(color.rgb * v.tint.x * multiply, alpha);
 }

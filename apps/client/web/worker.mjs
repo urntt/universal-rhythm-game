@@ -38,12 +38,15 @@ function describe(includeMedia, current = player, reusable) {
         }
     }
     const transfer = buffers(media);
+    // The package's videos come with every chart it opens, by their place in `extra.json` (D810).
+    const extras = includeMedia ? (info.videos ?? []).map((name) => current.resource(name) ?? null) : [];
+    for (const bytes of extras) if (bytes) transfer.push(bytes.buffer);
     const timing = videoTiming(current, media.video, info.media.video);
     if (timing) {
         info.videoTiming = timing;
         transfer.push(timing.frames.buffer);
     }
-    return [{ info, media, retained }, transfer];
+    return [{ info, media, retained, extras }, transfer];
 }
 
 function read({ files, format, level, restore = false }, catalog = false) {
@@ -204,6 +207,7 @@ function run(request, memory) {
             }
             const report = timing && JSON.parse(timing);
             const start = report && report.workMs !== null ? performance.now() : undefined;
+            if (request.clips) player.videoClips(JSON.stringify(request.clips));
             const data = player.draw(now, audible, ...size, request.laps, request.offset);
             const hud = JSON.parse(player.hud());
             const result = { data, hud, size };

@@ -28,7 +28,7 @@ fn numbered_pixel(frame: u8) -> [u8; 4] {
 
 // Encode only synthetic, numbered frames.
 // A 24 fps source forces fractional boundaries on a 30 fps output grid.
-fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
+pub(crate) fn numbered_clip(webm: bool) -> anyhow::Result<Arc<[u8]>> {
     encode_numbers(webm, (64, 36), 90)
 }
 

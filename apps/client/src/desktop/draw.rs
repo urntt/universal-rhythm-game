@@ -424,6 +424,7 @@ impl Painter {
         // video layer, independent of the lifetime of its CPU cache entry.
         let mut movies = scene.layers.iter().filter_map(|layer| match layer {
             Layer::Picture(p) if p.is_movie => Some(&p.image),
+            Layer::Video(video) => Some(&video.image),
             _ => None,
         });
         let mut spare = false;
@@ -475,6 +476,29 @@ impl Painter {
                     });
                 }
                 Layer::Picture(picture) => self.photo(device, queue, picture),
+                Layer::Video(video) => {
+                    let index = self.upload(device, queue, &video.image, true);
+                    let placed = &video.placed;
+                    let (sin, cos) = placed.angle.to_radians().sin_cos();
+                    // The picture is multiplied by its color, packed into the stroke a picture does not use.
+                    let [red, green, blue] = placed.color.map(|channel| (channel * 255.0).round() as u32);
+                    let color = 1 + (red << 16 | green << 8 | blue);
+                    let instance = [
+                        placed.center[0] as f32,
+                        placed.center[1] as f32,
+                        cos as f32,
+                        sin as f32,
+                        placed.half[0] as f32,
+                        placed.half[1] as f32,
+                        0.0,
+                        color as f32,
+                        1.0,
+                        placed.opacity as f32,
+                        placed.uv_scale[0] as f32,
+                        placed.uv_scale[1] as f32,
+                    ];
+                    self.art(index, instance, video.clip);
+                }
                 Layer::Caption(label, weight, anchor) => {
                     self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
                 }

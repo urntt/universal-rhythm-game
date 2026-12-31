@@ -531,6 +531,20 @@ impl LineScene {
         ))
     }
 
+    /// Where line `index` of the chart is and how it looks at song time `at`, whether it is drawn or not, or `None`
+    /// for a line the chart does not have or one placed by numbers that are not finite.
+    #[must_use]
+    pub fn line_state(&self, index: usize, at: f64) -> Option<(LinePose, LineLook)> {
+        let line = self.playfield.lines.get(index)?;
+        let beat = Rational::from_f64_decimal(self.timeline.beat_at(at)).unwrap_or(Rational::ZERO);
+        let pose = self.poser.pose(index, beat);
+        let look = look(line, beat);
+        [pose.x, pose.y, pose.rotation, look.scale_x, look.scale_y]
+            .iter()
+            .all(|n| n.is_finite())
+            .then_some((pose, look))
+    }
+
     /// The parts of the game screen that lines carry at song time `at` (D808), one for each part, from the last
     /// line that carries it, as Phira keeps the last. A part whose line has a position, rotation or look that is not a
     /// finite number at `at` is left out.

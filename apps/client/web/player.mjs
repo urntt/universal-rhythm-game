@@ -3,6 +3,8 @@ import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { grayscaleOf } from "./screen-effects.mjs";
 import { Mixer } from "./media.mjs";
+import { ExtraVideos } from "./extra-videos.mjs";
+import { tintFilter } from "./tint.mjs";
 import { loopEnd } from "./media-clock.mjs";
 import { FrameMonitor } from "./monitor.mjs";
 import { SyncReadings } from "./sync-readings.mjs";
@@ -40,6 +42,7 @@ export class Player {
     #hasTruncated = false;
     #lastDraw;
     #words;
+    #extras = new ExtraVideos($("extras"), () => this.invalidate());
     #gradeOpacity = 1;
     #song = {};
     openingChart = false;
@@ -205,7 +208,7 @@ export class Player {
         stage.removeAttribute("aria-describedby");
     }
 
-    async #present({ info, media, retained }, source, at) {
+    async #present({ info, media, retained, extras }, source, at) {
         this.#song = {};
         const generation = this.#song;
         this.#acceptView(info);
@@ -220,6 +223,8 @@ export class Player {
         this.#loopNotice?.();
         this.#loopNotice = undefined;
         this.timeline.set(info);
+        await this.#extras.load(info.videos, extras);
+        if (generation !== this.#song) return;
         await this.mixer.load(info, media, (duration) => {
             if (generation !== this.#song) return;
             // An audio command queued behind select would extend the next chart and discard
@@ -664,6 +669,8 @@ export class Player {
             const offset = this.#offset();
             const laps = this.state.laps;
             const request = { now, audible, offset, laps, size: viewport };
+            // What the page knows of the package's videos, once it changes (D810).
+            if (this.#extras.changed) request.clips = this.#extras.clips(this.info.videos);
             const session = this.#monitor.begin(request);
             const msg = await this.#client.call("draw", request);
             if (revision !== this.#revision || this.#holdExpiredLoop()) return;
@@ -672,6 +679,7 @@ export class Player {
             // The page's text over the stage is current before the screen effects copy it (D807).
             const scale = hud.labels.length ? $("labels").clientWidth / size[0] : 1;
             this.#hud(hud, size, scale);
+            this.#extras.render(hud.videos, this.info.videos, ($("graphics")?.clientWidth || size[0]) / size[0], hud);
             let covered = [];
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen,
                 () => this.#backdropScene(size), (effects) => {
@@ -786,7 +794,17 @@ export class Player {
         };
         const under = paint(this.#words[0], beneath, [], true);
         const over = paint(this.#words[1], above, labels, false);
-        return { under, over, covered, floor: place === "floor" };
+        // The package's videos lie between the background and the notes, so they go under the effects too (D810).
+        let videos;
+        if (effects && hud.videos?.length) {
+            this.#words[2] ??= document.createElement("canvas");
+            const canvas = this.#words[2];
+            if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+            const context = canvas.getContext("2d");
+            context.clearRect(0, 0, width, height);
+            if (this.#extras.paint(context, hud.videos, this.info.videos)) videos = { canvas };
+        }
+        return { under, over, videos, covered, floor: place === "floor" };
     }
 
     // Copy one element of the page into `context`, in the stage's pixels, if it lies inside the stage's canvas. An
@@ -1000,32 +1018,4 @@ function tinted(color, rgb) {
     const channels = color.match(/[\d.]+/g)?.map(Number) ?? [255, 255, 255];
     const [r, g, b] = rgb.map((channel, i) => Math.round(channels[i] * channel / 255));
     return `rgba(${r}, ${g}, ${b}, ${channels[3] ?? 1})`;
-}
-
-// An SVG filter that multiplies every color by `rgb`, as a line's color tints the HUD part it carries (D808).
-function tintFilter(rgb) {
-    const id = "tint-" + rgb.join("-");
-    if (document.getElementById(id)) return id;
-    let defs = document.getElementById("tints");
-    if (!defs) {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("aria-hidden", "true");
-        svg.style.position = "absolute";
-        svg.style.width = svg.style.height = "0";
-        defs = document.createElementNS(svg.namespaceURI, "defs");
-        defs.id = "tints";
-        svg.append(defs);
-        document.body.append(svg);
-    }
-    // Keep a few filters: lines that change color would otherwise add one each frame.
-    while (defs.childElementCount >= 16) defs.firstElementChild.remove();
-    const filter = document.createElementNS(defs.namespaceURI, "filter");
-    filter.id = id;
-    filter.setAttribute("color-interpolation-filters", "sRGB");
-    const matrix = document.createElementNS(defs.namespaceURI, "feColorMatrix");
-    const [r, g, b] = rgb.map((channel) => channel / 255);
-    matrix.setAttribute("values", `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`);
-    filter.append(matrix);
-    defs.append(filter);
-    return id;
 }

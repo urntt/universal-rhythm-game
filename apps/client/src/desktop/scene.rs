@@ -94,9 +94,18 @@ pub struct Picture {
     pub gain: f32,
 }
 
+/// A picture of an `extra.json` video, placed on the stage (D810).
+pub struct Video {
+    pub image: Arc<RgbaImage>,
+    pub clip: Option<Rect>,
+    /// Where it is on the frame, as `urg_client::videos::Placed` says, moved to the frame.
+    pub placed: urg_client::videos::Placed,
+}
+
 pub enum Layer {
     Shapes(Range<usize>, Option<Rect>),
     Picture(Picture),
+    Video(Video),
     Stage(Rect, Option<usize>),
     /// Text drawn as a picture among the layers, such as the combo under the notes (D807), with its weight and the
     /// share of its width left of its center point, 0.5 to center it (D808).
@@ -232,6 +241,18 @@ impl Scene {
     /// Draw a video frame separately from persistent artwork of the same size.
     pub fn movie_frame(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {
         self.push_picture(image, area, radius, gain, true);
+    }
+
+    /// Draw a video picture placed on the stage that starts at `origin` (D810).
+    pub fn video(&mut self, image: Arc<RgbaImage>, origin: (f32, f32), mut placed: urg_client::videos::Placed) {
+        self.flush();
+        placed.center[0] += f64::from(origin.0);
+        placed.center[1] += f64::from(origin.1);
+        self.layers.push(Layer::Video(Video {
+            image,
+            clip: self.clip,
+            placed,
+        }));
     }
 
     pub fn picture(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {

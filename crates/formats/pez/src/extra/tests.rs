@@ -38,9 +38,14 @@ fn beats_are_seconds_along_the_files_own_tempo() {
         extra.videos,
         [Video {
             path: "intro.mp4".into(),
-            start: 2.0
+            start: 2.0,
+            scale: VideoScale::CropCenter,
+            alpha: None,
+            dim: None,
+            attach: None,
         }]
     );
+    assert_eq!((extra.videos[0].alpha_at(3.0), extra.videos[0].dim_at(3.0)), (1.0, 0.0));
 }
 
 #[test]
@@ -124,4 +129,37 @@ fn unreadable_files_are_refused_with_a_reason() {
     }
     let one = parse(br#"{"bpm": 150}"#).unwrap();
     assert!(one.effects.is_empty() && one.videos.is_empty());
+}
+
+#[test]
+fn videos_read_their_scale_fades_and_line_and_hold_a_default_until_their_first_event() {
+    let extra = parse(
+        br#"{"bpm": 120, "videos": [
+            {"path": "a.mp4", "scale": "inside", "alpha": [{"startTime": [2, 0, 1], "endTime": [4, 0, 1],
+             "start": 0.0, "end": 1.0, "easingType": 1}], "dim": 0.25,
+             "attach": {"line": 3, "rotationFactor": -1, "scaleXMode": 2}},
+            {"path": "b.mp4", "alpha": [{"startTime": [0, 0, 1], "endTime": [2, 0, 1], "start": 0.5, "end": 1.0}]},
+            {"path": "c.mp4", "scale": "stretch"}
+        ]}"#,
+    )
+    .unwrap();
+    assert_eq!(extra.videos.len(), 2, "an unknown scale leaves its video out");
+    let [a, b] = &extra.videos[..] else {
+        panic!("two videos")
+    };
+    assert_eq!(a.scale, VideoScale::Inside);
+    // The default 1 holds until beat 2, at 1 s, then the event fades it in from 0.
+    assert_eq!(a.alpha_at(0.5), 1.0);
+    assert_eq!(a.alpha_at(1.0), 0.0);
+    assert!((a.alpha_at(1.5) - 0.5).abs() < 1e-6);
+    assert_eq!(a.dim_at(10.0), 0.25);
+    let attach = a.attach.unwrap();
+    assert_eq!(
+        (attach.line, attach.rotation_factor, attach.position_x_factor),
+        (3, -1.0, 1.0)
+    );
+    assert_eq!((attach.scale_x_mode, attach.scale_y_mode), (2, 0));
+    // An event from beat 0 has no default before it.
+    assert_eq!(b.alpha_at(-1.0), 0.5);
+    assert_eq!(b.attach, None);
 }

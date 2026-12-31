@@ -5,7 +5,7 @@ mod cache;
 mod decoder;
 mod ffmpeg;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};

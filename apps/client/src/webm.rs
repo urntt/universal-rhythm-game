@@ -229,6 +229,15 @@ pub(crate) fn presentation_times(data: &[u8], limit: usize) -> Option<(Vec<f64>,
     Some((frames, period as f64 / 1e9))
 }
 
+/// How long a WebM file's video track lasts, in seconds (D810): to the end of its last picture, by the picture
+/// period its track declares.
+pub(crate) fn duration(data: &[u8]) -> Option<f64> {
+    let mut last = f64::NEG_INFINITY;
+    let period = scan(data, MAX_ELEMENTS, |at| last = last.max(at))?.period?;
+    let seconds = last + period as f64 / 1e9;
+    (seconds.is_finite() && seconds > 0.0).then_some(seconds)
+}
+
 /// Return the start of a single WebM video track on the segment clock, in seconds.
 /// Incomplete or ambiguous indexes are left to the decoder. No frame table is retained.
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]

@@ -813,6 +813,48 @@ impl Model {
         Ok(())
     }
 
+    /// The pictures of the package's `extra.json` videos at song time `visual`, by their place in the file, with
+    /// what the stage needs to place them (D810). A video that does not play then, or cannot be decoded, has none.
+    pub fn extra_frames(
+        &mut self,
+        visual: f64,
+        playing: bool,
+    ) -> Vec<Option<(Arc<RgbaImage>, urg_client::videos::Clip)>> {
+        let enabled = self.settings.video_enabled();
+        let software = self.graphics.software_only;
+        let Some(song) = self.song.as_mut() else {
+            return Vec::new();
+        };
+        let rate = playing.then_some(song.player.transport().rate());
+        let Some(videos) = song.player.view().videos() else {
+            return Vec::new();
+        };
+        let mut frames = Vec::with_capacity(song.extras.len());
+        for (index, extra) in song.extras.iter_mut().enumerate() {
+            let Some(movie) = extra.movie.as_mut() else {
+                frames.push(None);
+                continue;
+            };
+            let elapsed = videos.elapsed(index, visual, extra.duration);
+            let Some(elapsed) = elapsed.filter(|_| enabled) else {
+                movie.reset();
+                frames.push(None);
+                continue;
+            };
+            // A video that fails is left out; the others still play.
+            let frame = movie.frame(elapsed, rate, software, None).ok().flatten();
+            frames.push(frame.map(|image| {
+                let size = [f64::from(image.width()), f64::from(image.height())];
+                let clip = urg_client::videos::Clip {
+                    duration: extra.duration,
+                    size,
+                };
+                (image, clip)
+            }));
+        }
+        frames
+    }
+
     pub fn movie_frame(&mut self, visual: f64, playing: bool) -> Option<Arc<RgbaImage>> {
         let song = self.song.as_mut()?;
         let movie = song.movie.as_mut()?;

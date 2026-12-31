@@ -14,6 +14,7 @@ use urg_wasm::Chart;
 
 use crate::PlayerError;
 use crate::screen::Screen;
+use crate::videos::Videos;
 
 /// The two hosts play the same note onsets, even when judgment occurs on release.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,6 +93,7 @@ pub struct View {
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
     screen: Option<Screen>,
+    videos: Option<Videos>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
     eaches: HashMap<ObjectId, bool>,
 }
@@ -124,6 +126,10 @@ impl View {
             PlayfieldKind::Lines => Scene::Lines(Box::new(file.line_scene(Some(id), None)?)),
         };
         let screen = Screen::of(source, source.document(), chart.timing.offset.to_f64());
+        // Only a chart shown as written has the lines that videos are placed by (D810).
+        let videos = (field == PlayfieldKind::Lines && mapping.is_none())
+            .then(|| Videos::of(source, source.document(), chart.timing.offset.to_f64()))
+            .flatten();
         // A falling layout approximated from a ring chart marks EACH where the ring does (D806). Its own marks
         // would count the four pieces of a Touch, and Break markers, as notes at the same time.
         let (touch_pieces, eaches) = match (&mapping, field) {
@@ -147,6 +153,7 @@ impl View {
             notes,
             mapping,
             screen,
+            videos,
             touch_pieces,
             eaches,
         })
@@ -172,6 +179,11 @@ impl View {
     /// The package's screen effects, if it has any (D796).
     pub fn screen(&self) -> Option<&Screen> {
         self.screen.as_ref()
+    }
+
+    /// The package's videos, if it has any and the chart is shown as written (D810).
+    pub fn videos(&self) -> Option<&Videos> {
+        self.videos.as_ref()
     }
 
     /// Which layout is displayed.

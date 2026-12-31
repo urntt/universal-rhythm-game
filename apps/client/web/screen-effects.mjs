@@ -539,6 +539,7 @@ export function screenEffects(gl) {
                 restore();
                 gl.viewport(0, 0, width, height);
             };
+            layer(words?.videos);
             if (words?.floor) {
                 drawStage("floor");
                 layer(words.under);

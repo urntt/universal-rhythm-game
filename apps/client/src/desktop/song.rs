@@ -301,6 +301,8 @@ pub struct Song {
     pub cover: Option<Arc<RgbaImage>>,
     pending_cover: Option<Arc<[u8]>>,
     pub movie: Option<Movie>,
+    /// The package's `extra.json` videos, in the file's order (D810).
+    pub extras: Vec<ExtraVideo>,
     pub audio: Option<Arc<Recording>>,
     pub waveform: Option<Waveform>,
     pub pending_loop: Option<f64>,
@@ -310,6 +312,13 @@ pub struct Song {
     pub tempo_changes: Vec<f64>,
     pub issues: MediaIssues,
     scan: Option<Scan>,
+}
+
+/// A video of the package's `extra.json` (D810), decoded on its own clock.
+pub struct ExtraVideo {
+    pub movie: Option<Movie>,
+    /// How long it lasts, as its file says.
+    pub duration: Option<f64>,
 }
 
 /// Capture only immutable inputs. Ready artwork and audio scans can still change before installation.
@@ -405,6 +414,20 @@ impl Song {
         if paths.video.is_some() && movie.is_none() {
             issues.video = Some(Issue::Absent);
         }
+        // A video the package lacks is drawn as nothing; the import already warned of it.
+        let extras = player.view().videos().map_or_else(Vec::new, |videos| {
+            videos
+                .list()
+                .iter()
+                .map(|video| {
+                    let bytes = player.source().shared_file(&video.path);
+                    ExtraVideo {
+                        duration: bytes.as_deref().and_then(urg_client::video_duration),
+                        movie: bytes.map(|bytes| Movie::new(bytes, sync)),
+                    }
+                })
+                .collect()
+        });
         let mut audio = None;
         let mut waveform = None;
         if let Some(bytes) = paths.music.and_then(|p| player.source().shared_file(p)) {
@@ -445,6 +468,7 @@ impl Song {
             cover,
             pending_cover,
             movie,
+            extras,
             audio,
             waveform,
             pending_loop: None,
@@ -530,7 +554,12 @@ impl Song {
 
     pub fn poll(&mut self, playing: bool) -> bool {
         // Playback already has a scheduled frame. A paused seek needs one extra redraw.
-        let changed = self.movie.as_ref().is_some_and(Movie::poll) && !playing;
+        // Poll every video: polling clears each one's news.
+        let mut extras = false;
+        for movie in self.extras.iter().filter_map(|extra| extra.movie.as_ref()) {
+            extras |= movie.poll();
+        }
+        let changed = (self.movie.as_ref().is_some_and(Movie::poll) || extras) && !playing;
         let Some(scan) = &self.scan else { return changed };
         match scan.rx.try_recv() {
             Ok(Ok(Some(wave))) => {
@@ -558,7 +587,14 @@ impl Song {
     }
 
     pub fn scanning(&self) -> bool {
-        self.scan.is_some() || self.pending_cover.is_some() || self.movie.as_ref().is_some_and(Movie::pending)
+        self.scan.is_some()
+            || self.pending_cover.is_some()
+            || self.movie.as_ref().is_some_and(Movie::pending)
+            || self
+                .extras
+                .iter()
+                .filter_map(|extra| extra.movie.as_ref())
+                .any(Movie::pending)
     }
 
     pub fn track(&self) -> Result<Option<Track>> {

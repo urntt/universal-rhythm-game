@@ -107,6 +107,7 @@ impl Ui {
         image: Option<StageTime>,
     ) {
         let movie = model.movie_frame(sampled.visual, playing);
+        let extras = model.extra_frames(sampled.visual, playing);
         let Some(song) = model.song.as_ref() else { return };
         let settings = &model.settings;
         let player = &song.player;
@@ -128,6 +129,21 @@ impl Ui {
         self.scene.panel(r, radius, Paint::hex(WHITE).fade(0.10).stroke(1.0));
         let compact = (narrow || r.h < REGULAR_HEIGHT).then(|| compact::Layout::new(r, !narrow && settings.monitor));
         let game = compact.as_ref().map_or(r, |layout| layout.game);
+        // The package's videos go over the background and under the lines (D810), inside the stage.
+        if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {
+            let clips: Vec<_> = extras
+                .iter()
+                .map(|frame| frame.as_ref().map(|(_, clip)| *clip))
+                .collect();
+            let size = [f64::from(game.w), f64::from(game.h)];
+            self.scene.clip(Some(r));
+            for placed in videos.place(scene, sampled.visual, size, &clips) {
+                if let Some(Some((image, _))) = extras.get(placed.index) {
+                    self.scene.video(image.clone(), (game.x, game.y), placed);
+                }
+            }
+            self.scene.clip(None);
+        }
         let result = self.scene.stage.draw_with_notes(
             player,
             sampled.visual,

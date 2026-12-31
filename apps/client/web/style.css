@@ -128,6 +128,10 @@ nav a[aria-current] svg { color: var(--action); }
     user-select: none;
 }
 #backdrop, #playfield, #graphics, #labels, #backdrop::after, #loading { position: absolute; inset: 0; }
+/* The package's videos, each placed and turned by the player's frame (D810). */
+#extras { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#extras > div { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 50% 50%; }
+#extras video { position: absolute; display: block; object-fit: fill; max-width: none; }
 #backdrop { z-index: -2; pointer-events: none; }
 /* Let the compositor reuse the filtered cover under changing notes. Release the extra layer hint on pause. */
 #backdrop.playing { will-change: opacity; }

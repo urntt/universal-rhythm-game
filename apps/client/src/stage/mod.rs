@@ -42,6 +42,9 @@ impl Default for Layers {
     }
 }
 
+/// The color of a judgment line without color events.
+pub const LINE_COLOR: [u8; 3] = [255, 247, 215];
+
 /// Text placed by a line event. The host shapes the string with its available fonts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Label {

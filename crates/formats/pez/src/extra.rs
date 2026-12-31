@@ -34,7 +34,7 @@ pub const RESOURCE_ID: &str = "pez_extra";
 pub struct Extra {
     /// The screen effects, in the order the file lists them, which is the order they are applied in.
     pub effects: Vec<Effect>,
-    /// The videos. The player does not show them yet; it reports them.
+    /// The videos, in the order the file lists them, which is the order they are drawn in.
     pub videos: Vec<Video>,
 }
 
@@ -53,13 +53,76 @@ pub struct Effect {
     pub global: bool,
 }
 
-/// A video an `extra.json` plays with the chart.
+/// A video an `extra.json` plays with the chart (D810), as Phira plays it: from `start` once through to its end,
+/// without its sound, over the background and under the judgment lines.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Video {
     /// The file in the package.
     pub path: String,
     /// When it starts, in seconds.
     pub start: f64,
+    /// How the picture fills the chart's area.
+    pub scale: VideoScale,
+    /// Its opacity from 0 to 1, or `None` for fully opaque.
+    pub alpha: Option<Var>,
+    /// How far it is darkened, from 0 (not at all) to 1 (black), or `None` for not at all.
+    pub dim: Option<Var>,
+    /// The judgment line it moves with, or `None` to fill the chart's area.
+    pub attach: Option<VideoAttach>,
+}
+
+impl Video {
+    /// Its opacity at `time` seconds.
+    pub fn alpha_at(&self, time: f64) -> f64 {
+        number(self.alpha.as_ref(), time, 1.0)
+    }
+
+    /// How far it is darkened at `time` seconds.
+    pub fn dim_at(&self, time: f64) -> f64 {
+        number(self.dim.as_ref(), time, 0.0)
+    }
+}
+
+fn number(var: Option<&Var>, time: f64, default: f64) -> f64 {
+    match var.and_then(|var| var.at(time)) {
+        Some(Uniform::Float(value)) => f64::from(value),
+        _ => default,
+    }
+}
+
+/// How a video's picture fills its area, as Phira's `scale` names it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VideoScale {
+    /// `cropCenter`: it covers the area, cut evenly at the sides that stick out.
+    #[default]
+    CropCenter,
+    /// `inside`: all of it shows inside the area, which stays clear where it does not reach.
+    Inside,
+    /// `fit`: it is stretched to the area.
+    Fit,
+}
+
+/// How a video moves with a judgment line (D810), as Phira reads `attach`. Phira reads `alphaFactor` and
+/// `tintFactor` but does not use them, so neither does the player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VideoAttach {
+    /// The line's place in the chart's lines.
+    pub line: usize,
+    /// How much of the line's horizontal position the video takes.
+    pub position_x_factor: f64,
+    /// How much of the line's vertical position the video takes.
+    pub position_y_factor: f64,
+    /// How much of the line's rotation the video takes.
+    pub rotation_factor: f64,
+    /// `alphaFactor`, kept but not used.
+    pub alpha_factor: f64,
+    /// `tintFactor`, kept but not used.
+    pub tint_factor: f64,
+    /// How the line's horizontal scale changes the video: 0 not at all, 1 stretching it from its left edge, 2
+    /// cutting it to that share about its middle. A negative scale mirrors it in either mode.
+    pub scale_x_mode: u8,
+    /// The same for the vertical scale, stretching from its top edge.
+    pub scale_y_mode: u8,
 }
 
 /// The shader of an effect.
@@ -412,6 +475,77 @@ fn var(value: &Value, tempo: &Tempo, name: &str) -> Result<Var, FormatError> {
     Ok(Var::Keys(keys))
 }
 
+fn read_video(video: &Value, tempo: &Tempo) -> Option<Video> {
+    let path = video.get("path")?.as_str()?.to_owned();
+    let start = video
+        .get("time")
+        .map_or(Ok(0.0), |time| beat(time, "a video time"))
+        .ok()?;
+    let scale = match video.get("scale").map(Value::as_str) {
+        None => VideoScale::CropCenter,
+        Some(Some("cropCenter")) => VideoScale::CropCenter,
+        Some(Some("inside")) => VideoScale::Inside,
+        Some(Some("fit")) => VideoScale::Fit,
+        Some(_) => return None,
+    };
+    // Phira holds a default from the start of the song when the first event starts after beat 0.
+    let animation = |name: &str, default: f32| -> Option<Option<Var>> {
+        let Some(value) = video.get(name) else {
+            return Some(None);
+        };
+        let mut var = var(value, tempo, name).ok()?;
+        if let Var::Keys(keys) = &mut var {
+            let first = value
+                .as_array()?
+                .first()?
+                .get("startTime")
+                .and_then(|time| beat(time, name).ok())?;
+            if first != 0.0 {
+                keys.insert(
+                    0,
+                    Key {
+                        time: 0.0,
+                        value: Uniform::Float(default),
+                        easing: None,
+                    },
+                );
+            }
+        }
+        Some(Some(var))
+    };
+    let alpha = animation("alpha", 1.0)?;
+    let dim = animation("dim", 0.0)?;
+    let attach = match video.get("attach") {
+        None | Some(Value::Null) => None,
+        Some(attach) => {
+            let factor = |name: &str| attach.get(name).map_or(Some(1.0), Value::as_f64);
+            let mode = |name: &str| {
+                attach
+                    .get(name)
+                    .map_or(Some(0), |mode| mode.as_u64().and_then(|mode| u8::try_from(mode).ok()))
+            };
+            Some(VideoAttach {
+                line: usize::try_from(attach.get("line")?.as_u64()?).ok()?,
+                position_x_factor: factor("positionXFactor")?,
+                position_y_factor: factor("positionYFactor")?,
+                rotation_factor: factor("rotationFactor")?,
+                alpha_factor: factor("alphaFactor")?,
+                tint_factor: factor("tintFactor")?,
+                scale_x_mode: mode("scaleXMode")?,
+                scale_y_mode: mode("scaleYMode")?,
+            })
+        }
+    };
+    Some(Video {
+        path,
+        start: tempo.seconds(start),
+        scale,
+        alpha,
+        dim,
+        attach,
+    })
+}
+
 /// Read an `extra.json`.
 ///
 /// # Errors
@@ -479,22 +613,13 @@ pub fn parse(bytes: &[u8]) -> Result<Extra, FormatError> {
             global: effect.get("global").and_then(Value::as_bool).unwrap_or(false),
         });
     }
+    // A video that cannot be read is left out, and the others still play.
     let videos = root
         .get("videos")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|video| {
-            let path = video.get("path")?.as_str()?.to_owned();
-            let start = video
-                .get("time")
-                .map_or(Ok(0.0), |time| beat(time, "a video time"))
-                .ok()?;
-            Some(Video {
-                path,
-                start: tempo.seconds(start),
-            })
-        })
+        .filter_map(|video| read_video(video, &tempo))
         .collect();
     Ok(Extra { effects, videos })
 }

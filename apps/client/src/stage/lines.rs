@@ -15,7 +15,7 @@ impl Stage {
         let center = space.place(line.pose.x, line.pose.y);
         let turn = line.pose.rotation;
         let look = line.look;
-        let color = look.color.unwrap_or([255, 247, 215]);
+        let color = look.color.unwrap_or(LINE_COLOR);
         if let Some(text) = look.text {
             if !text.is_empty() {
                 self.labels.push(Label {

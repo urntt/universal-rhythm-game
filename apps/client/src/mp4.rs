@@ -96,6 +96,13 @@ fn media_ticks(header: &[u8]) -> Option<u64> {
     (duration != unknown).then_some(duration)
 }
 
+/// The duration of a movie from its header, in seconds (D810).
+pub(crate) fn duration(bytes: &[u8]) -> Option<f64> {
+    let header = child(child(bytes, b"moov")?, b"mvhd")?;
+    let seconds = media_ticks(header)? as f64 / f64::from(scale(header)?.get());
+    (seconds.is_finite() && seconds > 0.0).then_some(seconds)
+}
+
 struct Edit<'a> {
     frames: u64,
     list: &'a [u8],
@@ -208,6 +215,28 @@ mod tests {
         let edits = atom(b"edts", &atom(b"elst", edit_list));
         let audio = atom(b"trak", &[media, edits].concat());
         atom(b"moov", &[movie, video, audio].concat())
+    }
+
+    #[test]
+    fn a_movie_lasts_as_long_as_its_header_says_and_an_unknown_length_is_none() {
+        let header = |version: u8, duration: u64| {
+            let mut header = vec![version, 0, 0, 0];
+            if version == 0 {
+                header.extend([0; 8]);
+                header.extend(600_u32.to_be_bytes());
+                header.extend(u32::try_from(duration).unwrap_or(u32::MAX).to_be_bytes());
+            } else {
+                header.extend([0; 16]);
+                header.extend(600_u32.to_be_bytes());
+                header.extend(duration.to_be_bytes());
+            }
+            atom(b"moov", &atom(b"mvhd", &header))
+        };
+        assert_eq!(duration(&header(0, 1500)), Some(2.5));
+        assert_eq!(duration(&header(1, 3000)), Some(5.0));
+        assert_eq!(duration(&header(0, u64::from(u32::MAX))), None);
+        assert_eq!(duration(&header(1, 0)), None);
+        assert_eq!(duration(b"not a movie"), None);
     }
 
     #[test]

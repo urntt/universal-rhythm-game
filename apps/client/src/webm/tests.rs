@@ -39,6 +39,9 @@ fn signed_deltas_and_the_time_scale_apply_to_both_kinds_of_blocks() {
     let second = element(0xa0, &element(0xa1, &[0x81, 0, 10, 0, 42]));
     let bytes = sample(SCALE, PERIOD, &[first, second].concat());
     assert_eq!(presentation_times(&bytes, 2), Some((vec![0.124, 0.13], 0.02)));
+    // The last picture starts at 0.13 s and lasts the declared 0.02 s.
+    assert!(duration(&bytes).is_some_and(|seconds| (seconds - 0.15).abs() < 1e-9));
+    assert_eq!(duration(&sample(SCALE, &[], &[0xa3, 0x85, 0x81, 0, 0, 0x80, 42])), None);
     assert_eq!(presentation_times(&bytes, 1), None);
     #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
     assert_eq!(webm_video_delay(&bytes), Some(0.124));

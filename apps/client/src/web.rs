@@ -161,6 +161,8 @@ pub struct WebPlayer {
     stage: Stage,
     layers: Layers,
     hud: String,
+    /// What the page knows of each `extra.json` video it has opened, by its place in the file (D810).
+    clips: Vec<Option<crate::videos::Clip>>,
 }
 
 fn error(e: impl std::fmt::Display) -> JsError {
@@ -257,6 +259,24 @@ impl WebPlayer {
         Ok(())
     }
 
+    /// Tell the player what the page knows of the `extra.json` videos (D810): a JSON list with, for each video by
+    /// its place in the file, `null` until it can show it, or `[duration, width, height]` with a `null` duration
+    /// when the video does not say how long it lasts.
+    #[wasm_bindgen(js_name = videoClips)]
+    pub fn video_clips(&mut self, clips: &str) -> Result<(), JsError> {
+        let list: Vec<Option<(Option<f64>, f64, f64)>> = serde_json::from_str(clips).map_err(error)?;
+        self.clips = list
+            .into_iter()
+            .map(|clip| {
+                clip.map(|(duration, width, height)| crate::videos::Clip {
+                    duration: duration.filter(|seconds| seconds.is_finite() && *seconds > 0.0),
+                    size: [width, height],
+                })
+            })
+            .collect();
+        Ok(())
+    }
+
     /// Change the active layout, preferring the original when available.
     pub fn layout(&mut self, field: &str, settings: &str) -> Result<(), JsError> {
         let options: Options = serde_json::from_str(settings).map_err(error)?;
@@ -324,6 +344,10 @@ impl WebPlayer {
             "sounds": sounds,
             "backgroundDim": player.background_dim(),
             "screenPrograms": screen_programs(player),
+            // The files of the `extra.json` videos the shown chart plays (D810), by their place in the file.
+            "videos": preview.videos().map_or_else(Vec::new, |videos| {
+                videos.list().iter().map(|video| video.path.as_str()).collect()
+            }),
         })
         .to_string())
     }
@@ -458,6 +482,23 @@ impl WebPlayer {
             })
             .collect();
         hud["carried"] = Value::Array(carried);
+        // Where each `extra.json` video is drawn, in the stage's pixels (D810).
+        let view = self.player.view();
+        let videos: Vec<_> = match (view.videos(), view.scene()) {
+            (Some(videos), crate::Scene::Lines(scene)) => videos
+                .place(scene, sample.visual, [width, height], &self.clips)
+                .into_iter()
+                .map(|placed| {
+                    json!({
+                        "index": placed.index, "elapsed": placed.elapsed, "center": placed.center,
+                        "half": placed.half, "angle": placed.angle, "uv": placed.uv_scale,
+                        "opacity": placed.opacity, "color": placed.color,
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        hud["videos"] = Value::Array(videos);
         self.hud = hud.to_string();
         self.stage.batch.data().to_vec()
     }
@@ -609,6 +650,7 @@ impl WebDocument {
             stage: Stage::default(),
             layers: Layers::default(),
             hud: String::new(),
+            clips: Vec::new(),
         })
     }
 

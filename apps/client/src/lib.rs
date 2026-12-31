@@ -16,6 +16,7 @@ mod mp4;
 pub mod performance;
 pub mod screen;
 pub mod stage;
+pub mod videos;
 mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -35,6 +36,12 @@ pub use mp4::mp4_video_delay;
 pub use view::{Cue, Frame, Picture, Scene, TouchPiece, View};
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub use webm::webm_video_delay;
+
+/// How long a video lasts, as its WebM or MP4 container declares, in seconds, or `None` when it does not say (D810).
+#[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
+pub fn video_duration(bytes: &[u8]) -> Option<f64> {
+    webm::duration(bytes).or_else(|| mp4::duration(bytes))
+}
 
 /// How long to keep a silent chart open after the last note, including its release effects.
 const TAIL_SECONDS: f64 = 2.0;
