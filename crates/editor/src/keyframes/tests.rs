@@ -374,6 +374,15 @@ fn text_events_split_only_where_the_text_holds() {
         Ok(EventValue::Text("left".to_owned()))
     );
     assert_eq!(holds.len(), 2);
+    // A text that stays the same holds too, even an empty one or one that counts.
+    for same in ["Hello", "", "%P%5"] {
+        let mut events = text(same, same);
+        assert_eq!(
+            super::split_value(&mut events, beat(2)),
+            Ok(EventValue::Text(same.to_owned()))
+        );
+        assert_eq!(events.len(), 2);
+    }
     for changing in [text("", "Hello"), text("Hello", "Hello world"), text("%P%1", "%P%9")] {
         let mut events = changing.clone();
         assert!(matches!(

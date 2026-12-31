@@ -149,8 +149,8 @@ pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeErr
 ///
 /// A color event is cut where its color is at `beat`, each channel rounded to a whole number, so the halves may be
 /// off by half a step (D264). A text event can only be cut where its text holds, as Phira shows it
-/// ([`urg_urc::animation::tween_text`]): when neither text is empty or starts with the other and neither counts
-/// numbers with `%P%`.
+/// ([`urg_urc::animation::tween_text`]): when both ends hold the same text, or neither text is empty or starts with
+/// the other and neither counts numbers with `%P%`.
 ///
 /// # Errors
 ///
@@ -254,12 +254,14 @@ pub fn split_value(events: &mut Vec<Event>, beat: Rational) -> Result<EventValue
 /// Whether Phira shows `from` all the way through a text event to `to`, so the event can be cut anywhere.
 fn text_holds(from: &str, to: &str) -> bool {
     const MARKER: &str = "%P%";
-    !from.is_empty()
-        && !to.is_empty()
-        && !from.contains(MARKER)
-        && !to.contains(MARKER)
-        && !to.starts_with(from)
-        && !from.starts_with(to)
+    // The same text at both ends shows unchanged all the way, whatever it holds.
+    from == to
+        || !from.is_empty()
+            && !to.is_empty()
+            && !from.contains(MARKER)
+            && !to.contains(MARKER)
+            && !to.starts_with(from)
+            && !from.starts_with(to)
 }
 
 /// Makes a keyframe at `beat` with `value`: on an empty animation, one event that holds `value`; otherwise

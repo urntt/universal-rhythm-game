@@ -77,6 +77,28 @@ fn ring_notes_are_tagged_by_kind() {
 }
 
 #[test]
+fn a_ring_mine_is_tagged_apart_so_a_cue_on_notes_skips_it() {
+    let mut chart = Chart::new("main", Rational::from(120));
+    chart.ring = Some(
+        serde_json::from_str(
+            r#"{"notes": [{"id": 1, "beat": 2, "type": "tap", "key": 3},
+                {"id": 2, "beat": 3, "type": "tap", "key": 4, "modifiers": {"is_mine": true}}]}"#,
+        )
+        .expect("a ring"),
+    );
+    let tags: Vec<String> = moments(&chart).into_iter().map(|moment| moment.tag).collect();
+    assert_eq!(tags, ["note.tap", "mine.tap"]);
+    let clap = Cue::new(
+        "clap",
+        Trigger::Tags {
+            tags: vec!["note".into()],
+        },
+    );
+    let plays = schedule(&[clap], &moments(&chart), 0.0, 10.0).expect("a valid cue");
+    assert_eq!(plays.iter().map(|play| play.beat).collect::<Vec<_>>(), [2.0]);
+}
+
+#[test]
 fn every_kind_of_ring_note_has_its_tag() {
     use urg_format_simai::Simai;
     use urg_urc::ChartFormat;

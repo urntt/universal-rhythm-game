@@ -54,3 +54,20 @@
 | `crates/formats/pgr/src/write.rs` | `8f0d64bb` 的改动 | 噪域的时间按未取整的偏移换算，而谱面写入的是取整后的偏移 | 已修：用写入的偏移 |
 | `crates/formats/pez/src/lib.rs`、`rpe`、`pec`、`pbc` | `8f0d64bb` 的改动 | 不能写噪域的格式都会警告，RPE 谱面包写出旁边的文件 | 无需修改 |
 | `apps/cli/src/main.rs`、`config.rs`、`load.rs`，`apps/client/src/desktop/convert/*`、`ui/convert.rs`、`web/convert.mjs`、`crates/wasm/src/lib.rs` | `8f0d64bb` 的改动 | 命令行、桌面端和网页端都只提供省略和噪域两种 | 无需修改 |
+
+## 第二轮的 245 个文件
+
+按库分组，表中列出已读的文件。读的是全文，测试模块另在第三部分读。
+
+| 文件 | 发现 | 处理 |
+| --- | --- | --- |
+| `crates/video/src/grid.rs`、`sync.rs`、`webm.rs`、`mp4.rs`、`mp4/aac.rs`、`mp4/video.rs`、`mp4/video/preview.rs`、`lib.rs` | 长度和偏移都先检查再切片，按文件大小限制样本数，补丁保持原有盒子大小 | 无需修改 |
+| `crates/audio/src/analysis.rs`、`stretch.rs`、`lib.rs` | 自相关的取样长度有足够的余量，音频回调中不分配内存 | 无需修改 |
+| `crates/storage/src/backup.rs`、`launch.rs` | 增量备份和恢复的类别检查与文档一致 | 无需修改 |
+| `crates/logging/src/lib.rs`、`retention.rs` | 隐去用户名、邮箱和密钥时按原文的字节位置复制，小写化不改变长度 | 无需修改 |
+| `crates/library/src/lib.rs`、`local.rs` | 假名和全角折叠、排序和搜索索引一致 | 无需修改 |
+| `crates/playback/src/moments.rs` | 圆环谱的地雷和普通音符一样标成 `note.*`，跟随每个音符的提示音也会在地雷上响，而判定线谱的假音符另标为 `fake.*` | 已修：地雷标为 `mine.*`，补了测试 |
+| `crates/playback/src/bookmarks.rs`、`fingers.rs`、`monitor.rs`、`notes.rs`、`timeline.rs`、`timing.rs`、`transport.rs` | 滑条分段至少有一段，空的拍速表不会出现 | 无需修改 |
+| `crates/gameplay/src/lib.rs`、`demo.rs`、`replay.rs`、`ring/keys.rs`、`ring/touch.rs`、`falling.rs`、`falling/touch.rs` | 遍历等待列表时，判定不会改动正在遍历的列表；自动演示里地雷按避开记完美，与实际判定一致 | 无需修改 |
+| `crates/editor/src/keyframes.rs` | 两端文字相同的文字事件（一段时间里显示同一句话）不能在中途加关键帧，报“文字在变化” | 已修：两端相同时允许拆开，补了测试，D264 同步更新 |
+| `crates/editor/src/clipboard.rs`、`retime.rs` | 粘贴时检查最早的拍不早于 0，所有动画层都随偏移移动 | 无需修改 |

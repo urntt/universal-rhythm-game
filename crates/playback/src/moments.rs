@@ -4,6 +4,7 @@
 //! | Tag | Moment |
 //! | --- | --- |
 //! | `note.tap`, `note.hold`, `note.touch`, `note.touch_hold`, `note.slide`, `note.raw` | A ring note starts |
+//! | `mine.tap`, `mine.hold`, `mine.touch`, `mine.touch_hold`, `mine.slide` | A ring mine, not to be hit, starts |
 //! | `note.tap`, `note.hold`, `note.flick`, `note.drag` | A line note reaches its line |
 //! | `note_end.hold` | A line Hold ends |
 //! | `fake.tap`, `fake.hold`, `fake.flick`, `fake.drag` | A fake line note, drawn but not played, reaches its line |
@@ -60,9 +61,11 @@ fn line_kind(kind: LineNoteKind) -> &'static str {
 pub fn moments(chart: &Chart) -> Vec<Moment> {
     let mut moments = Vec::new();
     for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
+        // A mine is not to be hit, so a cue that follows every note leaves it out, as it does a fake line note.
+        let prefix = if note.modifiers.is_mine { "mine" } else { "note" };
         moments.push(Moment::new(
             note.beat.to_f64(),
-            format!("note.{}", ring_kind(&note.kind)),
+            format!("{prefix}.{}", ring_kind(&note.kind)),
         ));
     }
     for line in chart.lines.iter().flat_map(|playfield| &playfield.lines) {
