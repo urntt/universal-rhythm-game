@@ -20,15 +20,8 @@ fn wait(studio: &mut Studio) -> Result<()> {
 }
 
 fn preview(model: &mut Model, kind: Preview) -> Result<()> {
-    use std::time::{Duration, Instant};
-
     model.apply(Action::Convert(Command::Preview(kind)), false, None)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while model.library.busy() {
-        model.poll();
-        assert!(Instant::now() < deadline);
-        std::thread::yield_now();
-    }
+    model.wait_for_library();
     ensure!(model.page == Page::Player, "preview failed: {:?}", model.notice);
     Ok(())
 }

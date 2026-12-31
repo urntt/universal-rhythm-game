@@ -278,7 +278,6 @@ fn accepts_a_directory_alias_but_never_follows_a_database_symlink() -> Result<()
 
 mod integration {
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, Instant};
 
     use anyhow::Context;
     use clap::Parser;
@@ -309,15 +308,6 @@ mod integration {
             .iter()
             .position(|e| e.card.format == format)
             .context("entry missing")
-    }
-
-    fn drain(model: &mut Model) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while model.library.busy() {
-            model.poll();
-            assert!(Instant::now() < deadline);
-            std::thread::yield_now();
-        }
     }
 
     fn source(root: &Path) -> Result<PathBuf> {
@@ -379,7 +369,7 @@ mod integration {
         first.apply(Action::Mark, false, None)?;
         first.apply(Action::Favorite, false, None)?;
         assert!(first.library.writing());
-        drain(&mut first);
+        first.wait_for_library();
         assert!(first.library.favorite());
         assert!(selected(&first)?.managed);
         first.apply(Action::Favorite, false, None)?;
@@ -400,7 +390,7 @@ mod integration {
         assert!(!next.library.needs_files(card));
         assert!(next.library.entries[card].last_opened.is_none());
         browse(&mut next, Command::Pick(card, 0))?;
-        drain(&mut next);
+        next.wait_for_library();
         assert_eq!(next.page, Page::Player);
         assert_eq!(next.song.as_ref().context("song")?.player.bookmarks().list().len(), 1);
         assert!(selected(&next)?.last_opened.is_some());
@@ -420,11 +410,11 @@ mod integration {
         let other = root.path().join("other.txt");
         std::fs::copy(&path, &other)?;
         next.reselect(card, 0, &[other])?;
-        drain(&mut next);
+        next.wait_for_library();
         assert!(next.notice.is_some());
         assert_eq!(next.page, Page::Library);
         next.reselect(card, 0, &[path])?;
-        drain(&mut next);
+        next.wait_for_library();
         assert_eq!(next.page, Page::Player);
         next.library.clear_recent()?;
         assert_eq!(load(root.path())?.library.entries.len(), 2);
@@ -440,12 +430,12 @@ mod integration {
         let mut first = load(root.path())?;
         let card = index(&first, "adx")?;
         browse(&mut first, Command::Pick(card, 2))?;
-        drain(&mut first);
+        first.wait_for_library();
         let level = selected(&first)?.selected.clone();
         let mut other = load(root.path())?;
         let second = index(&other, "adx")?;
         browse(&mut other, Command::Pick(second, 0))?;
-        drain(&mut other);
+        other.wait_for_library();
         first.apply(Action::Mark, false, None)?;
         let mut latest = load(root.path())?;
         let card = index(&latest, "adx")?;
@@ -454,7 +444,7 @@ mod integration {
         assert_eq!(entry.marks[&level].len(), 1);
         assert!(entry.bookmarks()?.list().is_empty());
         browse(&mut latest, Command::Pick(card, 2))?;
-        drain(&mut latest);
+        latest.wait_for_library();
         assert_eq!(latest.song.as_ref().context("song")?.player.bookmarks().list().len(), 1);
         latest.apply(Action::Mark, false, None)?;
         assert!(selected(&latest)?.marks.is_empty());
@@ -475,11 +465,11 @@ mod integration {
         let mut first = load(root.path())?;
         let card = index(&first, "adx")?;
         browse(&mut first, Command::Pick(card, 2))?;
-        drain(&mut first);
+        first.wait_for_library();
         let mut second = load(root.path())?;
         let card = index(&second, "adx")?;
         browse(&mut second, Command::Pick(card, 0))?;
-        drain(&mut second);
+        second.wait_for_library();
 
         let action = Action::Adjust(Setting::ChartOffset);
         first.apply(Action::Adjust(Setting::Offset), false, Some(0.48))?;
@@ -497,7 +487,7 @@ mod integration {
         assert_eq!(entry.visual_offsets_ms[&entry.ids[2]], 100);
         assert!(entry.last_opened.is_none());
         browse(&mut latest, Command::Pick(card, 2))?;
-        drain(&mut latest);
+        latest.wait_for_library();
         assert_eq!(latest.library.chart_offset(), 100);
         latest.apply(Action::ResetChartOffset, false, None)?;
         latest.apply(Action::Difficulty, false, None)?;
@@ -506,7 +496,7 @@ mod integration {
         let mut next = load(root.path())?;
         let card = index(&next, "adx")?;
         browse(&mut next, Command::Pick(card, 0))?;
-        drain(&mut next);
+        next.wait_for_library();
         assert_eq!(next.library.chart_offset(), -50);
         assert_eq!(selected(&next)?.visual_offsets_ms.len(), 1);
         Ok(())
@@ -528,7 +518,7 @@ mod integration {
                 if builtin {
                     let card = index(&model, "adx")?;
                     browse(&mut model, Command::Pick(card, 0))?;
-                    drain(&mut model);
+                    model.wait_for_library();
                 } else {
                     model.open_and_wait(std::slice::from_ref(&input))?;
                 }
@@ -554,7 +544,7 @@ mod integration {
             };
             first.apply(Action::Step(1), false, None)?;
             first.apply(action, false, Some(0.6))?;
-            drain(&mut first);
+            first.wait_for_library();
             let expected = if action == Action::Adjust(Setting::ChartOffset) {
                 100
             } else {
@@ -745,7 +735,7 @@ mod integration {
         let mut db = rusqlite::Connection::open(root.path().join("library.sqlite3"))?;
         let writer = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         model.apply(Action::Favorite, false, None)?;
-        drain(&mut model);
+        model.wait_for_library();
         let notice = &model.notice.as_ref().context("collection error")?.0;
         assert!(notice.contains("Could not save"));
         assert_eq!(selected(&model)?, &before);
@@ -755,7 +745,7 @@ mod integration {
         let original = root.path().join("originals").join(&before.package.files[0].hash);
         assert_eq!(std::fs::read(&original)?, std::fs::read(&path)?);
         model.apply(Action::Favorite, false, None)?;
-        drain(&mut model);
+        model.wait_for_library();
         assert!(model.library.favorite());
         assert_eq!(store.load()?, std::slice::from_ref(selected(&model)?));
         assert_eq!(store.reopen(selected(&model)?)?.package()?, before.package);
@@ -785,7 +775,7 @@ mod integration {
             std::fs::write(&path, format!("&title={title}\n&inote_5=(120){{4}}1,2,E\n"))?;
             first.open_and_wait(&[path])?;
             first.apply(Action::Favorite, false, None)?;
-            drain(&mut first);
+            first.wait_for_library();
             assert!(first.library.favorite());
         }
         drop(first);
@@ -809,7 +799,7 @@ mod integration {
         browse(&mut model, Command::Pick(first, 0))?;
         browse(&mut model, Command::Pick(first, 0))?;
         browse(&mut model, Command::Pick(second, 0))?;
-        drain(&mut model);
+        model.wait_for_library();
         assert_eq!(selected(&model)?.card.title, "Second");
         assert!(model.library.favorite());
         Ok(())
@@ -862,7 +852,7 @@ mod integration {
             .context("second chart")?;
         browse(&mut model, Command::Pick(card, 0))?;
         assert!(model.library.writing());
-        drain(&mut model);
+        model.wait_for_library();
         assert_eq!(selected(&model)?.card.title, "Second");
         let saved = load(root.path())?;
         assert!(
@@ -882,7 +872,7 @@ mod integration {
         browse(&mut model, Command::Pick(first, 0))?;
         browse(&mut model, Command::Pick(second, 0))?;
         model.apply(Action::Page(Page::Convert), false, None)?;
-        drain(&mut model);
+        model.wait_for_library();
         assert_eq!(model.page, Page::Convert);
         assert!(model.song.is_none());
         assert!(model.studio.input.is_none());
@@ -895,11 +885,11 @@ mod integration {
         let (mut model, first, _) = saved_pair(root.path())?;
         browse(&mut model, Command::Pick(first, 0))?;
         assert!(model.open_and_wait(&[root.path().join("missing.txt")]).is_err());
-        drain(&mut model);
+        model.wait_for_library();
         assert_eq!(model.page, Page::Library);
         assert!(model.song.is_none());
         browse(&mut model, Command::Pick(first, 0))?;
-        drain(&mut model);
+        model.wait_for_library();
         assert_eq!(selected(&model)?.card.title, "First");
         Ok(())
     }
@@ -910,12 +900,12 @@ mod integration {
         let mut first = load(root.path())?;
         first.open_and_wait(&[source(root.path())?])?;
         first.apply(Action::Favorite, false, None)?;
-        drain(&mut first);
+        first.wait_for_library();
         let mut model = load(root.path())?;
         let card = index(&model, "simai")?;
         browse(&mut model, Command::Pick(card, 0))?;
         model.apply(Action::Page(Page::Settings), false, None)?;
-        drain(&mut model);
+        model.wait_for_library();
         assert_eq!(model.page, Page::Settings);
         assert!(model.song.is_none());
         assert!(model.library.entries[card].card.favorite);

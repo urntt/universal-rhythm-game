@@ -816,6 +816,17 @@ impl Model {
         anyhow::bail!("preview was not installed: {:?}", self.notice);
     }
 
+    /// Lets the library's background work finish, as the window's frames would.
+    #[cfg(test)]
+    pub fn wait_for_library(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.library.busy() {
+            self.poll();
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+
     #[cfg(test)]
     pub fn wait_for_difficulty(&mut self) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(10);

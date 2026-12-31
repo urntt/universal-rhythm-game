@@ -923,7 +923,6 @@ fn only_a_chart_shown_as_written_carries_parts_of_the_hud_on_its_lines() -> Resu
 
 #[test]
 fn a_falling_preview_keeps_the_marks_of_protected_firework_and_mine_notes() -> Result {
-    use urg_urc::PlayfieldKind;
     let mut player = Player::read(b"&first=0\n&inote_1=(60){1}1x,Cf,2m,Cx,E\n", None, None)?;
     let options = Options {
         touches: urg_converter::TouchLayout::Converge,
@@ -931,7 +930,7 @@ fn a_falling_preview_keeps_the_marks_of_protected_firework_and_mine_notes() -> R
         mines: urg_converter::MineLayout::Fake,
         ..Options::default()
     };
-    player.switch_with(PlayfieldKind::Lines, &options)?;
+    player.switch_with(Lines, &options)?;
     let report = player.view().report().ok_or("an approximated layout")?;
     // The ring notes in the order they were written, by the notes each became.
     let mut by_source = std::collections::BTreeMap::<_, Vec<_>>::new();
