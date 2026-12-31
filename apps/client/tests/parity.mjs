@@ -253,7 +253,7 @@ const cases = [
     { ...lines, path: "tests/samples/rpe/features/chart.json", missing: ["music.ogg", "illustration.png"] },
     { ...lines, path: "tests/samples/pgr/features/chart.json" },
     { ...lines, path: "tests/samples/pec/features/chart.pec" },
-    { ...lines, path: "tests/samples/pbc/features/chart.pbc" },
+    { ...lines, path: "tests/samples/pbc/features/chart.pbc", missing: ["line2.png"] },
 ];
 
 for (const entry of cases) {
