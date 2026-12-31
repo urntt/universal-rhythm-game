@@ -80,10 +80,11 @@ MA2 读入后按圆环式谱面处理，跨玩法转换与 Simai 相同。
 | 事件层 `moveX/moveY/rotate/alpha/speed` | 常规 | 完全支持 | 近似支持：同上；音符最多的判定线的流速转为 `<HS*x>` |
 | 缓动 1–29、`easingLeft/Right` 截取、`bezier` | 常规 | 完全支持 | 近似支持：同上 |
 | 扩展事件 `scaleX/scaleY/color/text/incline` | 复杂 | 完全支持 | 暂不支持：报告丢失 |
+| 画笔 `paintEvents` | 复杂 | 等效支持：读作 URC 的 `extended.paint`，按 Phira 画出笔迹，每秒 60 次重建（D815） | 暂不支持：报告丢失 |
 | `zOrder`、`isCover`、判定线贴图 | 复杂 | 完全支持 | 暂不支持 |
 | `bpmfactor` | 复杂 | 完全支持 | 与 Phira 一样忽略，报告 `convert.bpm_factor_ignored` |
 | 控制曲线 `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 复杂 | 完全支持：读作 URC 的 `controls` | 暂不支持：有非默认曲线时报告 `convert.line_controls_lost` |
-| `paintEvents`、`judgeLineGroup`、BPM 和事件层上的附加字段 | 复杂 | 保留原字段，播放时忽略。BPM 按拍位、事件层按层号对应 | 暂不支持 |
+| `judgeLineGroup`、BPM 和事件层上的附加字段 | 复杂 | 保留原字段，播放时忽略。BPM 按拍位、事件层按层号对应 | 暂不支持 |
 
 细节见 [RPE 兼容说明](rpe.md)。读取不限 `RPEVersion`，样谱为 150。编辑后哪些字段能写回原位置，见[未知字段](rpe.md#未知字段)。
 
@@ -131,7 +132,8 @@ PBC 读入后按判定线谱面处理，可写成 RPE、Phira 谱面包或 PBC�
 | 缩放、颜色、倾斜、图片线、文字线、父线、层级、音符控制曲线 | 复杂 | 等效支持：不分层的动画有多层时只保留第一层，报告 `pbc.extra_layers` |
 | 附着的界面元素、判定线长度 | 复杂 | 完全支持：读成 URC 的 `attach_ui` 与 `line_length` 并画出（D330、D333） |
 | PE 不透明度代码、Hold 部分遮挡、长度按屏幕高度量 | 复杂 | 等效支持：存入扩展字段 `pbc`，前两项按 Phira 渲染（D314、D318），写回 PBC，写成 RPE 时不写回 |
-| 音符自身的动画、绘画线 | 复杂 | 近似支持：保留第一个值或读成普通线并报告 |
+| 音符自身的动画 | 复杂 | 近似支持：保留第一个值并报告 |
+| 绘画线 | 复杂 | 等效支持：读成 URC 的画笔事件并画出，写回 PBC（D815） |
 | GIF 判定线 | 复杂 | 暂不支持：整张谱面无法读取，Phira 也不会把这种线写进 PBC |
 | 写出 PBC | 常规 | 等效支持：按 Phira 读 RPE 的方式换算，跨 BPM 变化的缓动用截取区间保留；曲线流速和不能截取的贝塞尔切成直线段，名称、`skew` 等报告 `pbc.export.*` |
 

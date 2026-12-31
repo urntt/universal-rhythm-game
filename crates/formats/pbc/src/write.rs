@@ -87,6 +87,14 @@ fn loss_message(code: &str, count: usize) -> String {
         "pbc.export.skew" => format!("{count} line(s) lost their skew control curve, which PBC does not have"),
         "pbc.export.gif" => format!("{count} line(s) lost the GIF texture events, which PBC does not have"),
         "pbc.export.text" => format!("{count} line(s) have both an image and text; PBC lines have one, the image"),
+        "pbc.export.paint" => format!(
+            "{count} line(s) have a brush and an image, which never paints in Phira; PBC lines have one kind, so \
+             the brush was left out"
+        ),
+        "pbc.export.paint_text" => format!(
+            "{count} line(s) paint and have text, which Phira never shows on a painting line; PBC lines have one \
+             kind, so the text was left out"
+        ),
         "pbc.export.line_looks" => format!("{count} line(s) lost their name, BPM factor or extensions"),
         "pbc.export.note_looks" => {
             format!("{count} note(s) lost their judgment width, hit sound, tints or extensions")
@@ -813,7 +821,17 @@ fn line(
             if !extended.text.is_empty() {
                 clock.losses.add("pbc.export.text", clock.object);
             }
+            if extended.paint.is_some() {
+                clock.losses.add("pbc.export.paint", clock.object);
+            }
             LineKind::Texture(texture.clone())
+        }
+        // Phira paints with a line that has paint events and no texture, whatever its text says (D815).
+        None if let Some(paint) = &extended.paint => {
+            if !extended.text.is_empty() {
+                clock.losses.add("pbc.export.paint_text", clock.object);
+            }
+            LineKind::Paint(unlayered(paint, 1.0, vec![None], changes, clock))
         }
         None if !extended.text.is_empty() => LineKind::Text(vec![Some(value_keyframes(
             &extended.text,

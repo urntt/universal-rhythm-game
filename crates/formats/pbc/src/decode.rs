@@ -77,7 +77,8 @@ pub(crate) enum LineKind {
     Normal,
     Texture(String),
     Text(Anim<String>),
-    Paint,
+    /// A line that paints with a brush of this size (D815).
+    Paint(Anim<f32>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -351,10 +352,7 @@ impl<'a> Reader<'a> {
             0 => LineKind::Normal,
             1 => LineKind::Texture(String::read(self)?),
             2 => LineKind::Text(self.anim()?),
-            3 => {
-                self.anim::<f32>()?;
-                LineKind::Paint
-            }
+            3 => LineKind::Paint(self.anim()?),
             kind => {
                 return Err(DecodeError {
                     offset: start,

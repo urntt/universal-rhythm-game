@@ -149,6 +149,26 @@ fn lines_frame(
     later: &mut Later,
 ) {
     for line in &frame.lines {
+        // A line that paints shows its picture in its place, whatever its own opacity (D815).
+        if let Some(dots) = &line.paint {
+            for dot in dots {
+                let _ = write!(
+                    svg,
+                    concat!(
+                        r#"<ellipse cx="{x}" cy="{y}" rx="{}" ry="{}" transform="rotate({} {x} {y})" "#,
+                        r#"fill="{}" opacity="{}"/>"#
+                    ),
+                    number(dot.radius[0]),
+                    number(dot.radius[1]),
+                    number(-dot.rotation),
+                    hex(dot.color),
+                    number(dot.opacity),
+                    x = number(dot.x),
+                    y = number(dot.y),
+                );
+            }
+            continue;
+        }
         if line.opacity <= 0.0 {
             continue;
         }

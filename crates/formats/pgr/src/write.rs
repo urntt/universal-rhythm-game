@@ -552,6 +552,7 @@ fn check_line(line: &JudgeLine, losses: &mut Losses) {
         || !extended.text.is_empty()
         || !extended.incline.is_empty()
         || extended.gif.is_some()
+        || extended.paint.is_some()
     {
         losses.add("pgr.export.extended", id);
     }

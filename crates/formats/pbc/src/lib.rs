@@ -702,8 +702,11 @@ impl Converter {
                 }
                 None
             }
-            LineKind::Paint => {
-                self.warn("pbc.paint_line", "a line that paints is read as a plain line", path);
+            LineKind::Paint(size) => {
+                // A line paints whenever it is of this kind, as Phira reads it (D815). Before its first keyframe the
+                // brush is off.
+                let keyframes = self.single(size, path).unwrap_or_default();
+                extended.paint = Some(self.numbers(keyframes, -1.0, 1.0, path)?);
                 None
             }
         };

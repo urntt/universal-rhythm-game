@@ -50,7 +50,6 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 | `pbc.approximate_control` | 警告 | 音符控制曲线用了截取区间、贝塞尔或保持类缓动；按线性处理 |
 | `pbc.note_animation` | 警告 | 音符自身有移动、旋转、拉伸或不透明度动画，URC 音符没有这些；保留第一个值 |
 | `pbc.reversed_hold` | 警告 | Hold 结束早于开始；按立即结束处理 |
-| `pbc.paint_line` | 警告 | 绘画线读成普通判定线 |
 | `pbc.invalid_parent` | 警告 | 父线编号不存在；忽略 |
 | `pbc.unknown_ui` | 警告 | 附着的界面元素编号未知；忽略 |
 
@@ -87,6 +86,8 @@ PBC 表达不了的内容每种只报告一次：
 | `pbc.export.skew` | 判定线有 `skew` 控制曲线，PBC 没有，丢弃 |
 | `pbc.export.gif` | 判定线有 GIF 贴图进度事件（`extended.gif`），Phira 的二进制谱面不支持播放 GIF 贴图，丢弃后贴图只显示第一帧 |
 | `pbc.export.text` | 判定线同时有图片和文字，只写图片 |
+| `pbc.export.paint` | 判定线同时有图片和画笔事件（`extended.paint`），Phira 不会用带图片的线作画，只写图片 |
+| `pbc.export.paint_text` | 判定线同时有画笔事件和文字，Phira 作画的线不显示文字，只写画笔 |
 | `pbc.export.line_looks` | 判定线的名称、BPM 系数或其他扩展字段丢弃 |
 | `pbc.export.note_looks` | 音符的判定宽度、打击音、染色或扩展字段丢弃 |
 

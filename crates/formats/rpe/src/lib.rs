@@ -763,6 +763,13 @@ impl ChartFormat for Rpe {
                     &format!("{ext_path}.inclineEvents"),
                     ValueKind::Number,
                 );
+                // A line paints whenever the list is there, as Phira reads it (D815).
+                extended.paint = match take(&mut ext, "paintEvents") {
+                    None | Some(Value::Null) => None,
+                    Some(events) => {
+                        Some(importer.events(Some(events), &format!("{ext_path}.paintEvents"), ValueKind::Number))
+                    }
+                };
                 // Phira plays a GIF texture whenever the list is there, even empty (D329).
                 extended.gif = match take(&mut ext, "gifEvents") {
                     None | Some(Value::Null) => None,
@@ -1104,6 +1111,12 @@ impl ChartFormat for Rpe {
                     Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
                 );
             }
+            if let Some(events) = &line.extended.paint {
+                extended.insert(
+                    "paintEvents".into(),
+                    Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
+                );
+            }
             if !extended.is_empty() {
                 map.insert("extended".into(), Value::Object(extended));
             }
@@ -1301,7 +1314,7 @@ mod tests {
      "extended": {"colorEvents": [{"start": [255, 0, 0], "end": [0, 0, 255], "startTime": [0,0,1], "endTime": [1,0,1],
                                    "easingType": 2}],
                   "textEvents": [{"start": "hi", "end": "there", "startTime": [0,0,1], "endTime": [1,0,1]}],
-                  "paintEvents": [{"start": 1, "end": 1}]},
+                  "paintEvents": [{"start": 1, "end": 1, "startTime": [0,0,1], "endTime": [1,0,1]}]},
      "notes": [
        {"above": 1, "alpha": 255, "endTime": [1,0,1], "isFake": 0, "positionX": -100.5, "size": 1.0, "speed": 1.0,
         "startTime": [1,0,1], "type": 1, "visibleTime": 999999.0, "yOffset": 0.0, "tint": [255, 128, 0],

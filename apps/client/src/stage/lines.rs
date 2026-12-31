@@ -9,6 +9,22 @@ use crate::view::TouchPiece;
 
 impl Stage {
     pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine) {
+        // A line that paints shows its picture in its place, whatever its own opacity (D815).
+        if let Some(dots) = &line.paint {
+            for dot in dots {
+                let center = space.place(dot.x, dot.y);
+                let [rx, ry] = dot.radius.map(|radius| radius * space.scale);
+                let paint = Paint::rgb(dot.color).fade(dot.opacity);
+                if (rx - ry).abs() <= 1e-6 * rx.max(ry) {
+                    self.batch.circle(center, rx, paint);
+                } else {
+                    // An unevenly scaled line leaves a rounded oblong in place of Phira's ellipse.
+                    self.batch
+                        .rect(center, [2.0 * rx, 2.0 * ry], dot.rotation, rx.min(ry), paint);
+                }
+            }
+            return;
+        }
         if line.opacity <= 0.0 {
             return;
         }

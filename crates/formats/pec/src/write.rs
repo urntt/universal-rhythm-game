@@ -518,7 +518,8 @@ fn write_line(text: &mut String, index: usize, prepared: &ExportLine<'_>, motion
         && extended.color.is_empty()
         && extended.text.is_empty()
         && extended.incline.is_empty()
-        && extended.gif.is_none())
+        && extended.gif.is_none()
+        && extended.paint.is_none())
     {
         beats.losses.add("pec.export.extended", id);
     }

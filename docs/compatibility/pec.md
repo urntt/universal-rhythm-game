@@ -80,7 +80,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 | `pec.export.fade_curve` | 淡入淡出带缓动，PEC 只能线性 |
 | `pec.export.speed_tween` | 渐变流速分段改为平均值，计数按改写的区间统计 |
 | `pec.export.parent` | 判定线有父线，写出后不再跟随父线 |
-| `pec.export.extended` | 丢失缩放、颜色、文字、倾斜或 GIF 贴图进度事件 |
+| `pec.export.extended` | 丢失缩放、颜色、文字、倾斜、GIF 贴图进度或画笔（`extended.paint`）事件 |
 | `pec.export.controls` | 丢失按位置变化的音符控制曲线 |
 | `pec.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
 | `pec.export.line_length` | 判定线长度不是 PhiEditor 的 5278.5 个单位（如来自 RPE 的 4000），PEC 无法记录，Phira 按 PEC 的长度画出 |

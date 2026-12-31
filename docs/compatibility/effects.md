@@ -20,7 +20,7 @@
 | 缩放、颜色、文字、倾斜 | `scaleX/scaleY/color/text/inclineEvents` | 已实现（D293） | |
 | 判定线贴图 | `Texture` 换成图片，按缩放事件拉伸 | 已实现（D324） | |
 | GIF 贴图 | 播放动图，`gifEvents` 控制进度 | 已实现（D329） | |
-| 画笔线 | `Texture` 为 `line.png` 且有 `paintEvents` 时，按事件值的大小在线的位置画圆，留在一张全屏画布上，值不大于 0 时清空 | 未实现 | 计划按固定间隔重建笔迹，保证拖动和暂停时画面一致 |
+| 画笔线 | `Texture` 为 `line.png` 且有 `paintEvents` 时，按事件值的大小在线的位置画圆，留在一张全屏画布上，值不大于 0 时清空 | 已实现（D815） | 每秒 60 次重建笔迹，拖动和暂停时画面一致；Phira 按屏幕像素量画笔大小，URG 按 1920 像素宽的屏幕换算；线缩放不均时画成圆角长条，不是椭圆 |
 | 层级 | `zOrder` 决定判定线和音符的叠放顺序 | 已实现 | |
 | 遮挡 | `isCover` 的线遮住尚未到线的音符 | 已实现（D318） | |
 | 控制曲线 | `alphaControl`、`posControl`、`sizeControl`、`yControl` 按音符到线的距离变化 | 已实现（D294） | `skewControl` 与 Phira 一样不显示 |

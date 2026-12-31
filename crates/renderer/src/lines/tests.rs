@@ -716,3 +716,51 @@ fn a_scene_asked_to_marks_where_a_note_away_from_its_line_is_judged_and_leaves_i
     assert!(close(effect(&marked).y, target.y));
     assert!(close(effect(&plain).y, 0.0));
 }
+
+#[test]
+fn a_painting_line_keeps_its_strokes_from_the_last_wipe_the_same_at_any_moment() {
+    let brush = r#""extended": {"paintEvents": [
+        {"start": 10, "end": 10, "startTime": [0, 0, 1], "endTime": [4, 0, 1]},
+        {"start": 0, "end": 0, "startTime": [6, 0, 1], "endTime": [6, 0, 1]},
+        {"start": 20, "end": 20, "startTime": [8, 0, 1], "endTime": [8, 0, 1]}]}"#;
+    let moving = r#""moveXEvents": [{"start": -300, "end": 300, "startTime": [0, 0, 1], "endTime": [4, 0, 1]}]"#;
+    let alpha = |value: u8| {
+        format!(
+            r#""alphaEvents": [{{"start": {value}, "end": {value}, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}}]"#
+        )
+    };
+    let painting = format!(r#", "eventLayers": [{{{moving}, {}}}], {brush}"#, alpha(255));
+    let faint = format!(r#", "eventLayers": [{{{}}}], {brush}"#, alpha(51));
+    let textured = format!(
+        r#", "Texture": "brush.png", "eventLayers": [{{{}}}], {brush}"#,
+        alpha(255)
+    );
+    let chart = chart(&[(&painting, &[]), (&faint, &[]), (&textured, &[]), (&line(""), &[])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let dots = |at: f64, line: usize| scene.auto_frame(at).lines[line].paint.clone();
+    // One dot each sixtieth of a second from the start, and the brush's dot now between two of them.
+    let shown = dots(1.0, 0).unwrap();
+    assert_eq!(shown.len(), 61);
+    assert!(close(shown[0].x, -300.0) && close(shown[60].x, 0.0));
+    assert!(close(shown[30].radius[0], 10.0 * 1350.0 / PAINT_SCREEN_WIDTH));
+    assert_eq!((shown[0].color, shown[0].opacity), ([255; 3], 1.0));
+    let between = dots(1.005, 0).unwrap();
+    assert_eq!(between.len(), 62);
+    assert!(close(between[61].x, 1.5));
+    // The same moment shows the same strokes however it was reached.
+    assert_eq!(dots(1.0, 0), Some(shown.clone()));
+    // A brush that stays still adds no dots, and a size of 0 wipes the picture until it paints again.
+    assert_eq!(dots(2.9, 0).unwrap().len(), 121);
+    assert_eq!(dots(3.0, 0), Some(Vec::new()));
+    assert_eq!(dots(3.9, 0), Some(Vec::new()));
+    let again = dots(4.5, 0).unwrap();
+    assert_eq!(again.len(), 1);
+    assert!(close(again[0].radius[0], 20.0 * 1350.0 / PAINT_SCREEN_WIDTH) && close(again[0].x, 300.0));
+    // A faint brush builds up where it stays: an opacity of 51 paints at 0.51, then 1 − 0.49^n.
+    let faint = dots(0.5, 1).unwrap();
+    assert_eq!(faint.len(), 1);
+    assert!(close(faint[0].opacity, 1.0 - 0.49_f64.powi(31)));
+    assert!(close(dots(0.0, 1).unwrap()[0].opacity, 0.51));
+    // Phira paints only with a line that has no texture, and other lines have no picture.
+    assert_eq!((dots(1.0, 2), dots(1.0, 3)), (None, None));
+}

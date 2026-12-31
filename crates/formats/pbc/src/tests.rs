@@ -671,7 +671,7 @@ fn unusual_values_are_reported() {
 }
 
 #[test]
-fn lines_with_unknown_links_or_paint_are_reported() {
+fn lines_with_unknown_links_are_reported_and_painting_lines_are_kept() {
     let mut writer = Writer::default();
     writer.f32(0.0).uleb(1).object(plain_object()).byte(3).numbers(&empty());
     writer.numbers(&empty()).uleb(0).numbers(&empty());
@@ -682,15 +682,12 @@ fn lines_with_unknown_links_or_paint_are_reported() {
     let output = imported(&writer.finish());
     assert_eq!(
         codes(&output),
-        [
-            "pbc.paint_line",
-            "pbc.approximate_control",
-            "pbc.invalid_parent",
-            "pbc.unknown_ui"
-        ]
+        ["pbc.approximate_control", "pbc.invalid_parent", "pbc.unknown_ui"]
     );
     let line = &lines(&output)[0];
     assert_eq!((line.parent, line.controls.size.len()), (None, 2));
+    // The painting line is read as one (D815): with no keyframes its brush is off.
+    assert_eq!(line.extended.paint, Some(Vec::new()));
 }
 
 fn exported(document: &Document) -> ExportOutput {
@@ -1022,9 +1019,11 @@ fn speeds_through_zero_colors_and_early_times_are_written() {
 fn encoding_refuses_what_the_format_cannot_hold() {
     let decoded = decode::chart(&sample()).expect("decodable");
     assert_eq!(encode::chart(&decoded).expect("encodable"), sample());
+    // A painting line's brush size is written back as it was read (D815).
     let mut painted = decoded.clone();
-    painted.lines[0].kind = LineKind::Paint;
-    assert!(encode::chart(&painted).is_err());
+    painted.lines[0].kind = LineKind::Paint(decoded.lines[0].height.clone());
+    let bytes = encode::chart(&painted).expect("a painting line");
+    assert_eq!(decode::chart(&bytes).expect("decodable"), painted);
     let mut empty = decoded.clone();
     empty.lines[0].object.alpha.clear();
     assert!(encode::chart(&empty).is_err());

@@ -173,6 +173,14 @@ pub struct ExtendedEvents {
     /// texture at its own speed from the start, as RPE's `gifEvents` do in Phira.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif: Option<Vec<Event>>,
+    /// The size of the brush that a line without a [`texture`](JudgeLine::texture) paints with in place of being
+    /// drawn (D815), as RPE's `paintEvents` in Phira: while the size is above 0 the line leaves a filled circle
+    /// with a radius of that many canvas units at 1920 units of canvas width, scaled by the line's scale, in its
+    /// color and in its opacity times 2.55, on a picture of the whole canvas that stays. A size of 0 or less, also
+    /// before a first event that starts after beat 0, wipes the picture. Painting is rebuilt 60 times a chart
+    /// second, so a seek or a pause shows the same strokes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paint: Option<Vec<Event>>,
 }
 
 impl ExtendedEvents {
@@ -185,6 +193,7 @@ impl ExtendedEvents {
             .chain(&self.text)
             .chain(&self.incline)
             .chain(self.gif.iter().flatten())
+            .chain(self.paint.iter().flatten())
     }
 }
 

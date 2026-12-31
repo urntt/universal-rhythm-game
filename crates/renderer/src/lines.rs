@@ -51,6 +51,11 @@
 
 use std::collections::HashMap;
 
+mod paint;
+
+use paint::Painting;
+pub use paint::{PAINT_RATE, PAINT_SCREEN_WIDTH, PaintDot};
+
 use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
@@ -109,6 +114,8 @@ struct SceneLine {
     notes: Vec<SceneNote>,
     /// The GIF events, for a line that has them.
     gif: Option<Vec<GifSpan>>,
+    /// The strokes of a line that paints (D815).
+    paint: Option<Painting>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -170,6 +177,9 @@ pub struct DrawnLine {
     /// Where an animated GIF texture of the line is in its animation, or `None` for a line without GIF events,
     /// whose texture shows its first frame (D329).
     pub gif: Option<GifClock>,
+    /// For a line that paints (D815), the dots on its picture, oldest first, which are drawn in place of the line.
+    /// `None` for a line that does not paint.
+    pub paint: Option<Vec<PaintDot>>,
 }
 
 /// Where a line's animated GIF texture is in its animation (D329), as Phira plays RPE `gifEvents`: at its own
@@ -364,10 +374,12 @@ impl LineScene {
     pub fn new(chart: &Chart) -> Option<Self> {
         let playfield = chart.lines.as_ref()?;
         let timeline = Timeline::from_timing(&chart.timing);
+        let poser = Poser::new(playfield);
         let mut lines: Vec<SceneLine> = playfield
             .lines
             .iter()
-            .map(|line| {
+            .enumerate()
+            .map(|(line_index, line)| {
                 let scroll = Scroll::new(&line.layers, &chart.timing.tempo);
                 let notes = line
                     .notes
@@ -387,6 +399,7 @@ impl LineScene {
                     scroll,
                     notes,
                     gif: gif_spans(line, &timeline),
+                    paint: Painting::new(playfield, &poser, &timeline, line_index),
                 }
             })
             .collect();
@@ -409,7 +422,7 @@ impl LineScene {
             .collect();
         order.sort_by_key(|&index| playfield.lines[index].z_order);
         Some(Self {
-            poser: Poser::new(playfield),
+            poser,
             playfield: playfield.clone(),
             timeline,
             lines,
@@ -784,6 +797,10 @@ impl LineScene {
                 opacity,
                 length: self.playfield.line_length,
                 gif: self.lines[index].gif.as_deref().map(|spans| gif_clock(spans, at)),
+                paint: self.lines[index]
+                    .paint
+                    .as_ref()
+                    .map(|painting| painting.dots(&self.playfield, &self.poser, index, at, rational)),
             });
         }
         // A stable sort keeps line order, then note order, within each kind.

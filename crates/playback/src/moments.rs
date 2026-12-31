@@ -9,7 +9,7 @@
 //! | `fake.tap`, `fake.hold`, `fake.flick`, `fake.drag` | A fake line note, drawn but not played, reaches its line |
 //! | `event.move_x`, `event.move_y`, `event.rotate`, `event.alpha`, `event.speed` | A line's layer event starts |
 //! | `event.scale_x`, `event.scale_y`, `event.color` | A line's extended event starts |
-//! | `event.text`, `event.incline`, `event.gif` | A line's extended event starts |
+//! | `event.text`, `event.incline`, `event.gif`, `event.paint` | A line's extended event starts |
 //!
 //! A cue on `note` follows every played note, and one on `event` every animation.
 //!
@@ -95,6 +95,7 @@ pub fn moments(chart: &Chart) -> Vec<Moment> {
         events("text", &extended.text);
         events("incline", &extended.incline);
         events("gif", extended.gif.as_deref().unwrap_or_default());
+        events("paint", extended.paint.as_deref().unwrap_or_default());
     }
     moments.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     moments

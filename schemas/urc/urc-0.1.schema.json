@@ -1590,6 +1590,16 @@
                         "$ref": "#/$defs/Event"
                     },
                     "description": "How far through its animation an animated GIF [`texture`](JudgeLine::texture) is, from 0 at its first frame\nto 1 at the end of its last (D329). With this set the texture plays: at its own speed, looping, before the\nfirst event, between events and after the last one, carrying on from the last event's `to`, and as the\nevents say during them. Without it an animated texture shows its first frame. An empty list plays the\ntexture at its own speed from the start, as RPE's `gifEvents` do in Phira."
+                },
+                "paint": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "The size of the brush that a line without a [`texture`](JudgeLine::texture) paints with in place of being\ndrawn (D815), as RPE's `paintEvents` in Phira: while the size is above 0 the line leaves a filled circle\nwith a radius of that many canvas units at 1920 units of canvas width, scaled by the line's scale, in its\ncolor and in its opacity times 2.55, on a picture of the whole canvas that stays. A size of 0 or less, also\nbefore a first event that starts after beat 0, wipes the picture. Painting is rebuilt 60 times a chart\nsecond, so a seek or a pause shows the same strokes."
                 }
             },
             "description": "Animations beyond the basic layers. They do not stack."

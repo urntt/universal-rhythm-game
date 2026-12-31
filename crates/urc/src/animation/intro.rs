@@ -135,8 +135,12 @@ fn delay_lines(chart: &mut Chart) -> Result<Rational, TempoError> {
             text,
             incline,
             gif,
+            paint,
         } = &mut line.extended;
-        let extended = [scale_x, scale_y, color, text, incline].into_iter().chain(gif);
+        let extended = [scale_x, scale_y, color, text, incline]
+            .into_iter()
+            .chain(gif)
+            .chain(paint);
         for event in basic.chain(extended).flatten() {
             event.start = event.start.checked_add(beats)?;
             event.end = event.end.checked_add(beats)?;

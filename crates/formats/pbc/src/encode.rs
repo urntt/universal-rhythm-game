@@ -181,7 +181,10 @@ impl Writer {
                 self.byte(2);
                 self.anim(text)?;
             }
-            LineKind::Paint => return Err(EncodeError("painting lines cannot be written".into())),
+            LineKind::Paint(size) => {
+                self.byte(3);
+                self.anim(size)?;
+            }
         }
         self.anim(&line.height)?;
         self.uleb(line.notes.len() as u64);

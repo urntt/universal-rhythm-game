@@ -75,7 +75,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 | `pgr.export.easing` | 带缓动的事件切成了直线段 |
 | `pgr.export.speed_tween` | 渐变流速改为平均值 |
 | `pgr.export.parent` | 判定线有父线，写出后不再跟随父线 |
-| `pgr.export.extended` | 丢失缩放、颜色、文字、倾斜或 GIF 贴图进度事件 |
+| `pgr.export.extended` | 丢失缩放、颜色、文字、倾斜、GIF 贴图进度或画笔（`extended.paint`）事件 |
 | `pgr.export.controls` | 丢失按位置变化的音符控制曲线 |
 | `pgr.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
 | `pgr.export.line_length` | 判定线长度不是官方谱面的 5175 个单位（如来自 RPE 的 4000），官方谱面无法记录，Phira 按官方谱面的长度画出 |
