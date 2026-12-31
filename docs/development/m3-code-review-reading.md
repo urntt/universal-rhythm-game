@@ -18,7 +18,7 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
-| 其余代码 | 未统计 | 112 | 10 | 10 | 0 |
+| 其余代码 | 未统计 | 119 | 11 | 11 | 0 |
 
 ## D828 到 D833
 
@@ -131,4 +131,5 @@
 | `crates/editor/src/` 下未改动的 25 个文件（`lib`、`area`、`compare`、`delete`、`draw`、`filter`、`flip`、`import`、`line_spot`、`lookup`、`notes`、`nudge`、`overlay`、`properties`、`reparent`、`shared`、`shift`、`snap`、`stress`、`sync`、`templates`、`tempo`、`urt`、`versions`、`workbench`；不在 245 个之列，计入其余代码） | 全文；核对了撤销记录的批量删除和移动在恢复时下标一致、读回历史前先在副本上整段重放、换父线时检查循环、删除被跟随的判定线时按深度从下往上删、插入和删减拍子时设置合并、按小节吸附和跨小节步进 | 无需修改 |
 | `crates/platform/src/` 下的 9 个文件（`lib`、`accessibility`、`background`、`fallback`、`graphics`、`locale`、`network`、`start`、`updates`；不在 245 个之列，计入其余代码） | 全文；核对了离线时只有玩家自己发起的下载会询问联网、语言标签按语种和书写系统匹配、更新渠道只提供该渠道的版本、退回旧版本时按语义化版本判断是否不兼容 | 无需修改 |
 | `crates/resources/src/` 下的 8 个文件（`lib`、`colors`、`conversion`、`phira`、`skin`、`skin_edit`、`theme`、`urs`；不在 245 个之列，计入其余代码） | 全文；查出两处：`conversion::Sheet::pack` 用 `u32` 乘帧宽帧高，网页端 `packSheet` 传入很大的帧时会溢出（调试版崩溃，发布版算出错误的排布）；`skin_edit::drop_at` 在网页端 `dropWidget` 传入负数或不是数字的画面尺寸时 `clamp` 会崩溃 | 已修复：排布改用 64 位计算，整张图高过 `u32` 时返回无法排布；放置时把无效尺寸当作 0、把不是数字的坐标当作 0。新增测试 `huge_frames_pack_without_wrapping_around` 和 `a_screen_with_no_usable_size_puts_the_widget_in_its_corner`，修复前都失败 |
+| `crates/protocol/src/` 下的 7 个文件（`lib`、`catalog`、`disputes`、`host`、`preview`、`share`、`visibility`；不在 245 个之列，计入其余代码） | 全文；分享链接的百分号解码用 `u8::from_str_radix` 读两位十六进制，它也接受带正负号的写法，`%+F` 会被当成合法转义 | 已修复：先确认两个字符都是十六进制数字；`share` 的测试加上 `%+F` 一例，修复前通过解析 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

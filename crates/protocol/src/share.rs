@@ -331,6 +331,10 @@ pub(crate) fn decode(text: &str) -> Result<String, ShareError> {
     while index < bytes.len() {
         if bytes[index] == b'%' {
             let hex = bytes.get(index + 1..index + 3).ok_or(ShareError::BadEncoding)?;
+            // `from_str_radix` also takes a leading sign, as in `%+F`, which is no percent escape.
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return Err(ShareError::BadEncoding);
+            }
             let hex = std::str::from_utf8(hex).map_err(|_| ShareError::BadEncoding)?;
             out.push(u8::from_str_radix(hex, 16).map_err(|_| ShareError::BadEncoding)?);
             index += 3;

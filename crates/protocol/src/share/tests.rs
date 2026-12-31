@@ -67,6 +67,7 @@ fn addresses_that_are_not_share_links_are_refused() {
     assert_eq!(parse("urg://example.org/s/song/"), Err(ShareError::MissingId));
     assert_eq!(parse("urg://example.org/s/song/%2"), Err(ShareError::BadEncoding));
     assert_eq!(parse("urg://example.org/s/song/%FF"), Err(ShareError::BadEncoding));
+    assert_eq!(parse("urg://example.org/s/song/%+F"), Err(ShareError::BadEncoding));
     assert_eq!(
         parse("urg://example.org/s/practice/c?from=3"),
         Err(ShareError::MissingValue("to"))
