@@ -1143,6 +1143,33 @@ mod tests {
     }
 
     #[test]
+    fn a_denominator_too_large_to_quadruple_is_rounded() {
+        let text = "&inote_1=(120){4}1,2h[4:1],3,E\n";
+        let mut document = Simai.import(text.as_bytes()).unwrap().document;
+        let ring = document.charts[0].ring.as_mut().unwrap();
+        // Four times this denominator does not fit in an i128.
+        let tiny = Rational::new(1, i128::MAX / 3).unwrap();
+        ring.notes[1].beat = ring.notes[1].beat.checked_add(tiny).unwrap();
+        if let urg_urc::ring::RingNoteKind::Hold { duration, .. } = &mut ring.notes[1].kind {
+            *duration = urg_core::Span::Beats(Rational::ONE.checked_add(tiny).unwrap());
+        }
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        assert!(
+            exported.diagnostics.iter().any(|d| d.code == "simai.export.rounded"),
+            "{:?}",
+            exported.diagnostics
+        );
+        let back = Simai.import(&exported.bytes).unwrap().document;
+        let notes = &back.charts[0].ring.as_ref().unwrap().notes;
+        assert_eq!(
+            notes[1].beat,
+            Rational::ONE,
+            "{}",
+            String::from_utf8_lossy(&exported.bytes)
+        );
+    }
+
+    #[test]
     fn numbers_beyond_majsimai_are_rounded() {
         let text = "&inote_1=(120){4}1,2h[4:1],3,E\n";
         let mut document = Simai.import(text.as_bytes()).unwrap().document;

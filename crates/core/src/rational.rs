@@ -179,9 +179,19 @@ impl Rational {
         if steps <= 0 {
             return Err(RationalError::ZeroDenominator);
         }
-        let scaled = self.checked_mul(Self::new(steps, 1)?)?;
-        let rounded = scaled.checked_add(Self::new(1, 2)?)?.floor();
-        Self::new(rounded, steps)
+        // floor(x × steps + 1/2) is the whole part times `steps` plus the rounded fraction, so only the fraction,
+        // which is below 1, is scaled. When even that overflows, the denominator is far finer than any step, and
+        // the float quotient decides the step.
+        let (fraction, whole) = (self.num.rem_euclid(self.den), self.floor());
+        let steps_up = match fraction.checked_mul(steps) {
+            Some(scaled) => {
+                let (quotient, remainder) = (scaled / self.den, scaled % self.den);
+                quotient + i128::from(remainder >= self.den - remainder)
+            }
+            None => ((fraction as f64 / self.den as f64) * steps as f64 + 0.5).floor() as i128,
+        };
+        let base = whole.checked_mul(steps).ok_or(RationalError::Overflow)?;
+        Self::new(base.checked_add(steps_up).ok_or(RationalError::Overflow)?, steps)
     }
 
     /// Returns `1 / self`.
@@ -689,6 +699,23 @@ mod tests {
             Rational::new(1, 8).unwrap()
         );
         assert!(value.round_to(0).is_err());
+    }
+
+    #[test]
+    fn round_to_takes_a_denominator_too_large_to_scale() {
+        // 3 + 1/3 and a hair, with a denominator that overflows when multiplied by the steps.
+        let den = i128::MAX / 8;
+        let third = Rational::new(den / 3 + 1, den).unwrap();
+        let value = third.checked_add(Rational::from_integer(3)).unwrap();
+        assert_eq!(value.round_to(384).unwrap(), Rational::new(1280, 384).unwrap());
+        assert_eq!(
+            value.checked_neg().unwrap().round_to(384).unwrap(),
+            Rational::new(-1280, 384).unwrap()
+        );
+        let tiny = Rational::new(1, den).unwrap();
+        assert_eq!(tiny.round_to(384).unwrap(), Rational::ZERO);
+        let half = Rational::new(den / 2 + 1, den).unwrap();
+        assert_eq!(half.round_to(1).unwrap(), Rational::ONE);
     }
 
     use super::*;

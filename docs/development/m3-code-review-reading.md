@@ -18,7 +18,7 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
-| 其余代码 | 未统计 | 10 | 2 | 2 | 0 |
+| 其余代码 | 未统计 | 30 | 3 | 3 | 0 |
 
 ## D828 到 D833
 
@@ -117,4 +117,6 @@
 | `apps/client/web/` 下的 `worker`、`screen-effects`、`offline`、`library`、`settings`、`media`（均为 `.mjs`）和 `apps/client/service-worker.js` | 全文；重点核对了工作线程里文档对象的释放、屏幕特效的程序缓存上限和帧缓冲切换、离线下载与移除的并发、曲库的编辑队列与旧记录迁移、倍速和流速输入的提交与撤销、音乐启动等待、循环音频和提示音排程 | 无需修改 |
 | `crates/core/src/rational.rs`（不在 245 个之列，计入其余代码） | 化简分数时求最大公约数先取相反数，分子是 `i128::MIN` 时（相乘恰好得到 −2¹²⁷ 也会这样）调试构建直接因溢出崩溃，发行构建靠回绕碰巧算对；文档只说分母是 `i128::MIN` 时报溢出 | 已修：按绝对值的无符号数求公约数，补了测试 |
 | `crates/core/src/tempo.rs`、`time.rs`（不在 245 个之列，计入其余代码） | 全文；节拍和秒互换在中间某段溢出时截断变速表，之后的时间统一报溢出 | 无需修改 |
+| `crates/core/src/diagnostics.rs`、`lib.rs`，`crates/gameplay/src/` 下的 `calibration`、`challenge`、`compound`、`cross`、`history`、`migrate`、`mods`、`practice`、`presets`、`progress`、`reactions`、`results`、`retention`、`ring/mod`、`simulate`、`updates`（不在 245 个之列，计入其余代码） | 全文；重点核对了判定窗口按帧的边界、检查点按比例和按位置取较差者、分数与 DX 分的扣分、成绩迁移的日期换算和重复判断、保留策略的按大小清理 | 无需修改 |
+| `crates/formats/simai/src/lib.rs`、`write.rs`（不在 245 个之列，计入其余代码），连带 `crates/core/src/rational.rs` 的 `round_to` | 写出 Simai 时把拍的分母乘 4 求分割数，分母大于 i128 最大值的四分之一时溢出（调试构建崩溃，发行构建得出错的分割数）；本该改为按 1/384 拍取整，但 `round_to` 先把整个数乘上步数，同样溢出后原样返回，于是写出一个超出 MajSimai 范围的巨大分割数 | 已修：乘 4 改为检查溢出、溢出时走取整；`round_to` 只放大小数部分，仍溢出时用浮点商决定落在哪一步；两处都补了测试 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

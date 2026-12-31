@@ -67,7 +67,10 @@ impl Writer<'_> {
     fn ratio(&mut self, beats: Rational) -> String {
         let parts = |beats: Rational| {
             let (p, q) = (beats.numer(), beats.denom());
-            let division = 4 * q;
+            // A denominator too large to quadruple is too large to write, so it is rounded below.
+            let Some(division) = q.checked_mul(4) else {
+                return (i128::MAX, 1);
+            };
             let g = gcd(division, p).max(1);
             (division / g, p / g)
         };
@@ -382,7 +385,11 @@ fn division_for(gap: Rational, current: i128) -> (i128, i128) {
         return (current, count);
     }
     let (a, b) = (gap.numer(), gap.denom());
-    let division = (4 * b) / gcd(a, 4 * b).max(1);
+    // A denominator too large to quadruple gives a division the caller rounds.
+    let Some(whole) = b.checked_mul(4) else {
+        return (i128::MAX, 1);
+    };
+    let division = whole / gcd(a, whole).max(1);
     (division, fits(division).unwrap_or(1))
 }
 
