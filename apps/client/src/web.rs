@@ -376,6 +376,13 @@ impl WebPlayer {
         let previous_end = player.end();
         match command {
             "play" => player.play(now),
+            "resume" => {
+                if !(player.start() < a && a < player.end()) || player.transport().loop_range().is_some() {
+                    return Err(JsError::new("invalid resume position"));
+                }
+                player.seek(now, a).map_err(error)?;
+                player.play(now);
+            }
             "pause" => {
                 self.meter.clear();
                 self.sample_draw = false;

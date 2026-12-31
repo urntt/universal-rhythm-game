@@ -91,6 +91,9 @@ pub enum Error {
     /// A visual correction refers to another difficulty or exceeds the calibration range.
     #[error("invalid chart visual offset")]
     VisualOffset,
+    /// An unfinished position has no corresponding visit or difficulty, or is not a finite time.
+    #[error("invalid chart resume position")]
+    Resume,
 }
 
 impl Package {
@@ -166,6 +169,9 @@ pub struct Entry {
     /// Additional visual correction in wall milliseconds by difficulty. Positive values advance the image.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub visual_offsets_ms: BTreeMap<String, i32>,
+    /// Unfinished playback in song seconds per difficulty. Clearing recent visits removes these positions.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resume_seconds: BTreeMap<String, f64>,
 }
 
 fn valid_visual_offset(ms: i32) -> bool {
@@ -226,6 +232,7 @@ impl EntryTemplate {
             managed: false,
             marks: BTreeMap::new(),
             visual_offsets_ms: BTreeMap::new(),
+            resume_seconds: BTreeMap::new(),
         };
         entry.check()?;
         Ok(entry)
@@ -255,7 +262,7 @@ impl Entry {
     ///
     /// # Errors
     ///
-    /// Reports malformed files, identity mismatches, invalid levels, bookmarks or visual adjustments.
+    /// Reports malformed files, identity mismatches, invalid levels, progress, bookmarks or visual adjustments.
     pub fn check(&self) -> Result<(), Error> {
         if self.package.key()? != self.card.id {
             return Err(Error::Key);
@@ -267,6 +274,11 @@ impl Entry {
         for (id, &ms) in &self.visual_offsets_ms {
             if !ids.contains(id.as_str()) || ms == 0 || !valid_visual_offset(ms) {
                 return Err(Error::VisualOffset);
+            }
+        }
+        for (id, &at) in &self.resume_seconds {
+            if self.last_opened.is_none() || !ids.contains(id.as_str()) || !at.is_finite() {
+                return Err(Error::Resume);
             }
         }
         for (id, marks) in &self.marks {
@@ -321,9 +333,19 @@ impl Entry {
         Ok(())
     }
 
+    /// Returns a saved point strictly inside the current chart, including its negative lead-in.
+    pub fn resume_position(&self, start: f64, end: f64) -> Option<f64> {
+        self.last_opened?;
+        self.resume_seconds
+            .get(&self.selected)
+            .copied()
+            .filter(|&at| start < at && at < end)
+    }
+
     /// Forget the visit. Returns whether the index should retain this record for another reason.
     pub fn clear_recent(&mut self) -> bool {
         self.last_opened = None;
+        self.resume_seconds.clear();
         self.managed
             || self.card.favorite
             || !self.visual_offsets_ms.is_empty()

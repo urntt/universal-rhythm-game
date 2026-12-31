@@ -139,6 +139,32 @@ fn malformed_file_references_cannot_be_used_as_storage_keys() {
 }
 
 #[test]
+fn unfinished_positions_follow_difficulty_and_clear_with_history() {
+    let mut entry = opened();
+    assert!(!serde_json::to_string(&entry).unwrap().contains("resume_seconds"));
+    let first = entry.selected.clone();
+    entry.resume_seconds.insert(first.clone(), 42.0);
+    assert_eq!(entry.resume_position(0.0, 45.0), Some(42.0));
+    assert_eq!(entry.resume_position(0.0, 42.0), None);
+    assert_eq!(entry.resume_position(42.0, 45.0), None);
+    entry.selected = entry.ids[1].clone();
+    assert_eq!(entry.resume_position(0.0, 45.0), None);
+    entry.resume_seconds.insert(entry.selected.clone(), -1.0);
+    assert_eq!(entry.resume_position(-2.0, 45.0), Some(-1.0));
+    let mut saved: Entry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+    saved.check().unwrap();
+    assert!(!saved.clear_recent());
+    assert!(saved.resume_seconds.is_empty());
+    saved.resume_seconds.insert(first.clone(), 42.0);
+    assert!(matches!(saved.check(), Err(Error::Resume)));
+    entry.resume_seconds.insert(first, f64::NAN);
+    assert!(matches!(entry.check(), Err(Error::Resume)));
+    entry.resume_seconds.clear();
+    entry.resume_seconds.insert("other".into(), 1.0);
+    assert!(matches!(entry.check(), Err(Error::Resume)));
+}
+
+#[test]
 fn visual_offsets_are_sparse_per_difficulty_and_survive_history_cleanup() {
     let mut entry = opened();
     let old = serde_json::to_string(&entry).unwrap();

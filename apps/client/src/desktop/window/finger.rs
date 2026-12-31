@@ -54,6 +54,10 @@ impl Finger {
         matches!(self.motion, Motion::Pending)
     }
 
+    pub fn seeking(&self) -> bool {
+        matches!(self.motion, Motion::Sliding(hit) if hit.action == Action::Seek)
+    }
+
     pub fn update(&mut self, phase: TouchPhase, pos: [f32; 2], over: Option<Hit>, scrollable: bool) -> Event {
         if phase == TouchPhase::Cancelled {
             return Event::None;

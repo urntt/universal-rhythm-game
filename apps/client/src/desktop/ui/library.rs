@@ -359,7 +359,7 @@ impl Ui {
         // The entire former Clear button lies inside Cancel. A double click must never clear visits.
         let tools: &[_] = if browser.confirming {
             &[
-                (Command::Confirm, model.t("确认清除最近记录", "Clear recent visits")),
+                (Command::Confirm, model.t("清除记录和进度", "Clear visits & progress")),
                 (Command::Cancel, model.t("取消", "Cancel")),
             ]
         } else {

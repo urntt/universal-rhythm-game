@@ -25,11 +25,20 @@ pub struct Library {
     pub browser: Browser,
     pub issue: bool,
     active: Option<Entry>,
+    visit_time: Option<i64>,
     store: Option<Store>,
     official: Vec<(Sample, Entry)>,
     pub wake: Wake,
     job: Option<Job>,
     next_open: Option<Request>,
+}
+
+fn set_progress(entry: &mut Entry, id: &str, position: Option<f64>) {
+    if let Some(at) = position {
+        entry.resume_seconds.insert(id.to_owned(), at);
+    } else {
+        entry.resume_seconds.remove(id);
+    }
 }
 
 pub(crate) fn official_entries() -> Result<Vec<(Sample, Entry)>> {
@@ -58,6 +67,7 @@ impl Library {
             browser: Browser::default(),
             issue,
             active: None,
+            visit_time: None,
             store: store.filter(|_| !issue && !profile.read_only()),
             official,
             wake: Wake::default(),
@@ -185,6 +195,7 @@ impl Library {
         self.cancel_open();
         self.browser.blur();
         self.active = None;
+        self.visit_time = None;
         let player = &mut song.player;
         let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
         let source = if self.sample(&package.key()?).is_some() {
@@ -195,6 +206,9 @@ impl Library {
         let mut seed = song.catalog.opened(package, source, player.id(), now)?;
         let status = self.record_visit(&mut seed);
         *player.bookmarks_mut() = seed.bookmarks()?;
+        if status.is_ok() {
+            self.visit_time = seed.last_opened;
+        }
         self.active = Some(seed.clone());
         self.insert(seed);
         status
@@ -229,6 +243,7 @@ impl Library {
             seed.managed = saved.managed;
             seed.marks = saved.marks;
             seed.visual_offsets_ms = saved.visual_offsets_ms;
+            seed.resume_seconds = saved.resume_seconds;
         }
         status
     }
@@ -262,6 +277,32 @@ impl Library {
             Ok(())
         })?;
         Ok(saved.bookmarks()?)
+    }
+
+    pub fn checkpoint(&mut self, at: Option<f64>) -> Result<()> {
+        let (Some(active), Some(visit)) = (&self.active, self.visit_time) else {
+            return Ok(());
+        };
+        if active.resume_seconds.get(&active.selected).copied() == at {
+            return Ok(());
+        }
+        let saved = if let Some(store) = &self.store {
+            let Some(entry) = store.checkpoint(active, visit, at)? else {
+                self.visit_time = None;
+                if let Some(active) = &mut self.active {
+                    active.resume_seconds.clear();
+                }
+                return Ok(());
+            };
+            entry
+        } else {
+            let mut entry = active.clone();
+            set_progress(&mut entry, &active.selected, at);
+            entry.check()?;
+            entry
+        };
+        self.accept(saved);
+        Ok(())
     }
 
     pub fn chart_offset(&self) -> i32 {
@@ -324,8 +365,9 @@ impl Library {
             kept.retain_mut(Entry::clear_recent);
             kept
         };
+        self.visit_time = None;
         if let Some(active) = &mut self.active {
-            active.last_opened = None;
+            active.clear_recent();
         }
         self.browser.scroll = 0.0;
         self.replace(kept);

@@ -765,7 +765,10 @@ export function playbackControls(player, library) {
     for (const field of ["ring", "lines"]) $(field).onclick = act(() => player.layout(field));
     $("chart").onchange = act(() => player.select($("chart").value));
     $("favorite").onclick = act(() => library.favorite(player));
-    timeline.bindSeek(act((at) => player.control("seek", at)), () => player.invalidate());
+    timeline.bindSeek(act((at) => player.control("seek", at)), () => {
+        player.controls();
+        player.invalidate();
+    });
     $("stage").onclick = (e) => {
         if (!e.target.closest("button, input, select, label")) player.reveal();
     };

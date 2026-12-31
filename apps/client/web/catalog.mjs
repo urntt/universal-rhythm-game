@@ -150,6 +150,23 @@ function checkOffset(entry, id, ms) {
     }
 }
 
+// Resume points belong to a completed visit, never to the display name of a song.
+export function resumePosition(entry, id, start, end) {
+    const points = entry?.resume_seconds;
+    if (entry?.last_opened == null || !points || !Object.hasOwn(points, id)) return;
+    const at = points[id];
+    if (Number.isFinite(at) && start < at && at < end) return at;
+}
+
+export function checkpoint(entry, id, visit, at) {
+    if (visit == null || entry.last_opened !== visit || !entry.ids.includes(id)) return;
+    const points = { ...entry.resume_seconds, [id]: at };
+    if (!Number.isFinite(at)) delete points[id];
+    if (Object.keys(points).length) entry.resume_seconds = points;
+    else delete entry.resume_seconds;
+    return entry;
+}
+
 export function chartOffset(entry, id) {
     const offsets = entry.visual_offsets_ms;
     if (offsets === undefined || !Object.hasOwn(offsets, id)) return 0;

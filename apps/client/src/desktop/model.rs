@@ -121,6 +121,7 @@ pub enum Action {
     Browse(Browse),
     Favorite,
     Toggle,
+    Resume,
     Start,
     End,
     Step(i32),
@@ -342,6 +343,7 @@ pub struct Model {
     pub outputs: Outputs,
     pub logs: Viewer,
     pub song: Option<Song>,
+    progress_pending: bool,
     layout: layout::Layout,
     pub settings: Settings,
     pub page: Page,
@@ -432,6 +434,7 @@ impl Model {
             logs: Viewer::default(),
             profile,
             song: None,
+            progress_pending: false,
             layout: layout::Layout::default(),
             settings,
             page: Page::Library,
@@ -678,6 +681,37 @@ impl Model {
         self.song.as_ref().is_some_and(|s| s.player.is_playing(self.audible()))
     }
 
+    pub fn resume_position(&self) -> Option<f64> {
+        let player = &self.song.as_ref()?.player;
+        let now = self.audible();
+        if player.is_playing(now)
+            || player.transport().loop_range().is_some()
+            || player.transport().position(now).position != player.start()
+        {
+            return None;
+        }
+        self.library.active()?.resume_position(player.start(), player.end())
+    }
+
+    // A visit, a paused seek or a view change alone must not erase an unfinished listen.
+    fn checkpoint(&mut self, now: f64) {
+        if !std::mem::take(&mut self.progress_pending) {
+            return;
+        }
+        let Some(song) = &self.song else { return };
+        let player = &song.player;
+        let head = player.transport().position(now);
+        let at = head.position;
+        let unfinished = !head.has_ended && player.start() < at && at < player.end();
+        if self.library.checkpoint(unfinished.then_some(at)).is_err() {
+            self.logs.record(Event::StorageFailed);
+            self.tell(self.t(
+                "播放进度未保存，请检查曲库权限或关闭其他写入窗口",
+                "Progress not saved. Check permissions or close other writers.",
+            ));
+        }
+    }
+
     pub fn animating(&self) -> bool {
         self.is_playing() || self.calibration.active()
     }
@@ -749,6 +783,7 @@ impl Model {
         if let Some(song) = &mut self.song {
             song.player.pause(at);
         }
+        self.checkpoint(at);
         at
     }
 
@@ -882,6 +917,7 @@ impl Model {
         if let Some(at) = at {
             player.seek(0.0, at)?;
         }
+        self.checkpoint(self.audible());
         self.layout.retire();
         self.timeline = [player.start(), player.end()];
         self.clear_monitor();
@@ -1170,6 +1206,10 @@ impl Model {
             changed = true;
         }
         let playing = self.is_playing();
+        if !playing && self.progress_pending {
+            self.checkpoint(self.audible());
+            changed = true;
+        }
         let before = self.song.as_ref().map(|song| song.issues.background_failures());
         match self.artwork.poll(self.song.as_mut(), self.page == Page::Library) {
             Ok(ready) => changed |= ready,
@@ -1261,9 +1301,23 @@ impl Model {
         self.output.as_ref().map(Output::endpoint)
     }
 
+    pub fn live_latency(&self) -> String {
+        latency_text(self.output.as_ref().and_then(Output::callback_latency))
+    }
+
     pub fn sound_status(&self) -> String {
         self.output.as_ref().map_or_else(
-            || "—".to_owned(),
+            || {
+                let Some(last) = self.outputs.latest() else {
+                    return "—".to_owned();
+                };
+                let label = if last.is_test {
+                    self.t("上次试音", "Last test")
+                } else {
+                    self.t("上次播放", "Last playback")
+                };
+                format!("{label}  ·  {}", latency_text(last.latency))
+            },
             |o| {
                 let delay = latency_text(o.callback_latency());
                 let period = o.callback_frames().map_or_else(String::new, |n| {
@@ -1709,6 +1763,14 @@ impl Model {
             }
             _ => {}
         }
+        let resume = if action == Action::Resume {
+            let Some(position) = self.resume_position() else {
+                return Ok(());
+            };
+            Some(position)
+        } else {
+            None
+        };
         let at = self.audible();
         let Some(song) = &mut self.song else { return Ok(()) };
         let player = &mut song.player;
@@ -1718,8 +1780,12 @@ impl Model {
         let mut center = false;
         match action {
             Action::Toggle if playing => player.pause(at),
-            Action::Toggle => {
+            Action::Toggle | Action::Resume => {
+                if let Some(position) = resume {
+                    player.seek(at, position)?;
+                }
                 player.play(at);
+                self.progress_pending = true;
                 start = true;
             }
             Action::Start => player.seek(at, player.start())?,
@@ -1805,12 +1871,15 @@ impl Model {
             self.center(position);
             return Ok(());
         }
-        if matches!(action, Action::Toggle | Action::End) {
+        if matches!(action, Action::Toggle | Action::Resume | Action::End) {
             self.clear_monitor();
+            if !start {
+                self.checkpoint(at);
+            }
         }
         let event = match action {
             Action::Toggle if playing => Some(Event::Pause),
-            Action::Toggle => Some(Event::Play),
+            Action::Toggle | Action::Resume => Some(Event::Play),
             Action::Loop => Some(Event::Loop),
             Action::Speed => Some(Event::Speed),
             Action::Seek | Action::Step(_) | Action::Frame(_) | Action::Start | Action::End | Action::NextMark => {

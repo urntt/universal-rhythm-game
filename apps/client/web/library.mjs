@@ -5,7 +5,8 @@ import { official } from "./official.mjs";
 import { SongGrid } from "./song-grid.mjs";
 import { Client, localChart, trackPicker } from "./client.mjs";
 import {
-    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, nearestMark, recordView, visit,
+    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, checkpoint, legacyIdentity, nearestMark, recordView,
+    resumePosition, visit,
 } from "./catalog.mjs";
 import { digest, reopen, retainFiles, verify } from "./originals.mjs";
 import * as db from "./database.mjs";
@@ -65,6 +66,7 @@ export class Library {
     #records = new Map();
     #legacy = new Map();
     #active;
+    #visitTime;
     #index;
     #query = "";
     #filter = "all";
@@ -195,6 +197,7 @@ export class Library {
     async opened(player) {
         const { source, info } = player;
         this.#active = null;
+        this.#visitTime = undefined;
         player.chartOffsetMs = undefined;
         $("favorite").setAttribute("aria-pressed", "false");
         source.record = info.record ?? source.record;
@@ -208,9 +211,37 @@ export class Library {
         const preview = row => { entry = row; };
         try {
             entry = await this.#queue(() => this.#visit(record, source, info.bookmarkTolerance, preview));
+            if (player.info === info) this.#visitTime = entry.last_opened;
         } finally {
             if (entry && player.info === info) this.#sync(player, entry);
         }
+    }
+
+    resume(player) {
+        if (this.#active?.card.id !== player.source?.key || !player.info) return;
+        return resumePosition(this.#active, player.info.id, player.info.start, player.info.end);
+    }
+
+    async checkpoint(player, at) {
+        const entry = this.#active;
+        const visit = this.#visitTime;
+        if (!entry || visit == null || entry.card.id !== player.source?.key) return;
+        const { id, start, end } = player.info;
+        const session = player.chartSession;
+        const position = start < at && at < end ? at : undefined;
+        const update = current => checkpoint(current, id, visit, position);
+        await this.#queue(async () => {
+            const current = this.#records.get(entry.card.id);
+            const saved = this.#available ? await db.update(entry, update) : current && update(current);
+            if (saved) this.#remember(saved);
+            if (player.chartSession !== session) return;
+            if (saved) this.#sync(player, saved, session);
+            else {
+                this.#visitTime = undefined;
+                delete entry.resume_seconds;
+            }
+            player.controls?.();
+        });
     }
 
     #editable(player, session = player.chartSession) {
@@ -324,12 +355,17 @@ export class Library {
                 this.#index = undefined;
                 for (const [id, entry] of this.#records) {
                     entry.last_opened = null;
+                    delete entry.resume_seconds;
                     if (!db.keepEntry(entry)) {
                         this.#records.delete(id);
                     }
                 }
             }
-            if (this.#active) this.#active.last_opened = null;
+            this.#visitTime = undefined;
+            if (this.#active) {
+                this.#active.last_opened = null;
+                delete this.#active.resume_seconds;
+            }
         });
     }
 
@@ -507,10 +543,10 @@ export class Library {
         const label = t("清除最近记录", "Clear recent");
         const clear = button(label, async () => {
             if (this.#clearing || !clear.isConnected || page.hidden) return;
-            const message = this.temporary ? t("仅清除此标签页的最近记录？保留书签和本谱校正。",
-                "Clear visits in this tab only? Keep bookmarks and chart offsets.") :
-                t("清除最近记录？保留收藏、原件、书签和校正。",
-                    "Clear recent visits? Keep favorites, files, bookmarks and chart offsets.");
+            const message = this.temporary ? t("仅清除此标签页的最近记录和进度？保留书签和本谱校正。",
+                "Clear visits and progress in this tab only? Keep bookmarks and chart offsets.") :
+                t("清除最近记录和进度？保留收藏、原件、书签和校正。",
+                    "Clear visits and progress? Keep favorites, files, bookmarks and chart offsets.");
             if (!window.confirm(message)) return;
             this.#clearing = true;
             let changed = false;

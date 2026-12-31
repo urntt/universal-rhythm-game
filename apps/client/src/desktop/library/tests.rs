@@ -191,6 +191,27 @@ fn a_late_change_to_one_repair_keeps_every_original_in_place() -> Result<()> {
 }
 
 #[test]
+fn late_progress_cannot_recreate_a_removed_or_cleared_visit() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let store = Store::new(root.path());
+    let mut row = describe(&loose())?;
+    row.last_opened = Some(10);
+    store.change(&row, |_| Ok(()))?;
+    let saved = store.checkpoint(&row, 10, Some(0.5))?.context("visit")?;
+    assert_eq!(saved.resume_position(0.0, 1.0), Some(0.5));
+    assert!(store.clear_recent()?.is_empty());
+    assert!(store.checkpoint(&row, 10, Some(0.6))?.is_none());
+    assert!(store.load()?.is_empty());
+    row.card.favorite = true;
+    store.change(&row, |_| Ok(()))?;
+    store.clear_recent()?;
+    assert!(store.checkpoint(&row, 10, Some(0.7))?.is_none());
+    let kept = store.lookup(&row.card.id)?.context("favorite")?;
+    assert!(kept.resume_seconds.is_empty() && kept.card.favorite && kept.last_opened.is_none());
+    Ok(())
+}
+
+#[test]
 fn concurrent_windows_merge_history_bookmarks_and_collection_without_lost_updates() -> Result<()> {
     let root = tempdir()?;
     let first = Store::new(root.path());
@@ -314,6 +335,37 @@ mod integration {
         let chart = root.join("maidata.txt");
         std::fs::write(&chart, b"&title=Orbit\n&artist=Local\n&inote_5=(120){4}1,2,E\n")?;
         Ok(chart)
+    }
+
+    #[test]
+    fn reopening_is_paused_and_resume_requires_a_matching_chart_and_visit() -> Result<()> {
+        let temp = tempdir()?;
+        let root = temp.path().join("library");
+        let mut model = load(&root)?;
+        let adx = index(&model, "adx")?;
+        browse(&mut model, Command::Pick(adx, 4))?;
+        model.wait_for_difficulty()?;
+        model.library.checkpoint(Some(42.0))?;
+        drop(model);
+        let mut model = load(&root)?;
+        for (format, level, expected) in [("adx", 3, None), ("pez", 0, None), ("adx", 4, Some(42.0))] {
+            let card = index(&model, format)?;
+            browse(&mut model, Command::Pick(card, level))?;
+            model.wait_for_difficulty()?;
+            assert_eq!(model.resume_position(), expected);
+            assert!(!model.is_playing());
+            let song = model.song.as_ref().context("song")?;
+            assert_eq!(song.player.transport().position(0.0).position, song.player.start());
+        }
+        model.apply(Action::Resume, false, None)?;
+        assert!(model.is_playing());
+        assert_eq!(model.resume_position(), None);
+        model.apply(Action::Page(Page::Library), false, None)?;
+        let saved = selected(&model)?.resume_position(0.0, 200.0).context("progress")?;
+        assert!(saved >= 42.0);
+        model.library.clear_recent()?;
+        assert!(selected(&model)?.resume_seconds.is_empty());
+        Ok(())
     }
 
     #[test]

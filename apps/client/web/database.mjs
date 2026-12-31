@@ -142,6 +142,8 @@ export function update(seed, change, legacyKey) {
         s.records.get(seed.card.id), s.meta.get("revision"), ...(legacyKey ? [s.entries.get(legacyKey)] : []),
     ], (s, current, revision = 0, legacy) => {
         const next = change(current ?? freshEntry(seed), legacy, !current);
+        // A delayed checkpoint can lose its visit to a clear in another tab. Never insert the fallback row.
+        if (next === undefined) return;
         if (next.card.id !== seed.card.id) throw Error("Invalid library key");
         s.records.put(next, next.card.id);
         if (legacy) {
@@ -192,6 +194,7 @@ function readEntries(store, after, clear, done) {
         removeRun();
         if (row[clear.field] !== clear.empty) {
             row[clear.field] = clear.empty;
+            if (clear === currentVisit) delete row.resume_seconds;
             store.put(row, key);
         }
         entries.push(row);

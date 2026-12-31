@@ -244,6 +244,29 @@ fn the_keyboard_can_reach_both_scroll_extremes() -> Result<()> {
 }
 
 #[test]
+fn resuming_and_dragging_use_separate_stable_targets_on_a_narrow_screen() -> Result<()> {
+    let model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+    let mut app = App::new(model, [320, 480]);
+    app.model.library.checkpoint(Some(42.0))?;
+    let render = |app: &mut App| -> Result<_> {
+        app.ui.seeking = app.finger.as_ref().is_some_and(Finger::seeking);
+        app.ui.render(&mut app.model, [320.0, 480.0])?;
+        Ok(control(app, Action::Seek)?.area)
+    };
+    let timeline = render(&mut app)?;
+    let resume = control(&app, Action::Resume)?.area;
+    assert!(resume.right() <= timeline.x && timeline.w > 40.0);
+    app.touch(1, Started, [timeline.cx(), timeline.cy()]);
+    assert_eq!(app.model.resume_position(), None);
+    let dragging = render(&mut app)?;
+    assert_eq!((dragging.x, dragging.w), (timeline.x, timeline.w));
+    app.touch(1, Ended, [timeline.cx(), timeline.cy()]);
+    assert!(render(&mut app)?.w > timeline.w);
+    assert!(control(&app, Action::Resume).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_scrub_is_live_from_first_contact_and_never_switches_controls() -> Result<()> {
     let model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     let mut app = App::new(model, [800, 500]);

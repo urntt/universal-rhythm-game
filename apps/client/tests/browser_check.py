@@ -1095,6 +1095,49 @@ def leave_preview(page: Page):
     print("Verified that leaving the preview blocks playback until the next visit.")
 
 
+def resume_preview(page: Page):
+    # leave_preview played past 42 seconds, then returned to the current (paused) preview.
+    chart = page.locator("#chart")
+    resume = page.locator("#resume")
+    play = page.locator("#play")
+    expect(resume).to_be_hidden()
+    chart.select_option("master")
+    wait_for_player(page)
+    expect(resume).to_be_hidden()
+    chart.select_option("remaster")
+    wait_for_player(page)
+    expect(page.locator("#seek")).to_have_value("0")
+    expect(play).to_have_attribute("data-icon", "play")
+    expect(resume).to_be_visible()
+    expect(resume).to_have_text(re.compile(r"Resume \d+:\d\d"))
+    assert resume.evaluate("node => node.parentNode.scrollWidth <= node.parentNode.clientWidth + 1")
+    # The resume button shares the timeline. Removing it halfway through a drag
+    # would resize the slider and cancel the rest of the gesture.
+    seek = page.locator("#seek")
+    box = seek.bounding_box()
+    y = round(box["y"] + box["height"] / 2)
+    page.mouse.move(round(box["x"] + box["width"] / 4), y)
+    page.mouse.down()
+    page.wait_for_function("() => document.getElementById('music').currentTime > 1")
+    assert seek.bounding_box() == box
+    page.mouse.move(round(box["x"] + box["width"] * 0.75), y)
+    page.mouse.up()
+    expect(resume).to_be_hidden()
+    page.wait_for_function("""() => {
+        const range = document.getElementById("seek");
+        return Math.abs(range.valueAsNumber / Number(range.max) - 0.75) < 0.025;
+    }""")
+    seek_music(page, 0)
+    expect(resume).to_be_visible()
+    resume.tap()
+    expect(play).to_have_attribute("data-icon", "pause")
+    expect(resume).to_be_hidden()
+    page.wait_for_function("() => document.getElementById('seek').valueAsNumber >= 42")
+    play.tap()
+    expect(play).to_have_attribute("data-icon", "play")
+    print("Verified per-difficulty progress, an ordinary open at zero and one-tap resume.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#display").tap()
@@ -4203,6 +4246,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             chart_panels(page)
             rapid_difficulties(page)
             leave_preview(page)
+            resume_preview(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

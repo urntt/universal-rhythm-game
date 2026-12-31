@@ -113,6 +113,9 @@ pub struct Ui {
     disabled_focus: Option<Hit>,
     pub scroll_limit: f32,
     pub chart_drag: Option<f64>,
+    // The waveform must keep the bounds used by the pointer until release.
+    pub seeking: bool,
+    resume_label: Option<f64>,
     /// The player's controls are hidden in this frame, a moment into playback (D831).
     pub quiet: bool,
     /// The part of the HUD that the layout editor drags (D819).
@@ -138,6 +141,8 @@ impl Default for Ui {
             disabled_focus: None,
             scroll_limit: 0.0,
             chart_drag: None,
+            seeking: false,
+            resume_label: None,
             quiet: false,
             hud_drag: None,
             hud_boxes: [None; urg_client::hud::Part::ALL.len()],

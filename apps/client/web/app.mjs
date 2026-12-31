@@ -37,6 +37,8 @@ let picker;
 let sampleEntry;
 
 player.preferred = (record, source) => library.preferred(record, source);
+player.resumePosition = () => library.resume(player);
+player.oncheckpoint = (at) => library.checkpoint(player, at);
 player.onopen = async () => {
     try {
         await library.opened(player);

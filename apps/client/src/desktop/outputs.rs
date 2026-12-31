@@ -174,6 +174,10 @@ impl Outputs {
         self.readings(key).map(|item| item.last)
     }
 
+    pub fn latest(&self) -> Option<RecentStream> {
+        self.recent.front().map(|item| item.last)
+    }
+
     pub fn before_retry(&self, key: OutputKey) -> Option<RecentStream> {
         self.readings(key)?.before_retry
     }
@@ -417,6 +421,7 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
     };
     let mut outputs = Outputs::default();
     let original = entry(0);
+    assert!(outputs.latest().is_none());
     assert!(outputs.reading(original.key).is_none());
     for index in 0..MAX_RECORDS {
         outputs.record(entry(index));
@@ -431,8 +436,10 @@ fn recent_measurements_follow_the_endpoint_and_only_the_oldest_unused_device_exp
         ..original
     };
     outputs.record(first);
+    assert_eq!(outputs.latest(), Some(first));
     outputs.continued_on_auto(Some(first.key));
     outputs.record(original);
+    assert_eq!(outputs.latest(), Some(original));
     assert_eq!(outputs.before_retry(original.key), Some(first));
     assert_eq!(outputs.recent.len(), MAX_RECORDS);
     let trial = RecentStream {

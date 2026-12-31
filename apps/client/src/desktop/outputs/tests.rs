@@ -72,6 +72,8 @@ fn pin(model: &mut Model, key: OutputKey) -> Result<Tuning> {
 fn check_readings(model: &mut Model, key: OutputKey) -> Result<()> {
     visit(model, Page::Device(key))?;
     let recent = model.outputs.reading(key).context("missing callback readings")?;
+    assert_eq!(model.live_latency(), "—");
+    assert!(model.sound_status().starts_with("Last playback"));
     let rate = recent.format.sample_rate;
     let period = recent
         .format

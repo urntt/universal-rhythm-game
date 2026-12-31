@@ -1,6 +1,7 @@
 //! Timeline and playback controls.
 
 use super::*;
+use crate::Language;
 use crate::model::Speed;
 
 // A column can span many density buckets, or only part of one when
@@ -71,7 +72,25 @@ impl Ui {
         self.scene.label(first, time(at), font, c.text, 650, Align::Left);
         self.scene
             .label(last, time(song.player.end()), font, c.muted, 600, Align::Right);
-        let wave = Rect::new(first.right(), first.y, last.x - first.right(), h);
+        let mut left = first.right();
+        if !self.seeking {
+            self.resume_label = model.resume_position();
+        }
+        if let Some(position) = self.resume_label {
+            let clock = time(position);
+            let clock = clock.strip_suffix(".00").unwrap_or(&clock);
+            let label = match model.settings.language {
+                Language::Chinese => format!("从 {clock} 续播"),
+                Language::English => format!("Resume {clock}"),
+            };
+            let width = if small { 108.0 } else { 134.0 };
+            let button = Rect::new(left, first.cy() - 14.0, width, 28.0);
+            self.scene.panel(button, 14.0, Paint::hex(PINK));
+            self.scene.label(button, label, font, INK, 700, Align::Center);
+            self.bind(button, Action::Resume);
+            left = button.right() + 8.0;
+        }
+        let wave = Rect::new(left, first.y, last.x - left, h);
         self.wave(model, wave, at);
         self.bind(wave, Action::Seek);
 

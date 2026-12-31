@@ -8,6 +8,7 @@ const { Player } = await import("../web/player.mjs");
 
 function pendingPlayer(test) {
     globalThis.ResizeObserver = class { observe() {} };
+    elements.resume = {};
     elements.wave = { querySelector() {} };
     elements.stage = { classList: new Set(), removeAttribute(key) { delete this[key]; } };
     test.after(() => { delete elements.stage; });
@@ -71,6 +72,24 @@ test("cancelling a pending chart only disposes the candidate worker", async (tes
     assert.equal(player.info, previous);
     assert.equal(elements.chart.value, "original");
     assert.equal(elements.loading.hidden, true);
+});
+
+test("a single resume request cannot restart after leaving while the reply is pending", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    player.info.start = 0;
+    player.state = { ...frame, at: 0, playing: false, loop: null };
+    player.resumePosition = () => 4;
+    const first = elements.resume.onclick();
+    await elements.resume.onclick();
+    assert.deepEqual(calls.map(({ command, a }) => [command, a]), [["resume", 4]]);
+    const leaving = player.suspend();
+    assert.equal(calls[1].command, "pause");
+    calls[1].resolve({ ...frame, playing: false, position: 4 });
+    await leaving;
+    calls[0].resolve({ ...frame, playing: true, position: 4 });
+    await first;
+    assert.equal(player.state.playing, false);
+    assert.equal(player.state.at, 4);
 });
 
 test("completing a loop cannot send a late seek after the next input", async (test) => {

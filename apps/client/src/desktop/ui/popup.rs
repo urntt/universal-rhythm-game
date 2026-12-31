@@ -18,6 +18,7 @@ const MIN_SCALE: f32 = 0.8;
 /// What a panel shows, top to bottom.
 enum Line {
     Row(Setting, &'static str, &'static str),
+    Latency,
     Hint(&'static str, &'static str),
     Button(Icon, &'static str, &'static str, Action),
 }
@@ -39,6 +40,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 lines.push(Row(ChartOffset, "本谱画面", "This chart"));
             }
             lines.extend([
+                Latency,
                 Hint(
                     "画面偏晚时调大偏移。切换方案不更改声音输出。",
                     "Increase the offset if notes appear late. Profiles leave audio routing unchanged.",
@@ -75,6 +77,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
 fn height(line: &Line) -> f32 {
     match line {
         Line::Row(..) => ROW,
+        Line::Latency => 28.0,
         // Room for two lines, which the hint takes in English at the panel's width.
         Line::Hint(..) => 48.0,
         Line::Button(..) => BUTTON + 8.0,
@@ -157,6 +160,12 @@ impl Ui {
             let r = Rect::new(inner.x, y, inner.w, h - 4.0);
             match line {
                 Line::Row(setting, zh, en) => self.setting(model, setting, model.t(zh, en), r),
+                Line::Latency => {
+                    let label = model.t("预计输出延迟", "Estimated output latency");
+                    self.scene.label(r, label, 13.0, c.muted, 550, Align::Left);
+                    self.scene
+                        .label(r, model.live_latency(), 13.0, c.text, 600, Align::Right);
+                }
                 Line::Hint(zh, en) => {
                     let lines = wrap(model.t(zh, en), r.w - 8.0);
                     let top = r.cy() - lines.len() as f32 * 8.0;

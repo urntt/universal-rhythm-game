@@ -291,16 +291,25 @@ async function offsetChecks(record, bookmarkTolerance) {
     const single = official.find((entry) => entry.card.format === "pez");
     const sample = make(single.selected);
     sample.info.record = single;
+    Object.assign(sample.info, { start: 0, end: 80 });
     await view.opened(sample);
     await view.setChartOffset(sample, -50);
+    await view.checkpoint(sample, 42);
+    check(view.resume(sample) === 42, "An unfinished listen saves the active package and difficulty");
+    await view.checkpoint(sample, 80);
+    check(view.resume(sample) === undefined, "Reaching the end removes progress");
+    await view.checkpoint(sample, 42);
     await db.clearRecent();
+    await view.checkpoint(sample, 55);
     const kept = (await db.snapshot()).entries.find((e) => e.card.id === single.card.id);
+    check(!kept.resume_seconds, "A late checkpoint cannot recreate progress in a retained record");
     check(kept.visual_offsets_ms[single.selected] === -50 && !kept.last_opened,
         "Clearing history retains an offset-only record");
     await other.opened(sample);
     check(sample.chartOffsetMs === -50, "Reopening restores the offset even after clearing history");
     await other.setChartOffset(sample, 0);
     await db.clearRecent();
+    await other.checkpoint(sample, 30);
     check(!(await db.snapshot()).entries.some((e) => e.card.id === single.card.id),
         "Clearing history drops an unreferenced preview after reset");
     await view.mark(sample, 0.25);

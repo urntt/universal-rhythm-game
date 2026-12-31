@@ -261,6 +261,8 @@ impl App {
         if self.drag.is_some() || self.finger.is_some() {
             self.model.reveal_controls();
         }
+        self.ui.seeking = self.drag.is_some_and(|hit| hit.action == Action::Seek)
+            || self.finger.as_ref().is_some_and(Finger::seeking);
         self.ui.render(&mut self.model, [size.width, size.height])?;
         if self.ui.quiet != self.cursor_hidden {
             self.cursor_hidden = self.ui.quiet;
@@ -949,6 +951,9 @@ impl App {
 
     fn end_drag(&mut self) {
         self.drag = None;
+        if self.ui.seeking {
+            self.redraw();
+        }
         // A part of the HUD stays where it was let go (D819).
         if let Some(drag) = self.ui.hud_drag.take() {
             if let Some((area, panel)) = drag.placed {
@@ -1212,6 +1217,7 @@ impl ApplicationHandler for App {
                 self.redraw();
             }
             WindowEvent::CloseRequested => {
+                self.model.pause();
                 if let Err(issue) = self.model.profile.flush() {
                     self.model.tell(issue.message(self.model.settings.language));
                     self.redraw();

@@ -95,6 +95,7 @@ impl Store {
                 managed: false,
                 marks: BTreeMap::new(),
                 visual_offsets_ms: BTreeMap::new(),
+                resume_seconds: BTreeMap::new(),
             }
         };
         self.write_change(&active.card.id, missing, update)
@@ -119,6 +120,22 @@ impl Store {
         write(&tx, &entry)?;
         tx.commit()?;
         Ok(entry)
+    }
+
+    /// A late pause must never recreate a visit after another window clears history or opens a new session.
+    pub fn checkpoint(&self, seed: &Entry, visit: i64, position: Option<f64>) -> Result<Option<Entry>> {
+        let mut db = self.connect(true)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(mut entry) = read_one(&tx, &seed.card.id)? else {
+            return Ok(None);
+        };
+        if entry.last_opened != Some(visit) {
+            return Ok(None);
+        }
+        super::set_progress(&mut entry, &seed.selected, position);
+        write(&tx, &entry)?;
+        tx.commit()?;
+        Ok(Some(entry))
     }
 
     pub fn clear_recent(&self) -> Result<Vec<Entry>> {

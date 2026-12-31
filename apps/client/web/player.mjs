@@ -10,7 +10,7 @@ import { FrameMonitor } from "./monitor.mjs";
 import { SyncReadings } from "./sync-readings.mjs";
 import { Timeline, tempoAt } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
-import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
+import { $, act, el, format, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
 
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
@@ -45,6 +45,7 @@ export class Player {
     #extras = new ExtraVideos($("extras"), () => this.invalidate());
     #gradeOpacity = 1;
     #song = {};
+    #played = false;
     openingChart = false;
     info;
     source;
@@ -57,6 +58,12 @@ export class Player {
 
     constructor(prefs) {
         this.prefs = prefs;
+        $("resume").onclick = act(async () => {
+            const at = this.#resumePoint();
+            if (at === undefined) return;
+            // One command keeps seeking and playback ordered against Pause and a new chart selection.
+            await this.control("resume", at);
+        });
         this.timeline = new Timeline(prefs);
         this.mixer = new Mixer(prefs, () => {
             if (!this.#playing) return;
@@ -177,6 +184,7 @@ export class Player {
         this.#chartControl();
         this.onloading?.(active);
         this.onchartchange?.();
+        this.#resumeButton();
     }
 
     async #replace(change, signal) {
@@ -210,6 +218,7 @@ export class Player {
 
     async #present({ info, media, retained, extras, hitsounds }, source, at) {
         this.#song = {};
+        this.#played = false;
         const generation = this.#song;
         this.#acceptView(info);
         this.source = source;
@@ -448,20 +457,21 @@ export class Player {
     async #control(command, a = 0, b = 0) {
         if (!this.info) return;
         const loop = ["loop", "beginLoop", "clearLoop"].includes(command);
-        const transport = command === "play" || command === "pause";
+        const starting = command === "play" || command === "resume";
+        const transport = starting || command === "pause";
         const step = ["seconds", "beats", "measures", "frames"].includes(command);
-        const reposition = step || command === "seek" || command === "beginLoop";
+        const reposition = step || command === "seek" || command === "resume" || command === "beginLoop";
         const moving = reposition || loop || transport || command === "rate";
         // Pause must also supersede a pending play (or seek) before the worker has replied.
         // Keep the token after settlement so even an out-of-order reply stays obsolete.
-        if (transport) this.#intent = { pending: command === "play" };
+        if (transport) this.#intent = { pending: starting };
         const intent = this.#intent;
         const generation = this.#song;
         const wake = command === "state" ? this.#pendingSync : undefined;
         let now, state, videoAt, revision;
         try {
             if (moving) this.mixer.cancel();
-            if (command === "play") this.mixer.unlock();
+            if (starting) this.mixer.unlock();
             if (command === "pause") {
                 this.mixer.pause();
                 // A relative step can hold up the whole queue. Its mark and any other commands ahead
@@ -473,6 +483,7 @@ export class Player {
             while (this.#marking) {
                 await this.#marking;
                 if (generation !== this.#song || (this.#busy && command !== "pause")) return;
+                if (starting && intent !== this.#intent) return;
                 if (wake && wake !== this.#pendingSync) return;
             }
             if (!wake) this.#cancelPendingSync();
@@ -516,7 +527,7 @@ export class Player {
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         if (!this.#busy) {
-            if (command === "play" || command === "pause") logEvent(command);
+            if (transport) logEvent(starting ? "play" : "pause");
             else if (command === "rate") logEvent("speed");
             else if (loop) logEvent("loop");
             else if (moving) logEvent("seek");
@@ -613,8 +624,32 @@ export class Player {
         this.reveal();
     }
 
+    #resumePoint() {
+        if (this.#busy || this.#playing || !this.info || this.state.loop || this.state.at !== this.info.start) return;
+        return this.resumePosition?.();
+    }
+
+    #resumeButton() {
+        // Changing the width of the range mid-gesture cancels the seek.
+        if (this.timeline.dragging) return;
+        const button = $("resume");
+        const at = this.#resumePoint();
+        button.hidden = at === undefined;
+        if (button.hidden) return;
+        const clock = format(at, true).replace(/\.00$/, "");
+        updateText(button, t("从 " + clock + " 续播", "Resume " + clock));
+    }
+
     controls() {
         const state = this.state;
+        if (this.#played && !state.playing) {
+            this.oncheckpoint?.(state.at).catch(() => notice(t(
+                "播放进度未保存，请检查存储空间和权限",
+                "Progress not saved. Check browser storage and permissions.",
+            )));
+        }
+        this.#played = state.playing;
+        this.#resumeButton();
         this.#configureMonitor();
         const symbol = state.playing ? "pause" : "play";
         $("backdrop").classList.toggle("playing", state.playing);

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit,
+    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, checkpoint, legacyIdentity, recordView,
+    resumePosition, visit,
 } from "../web/catalog.mjs";
 import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
@@ -15,6 +16,27 @@ function record() {
         marks: { hard: [{ position: 1, label: "Verse" }, { position: 20, label: "Last" }] },
     };
 }
+
+test("only a current visit saves progress and never transfers it between difficulties", () => {
+    const row = record();
+    assert.equal(resumePosition(row, "hard", 0, 50), undefined);
+    checkpoint(row, "hard", 250, 42);
+    checkpoint(row, "__proto__", 250, -1);
+    assert.equal(resumePosition(row, "hard", 0, 50), 42);
+    assert.equal(resumePosition(row, "hard", 42, 50), undefined);
+    assert.equal(resumePosition(row, "hard", 0, 42), undefined);
+    assert.equal(resumePosition(row, "__proto__", -2, 50), -1);
+    assert.equal(checkpoint(row, "missing", 250, 30), undefined);
+    assert.equal(checkpoint(row, "hard", 100, 30), undefined);
+    assert.equal(resumePosition(row, "hard", 0, 50), 42);
+    const cleared = freshEntry(row);
+    assert.equal(checkpoint(cleared, "hard", 250, 42), undefined);
+    assert.equal(cleared.resume_seconds, undefined);
+    checkpoint(row, "hard", 250, undefined);
+    assert.equal(resumePosition(row, "hard", 0, 50), undefined);
+    checkpoint(row, "__proto__", 250, undefined);
+    assert.equal(row.resume_seconds, undefined);
+});
 
 test("legacy bookmarks merge in position order without erasing labels or fabricating a visit", () => {
     const row = record();
