@@ -147,6 +147,19 @@ test("repeated scheduling includes each distinct hit once, even at exact refill 
     assert.deepEqual(events.slice(7), [[50100, undefined]]);
 });
 
+test("a typed rate between the listed ones repeats each hit once per lap at that rate (D814)", () => {
+    const section = { start: 1.1, stop: 1.4 };
+    for (const rate of [0.83, 1.37]) {
+        const cues = new LoopCues(section, { position: 1.1, rate }, 3);
+        const times = [];
+        const lap = (section.stop - section.start) / rate;
+        cues.fill([[1.25]], 3, 0.035, 3 + 3 * lap - 0.001, 64, (time) => times.push(time));
+        const expected = [0, 1, 2].map((k) => 3 + (1.25 - section.start) / rate + k * lap);
+        assert.equal(times.length, expected.length, String(rate));
+        times.forEach((time, i) => assert.ok(Math.abs(time - expected[i]) < 1e-9, `${rate}: ${time}`));
+    }
+});
+
 test("a sub-frame loop cannot flood the queue and an empty section has no wake", () => {
     const section = { start: 0, stop: 1 / RATE };
     const state = { position: 0, rate: 4 };

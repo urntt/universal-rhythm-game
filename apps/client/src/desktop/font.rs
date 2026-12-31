@@ -293,6 +293,27 @@ impl Fonts {
         self.field(word, index, dpi)?.hit(word, x, dpi)
     }
 
+    /// Where the selections of the words prepared for this frame lie, in logical coordinates, with their colors.
+    /// Each spans its text's line and stays inside the word's visible bounds.
+    pub fn selections(&self, words: &[Text], dpi: f32) -> Vec<(Rect, u32)> {
+        let found = words.iter().enumerate().filter_map(|(index, word)| {
+            let (range, color) = word.selection.as_ref()?;
+            let run = self.field(word, index, dpi)?;
+            let start = run.caret(word, range.start, dpi)?.x / dpi;
+            let end = run.caret(word, range.end, dpi)?.x / dpi;
+            let height = (word.size * 1.35).min(word.bounds.h);
+            let area = Rect::new(
+                start.min(end),
+                word.area.cy() - height / 2.0,
+                (end - start).abs(),
+                height,
+            );
+            let visible = area.intersection(word.bounds);
+            (visible.w > 0.0 && visible.h > 0.0).then_some((visible, *color))
+        });
+        found.collect()
+    }
+
     pub fn trim(&mut self) {
         self.atlas.trim();
     }

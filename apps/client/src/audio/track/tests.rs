@@ -106,6 +106,14 @@ fn aac_noise_substitution_restarts_on_repeated_seeks_and_cache_eviction() -> Res
 
 #[test]
 fn retry_uses_the_warm_source_but_rebuilds_the_mix_at_the_audible_sample() -> Result<()> {
+    // A typed rate can fall between the listed ones (D814).
+    for speed in [1.5, 1.37, 0.83] {
+        retry_at(speed)?;
+    }
+    Ok(())
+}
+
+fn retry_at(speed: f64) -> Result<()> {
     use crate::Player;
     use crate::audio::{Controls, Mixer, Plan};
 
@@ -113,7 +121,7 @@ fn retry_uses_the_warm_source_but_rebuilds_the_mix_at_the_audible_sample() -> Re
     let mut player = Player::read(b"&first=68.25\n&inote_5=(120){1}1,2,3,4,E\n", None, None)?;
     player.set_loop(0.0, Some((68.25, 72.25)))?;
     player.seek(0.0, 68.25)?;
-    player.set_rate(0.0, 1.5)?;
+    player.set_rate(0.0, speed)?;
     player.play(0.0);
 
     let mut old = Mixer::new(Some(recording.track()?), 48_000)?;

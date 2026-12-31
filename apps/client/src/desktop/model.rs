@@ -11,7 +11,7 @@ mod speed;
 
 use loading::MusicLoading;
 pub use memory::FrameMemory;
-pub use menu::{Menu, rate_label};
+pub use menu::{Menu, NONE, rate_label};
 pub use monitor::{FrameAudio, StageTime};
 pub use speed::{Speed, SpeedEdit};
 
@@ -270,7 +270,7 @@ impl Settings {
             && self.music_loading.valid()
             && (0.0..=100.0).contains(&self.brightness)
             && self.unit < UNITS.len()
-            && CHOICES.rates.contains(&self.rate)
+            && CHOICES.rate.contains(self.rate)
             && CHOICES.scroll.contains(self.scroll)
             && CHOICES.ring_speed.contains(self.ring_speed)
             && CHOICES.ring_speed.contains(self.touch_speed)
@@ -323,6 +323,8 @@ pub struct Model {
     pub speed_edit: Option<SpeedEdit>,
     // The choice a drop-down list applies through its button's action, instead of the next one.
     picked: Option<usize>,
+    /// A typed music speed for the next `Action::Speed` (D814).
+    typed_rate: Option<f64>,
     pub monitor: Option<FrameReport>,
     frame_meter: FrameMeter,
     pub sync_history: SyncHistory,
@@ -399,6 +401,7 @@ impl Model {
             menu: None,
             speed_edit: None,
             picked: None,
+            typed_rate: None,
             monitor: None,
             frame_meter: FrameMeter::default(),
             sync_history: SyncHistory::default(),
@@ -1643,9 +1646,12 @@ impl Model {
                 return Ok(());
             }
             Action::Speed => {
-                let rate = picked
-                    .and_then(|index| CHOICES.rates.get(index).copied())
-                    .unwrap_or_else(|| next(&CHOICES.rates, self.settings.rate, reverse));
+                // A typed rate can fall between the listed ones, and R moves on to the next listed rate (D814).
+                let rate = self
+                    .typed_rate
+                    .take()
+                    .or_else(|| picked.and_then(|index| CHOICES.rates.get(index).copied()))
+                    .unwrap_or_else(|| CHOICES.moved_rate(self.settings.rate, if reverse { -1 } else { 1 }, true));
                 player.seek(at, position)?;
                 player.set_rate(at, rate)?;
                 self.settings.rate = rate;

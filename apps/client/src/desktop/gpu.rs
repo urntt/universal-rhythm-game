@@ -146,11 +146,18 @@ impl Renderer {
     ) -> Result<CommandEncoder> {
         self.watch.check()?;
         let dpi = size[0] as f32 / scene.size[0];
-        self.painter
-            .prepare(&self.device, &self.queue, scene, &mut self.fonts, dpi)?;
         let under_words = scene.screen.as_ref().map_or(0, |screen| screen.words);
         self.fonts
             .prepare(&self.device, &self.queue, size, dpi, &scene.words, under_words)?;
+        // Selections are highlighted where the text was just shaped, behind it and over every panel (D814).
+        let mut selections = urg_renderer::batch::Batch::default();
+        for (area, color) in self.fonts.selections(&scene.words, dpi) {
+            let center = urg_renderer::batch::Point(f64::from(area.cx()), f64::from(area.cy()));
+            let paint = urg_renderer::batch::Paint::hex(color).fade(0.38);
+            selections.rect(center, [area.w.into(), area.h.into()], 0.0, 3.0, paint);
+        }
+        self.painter
+            .prepare(&self.device, &self.queue, scene, &mut self.fonts, dpi, &selections)?;
         let request = scene.screen.as_ref().map(|screen| Request {
             area: [
                 screen.area.x * dpi,

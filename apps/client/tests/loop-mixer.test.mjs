@@ -382,6 +382,34 @@ test("a pitch worker can own its input without losing or changing the original s
     assert.equal(events.decodes, 2);
 });
 
+test("a short loop at a typed rate between the listed ones is stretched or resampled to that rate (D814)", async (test) => {
+    const { mixer, sources, options } = await mixerTest(test);
+    const rates = [];
+    test.mock.method(Client.prototype, "call", async (_, { left, rate }) => {
+        rates.push(rate);
+        return { samples: new Float32Array(Math.round(left.length / rate)).fill(rate) };
+    });
+    for (const rate of [0.83, 1.37]) {
+        const state = { ...section, rate };
+        await prepare(mixer, state);
+        mixer.sync(state, true);
+        const { buffer, playbackRate } = sources.at(-1);
+        assert.equal(buffer.length, Math.round(RATE / 4 / rate), String(rate));
+        assert.equal(buffer.samples[0][0], Math.fround(rate));
+        // Only the rounding of the stretched length is made up by the playback rate.
+        assert.ok(Math.abs((playbackRate.value ?? 1) - 1) < 1e-4, String(playbackRate.value));
+    }
+    assert.deepEqual(rates, [0.83, 1.37]);
+    // Following the speed plays the original section at the typed rate instead.
+    options.pitch = false;
+    const state = { ...section, rate: 1.37 };
+    await prepare(mixer, state);
+    mixer.sync(state, true);
+    assert.equal(sources.at(-1).playbackRate.value, 1.37);
+    assert.equal(sources.at(-1).buffer.length, RATE / 4);
+    assert.deepEqual(rates, [0.83, 1.37]);
+});
+
 test("a small pitch worker survives original speed and expires after the last request", async (test) => {
     const { mixer, tick } = await mixerTest(test);
     const workers = [];

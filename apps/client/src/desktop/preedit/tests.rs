@@ -34,8 +34,14 @@ fn an_oversized_preedit_is_bounded_and_a_short_field_keeps_the_cursor() {
 #[test]
 fn clipping_keeps_the_edges_of_a_selection_on_grapheme_boundaries() {
     let text = "A👩‍💻e\u{301}Z";
-    assert_eq!(Preedit::selection("", text, "", true, 4).text, "[A👩‍💻…");
-    assert_eq!(Preedit::selection("", text, "", false, 4).text, "…e\u{301}Z]");
+    // The selection is highlighted, so it takes no room in the field (D814).
+    assert_eq!(Preedit::selection("", text, "", true, 4).text, text);
+    let start = Preedit::selection("", text, "", true, 3);
+    assert_eq!(start.text, "A👩‍💻…");
+    assert_eq!(start.selection, Some(0..start.text.len()));
+    let end = Preedit::selection("", text, "", false, 3);
+    assert_eq!(end.text, "…e\u{301}Z");
+    assert_eq!(end.selection, Some(0..end.text.len()));
     let preedit = Preedit::default();
     assert_eq!(preedit.display("A👩‍💻", "", "e\u{301}", 3).text, "👩‍💻│e\u{301}");
 }
@@ -61,10 +67,11 @@ fn clipped_lines_map_inserted_marks_and_line_breaks_to_the_original_bytes() {
     assert_eq!(line.offsets.source(line.text.len()), source);
 
     let line = Preedit::selection("A", "曲", "B", false, 9);
-    assert_eq!(line.text, "A[曲]B");
-    assert_eq!(line.caret, Some("A[曲".len()));
-    assert_eq!(line.offsets.source("A[".len()), 1);
-    assert_eq!(line.offsets.source("A[曲]".len()), "A曲".len());
+    assert_eq!(line.text, "A曲B");
+    assert_eq!(line.selection, Some(1.."A曲".len()));
+    assert_eq!(line.caret, Some("A曲".len()));
+    assert_eq!(line.offsets.source(1), 1);
+    assert_eq!(line.offsets.source("A曲".len()), "A曲".len());
 }
 
 #[test]

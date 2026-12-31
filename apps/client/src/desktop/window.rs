@@ -444,11 +444,16 @@ impl App {
         }
         let page = self.model.page;
         let mode = self.model.logs.mode;
-        // Sliding a note speed keeps its typed value open (D813).
-        if !matches!(
-            action,
-            Action::Browse(Browse::Confirm) | Action::SlideSpeed(_) | Action::EditSpeed(_)
-        ) {
+        // Sliding a note speed keeps its typed value open (D813). A music speed picked from its list replaces the
+        // one being typed (D814).
+        let picking_rate =
+            matches!(action, Action::Pick(_)) && self.model.menu.is_some_and(|menu| menu.owner == Action::Speed);
+        if !picking_rate
+            && !matches!(
+                action,
+                Action::Browse(Browse::Confirm) | Action::SlideSpeed(_) | Action::EditSpeed(_)
+            )
+        {
             self.blur_input();
         }
         let clearing = self.model.library.browser.confirming;

@@ -1101,3 +1101,30 @@ dialog.log-view { width: min(690px, 94vw); }
     .speed-chip { padding-right: 4px; }
     .speed-chip input { font-size: 12px; padding-left: 3px; width: 4.6ch; }
 }
+/* The music speed (D814): the list of rates over a typed field. */
+.rate-chip .speed-suffix { margin-left: 1px; color: var(--sub); font-weight: 600; font-size: 13px; }
+.rate-chip input { width: 4.4ch; text-align: end; padding-left: 4px; }
+.rate-pop { gap: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.rate-pop .rate-option {
+    justify-content: flex-start;
+    min-height: 30px;
+    padding: 4px 10px 4px 24px;
+    position: relative;
+    border-radius: 7px;
+    font-weight: 500;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.rate-pop .rate-option[aria-selected=true] { color: var(--fg); font-weight: 700; background: #ff609c26; }
+.rate-pop .rate-option[aria-selected=true]::before {
+    content: "";
+    position: absolute;
+    left: 10px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--action);
+}
+@media (max-width: 400px), (max-width: 755px) and (orientation: landscape) {
+    .rate-chip input { width: 4ch; }
+}

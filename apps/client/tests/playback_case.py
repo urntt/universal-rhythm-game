@@ -181,7 +181,10 @@ def music_review(page: Page):
     loop = page.locator("#loop")
     loop.tap()
     expect(loop).to_have_attribute("aria-pressed", "false")
-    page.locator("#rate").select_option("1")
+    # The music speed takes a typed rate beside its list (D814).
+    page.locator("#rate").click()
+    page.locator("#rate").fill("1")
+    page.locator("#rate").press("Enter")
     page.locator("#play").tap()
     page.wait_for_function("""() => !document.getElementById("music").paused &&
         !document.getElementById("frameAudio").hidden &&

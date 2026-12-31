@@ -83,7 +83,7 @@ impl Ui {
             } else if self.mouse.is_some_and(|point| r.contains(point)) {
                 self.scene.panel(r, 7.0, Paint::hex(c.text).fade(0.08));
             }
-            let chosen = i == current;
+            let chosen = Some(i) == current;
             if chosen {
                 self.scene.disc(r.x + 13.0, r.cy(), 3.5, Paint::hex(c.accent));
             }

@@ -13,19 +13,27 @@ pub struct Menu {
     pub selected: usize,
 }
 
+/// The highlight of a list whose current value is none of its choices.
+pub const NONE: usize = usize::MAX;
+
 /// Multipliers as the buttons show them.
 pub fn rate_label(rate: f64) -> String {
     format!("{rate}×")
 }
 
 impl Model {
-    /// The names of the choices `owner` steps through and which is current, or `None` when it has no list.
-    pub fn menu_choices(&self, owner: Action) -> Option<(Vec<String>, usize)> {
-        let rates = |current: f64| {
+    /// The names of the choices `owner` steps through and which is current, or `None` when it has no list. A typed
+    /// music speed between the listed ones has no current choice (D814).
+    pub fn menu_choices(&self, owner: Action) -> Option<(Vec<String>, Option<usize>)> {
+        if owner == Action::Speed {
             let names = CHOICES.rates.iter().map(|&rate| rate_label(rate)).collect();
-            let index = CHOICES.rates.iter().position(|&rate| rate == current).unwrap_or(0);
-            (names, index)
-        };
+            let index = CHOICES.rates.iter().position(|&rate| rate == self.settings.rate);
+            return Some((names, index));
+        }
+        self.listed_choices(owner).map(|(names, index)| (names, Some(index)))
+    }
+
+    fn listed_choices(&self, owner: Action) -> Option<(Vec<String>, usize)> {
         match owner {
             Action::Difficulty => {
                 let song = self.song.as_ref()?;
@@ -37,7 +45,6 @@ impl Model {
                 let index = self.library.pending_difficulty().unwrap_or(current);
                 Some((charts.iter().map(Song::level_name).collect(), index))
             }
-            Action::Speed => Some(rates(self.settings.rate)),
             Action::Unit => Some((
                 self.unit_names().iter().map(|name| (*name).to_owned()).collect(),
                 self.settings.unit,
@@ -221,12 +228,18 @@ impl Model {
         ]
     }
 
-    /// Open the list of `owner`'s choices with the current one highlighted. Returns whether it has one.
+    /// Open the list of `owner`'s choices with the current one highlighted. Returns whether it has one. The music
+    /// speed's list opens with its value ready to type.
     pub fn open_menu(&mut self, owner: Action) -> bool {
-        let Some((_, selected)) = self.menu_choices(owner) else {
+        let Some((_, current)) = self.menu_choices(owner) else {
             return false;
         };
+        // A typed rate between the listed ones highlights none of them (D814).
+        let selected = current.unwrap_or(NONE);
         self.menu = Some(Menu { owner, selected });
+        if owner == Action::Speed {
+            self.edit_speed(Speed::Rate, true);
+        }
         true
     }
 
@@ -238,7 +251,11 @@ impl Model {
             return;
         };
         let last = names.len().saturating_sub(1);
-        let selected = menu.selected.saturating_add_signed(step).min(last);
+        let selected = match menu.selected {
+            NONE if step > 0 => 0,
+            NONE => last,
+            selected => selected.saturating_add_signed(step).min(last),
+        };
         self.menu = Some(Menu { selected, ..menu });
     }
 
@@ -246,13 +263,24 @@ impl Model {
     pub(super) fn pick(&mut self, index: usize) -> Result<()> {
         let Some(menu) = self.menu.take() else { return Ok(()) };
         match self.menu_choices(menu.owner) {
-            Some((names, current)) if index < names.len() && index != current => {
+            Some((names, current)) if index < names.len() && Some(index) != current => {
+                self.drop_rate_edit(menu.owner);
                 self.picked = Some(index);
                 let result = self.perform(menu.owner, false, None);
                 self.picked = None;
                 result
             }
-            _ => Ok(()),
+            _ => {
+                self.drop_rate_edit(menu.owner);
+                Ok(())
+            }
+        }
+    }
+
+    /// A rate picked from the list replaces what was being typed.
+    fn drop_rate_edit(&mut self, owner: Action) {
+        if owner == Action::Speed && self.speed_edit.as_ref().is_some_and(|edit| edit.which == Speed::Rate) {
+            self.speed_edit = None;
         }
     }
 }

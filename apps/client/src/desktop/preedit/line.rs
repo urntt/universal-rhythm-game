@@ -1,5 +1,7 @@
 //! Map one clipped line of desktop text back to the byte offsets in its field.
 
+use std::ops::Range;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::scene::MAX_LABEL_CHARS;
@@ -11,6 +13,8 @@ pub struct Line {
     pub text: String,
     pub caret: Option<usize>,
     pub offsets: Offsets,
+    /// The displayed bytes of a selection, drawn highlighted behind the text.
+    pub selection: Option<Range<usize>>,
 }
 
 /// Pairs of displayed and original UTF-8 byte positions, one per grapheme edge.
@@ -29,6 +33,7 @@ pub(super) struct Piece<'a> {
     text: &'a str,
     first: usize,
     last: usize,
+    selected: bool,
 }
 
 impl<'a> Piece<'a> {
@@ -38,16 +43,8 @@ impl<'a> Piece<'a> {
             text: value,
             first,
             last: if i + value.len() == text.len() { end } else { first },
+            selected: false,
         })
-    }
-
-    /// A marker occupies no space in the committed value.
-    pub(super) fn mark(text: &'a str, at: usize) -> Self {
-        Self {
-            text,
-            first: at,
-            last: at,
-        }
     }
 
     pub(super) fn content(text: &'a str, base: usize) -> impl DoubleEndedIterator<Item = Self> + Clone {
@@ -55,6 +52,15 @@ impl<'a> Piece<'a> {
             text,
             first: base + i,
             last: base + i + text.len(),
+            selected: false,
+        })
+    }
+
+    /// Selected text, which the field highlights instead of marking it with characters.
+    pub(super) fn selected(text: &'a str, base: usize) -> impl DoubleEndedIterator<Item = Self> + Clone {
+        Self::content(text, base).map(|piece| Self {
+            selected: true,
+            ..piece
         })
     }
 }
@@ -106,8 +112,13 @@ impl Line {
         if self.text.is_empty() {
             self.offsets.0.push((0, piece.first));
         }
+        let start = self.text.len();
         self.text.push_str(if piece.text == "\n" { "⏎" } else { piece.text });
         self.offsets.0.push((self.text.len(), piece.last));
+        if piece.selected {
+            let range = self.selection.get_or_insert(start..start);
+            range.end = self.text.len();
+        }
     }
 }
 

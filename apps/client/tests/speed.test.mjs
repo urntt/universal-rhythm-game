@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import options from "../web/options.mjs";
-import { clampSpeed, containsSpeed, movedSpeed, readSpeed, speedLabel, stepper } from "../web/speed.mjs";
+import { clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedLabel, stepper } from "../web/speed.mjs";
 
 test("a typed speed is kept within its limits in hundredths and an unreadable one is not a number", () => {
     const ring = stepper("ringSpeed");
@@ -41,4 +41,19 @@ test("both hosts read the same limits, defaults and steps", () => {
     const shared = JSON.parse(readFileSync(new URL("../web/options.json", import.meta.url)));
     assert.deepEqual(shared.ringSpeed, { min: 1, max: 10, step: 0.25, default: 7.5 });
     assert.deepEqual(shared.scroll, { min: 0.25, max: 4, step: 0.05, default: 1 });
+});
+
+test("a typed music speed moves to the listed rates next to it, as on the desktop (D814)", () => {
+    assert.equal(movedRate(1.37, 1), 1.5);
+    assert.equal(movedRate(1.37, -1), 1.25);
+    assert.equal(movedRate(1.37, 2), 1.75);
+    assert.equal(movedRate(1.25, 1), 1.5);
+    assert.equal(movedRate(4, 1), 4);
+    assert.equal(movedRate(0.25, -1), 0.25);
+    assert.equal(movedRate(0.3, -1), 0.25);
+    assert.equal(movedRate(3.9, 1), 4);
+    assert.equal(movedRate(0.83, 0), 0.83);
+    assert.equal(clampSpeed(options.rate, readSpeed("0.833")), 0.83);
+    assert.equal(clampSpeed(options.rate, readSpeed("9")), 4);
+    assert.ok(options.rates.every((rate) => containsSpeed(options.rate, rate)));
 });

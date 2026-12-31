@@ -114,7 +114,7 @@ impl Preferences {
                 self.strategy.as_deref(),
                 None | Some("best_effort" | "gameplay" | "presentation")
             )
-            && CHOICES.rates.contains(&self.rate)
+            && CHOICES.rate.contains(self.rate)
             && CHOICES.scroll.contains(self.scroll)
             && [self.ring_speed, self.touch_speed]
                 .into_iter()

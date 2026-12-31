@@ -118,14 +118,31 @@ impl Ui {
             // A chevron shows that the button opens a list (D794).
             self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
             let text = Rect::new(r.x + 26.0, r.y, w - 46.0, r.h);
-            self.scene.label(
-                text,
-                crate::model::rate_label(model.settings.rate),
-                14.0,
-                c.text,
-                600,
-                Align::Center,
-            );
+            // The list opens with the rate ready to type, which may fall between the listed ones (D814).
+            match model.speed_edit.as_ref().filter(|edit| edit.which == Speed::Rate) {
+                Some(edit) => {
+                    let field = Rect::new(r.x + 25.0, r.y + 5.0, w - 44.0, r.h - 10.0);
+                    self.scene.panel(field, 6.0, Paint::hex(c.raised));
+                    self.scene.panel(r, 9.0, Paint::hex(c.accent).fade(0.9).stroke(1.0));
+                    let line = edit.editor.display(&edit.text, 8);
+                    self.input(
+                        Action::EditSpeed(Speed::Rate),
+                        field.inset(4.0, 0.0),
+                        line,
+                        "",
+                        13.0,
+                        600,
+                    );
+                }
+                None => self.scene.label(
+                    text,
+                    crate::model::rate_label(model.settings.rate),
+                    14.0,
+                    c.text,
+                    600,
+                    Align::Center,
+                ),
+            }
             self.bind(r, Action::Speed);
             if !small || !short {
                 // The note speed opens a slider above its button, and its value can be typed (D813): the ring's
@@ -328,6 +345,7 @@ impl Ui {
             Speed::Ring => model.t("圆环流速", "Ring speed"),
             Speed::Touch => model.t("Touch 速度", "Touch speed"),
             Speed::Lines => model.t("下落流速", "Falling speed"),
+            Speed::Rate => model.t("播放速度", "Playback speed"),
         };
         let head = Rect::new(pop.x + 14.0, pop.y + 6.0, pop.w - 28.0, 22.0);
         self.scene.label(head, title, 12.0, c.muted, 600, Align::Left);

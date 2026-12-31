@@ -130,9 +130,15 @@
             </div>
             <div class="transport">
                 <div class="row speeds">
-                    <label class="select chip" data-icon="speed" data-tip="音乐倍速|Playback rate">
-                        <select id="rate" data-tip="音乐倍速|Playback rate"></select>
-                    </label>
+                    <div class="chip speed-chip rate-chip" id="rateChip" data-icon="speed" data-tip="音乐倍速|Playback rate">
+                        <span class="speed-field">
+                            <input id="rate" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off"
+                                spellcheck="false" maxlength="7" role="combobox" aria-expanded="false"
+                                aria-controls="ratePop" data-tip="音乐倍速|Playback rate">
+                            <span class="speed-suffix" aria-hidden="true">×</span>
+                        </span>
+                    </div>
+                    <div class="speed-pop rate-pop" id="ratePop" role="listbox" tabindex="-1" hidden></div>
                     <div class="chip speed-chip" id="speedChip" data-icon="scroll" data-tip="音符流速|Note speed"></div>
                     <div class="speed-pop" id="speedPop" tabindex="-1" role="group" hidden>
                         <div class="speed-head"><span id="speedTitle"></span><strong id="speedNow"></strong></div>

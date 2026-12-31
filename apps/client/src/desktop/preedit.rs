@@ -69,13 +69,11 @@ impl Preedit {
         )
     }
 
-    /// Show the moving end of a selection. Brackets belong to the display only.
+    /// A selection, highlighted, with the caret at its moving end so that the moving end stays visible.
     pub fn selection(before: &str, selected: &str, after: &str, at_start: bool, budget: usize) -> Line {
         let end = before.len() + selected.len();
-        let span = [Piece::mark("[", before.len())]
-            .into_iter()
-            .chain(Piece::content(selected, before.len()));
-        let right = [Piece::mark("]", end)].into_iter().chain(Piece::content(after, end));
+        let span = Piece::selected(selected, before.len());
+        let right = Piece::content(after, end);
         let left = Piece::content(before, 0);
         if at_start {
             Line::window(left, span.chain(right), budget)

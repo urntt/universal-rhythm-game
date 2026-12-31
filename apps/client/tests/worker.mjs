@@ -186,7 +186,8 @@ async function exercise(offline = false, compiled) {
 async function loopAudio(call) {
     const left = Float32Array.from({ length: 48000 }, (_, i) => Math.sin(2 * Math.PI * 450 * i / 48000));
     const right = left.map((sample) => -sample);
-    for (const rate of [0.25, 0.75, 1.5, 2, 4]) {
+    // A typed rate can fall between the listed ones (D814).
+    for (const rate of [0.25, 0.75, 0.83, 1.37, 1.5, 2, 4]) {
         const { samples: output, wasmBytes } = await call("stretchLoop", { left, right, rate });
         assert.ok(wasmBytes >= output.byteLength);
         const length = Math.round(left.length / rate);

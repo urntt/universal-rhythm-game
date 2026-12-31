@@ -1,10 +1,10 @@
 //! Note speeds set with a slider and a typed value (D813): the ring's tap and touch speeds and the falling view's
-//! multiplier, each kept on its own.
+//! multiplier, each kept on its own. The music speed takes a typed value beside its list in the same way (D814).
 
 use anyhow::Result;
 use urg_client::choices::{CHOICES, Stepper};
 
-use super::Model;
+use super::{Action, Model};
 use crate::editor::{Change, Edit, Editor};
 
 /// Which note speed.
@@ -16,6 +16,8 @@ pub enum Speed {
     Touch,
     /// The falling view's multiplier.
     Lines,
+    /// The music speed, picked from a list or typed.
+    Rate,
 }
 
 impl Speed {
@@ -23,6 +25,15 @@ impl Speed {
         match self {
             Self::Ring | Self::Touch => CHOICES.ring_speed,
             Self::Lines => CHOICES.scroll,
+            Self::Rate => CHOICES.rate,
+        }
+    }
+
+    /// The value `steps` steps from `value`: a listed rate for the music speed, a step for the others.
+    pub fn moved(self, value: f64, steps: i32) -> f64 {
+        match self {
+            Self::Rate => CHOICES.moved_rate(value, steps, false),
+            _ => self.stepper().moved(value, steps),
         }
     }
 
@@ -30,6 +41,7 @@ impl Speed {
     pub fn label(self, value: f64) -> String {
         match self {
             Self::Lines => format!("×{value:.2}"),
+            Self::Rate => super::menu::rate_label(value),
             _ => format!("{value:.2}"),
         }
     }
@@ -54,6 +66,7 @@ impl Model {
             Speed::Ring => self.settings.ring_speed,
             Speed::Touch => self.settings.touch_speed,
             Speed::Lines => self.settings.scroll,
+            Speed::Rate => self.settings.rate,
         }
     }
 
@@ -82,10 +95,29 @@ impl Model {
         let Some(value) = which.stepper().clamp(value) else {
             return Ok(());
         };
+        if which == Speed::Rate {
+            // The music speed goes through the button's own action, which keeps the position and reports it.
+            if value != self.settings.rate {
+                self.typed_rate = Some(value);
+                let result = self.perform(Action::Speed, false, None);
+                self.typed_rate = None;
+                result?;
+            }
+            self.follow_rate();
+            if let Some(edit) = &mut self.speed_edit
+                && edit.which == which
+            {
+                edit.text = value_text(which, self.settings.rate);
+                edit.editor = Editor::at_end(&edit.text);
+                let _ = edit.editor.edit(&mut edit.text, Edit::SelectAll, MAX_CHARS, false);
+            }
+            return Ok(());
+        }
         match which {
             Speed::Ring => self.settings.ring_speed = value,
             Speed::Touch => self.settings.touch_speed = value,
             Speed::Lines => self.settings.scroll = value,
+            Speed::Rate => unreachable!("set above"),
         }
         let (scroll, speeds) = (
             self.settings.scroll,
@@ -98,7 +130,7 @@ impl Model {
         if let Some(edit) = &mut self.speed_edit
             && edit.which == which
         {
-            edit.text = format!("{value:.2}");
+            edit.text = value_text(which, value);
             edit.editor = Editor::at_end(&edit.text);
             let _ = edit.editor.edit(&mut edit.text, Edit::SelectAll, MAX_CHARS, false);
         }
@@ -114,7 +146,7 @@ impl Model {
             return;
         }
         let value = self.speed(which);
-        let mut text = format!("{value:.2}");
+        let mut text = value_text(which, value);
         let mut editor = Editor::at_end(&text);
         let _ = editor.edit(&mut text, Edit::SelectAll, MAX_CHARS, false);
         self.speed_edit = Some(SpeedEdit {
@@ -154,7 +186,7 @@ impl Model {
         let Some(edit) = &self.speed_edit else { return Ok(()) };
         let which = edit.which;
         let from = edit.text.parse().unwrap_or_else(|_| self.speed(which));
-        self.set_speed(which, which.stepper().moved(from, steps))
+        self.set_speed(which, which.moved(from, steps))
     }
 
     /// Finish typing: a number is kept within the limits, and anything else leaves the value it had.
@@ -162,6 +194,7 @@ impl Model {
         let Some(edit) = self.speed_edit.take() else {
             return Ok(());
         };
+        self.close_rate_list(edit.which);
         match edit.text.trim().parse::<f64>() {
             Ok(value) if value.is_finite() => self.set_speed(edit.which, value),
             _ => self.set_speed(edit.which, edit.original),
@@ -173,6 +206,32 @@ impl Model {
         let Some(edit) = self.speed_edit.take() else {
             return Ok(());
         };
+        self.close_rate_list(edit.which);
         self.set_speed(edit.which, edit.original)
+    }
+
+    /// The music speed's list closes with its typed value.
+    fn close_rate_list(&mut self, which: Speed) {
+        if which == Speed::Rate && self.menu.is_some_and(|menu| menu.owner == Action::Speed) {
+            self.menu = None;
+        }
+    }
+
+    /// Keep the open list of music speeds on the rate now set, highlighting none for a rate between them.
+    fn follow_rate(&mut self) {
+        if let Some(menu) = &mut self.menu
+            && menu.owner == Action::Speed
+        {
+            let index = CHOICES.rates.iter().position(|&rate| rate == self.settings.rate);
+            menu.selected = index.unwrap_or(super::NONE);
+        }
+    }
+}
+
+/// How a value reads while it is typed: the music speed as briefly as the list shows it, the others in hundredths.
+fn value_text(which: Speed, value: f64) -> String {
+    match which {
+        Speed::Rate => format!("{value}"),
+        _ => format!("{value:.2}"),
     }
 }

@@ -481,6 +481,28 @@ test("correction follows visual time at the selected rate and gives a decoder ti
     assert.equal(music.currentTime, 3.1);
 });
 
+test("a typed rate between the listed ones plays the video at that rate and corrects around it (D814)", async (test) => {
+    for (const rate of [0.83, 1.37]) {
+        const { mixer, play, state } = await preview(test, rate);
+        // In step: the video plays at the music's rate.
+        play(0.5, 1 + 0.5 * rate, 1 + 0.5 * rate);
+        assert.equal(movie.playbackRate, rate);
+        assert.equal(music.playbackRate, rate);
+        // Behind or ahead by a little: within a fifth of that rate, without a seek, as at the listed rates.
+        play(0.6, 1 + 0.6 * rate, 1 + 0.6 * rate - 0.08);
+        assert.equal(movie.currentTime, 1 + 0.6 * rate - 0.08);
+        assert.ok(movie.playbackRate > rate && movie.playbackRate <= rate * 1.2 + 1e-9, String(movie.playbackRate));
+        play(0.7, 1 + 0.7 * rate, 1 + 0.7 * rate + 0.08);
+        assert.ok(movie.playbackRate < rate && movie.playbackRate >= rate * 0.8 - 1e-9, String(movie.playbackRate));
+        // Far off: a seek to the picture for the music's position.
+        play(0.8, 1 + 0.8 * rate, 1 + 0.8 * rate + 0.6);
+        assert.equal(movie.currentTime, 1 + 0.8 * rate);
+        mixer.sync(state(2, { playing: false }));
+        assert.equal(movie.playbackRate, rate);
+        mixer.clear();
+    }
+});
+
 test("a manual pause, lap, or clock reset takes precedence over gradual correction", async (test) => {
     const { mixer, play, state } = await preview(test, 0.5);
     play(0.5, 1.25, 1.205);

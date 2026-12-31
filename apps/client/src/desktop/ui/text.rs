@@ -19,6 +19,10 @@ impl Ui {
             (line.text, self.colors.text)
         };
         self.scene.label(area, text, size, color, weight, Align::Left);
+        // A selection is highlighted behind its text rather than marked with characters (D814).
+        if let (Some(range), Some(label)) = (line.selection, self.scene.words.get_mut(word)) {
+            label.selection = Some((range, self.colors.accent));
+        }
         // A scrolled-out label has no glyphs. Do not use the next label's run.
         if self.scene.words.len() > word {
             self.inputs.push(Input {

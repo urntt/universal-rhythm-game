@@ -8,7 +8,9 @@ import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
 import { diagnostics } from "./diagnostics.mjs";
 import { ZOOM_LEVELS } from "./timeline.mjs";
-import { SPEED_KEYS, containsSpeed, speedEditor, speedLabel, speedTitle, stepper } from "./speed.mjs";
+import {
+    SPEED_KEYS, clampSpeed, containsSpeed, movedRate, readSpeed, speedEditor, speedLabel, speedTitle, stepper,
+} from "./speed.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -33,7 +35,8 @@ export function preferences(saved) {
         if (!["dark", "light"].includes(result.theme)) result.theme = defaults.theme;
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
-        if (!options.rates.includes(result.rate)) result.rate = defaults.rate;
+        // A typed rate can fall between the listed ones (D814).
+        if (!containsSpeed(options.rate, result.rate)) result.rate = defaults.rate;
         for (const key of SPEED_KEYS) {
             if (!containsSpeed(stepper(key), result[key])) result[key] = defaults[key];
         }
@@ -121,7 +124,7 @@ export async function applySettings(player, next) {
     Object.assign(player.prefs, baseline);
     appearance(player.prefs);
     player.onlanguage?.();
-    $("rate").value = baseline.rate;
+    player.onrate?.(baseline.rate);
     if (previous.compatibility !== baseline.compatibility) player.createPainter();
     for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
         await player.control(key, Number(baseline[key]));
@@ -424,6 +427,129 @@ async function setSpeed(player, key, value) {
 // The speed that the player's button sets: the ring's tap speed on the ring, the multiplier otherwise.
 const viewSpeed = (player) => player.info?.field === "ring" ? "ringSpeed" : "scroll";
 
+// Keep a popover above its button, or below it where it does not fit, and inside the visible part of the window,
+// which a phone's keyboard can shrink.
+function placePopover(button, pop, wanted) {
+    if (pop.hidden) return;
+    const view = window.visualViewport;
+    const width = view?.width ?? innerWidth;
+    const height = view?.height ?? innerHeight;
+    const left = view?.offsetLeft ?? 0;
+    const top = view?.offsetTop ?? 0;
+    const anchor = button.getBoundingClientRect();
+    const size = Math.min(wanted, width - 16);
+    pop.style.width = size + "px";
+    pop.style.maxHeight = Math.max(120, height - 16) + "px";
+    const x = Math.min(Math.max(anchor.left, left + 8), left + width - size - 8);
+    let y = anchor.top - pop.offsetHeight - 8;
+    if (y < top + 8) y = Math.min(anchor.bottom + 8, top + height - pop.offsetHeight - 8);
+    pop.style.left = x + "px";
+    pop.style.top = Math.max(top + 8, y) + "px";
+}
+
+// The music speed keeps its list of rates and also takes a typed one, between them too (D814). Pressing the button
+// opens the list and makes its value a typed field: Enter or leaving it sets a typed rate, Esc takes it back, and
+// the arrow keys move to the listed rates next to it. A rate between the listed ones marks none of them.
+function rateButton(player) {
+    const chip = $("rateChip");
+    const pop = $("ratePop");
+    const input = $("rate");
+    const limits = options.rate;
+    let original;
+    const choices = options.rates.map((rate) => {
+        const item = el("button", rate + "×", "rate-option");
+        item.type = "button";
+        item.tabIndex = -1;
+        item.setAttribute("role", "option");
+        item.dataset.rate = rate;
+        // Keep the typed field focused, so a pick does not first set what was typed.
+        item.onpointerdown = (event) => event.preventDefault();
+        item.onclick = act(async () => {
+            await apply(rate);
+            done();
+        });
+        return item;
+    });
+    pop.replaceChildren(...choices);
+    const show = (rate, typed = false) => {
+        if (!typed) input.value = String(rate);
+        for (const item of choices) item.setAttribute("aria-selected", String(Number(item.dataset.rate) === rate));
+    };
+    const apply = async (rate) => {
+        if (rate === undefined) return;
+        if (rate !== player.prefs.rate) {
+            await player.control("rate", rate);
+            player.prefs.rate = rate;
+            save(player.prefs);
+        }
+        show(rate);
+        if (document.activeElement === input) input.select();
+    };
+    const open = () => {
+        if (!pop.hidden) return;
+        pop.hidden = false;
+        chip.classList.add("editing");
+        input.setAttribute("aria-expanded", "true");
+        placePopover(chip, pop, 120);
+        pop.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    };
+    const close = () => {
+        pop.hidden = true;
+        chip.classList.remove("editing");
+        input.setAttribute("aria-expanded", "false");
+    };
+    const done = () => {
+        close();
+        input.blur();
+    };
+    const commit = () => {
+        const typed = clampSpeed(limits, readSpeed(input.value));
+        if (typed === undefined) show(player.prefs.rate);
+        return apply(typed ?? player.prefs.rate);
+    };
+    input.onfocus = () => {
+        original = player.prefs.rate;
+        open();
+        input.select();
+    };
+    input.oninput = () => {
+        const filtered = input.value.replace(/,/g, ".").replace(/[^\d.]/g, "").slice(0, 7);
+        if (filtered !== input.value) input.value = filtered;
+        show(clampSpeed(limits, readSpeed(input.value)), true);
+    };
+    input.onkeydown = act(async (event) => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            await apply(original);
+            done();
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            await commit();
+            done();
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            const from = readSpeed(input.value) ?? player.prefs.rate;
+            await apply(movedRate(from, event.key === "ArrowUp" ? 1 : -1));
+        }
+    });
+    chip.onclick = (event) => {
+        if (event.target !== input && !input.disabled) input.focus();
+    };
+    input.addEventListener("focusout", (event) => {
+        if (pop.contains(event.relatedTarget)) return;
+        close();
+        commit().catch(report);
+    });
+    window.addEventListener("resize", () => placePopover(chip, pop, 120));
+    window.visualViewport?.addEventListener("resize", () => placePopover(chip, pop, 120));
+    player.onrate = (rate) => {
+        if (document.activeElement !== input) show(rate);
+    };
+    show(player.prefs.rate);
+}
+
 // The player's speed button shows the value and becomes a typed field when pressed, with the slider above it.
 // Enter or leaving it sets the value, and Esc takes it back. The slider stays inside the window.
 function noteSpeedButton(player) {
@@ -431,22 +557,7 @@ function noteSpeedButton(player) {
     const pop = $("speedPop");
     let key;
     let editor;
-    const place = () => {
-        if (pop.hidden) return;
-        const view = window.visualViewport;
-        const width = view?.width ?? innerWidth;
-        const height = view?.height ?? innerHeight;
-        const left = view?.offsetLeft ?? 0;
-        const top = view?.offsetTop ?? 0;
-        const button = chip.getBoundingClientRect();
-        const size = Math.min(260, width - 16);
-        pop.style.width = size + "px";
-        const x = Math.min(Math.max(button.left, left + 8), left + width - size - 8);
-        let y = button.top - pop.offsetHeight - 8;
-        if (y < top + 8) y = Math.min(button.bottom + 8, top + height - pop.offsetHeight - 8);
-        pop.style.left = x + "px";
-        pop.style.top = Math.max(top + 8, y) + "px";
-    };
+    const place = () => placePopover(chip, pop, 260);
     const open = () => {
         if (!pop.hidden) return;
         pop.hidden = false;
@@ -594,14 +705,7 @@ export function playbackControls(player, library) {
     const prefs = player.prefs;
     const timeline = player.timeline;
     const unit = $("unit");
-    for (const speed of options.rates) $("rate").add(new Option(speed + "×", speed));
-    $("rate").value = prefs.rate;
-    $("rate").onchange = act(async () => {
-        const value = Number($("rate").value);
-        await player.control("rate", value);
-        prefs.rate = value;
-        save(prefs);
-    });
+    rateButton(player);
     noteSpeedButton(player);
     unit.onchange = () => { prefs.unit = unit.value; save(prefs); };
     const step = (direction, which = unit.value) => player.control(which, direction, 60);

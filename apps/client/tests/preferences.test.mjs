@@ -32,6 +32,8 @@ test("all shared frame limits, speed choices and calibration endpoints can be re
         assert.equal(prefs.scroll, rate);
     }
     // A typed speed may be finer than a step, and each of the three is kept on its own (D813).
+    assert.equal(read({ rate: 1.37 }).rate, 1.37);
+    assert.equal(read({ rate: 4.5 }).rate, 1);
     const speeds = read({ scroll: 1.37, ringSpeed: 8.3, touchSpeed: 1 });
     assert.deepEqual([speeds.scroll, speeds.ringSpeed, speeds.touchSpeed], [1.37, 8.3, 1]);
     for (const offset of [options.offsetLimitMs, -options.offsetLimitMs]) {

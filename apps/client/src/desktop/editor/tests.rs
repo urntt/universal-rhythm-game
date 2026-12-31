@@ -11,7 +11,9 @@ fn selection_follows_the_moving_end_and_collapse_does_not_skip_a_grapheme() {
     editor.edit(&mut text, shift(Previous), 128, false);
     assert_eq!(editor.selected(&text), "B");
     editor.edit(&mut text, shift(Previous), 128, false);
-    assert_eq!(editor.display(&text, 12).text, "A[👩‍💻B]");
+    let line = editor.display(&text, 12);
+    assert_eq!(line.text, "A👩‍💻B");
+    assert_eq!(line.selection, Some(1..text.len()));
     editor.edit(&mut text, arrow(Previous), 128, false);
     assert_eq!(editor.display(&text, 12).text, "A│👩‍💻B");
     editor.edit(&mut text, shift(Next), 128, false);

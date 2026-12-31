@@ -533,7 +533,8 @@ mod tests {
     #[test]
     fn a_known_tone_keeps_its_pitch_and_stereo_phase_at_every_speed() {
         let samples = wave(44100);
-        for rate in [0.25, 0.5, 0.75, 1.0, 1.25, 2.0, 4.0] {
+        // A typed rate can fall between the listed ones (D814).
+        for rate in [0.25, 0.5, 0.75, 0.83, 1.0, 1.25, 1.37, 2.0, 4.0] {
             for (pitch, expected) in [
                 (Pitch::Keep, 440.0),
                 (Pitch::FollowSpeed, 440.0 * rate),
@@ -633,7 +634,7 @@ mod tests {
 
     #[test]
     fn overlapping_decoder_windows_match_continuous_playback() {
-        for rate in [0.25, 0.75, 1.25, 4.0] {
+        for rate in [0.25, 0.75, 0.83, 1.25, 1.37, 4.0] {
             let speed = Speed {
                 pitch: Pitch::Keep,
                 rate,

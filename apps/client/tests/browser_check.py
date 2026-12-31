@@ -494,6 +494,17 @@ def wait_for_canvas(page: Page):
     }""")
 
 
+def set_rate(page: Page, value: str):
+    """Type a music speed into its field, as its list also allows (D814)."""
+    field = page.locator("#rate")
+    field.click()
+    expect(page.locator("#ratePop")).to_be_visible()
+    field.fill(value)
+    field.press("Enter")
+    expect(page.locator("#ratePop")).to_be_hidden()
+    expect(field).to_have_value(value)
+
+
 def check_ring_overlays(page: Page, *, expect_combo=False):
     wait_for_canvas(page)
     page.evaluate("""expectCombo => {
@@ -1304,7 +1315,7 @@ def loop_without_frames(page: Page):
         const track = document.getElementById("music");
         return !track.seeking && Math.abs(track.currentTime - 68.25) < 0.01;
     }""")
-    page.locator("#rate").select_option(value="1.5")
+    set_rate(page, "1.5")
     page.wait_for_function("() => document.getElementById('music').playbackRate === 1.5")
     page.locator("#play").focus()
     page.evaluate("""() => {
@@ -1368,7 +1379,7 @@ def loop_without_frames(page: Page):
         page.evaluate("() => loopProbe.restore()")
     expect(page.locator("#notice")).to_contain_text("Audio interrupted")
     page.locator("#loop").tap()
-    page.locator("#rate").select_option(value="1")
+    set_rate(page, "1")
     assert page.locator("#music").evaluate("node => node.paused")
     print("Verified timed hits, two returns to A and an external pause without animation frames.")
 
@@ -3273,7 +3284,7 @@ def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = Fals
 def sparse_video_loop(page: Page, *, delayed: bool = False):
     # WebM stays on frame 67. The delayed MP4 crosses 67, 87 and 91, but
     # frame 115 starts beyond B and must never appear in the playing loop.
-    page.locator("#rate").select_option(value="1")
+    set_rate(page, "1")
     page.evaluate("""async delayed => {
         const { Client } = await import("./client.mjs");
         const probe = window.stillLoop = { laps: 0, starts: 0, seeks: 0, pictures: [], cached: [] };
@@ -3488,7 +3499,7 @@ def video_loop(page: Page):
         }
     }""")
     expect(page.locator("#notice")).to_have_text("Loop enabled")
-    page.locator("#rate").select_option(value="1.5")
+    set_rate(page, "1.5")
     page.wait_for_function("() => loopAudio.frames > 0")
     # A gesture unlocks the context. Keep the keyboard target visible between returns.
     play = page.locator("#play")
@@ -3507,9 +3518,9 @@ def video_loop(page: Page):
             return !el.seeking && el.paused && Math.abs(el.currentTime - at) < 0.01;
         });
     }""")
-    page.locator("#rate").select_option(value="0.75")
+    set_rate(page, "0.75")
     page.wait_for_function("() => loopAudio.frames === 96000")
-    page.locator("#rate").select_option(value="2")
+    set_rate(page, "2")
     page.wait_for_function("() => loopAudio.frames === 36000")
     result = page.evaluate("() => loopAudio")
     assert result["reused"], result
@@ -3517,7 +3528,7 @@ def video_loop(page: Page):
     page.evaluate("() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))")
     assert page.evaluate("() => loopAudio.retired"), "The idle pitch worker survived pagehide"
     page.evaluate("() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))")
-    page.locator("#rate").select_option(value="1.5")
+    set_rate(page, "1.5")
     page.wait_for_function("() => loopAudio.frames === 48000")
     result = page.evaluate("() => loopAudio")
     assert not result["reused"] and result["decodes"] == 1, result

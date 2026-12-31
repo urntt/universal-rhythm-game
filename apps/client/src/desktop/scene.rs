@@ -82,6 +82,8 @@ pub struct Text {
     pub weight: u16,
     pub align: Align,
     pub shorten_middle: bool,
+    /// Displayed bytes drawn highlighted in this color behind the text, as a field's selection.
+    pub selection: Option<(std::ops::Range<usize>, u32)>,
 }
 
 pub struct Picture {
@@ -329,6 +331,7 @@ impl Scene {
             weight,
             align,
             shorten_middle: false,
+            selection: None,
         });
     }
 }

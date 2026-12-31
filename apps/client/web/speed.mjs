@@ -47,6 +47,19 @@ export function movedSpeed(s, value, steps) {
     return hundredths(s.min + index * s.step);
 }
 
+// The listed rate `steps` entries from `rate`. A rate between two listed ones moves to the next one that way first,
+// so a typed 1.37 goes up to 1.5 and down to 1.25. As `urg_client::choices::Choices::moved_rate` (D814).
+export function movedRate(rate, steps) {
+    const list = options.rates;
+    const exact = list.findIndex((listed) => Math.abs(listed - rate) < 1e-9);
+    let index;
+    if (exact >= 0) index = exact + steps;
+    else if (steps > 0) index = (list.findIndex((listed) => listed > rate) + 1 || list.length + 1) - 1 + steps - 1;
+    else if (steps < 0) index = list.findLastIndex((listed) => listed < rate) + steps + 1;
+    else return rate;
+    return list[Math.min(list.length - 1, Math.max(0, index))];
+}
+
 // A typed value: digits and one point, a comma read as a point. Anything else is not a number.
 export function readSpeed(text) {
     const value = text.trim().replace(",", ".");

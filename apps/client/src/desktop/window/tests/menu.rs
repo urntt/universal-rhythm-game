@@ -3,6 +3,7 @@
 use super::*;
 use crate::Language;
 use crate::model::{Menu, Speed};
+use urg_client::choices::CHOICES;
 
 fn tap(app: &mut App, id: u64, action: Action) -> Result<()> {
     let area = control(app, action)?.area;
@@ -166,5 +167,97 @@ fn the_note_speed_opens_a_slider_and_takes_a_typed_value_for_each_view_on_its_ow
     app.key(KeyCode::KeyS, false);
     assert_eq!(app.model.settings.ring_speed, 10.0);
     assert_eq!(app.model.settings.scroll, 1.0);
+    Ok(())
+}
+
+#[test]
+fn the_music_speed_list_also_takes_a_typed_rate_and_marks_no_listed_one_for_it() -> Result<()> {
+    let model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--language",
+        "en",
+    ])?)?;
+    let mut app = App::new(model, [960, 640]);
+    let size = [960.0, 640.0];
+    let type_in = |app: &mut App, text: &str| {
+        for c in text.chars() {
+            let value = c.to_string();
+            app.keyboard(KeyCode::KeyA, Some(&value), false);
+        }
+    };
+    let rate = |app: &App| -> Result<f64> { Ok(app.model.song.as_ref().context("song")?.player.transport().rate()) };
+    // The list opens with the rate selected in its field, so typing replaces it (D814).
+    app.ui.render(&mut app.model, size)?;
+    tap(&mut app, 1, Action::Speed)?;
+    assert_eq!(app.model.menu.map(|menu| menu.owner), Some(Action::Speed));
+    assert!(
+        app.model
+            .speed_edit
+            .as_ref()
+            .is_some_and(|edit| edit.which == Speed::Rate)
+    );
+    app.ui.render(&mut app.model, size)?;
+    let field = app
+        .ui
+        .scene
+        .words
+        .iter()
+        .find(|w| w.value == "1")
+        .context("typed rate")?;
+    assert_eq!(field.selection.as_ref().map(|(range, _)| range.clone()), Some(0..1));
+    type_in(&mut app, "1 r.37");
+    app.keyboard(KeyCode::Enter, None, false);
+    assert!(app.model.menu.is_none() && app.model.speed_edit.is_none());
+    assert_eq!((app.model.settings.rate, rate(&app)?), (1.37, 1.37));
+    assert!(
+        !app.model
+            .song
+            .as_ref()
+            .context("song")?
+            .player
+            .is_playing(app.model.audible())
+    );
+    // No listed rate is marked current, and the arrow keys move to the listed ones next to it.
+    app.ui.render(&mut app.model, size)?;
+    tap(&mut app, 2, Action::Speed)?;
+    assert_eq!(
+        app.model.menu_choices(Action::Speed).map(|(_, current)| current),
+        Some(None)
+    );
+    assert_eq!(app.model.menu.map(|menu| menu.selected), Some(crate::model::NONE));
+    app.keyboard(KeyCode::ArrowDown, None, false);
+    assert_eq!(rate(&app)?, 1.25);
+    let listed = CHOICES.rates.iter().position(|&r| r == 1.25);
+    assert_eq!(app.model.menu.map(|menu| menu.selected), listed);
+    // Esc puts back the rate the edit began with and closes the list.
+    app.keyboard(KeyCode::Escape, None, false);
+    assert!(app.model.menu.is_none());
+    assert_eq!((app.model.settings.rate, rate(&app)?), (1.37, 1.37));
+    // Past the limits a typed rate stops at them, and one that is not a number leaves the rate alone.
+    for (id, text, expected) in [(3, "9", 4.0), (4, ".", 4.0), (5, "0,1", 0.25), (6, "0.833", 0.83)] {
+        app.ui.render(&mut app.model, size)?;
+        tap(&mut app, id, Action::Speed)?;
+        type_in(&mut app, text);
+        app.keyboard(KeyCode::Enter, None, false);
+        assert_eq!(rate(&app)?, expected, "{text}");
+    }
+    // A listed rate picked from the list replaces what was being typed.
+    app.ui.render(&mut app.model, size)?;
+    tap(&mut app, 7, Action::Speed)?;
+    type_in(&mut app, "3");
+    app.ui.render(&mut app.model, size)?;
+    tap(
+        &mut app,
+        8,
+        Action::Pick(CHOICES.rates.iter().position(|&r| r == 1.5).context("1.5")?),
+    )?;
+    assert!(app.model.speed_edit.is_none() && app.model.menu.is_none());
+    assert_eq!(rate(&app)?, 1.5);
+    // R moves on to the next listed rate, from a typed one too.
+    app.model.set_speed(Speed::Rate, 1.37)?;
+    app.key(KeyCode::KeyR, false);
+    assert_eq!(rate(&app)?, 1.5);
     Ok(())
 }

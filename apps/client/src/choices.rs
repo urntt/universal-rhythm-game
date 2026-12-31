@@ -37,8 +37,10 @@ pub struct CalibrationTarget {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Choices {
-    /// Selectable music speed multipliers.
+    /// Music speed multipliers offered in the list.
     pub rates: Vec<f64>,
+    /// The limits of a typed music speed, which can fall between the listed ones (D814).
+    pub rate: Stepper,
     /// Selectable display frame limits. Zero follows the display.
     pub fps: Vec<u32>,
     /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
@@ -125,6 +127,33 @@ impl Stepper {
 }
 
 impl Choices {
+    /// The listed rate `steps` entries from `rate`. A rate between two listed ones moves to the next one that way
+    /// first, so a typed 1.37 goes up to 1.5 and down to 1.25. With `wrap`, moving past either end comes round to
+    /// the other, as the R key does.
+    pub fn moved_rate(&self, rate: f64, steps: i32, wrap: bool) -> f64 {
+        let list = &self.rates;
+        let last = list.len() as i32 - 1;
+        let exact = list.iter().position(|&listed| (listed - rate).abs() < 1e-9);
+        let index = match exact {
+            Some(index) => index as i32 + steps,
+            None if steps > 0 => {
+                list.iter()
+                    .position(|&listed| listed > rate)
+                    .map_or(last + 1, |i| i as i32)
+                    + steps
+                    - 1
+            }
+            None if steps < 0 => list.iter().rposition(|&listed| listed < rate).map_or(-1, |i| i as i32) + steps + 1,
+            None => return rate,
+        };
+        let index = if wrap {
+            index.rem_euclid(last + 1)
+        } else {
+            index.clamp(0, last)
+        };
+        list[index as usize]
+    }
+
     /// Maximum total number of original bytes in one selection.
     pub fn max_open_bytes(&self) -> u64 {
         self.max_open_mib * 1024 * 1024
@@ -143,6 +172,22 @@ mod tests {
     #[test]
     fn choices_include_defaults_and_are_ordered() {
         assert!(CHOICES.rates.contains(&1.0));
+        let (first, last) = (CHOICES.rates[0], *CHOICES.rates.last().unwrap());
+        assert_eq!(
+            (CHOICES.rate.min, CHOICES.rate.max, CHOICES.rate.default),
+            (first, last, 1.0)
+        );
+        assert!(CHOICES.rates.iter().all(|&rate| CHOICES.rate.contains(rate)));
+        assert!(CHOICES.rate.contains(1.37) && !CHOICES.rate.contains(1.375) && !CHOICES.rate.contains(4.01));
+        assert_eq!(CHOICES.moved_rate(1.37, 1, false), 1.5);
+        assert_eq!(CHOICES.moved_rate(1.37, -1, false), 1.25);
+        assert_eq!(CHOICES.moved_rate(1.37, 2, false), 1.75);
+        assert_eq!(CHOICES.moved_rate(1.25, 1, false), 1.5);
+        assert_eq!(CHOICES.moved_rate(4.0, 1, false), 4.0);
+        assert_eq!(CHOICES.moved_rate(4.0, 1, true), 0.25);
+        assert_eq!(CHOICES.moved_rate(0.25, -1, true), 4.0);
+        assert_eq!(CHOICES.moved_rate(0.3, -1, true), 0.25);
+        assert_eq!(CHOICES.moved_rate(3.9, 1, true), 4.0);
         assert!(CHOICES.rates.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.fps.contains(&0));
         for stepper in [CHOICES.ring_speed, CHOICES.scroll] {

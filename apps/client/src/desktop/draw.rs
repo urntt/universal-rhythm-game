@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 
 use anyhow::{Result, ensure};
 use image::RgbaImage;
-use urg_renderer::batch::STRIDE;
+use urg_renderer::batch::{Batch, STRIDE};
 use wgpu::util::DeviceExt;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry,
@@ -417,6 +417,7 @@ impl Painter {
         scene: &Scene,
         fonts: &mut Fonts,
         dpi: f32,
+        last: &Batch,
     ) -> Result<()> {
         self.data.clear();
         self.draws.clear();
@@ -570,6 +571,18 @@ impl Painter {
         }
         if under.is_some_and(|layers| layers >= scene.layers.len()) {
             self.split = self.draws.len();
+        }
+        // Shapes placed from this frame's text, such as a field's selection, go over everything else.
+        if !last.data().is_empty() {
+            let first = self.count();
+            self.data.extend_from_slice(last.data());
+            self.draws.push(Draw {
+                range: first..self.count(),
+                vertices: QUAD,
+                art: None,
+                clip: None,
+                stage_notes: None,
+            });
         }
         let data: &[u8] = bytemuck::cast_slice(&self.data);
         let bytes = data.len() as u64;

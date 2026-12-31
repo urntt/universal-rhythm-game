@@ -439,7 +439,8 @@ fn fast_preroll_prepares_the_first_two_draws_in_wall_time() -> anyhow::Result<()
     fn video(model: &crate::model::Model) -> anyhow::Result<&Movie> {
         model.song.as_ref().and_then(|s| s.movie.as_ref()).context("movie")
     }
-    for (rate, stride) in [(4.0, 4), (2.5, 3), (0.25, 2)] {
+    // A typed rate can fall between the listed ones (D814).
+    for (rate, stride) in [(4.0, 4), (2.5, 3), (1.37, 2), (0.83, 2), (0.25, 2)] {
         let song = model.song.as_mut().context("song")?;
         song.player.set_rate(0.0, rate)?;
         let movie = song.movie.as_mut().context("movie")?;

@@ -620,7 +620,7 @@ export class Player {
         tip($("play"), state.playing ? t("暂停 空格", "Pause Space") : t("播放 空格", "Play Space"));
         $("autoFlag").hidden = !state.auto;
         $("loop").setAttribute("aria-pressed", String(Boolean(state.loop) || this.timeline.pending != null));
-        $("rate").value = state.rate;
+        this.onrate?.(state.rate);
         if (!state.playing) this.reveal();
     }
 
