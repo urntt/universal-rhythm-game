@@ -17,7 +17,7 @@
 | 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
-| 第二轮的 245 个文件 | 245 | 127 | 10 | 10 | 0 |
+| 第二轮的 245 个文件 | 245 | 175 | 11 | 11 | 0 |
 | 其余代码 | 未统计 | 7 | 1 | 1 | 0 |
 
 ## D828 到 D833
@@ -97,4 +97,13 @@
 | `apps/client/src/web.rs`、`web/*`（3 个） | 网页接口按块读写本地文件，偏移不超过 2⁵³；备份和合并只转发给共用代码 | 无需修改 |
 | `apps/client/src/desktop/movie.rs`、`movie/cache.rs`、`movie/decoder.rs`、`movie/ffmpeg.rs`、`desktop/song.rs`、`song/artwork.rs`、`desktop/scene.rs` | FFmpeg 中途失败时从同一位置改用系统解码；只在 PATH 的绝对路径里找 FFmpeg；循环缓存按图片共享计数内存 | 无需修改 |
 | `apps/client/src/desktop/screen.rs`、`web/screen-effects.mjs` | 谱面着色器的缓存满 32 个后，编译下一个时清空全部，同一帧里前面的特效在桌面端改用内置效果的程序、读到错误的参数，网页端要重新编译 | 已修：先清掉这一帧用不到的再编译，两端一致，补了测试，D802 同步更新 |
+| `apps/client/src/desktop/draw.rs`、`font.rs`、`gpu.rs`、`gpu/*`（4 个） | 每帧只保留用到的图片和一张备用的；文字缩短时只在字形边界切开；设备丢失两次才换下一个后端；截图读回按行对齐 | 无需修改 |
+| `apps/client/src/desktop/main.rs`、`worker.rs`、`database.rs`、`reading.rs`、`editor.rs`、`icon.rs`、`keys.rs`、`preedit.rs`、`preedit/line.rs` | 数据库只解析数据目录本身的链接，库文件不跟随链接；读文件分块检查取消；编辑后光标落在字形边界 | 无需修改 |
+| `apps/client/src/desktop/convert.rs`、`convert/*`（3 个） | 换格式、换难度、开始转换时都关掉宽度输入框；保存先写临时文件再改名，不覆盖已有文件 | 无需修改 |
+| `apps/client/src/desktop/diagnostics.rs`、`diagnostics/*`（4 个） | 日志写入和读取都在同一个事务里重读记录策略；数据库打不开时改用内存，不再写盘；崩溃钩子只处理主线程 | 无需修改 |
+| `apps/client/src/desktop/backups.rs`、`backups/*`（2 个）、`calibrate.rs` | 恢复前重新打开备份并核对清单和本机原件；设备相关的设置不随备份恢复；校准建议只在输出没变时采用 | 无需修改 |
+| `apps/client/src/desktop/profile.rs`、`profile/*`（2 个）、`self_check.rs`、`startup.rs`、`startup/prompt.rs` | 设置写入前核对文件没有被别的窗口改过；启动记录不认识的字段就不改写文件 | 无需修改 |
+| `apps/client/src/desktop/library.rs`、`library/*`（3 个）、`outputs.rs`、`outputs/*`（2 个） | 打开新谱面时取消还没完成的读取；曲库恢复核对整张表没变；试音不在替代设备上出声 | 无需修改 |
+| `apps/client/src/desktop/model/loading.rs`、`memory.rs`、`monitor.rs`、`speed.rs`、`menu.rs`、`recovery.rs` | 手动输入的倍速不在列表里时列表不选中任何一项；内存读数在后台线程合并请求 | 无需修改 |
+| `apps/client/src/desktop/model/layout.rs` | 桌面端显示近似视图时，连按两次“Touch 落到判定线”，或者另一个视图还在准备时切换它，准备好的视图仍按切换前的设置画，画面和设置对不上 | 已修：准备中改了设置就丢掉那个结果再准备一次，补了测试，D800 同步更新 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

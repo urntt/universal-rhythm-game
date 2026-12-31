@@ -58,7 +58,13 @@ impl Model {
         song.player.set_mapping(mapping);
         // The other layout is prepared again when it is next shown, since its options no longer match.
         self.layout.other = None;
-        if song.player.view().report().is_none() || self.layout.job.is_some() {
+        if let Some(job) = &mut self.layout.job {
+            // That layout is being prepared with the options from before. Throw it away when it comes and prepare
+            // it again with these, or a quick second change would leave the first one on screen.
+            job.retired = true;
+            return;
+        }
+        if song.player.view().report().is_none() {
             return;
         }
         let field = match song.player.view().field() {
@@ -134,7 +140,7 @@ impl Model {
         };
         let remapping = std::mem::take(&mut self.layout.remapping);
         if job.retired {
-            // A new song was installed. Only now may the next request start a worker.
+            // A new song was installed or the mapping changed. Only now may the next request start a worker.
             if remapping {
                 self.remap_layout();
             } else {
@@ -275,6 +281,17 @@ mod tests {
         )?;
         model.wait_for_layout();
         assert!(converging(&model)? > 0);
+        // Two changes before the view is ready leave it as the setting says, not as the first change said.
+        for _ in 0..2 {
+            model.perform(
+                crate::model::Action::Adjust(crate::model::Setting::TouchLine),
+                false,
+                None,
+            )?;
+        }
+        assert!(!model.settings.touch_line);
+        model.wait_for_layout();
+        assert!(converging(&model)? > 0, "the view follows the last change");
         Ok(())
     }
 
