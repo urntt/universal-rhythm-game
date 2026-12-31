@@ -452,12 +452,14 @@ fn items_of(placed: &[Placed<'_>], options: &Options) -> Vec<Item> {
             LineNoteKind::Hold => items.push(Item {
                 beat: entry.note.beat,
                 u: entry.u,
+                // A hold that ends before it starts, which validation reports, is as long as none.
                 shape: Shape::Hold(
                     entry
                         .note
                         .end_beat
                         .checked_sub(entry.note.beat)
-                        .unwrap_or(Rational::ZERO),
+                        .unwrap_or(Rational::ZERO)
+                        .max(Rational::ZERO),
                 ),
                 modifiers: NoteModifiers::default(),
                 soft: false,
@@ -1030,6 +1032,37 @@ mod tests {
     fn a_short_crossing_stays_in_its_lane() {
         // 2.9 to 3.1 crosses into lane 3 but moves less than half a lane.
         assert_eq!(lanes(&legs_of(&[(beat(0), 2.9), (beat(1), 3.1)])), [2]);
+    }
+
+    #[test]
+    fn a_reversed_hold_becomes_a_hold_of_no_length() {
+        let note = LineNote {
+            tint: None,
+            hit_effect_tint: None,
+            id: ObjectId(1),
+            kind: LineNoteKind::Hold,
+            beat: beat(4),
+            end_beat: beat(2),
+            position_x: 0.0,
+            side: LineSide::Above,
+            is_fake: false,
+            speed: 1.0,
+            size: 1.0,
+            judge_area: 1.0,
+            y_offset: 0.0,
+            visible_time: 999_999.0,
+            alpha: 255.0,
+            hitsound: None,
+            extensions: Extensions::new(),
+        };
+        let placed = [Placed {
+            line: 0,
+            note: &note,
+            u: 4.5,
+        }];
+        let items = items_of(&placed, &Options::default());
+        assert!(matches!(items[0].shape, Shape::Hold(length) if length == Rational::ZERO));
+        assert_eq!(items[0].end(), beat(4));
     }
 
     #[test]

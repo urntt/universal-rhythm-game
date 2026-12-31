@@ -612,6 +612,9 @@ pub const SWAY_SHARE: f64 = 0.05;
 pub const SWAY_DEGREES: f64 = 8.0;
 /// How many beats each sway of [`sway_lines`] takes: one bar of four.
 const SWAY_BEATS: i64 = 4;
+/// The most bars [`sway_lines`] and [`dynamic_speed`] change, 400,000 beats, which is days of music at any tempo
+/// a chart uses. A note at an absurd beat in a broken file would otherwise ask for billions of events.
+const MAX_BARS: usize = 100_000;
 
 /// Sways the judgment lines of `chart` about, picked from `seed`, as the random line motion of VISION's fun play
 /// (D276): every bar of four beats the lines glide, easing in and out, to a new place up to [`SWAY_SHARE`] of the
@@ -679,8 +682,10 @@ pub fn sway_lines(chart: &mut Chart, seed: u64) -> Applied {
     let mut layer = EventLayer::default();
     let mut place = [0.0; 3];
     let mut start = Rational::ZERO;
+    let mut bars = 0;
     while let Ok(end) = start.checked_add(bar) {
-        let is_last = end > last;
+        bars += 1;
+        let is_last = end > last || bars == MAX_BARS;
         let next = if is_last {
             [0.0; 3]
         } else {
@@ -764,7 +769,7 @@ pub fn dynamic_speed(chart: &mut Chart, seed: u64) -> Applied {
     // Each bar's start and multiplier, then the start of the written speed after the last note.
     let mut bars: Vec<(Rational, Rational)> = Vec::new();
     let mut start = Rational::ZERO;
-    while start <= last {
+    while start <= last && bars.len() < MAX_BARS {
         state = mix(state);
         let unit = (state >> 11) as f64 / (1_u64 << 53) as f64;
         bars.push((start, dynamic_factor(unit * 2.0 - 1.0)));
@@ -774,10 +779,11 @@ pub fn dynamic_speed(chart: &mut Chart, seed: u64) -> Applied {
         start = next;
     }
     let end = start;
+    // The bars are in order, so the one a beat falls in is found by halving rather than by a walk through them all.
     let factor_at = |beat: Rational| {
-        bars.iter()
-            .rev()
-            .find(|(start, _)| *start <= beat)
+        let started = bars.partition_point(|(start, _)| *start <= beat);
+        bars[..started]
+            .last()
             .filter(|_| beat < end)
             .map_or(Rational::ONE, |(_, factor)| *factor)
     };

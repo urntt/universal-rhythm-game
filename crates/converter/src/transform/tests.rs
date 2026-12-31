@@ -1121,3 +1121,23 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn sways_and_speed_changes_stop_at_a_bar_limit_for_a_note_at_an_absurd_beat() {
+    let far = urg_core::Rational::from(1_000_000_000_000_i64);
+    let mut lines = line_chart();
+    let note = lines
+        .lines
+        .as_mut()
+        .and_then(|playfield| playfield.lines[0].notes.first_mut());
+    let note = note.expect("the sample has a line note");
+    (note.beat, note.end_beat) = (far, far);
+    super::sway_lines(&mut lines, 5);
+    let line = &lines.lines.as_ref().expect("a line chart").lines[0];
+    assert_eq!(line.layers.last().expect("the sway").move_x.len(), super::MAX_BARS);
+    let mut ring = ring_chart();
+    ring.ring.as_mut().expect("a ring chart").notes[0].beat = far;
+    super::dynamic_speed(&mut ring, 5);
+    let changes = &ring.ring.as_ref().expect("a ring chart").speed_changes;
+    assert!(!changes.is_empty() && changes.len() <= super::MAX_BARS + 1);
+}
