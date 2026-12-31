@@ -1662,3 +1662,15 @@ test("only accepted moves interrupt sync readings, even a seek to the same time"
     observe(250);
     assert.deepEqual([...series.snapshot().samples], [250, 250]);
 });
+
+test("a HUD part a line carries keeps the place the HUD layout gave it, during and after the carry", async () => {
+    const { carriedStyle, releasedStyle } = await import("../web/player.mjs");
+    const part = { offset: [10, -4], angle: 30, scale: [2, 1], opacity: 0.5, color: [255, 255, 255] };
+    const carried = carriedStyle(part, "100% 0", "", 1, 2);
+    // The layout editor moves the score with `translate`; the carry moves it from there, as on the desktop.
+    assert.ok(!("translate" in carried));
+    assert.equal(carried.transform, "translate(20px, -8px) rotate(30deg) scale(2, 1)");
+    assert.equal(carried.transformOrigin, "100% 0");
+    assert.equal(carried.opacity, "0.5");
+    assert.ok(!("translate" in releasedStyle));
+});

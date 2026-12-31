@@ -1000,23 +1000,34 @@ export class Player {
             if (!part) {
                 if (element.dataset.carried == null) continue;
                 delete element.dataset.carried;
-                Object.assign(element.style, { translate: "", transform: "", transformOrigin: "", filter: "" });
+                Object.assign(element.style, releasedStyle);
                 element.style.opacity = opacity ?? "";
                 continue;
             }
             element.dataset.carried = part.color.join(",");
-            const [x, y] = part.offset.map((value) => value * css);
-            // The page's own transform, which centers the judgment, comes before the line's turn and scale.
-            Object.assign(element.style, {
-                transformOrigin: origin,
-                translate: `${x}px ${y}px`,
-                transform: `${own}rotate(${part.angle}deg) scale(${part.scale.join(", ")})`,
-                opacity: String(Math.max(0, Math.min(1, part.opacity)) * (opacity ?? 1)),
-                filter: part.color.every((channel) => channel === 255) ? "" : `url(#${tintFilter(part.color)})`,
-            });
+            Object.assign(element.style, carriedStyle(part, origin, own, opacity, css));
         }
     }
 }
+
+/**
+ * The style of a HUD part that a judgment line carries: moved by `part.offset` chart pixels, `css` CSS pixels each,
+ * then turned and scaled about `origin`, with the page's own transform `own`, which centers the judgment, before the
+ * turn and scale. The move goes into `transform`, as the HUD layout's `translate` puts the part where the user placed it
+ * and the carry starts from there, as on the desktop (D808, D819).
+ */
+export function carriedStyle(part, origin, own, opacity, css) {
+    const [x, y] = part.offset.map((value) => value * css);
+    return {
+        transformOrigin: origin,
+        transform: `translate(${x}px, ${y}px) ${own}rotate(${part.angle}deg) scale(${part.scale.join(", ")})`,
+        opacity: String(Math.max(0, Math.min(1, part.opacity)) * (opacity ?? 1)),
+        filter: part.color.every((channel) => channel === 255) ? "" : `url(#${tintFilter(part.color)})`,
+    };
+}
+
+/** The style a part takes back when no line carries it. It leaves the HUD layout's `translate` alone. */
+export const releasedStyle = Object.freeze({ transform: "", transformOrigin: "", filter: "" });
 
 // The CSS color `color` multiplied by `rgb`.
 function tinted(color, rgb) {
