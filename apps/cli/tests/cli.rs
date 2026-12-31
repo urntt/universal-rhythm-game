@@ -3745,32 +3745,30 @@ fn convert_mirrors_rotates_and_changes_notes() {
         "left-right",
     ]);
     assert_ne!(mirrored.stdout, plain.stdout);
-    let back = urg_with_stdin(
+    let back = checked_with_stdin(
         &["convert", "-", "--to", "simai", "-o", "-", "--mirror", "left-right"],
         &mirrored.stdout,
     );
     assert_eq!(back.stdout, plain.stdout, "mirroring twice gives the chart back");
-    let turned = urg(&["convert", path(&simai), "--to", "simai", "-o", "-", "--rotate", "-4"]);
-    let both = urg_with_stdin(
+    let turned = checked(&["convert", path(&simai), "--to", "simai", "-o", "-", "--rotate", "-4"]);
+    let both = checked_with_stdin(
         &["convert", "-", "--to", "simai", "-o", "-", "--mirror", "up-down"],
         &mirrored.stdout,
     );
     assert_eq!(turned.stdout, both.stdout, "two mirrors make a half turn");
 
-    let random = || urg(&["convert", path(&simai), "--to", "simai", "-o", "-", "--random", "3"]);
+    let random = || checked(&["convert", path(&simai), "--to", "simai", "-o", "-", "--random", "3"]);
     let (first, second) = (random(), random());
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(first.stdout, second.stdout, "the same seed picks the same way");
     assert_ne!(first.stdout, plain.stdout);
 
-    let shuffled = || urg(&["convert", path(&simai), "--to", "simai", "-o", "-", "--shuffle", "3"]);
+    let shuffled = || checked(&["convert", path(&simai), "--to", "simai", "-o", "-", "--shuffle", "3"]);
     let (first, second) = (shuffled(), shuffled());
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(first.stdout, second.stdout, "the same seed shuffles the same way");
     assert_ne!(first.stdout, plain.stdout);
 
     let phrased = |seed| {
-        urg(&[
+        checked(&[
             "convert",
             path(&simai),
             "--to",
@@ -3782,7 +3780,6 @@ fn convert_mirrors_rotates_and_changes_notes() {
         ])
     };
     let (first, second) = (phrased("3"), phrased("3"));
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(
         first.stdout, second.stdout,
         "the same seed turns the phrases the same way"
@@ -3795,7 +3792,7 @@ fn convert_mirrors_rotates_and_changes_notes() {
     );
 
     let typed = || {
-        urg(&[
+        checked(&[
             "convert",
             path(&simai),
             "--to",
@@ -3807,7 +3804,6 @@ fn convert_mirrors_rotates_and_changes_notes() {
         ])
     };
     let (first, second) = (typed(), typed());
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(first.stdout, second.stdout, "the same seed picks the same note types");
     assert_ne!(first.stdout, plain.stdout);
 
@@ -3893,9 +3889,8 @@ fn convert_mirrors_rotates_and_changes_notes() {
 fn convert_sways_judgment_lines_by_a_seed() {
     let rpe = samples().join("rpe/features/chart.json");
     let plain = checked(&["convert", path(&rpe), "--to", "rpe", "-o", "-"]);
-    let swayed = || urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--line-sway", "5"]);
+    let swayed = || checked(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--line-sway", "5"]);
     let (first, second) = (swayed(), swayed());
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(first.stdout, second.stdout, "the same seed sways the same way");
     assert_ne!(first.stdout, plain.stdout);
     let simai = samples().join("simai/features/maidata.txt");
@@ -3923,9 +3918,8 @@ fn convert_changes_the_note_speed_by_a_seed() {
     ] {
         let input = samples().join(input);
         let plain = checked(&["convert", path(&input), "--to", to, "-o", "-"]);
-        let changed = || urg(&["convert", path(&input), "--to", to, "-o", "-", "--dynamic-speed", "5"]);
+        let changed = || checked(&["convert", path(&input), "--to", to, "-o", "-", "--dynamic-speed", "5"]);
         let (first, second) = (changed(), changed());
-        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
         assert_eq!(first.stdout, second.stdout, "the same seed picks the same speeds");
         assert_ne!(first.stdout, plain.stdout, "{to}");
     }
@@ -4116,19 +4110,10 @@ fn judge_scores_auto_play_and_recorded_runs() {
     assert_eq!(replayed, human, "the recorded run judges the same again");
     let gori = json(&[path(&simai), "--inputs", path(&record), "--strictness", "gori"]);
     assert!(gori["score"]["counts"]["miss"].as_u64() > human["score"]["counts"]["miss"].as_u64());
-    let mut piped = Command::new(env!("CARGO_BIN_EXE_urg"))
-        .args(["--json", "judge", path(&simai), "--inputs", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("urg starts");
-    piped
-        .stdin
-        .take()
-        .expect("standard input")
-        .write_all(&fs::read(&record).expect("the record is written"))
-        .expect("the inputs are sent");
-    let piped = piped.wait_with_output().expect("urg finishes");
+    let piped = checked_with_stdin(
+        &["--json", "judge", path(&simai), "--inputs", "-"],
+        &fs::read(&record).expect("the record is written"),
+    );
     assert_eq!(serde_json::from_slice::<Value>(&piped.stdout).expect("JSON"), human);
     for wrong in [
         &["--rate", "0"][..],
