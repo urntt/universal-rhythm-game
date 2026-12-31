@@ -239,13 +239,21 @@ function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
     return {
         name: "Canvas 2D",
-        draw(data, width, height, _fixed, measure) {
+        draw(data, width, height, _fixed, measure, _screen, _backdrop, overlay, floor = 0) {
             ctx.resetTransform();
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
             const scaleX = ctx.canvas.width / width;
             const scaleY = ctx.canvas.height / height;
             let paths = 0;
+            // The ring's combo lies over its fixed shapes and under the notes (D809).
+            const words = floor ? overlay?.(false) : undefined;
+            const split = words?.under ? floor * STRIDE : -1;
             for (let i = 0; i < data.length; i += STRIDE) {
+                if (i === split) {
+                    const { canvas, rect } = words.under;
+                    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+                    ctx.drawImage(canvas, rect?.x ?? 0, rect?.y ?? 0);
+                }
                 const [x, y, c, s, w, h, radius, stroke, r, g, b, a] = data.subarray(i, i + STRIDE);
                 const rgb = [r, g, b].map((n) => Math.round(n * 255)).join(",");
                 ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX, c * scaleY, x * scaleX, y * scaleY);

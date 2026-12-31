@@ -772,3 +772,45 @@ fn the_combo_lies_on_the_ring_under_an_approximation_and_over_a_chart_shown_as_w
     assert_eq!(place(&ui), Some("over"));
     Ok(())
 }
+
+#[test]
+fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layouts() -> Result<()> {
+    use crate::scene::Layer;
+    // The score rides a line moved right and turned, and the combo a line without opacity, so it is hidden (D808).
+    let rpe = br#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+        "judgeLineList": [{"notes": [], "attachUI": "score", "eventLayers": [{"moveXEvents": [{"start": 100,
+        "end": 100, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}], "rotateEvents": [{"start": 30, "end": 30,
+        "startTime": [0, 0, 1], "endTime": [0, 0, 1]}], "alphaEvents": [{"start": 255, "end": 255,
+        "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}]}, {"notes": [], "attachUI": "combonumber"},
+        {"notes": [{"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "positionX": 0, "above": 1,
+        "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255}]}]}"#;
+    let dir = std::env::temp_dir().join(format!("urg-attach-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("attached.json");
+    std::fs::write(&path, rpe)?;
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    model.open_and_wait(std::slice::from_ref(&path))?;
+    model.apply(Action::Seek, false, Some(0.9))?;
+    let mut ui = Ui::default();
+    for size in [[1280.0, 800.0], [420.0, 860.0]] {
+        ui.render(&mut model, size)?;
+        let score = ui.scene.layers.iter().find_map(|layer| match layer {
+            Layer::Caption(label, _, anchor) if label.text.chars().all(|c| c.is_ascii_digit()) && *anchor == 1.0 => {
+                Some(label.angle)
+            }
+            _ => None,
+        });
+        assert_eq!(score, Some(30.0), "the score turns with its line at {size:?}");
+        let combo = ui
+            .scene
+            .layers
+            .iter()
+            .any(|layer| matches!(layer, Layer::Caption(label, ..) if label.text == "1"));
+        assert!(
+            !combo && !ui.scene.words.iter().any(|word| word.value == "1"),
+            "the combo is hidden at {size:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}

@@ -184,6 +184,7 @@ impl Ui {
                 layout,
                 playing,
                 effects.map(|effects| (r, effects)),
+                &carried,
             );
             return;
         }

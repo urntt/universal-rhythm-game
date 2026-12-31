@@ -97,7 +97,9 @@ impl Ui {
         layout: Layout,
         playing: bool,
         global: Option<(Rect, super::Effects)>,
+        carried: &[Carried],
     ) {
+        let carry = |element| carried.iter().copied().find(|part: &Carried| part.element == element);
         let Layout {
             track,
             score,
@@ -111,29 +113,62 @@ impl Ui {
         let ring = song.player.view().field() == PlayfieldKind::Ring;
         if !self.media_notice(model, song, track) {
             let mut title = track;
+            let name = carry(UiElement::Name);
             if track.w >= 122.0 && song.has_cover_slot() {
-                self.cover(song, Rect::new(track.x, track.y, 36.0, 36.0));
+                // Phira's song name is text alone, so a carried one leaves the cover out (D808).
+                if name.is_none() {
+                    self.cover(song, Rect::new(track.x, track.y, 36.0, 36.0));
+                }
                 title.x += 42.0;
                 title.w -= 42.0;
             }
-            self.scene
-                .name(Rect { h: 20.0, ..title }, song.title(), 15.0, WHITE, 800, Align::Left);
-            self.scene.name(
-                Rect::new(title.x, title.y + 20.0, title.w, 16.0),
-                &song.player.source().document().metadata.artist,
-                11.0,
-                MUTED,
-                500,
-                Align::Left,
-            );
+            let heading = Rect { h: 20.0, ..title };
+            let byline = Rect::new(title.x, title.y + 20.0, title.w, 16.0);
+            let artist = &song.player.source().document().metadata.artist;
+            if let Some(part) = name {
+                let pivot = (title.x, heading.cy());
+                self.carried_text(part, pivot, 0.0, pivot, song.title(), (15.0, WHITE, 800, 1.0));
+                self.carried_text(
+                    part,
+                    (title.x, byline.cy()),
+                    0.0,
+                    pivot,
+                    artist,
+                    (11.0, MUTED, 500, 1.0),
+                );
+            } else {
+                self.scene.name(heading, song.title(), 15.0, WHITE, 800, Align::Left);
+                self.scene.name(byline, artist, 11.0, MUTED, 500, Align::Left);
+            }
         }
         if let Some(state) = result.filter(|_| model.settings.hud) {
             let (heading, value) = score_text(model, state.score);
+            let caption = Rect { h: 13.0, ..score };
             let points = Rect::new(score.x, score.y + 13.0, score.w, score.h - 13.0);
-            self.scene
-                .label(Rect { h: 13.0, ..score }, heading, 10.0, MUTED, 700, Align::Right);
-            self.scene
-                .label(points, value, (score.w / 6.0).min(18.0), WHITE, 800, Align::Right);
+            let size = (score.w / 6.0).min(18.0);
+            if let Some(part) = carry(UiElement::Score) {
+                // Phira turns and scales the score about its top right corner.
+                let pivot = (points.right(), caption.y);
+                self.carried_text(
+                    part,
+                    (caption.right(), caption.cy()),
+                    1.0,
+                    pivot,
+                    heading,
+                    (10.0, MUTED, 700, 1.0),
+                );
+                self.carried_text(
+                    part,
+                    (points.right(), points.cy()),
+                    1.0,
+                    pivot,
+                    &value,
+                    (size, WHITE, 800, 1.0),
+                );
+            } else {
+                self.scene.label(caption, heading, 10.0, MUTED, 700, Align::Right);
+                self.scene.label(points, value, size, WHITE, 800, Align::Right);
+            }
             if state.combo > 0 {
                 let align = if combo.x > layout.game.cx() {
                     Align::Right
@@ -142,31 +177,36 @@ impl Ui {
                 };
                 let show_grade = combo.h >= 46.0 && combo.w >= GRADE_WIDTH;
                 let y = combo.cy() - if show_grade { 23.0 } else { 15.0 };
-                self.scene.label(
-                    Rect::new(combo.x, y, combo.w, 18.0),
-                    state.combo.to_string(),
-                    16.0,
-                    WHITE,
-                    800,
-                    align,
-                );
-                self.scene.label(
-                    Rect::new(combo.x, y + 18.0, combo.w, 12.0),
-                    "COMBO",
-                    9.0,
-                    MUTED,
-                    700,
-                    align,
-                );
-                if show_grade && let Some(grade) = recent_grade(state, ring, sample.visual, model.settings.rate) {
-                    self.scene.label(
-                        Rect::new(combo.x, y + 30.0, combo.w, 16.0),
-                        grade,
-                        9.0,
-                        0xffdd84,
-                        800,
-                        align,
-                    );
+                let grade = recent_grade(state, ring, sample.visual, model.settings.rate).filter(|_| show_grade);
+                let rows = [
+                    (
+                        carry(UiElement::ComboNumber),
+                        Rect::new(combo.x, y, combo.w, 18.0),
+                        state.combo.to_string(),
+                        (16.0, WHITE, 800),
+                    ),
+                    (
+                        carry(UiElement::Combo),
+                        Rect::new(combo.x, y + 18.0, combo.w, 12.0),
+                        "COMBO".to_owned(),
+                        (9.0, MUTED, 700),
+                    ),
+                ];
+                let grade = grade.map(|grade| {
+                    let row = Rect::new(combo.x, y + 30.0, combo.w, 16.0);
+                    (carry(UiElement::Combo), row, grade.to_owned(), (9.0, 0xffdd84, 800))
+                });
+                for (part, row, text, (size, color, weight)) in rows.into_iter().chain(grade) {
+                    match part {
+                        Some(part) => {
+                            let (at, anchor) = match align {
+                                Align::Right => ((row.right(), row.cy()), 1.0),
+                                _ => ((row.cx(), row.cy()), 0.5),
+                            };
+                            self.carried_text(part, at, anchor, at, &text, (size, color, weight, 1.0));
+                        }
+                        None => self.scene.label(row, text, size, color, weight, align),
+                    }
                 }
             }
         }
