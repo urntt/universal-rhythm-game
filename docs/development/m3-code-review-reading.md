@@ -22,9 +22,9 @@
 | 其余代码中的 Rust 测试文件 | 164 | 164 | 19 | 19 | 0 |
 | 其余代码中写在源文件里的测试模块 | 142 | 142 | 5 | 5 | 0 |
 | 其余代码中的 Python 构建和发布工具 | 16 | 16 | 0 | 0 | 0 |
-| 其余代码中的网页端和 Python 测试 | 82 | 0 | 0 | 0 | 0 |
+| 其余代码中的网页端和 Python 测试 | 82 | 47 | 2 | 2 | 0 |
 
-截至提交 `58874d39`，全部 Rust 测试代码已读完，还没读的是 55 个网页端测试脚本（`apps/client/tests/*.mjs`、`crates/wasm/tests`、`tests/player-checks`）和 27 个 Python 测试文件。
+2026-12-31 按用户要求停在提交 `c462d821`，之后交给其他人接着读。全部 Rust 测试代码已读完；55 个网页端测试脚本读了 47 个，还没读的 8 个是 `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`，`crates/wasm/tests/smoke.mjs`，以及 `tests/player-checks/viewer/` 下的 `app.js` 和 `reviews.js`；27 个 Python 测试文件一个也没读，清单见[项目交接](../handoff.md#接手须知2026-12-31)。
 
 ## D828 到 D833
 
@@ -154,4 +154,5 @@
 | `apps/client/tests/` 下的 `audio.rs`、`exchange.rs`、`preview.rs` 与 `audio/` 下的 4 个文件（测试代码） | 全文；查出一处：16 位 PCM 的 WAV 文件头在 `tests/audio.rs`、`src/audio/device/tests/levels.rs`（两处）、`src/audio/track/recording.rs` 和 `src/desktop/outputs/tests/levels.rs` 各手写一遍 | 已修：改用 `tests/support/wav.rs` 的 `pcm16`；`preview.rs` 顺手去掉一处多余的 `PlayfieldKind` 引入；默认忽略的 ALSA 输出测试也重跑通过 |
 | `apps/client/src/` 下其余 25 个测试文件：输出设备、预编辑、校准、编辑器、视频、转换与下载、同步读数、启动、音频格式、音轨、设备混音、曲库界面、曲库、诊断、歌曲、备份与恢复、档案、桌面诊断、桌面窗口外的界面测试和视频会话的系统与交互测试（测试代码） | 全文；查出两处：找出画面中谱面区域的代码在 `desktop/tests.rs` 和窗口测试里各写一遍，拆开示例谱包的代码在两个背景视频测试里各写一遍；等曲库后台工作结束的循环在 `library/tests.rs` 和 `convert/tests.rs` 各写一遍。另看过而保留：几处在画面文字里查找某句话的短写法，各处判断方式不同；`profile` 的错误类型不实现标准错误接口，所以测试里对它用 `unwrap` | 已修：改用 `Scene::stage_area`、`unpacked_demo` 和 `Model::wait_for_library`；桌面端测试连同默认忽略的视频测试全部重跑通过 |
 | `apps/client/src/desktop/backups/settings.rs` 的测试模块（重读，计入写在源文件里的测试模块） | 两端共用的偏好样例只检查桌面端备份恢复后每项还在，没有检查样例和恢复前的值不同；桌面端默认语言跟随系统，样例的语言正好等于起点时，即使桌面端丢掉这一项测试也能通过 | 已修：起点固定为中文，先断言样例每一项都和起点不同；样例的说明同步改写 |
+| 网页端测试脚本 47 个：`apps/client/tests/` 下除没读的 5 个以外的 39 个，`crates/wasm/tests/` 下除 `smoke.mjs` 以外的 6 个，`crates/wasm/release/test_consumer.mjs`，`tests/player-checks/reviews.test.cjs` | `preferences.test.mjs` 只核对共用偏好样例能经网页备份往返，没检查样例是否包含每一项偏好、是否与网页默认值不同，样例漏项或等于默认值时测试照样通过；`mp3.test.mjs` 有一处连续两个空行 | 已修：两端都补上“样例包含每一项偏好且每项不同于默认值”的检查（`1bf33a7e`），删掉多余空行（`c462d821`）。`wave.test.mjs` 和 `loop-audio.test.mjs` 各有一个 `decoder()`，读后确认两者模拟的解码结果不同，保留 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

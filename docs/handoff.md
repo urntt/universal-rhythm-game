@@ -1,6 +1,91 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-31。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
+更新于 2026-12-31，开头的[接手须知](#接手须知2026-12-31)写给下一位接手人。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
+
+## 接手须知（2026-12-31）
+
+2026-12-31 晚上，前一位助手按维护者要求停下，交给其他助手继续。本节写给只能看到仓库的接手人：看不到之前的聊天、助手的工作笔记和那台云端机器。先读本节，再用 `git status --short --branch`、`git log --oneline -15` 和 GitHub Actions 核对实际状态，以仓库和 CI 为准。
+
+### 现在的状态
+
+- **分支。** 全部 M3 工作在 `feat/player`，`main` 只有 M1 和 M2。交接时代码停在 `c462d821`，随后只有本页等文档提交。之前最后一次推送是 `11d0f358`，`cf608586` 到 `c462d821` 的 7 个提交和本页一起推送。
+- **CI。** `11d0f358` 的主 CI（[运行 53034378509](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378509)）中，三个系统的格式、Lint 和测试、最低 Rust 版本和覆盖率均通过；“WebAssembly library”在 WebKit 检查失败，见下面的“未查清的 WebKit 失败”。交接时已重跑这一项，结果还没出来。之后的提交各有一次新的 CI，先看最新一次。
+- **试玩包。** `11d0f358` 的试玩构建（[运行 53034378426](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378426)）通过，产物保留 14 天，这是维护者现在可以拿去试的版本，怎么下载和试什么见 [M3 试玩说明](development/m3-tryout.md)。本页推送后会再生成一次试玩构建，只多了测试和文档改动。
+- **M3 进度。** 按 VISION 逐项的现状、已知限制、待真机确认和待用户决定的事项见 [M3 目标对照](development/m3-status.md)。按 VISION 全文核对 M1 至 M3 的缺口见 [VISION 对照表](development/vision-audit.md)。
+
+### 未查清的 WebKit 失败
+
+- **现象。** `11d0f358` 的 CI 在 “Check offline media and conversion in WebKit” 一步失败，位置是 `apps/client/tests/browser_check.py` 的 `chart_selection`（约第 3120 行）：在没有歌曲时点导航里的“播放器”，会打开文件选择框；转换页已选 `Convert.txt`，这时选择 `Preview.txt`，30 秒内 `#player` 一直没有显示，“打开文件”按钮保持禁用。这说明 `apps/client/web/app.mjs` 的 `open()` 已调用 `player.open`，却一直没有返回。
+- **已知情况。** 上一次推送 `af4ae23a` 的同一检查通过，用时约 3 秒。`af4ae23a` 到 `11d0f358` 之间没改网页代码、Wasm 代码和这个检查脚本，只改了 Rust 测试和文档。所以可能是 WebKit 偶尔卡住，也可能是本来就有、偶尔才出现的问题，**还没查清**。前一位助手所在的云端机器不能下载 Playwright 浏览器，没在本机复现过。
+- **下一步。** 先看重跑和之后提交的结果。再失败就当作真问题，从 `app.mjs` 的 `open()` 查到 `apps/client/web/player.mjs` 的 `open`，再查 `#replace`、`#read`、`#present`，重点看 `mixer.load`、`onopen` 和 `library.opened` 有没有在转换页已有文件时等不到结果。修好后在 [M3 分支检查记录](development/m3-review.md#分支检查记录)记一笔。
+
+### 没读完的代码审查
+
+第三轮审查逐个文件从头读代码，记录在[第三轮通读](development/m3-code-review-reading.md)，进度表在页首。功能代码、Python 构建工具和全部 Rust 测试已读完；按维护者要求停在以下文件之前：
+
+- 网页端测试脚本 8 个：`apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`，`crates/wasm/tests/smoke.mjs`，`tests/player-checks/viewer/app.js` 和 `tests/player-checks/viewer/reviews.js`。
+- Python 测试 27 个：
+  - `apps/client/tests/` 下的 `browser_check.py`、`conversion_case.py`、`diagnostics_case.py`、`library_case.py`、`playback_case.py`、`playback_output.py`、`pwa_check.py`、`storage_server.py`、`test_build_desktop.py`、`test_build_web.py`、`test_playback_output.py`；
+  - `tests/player-checks/` 下的 `autoplay.py`、`build.py`、`burst.py`、`grid.py`、`motion.py`、`pixels.py`、`probe.py`、`reference.py`、`synthesize.py`、`test_build.py`、`unary.py`、`verify.py`；
+  - `apps/cli/release/test_package.py`、`crates/wasm/examples/worker/test_bundle.py`、`crates/wasm/release/test_npm_package.py`、`crates/wasm/tests/offline_converter.py`。
+
+接着记的方法：每读完一个文件（或一组同类小文件），在逐文件表格里加一行，三列分别是文件、发现的问题、处理结果，没问题也写“读完，无问题”和保留的理由。新行放在 `crates/renderer/src/svg/gif_frames.rs` 那一行之前。同时更新进度表“其余代码中的网页端和 Python 测试”一行的已读、查出和已修，以及 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页里的数字。确定的问题直接修并补测试；会改变用户看到的行为的，先列出来问维护者。
+
+### 维护者定过的事
+
+- **分支和发布。** 只推 `feat/player`，不合并到 `main`，不打标签，不建拉取请求，不发布。M2 草稿保持草稿。**M4 等维护者在真机上试过 M3 再开始。**
+- **云端机器。** 在开发用的云端机器上安装工具不用问。遇到打不开的网络地址，先把地址告诉维护者，同时做别的部分。
+- **提交身份。** 沿用仓库已有的作者身份，不加 AI 署名、`Co-Authored-By` 或会话链接，见[贡献指南](../AGENTS.md#提交与拉取请求)。
+- **授权。** 维护者提供的参考谱面没有授权，不能放进仓库。Phira 和 MajdataPlay 是 GPL-3.0，RPE-Next 是 PolyForm Noncommercial，只参考行为，不复制代码。
+- **已选定的样式和行为。** 星星头用实心五角星加原来的箭头（[D825](decisions/801-900.md#d825)）；地雷灰色、不画叉，下落 Hold 的身体有圆角（[D828](decisions/801-900.md#d828)）；导出到 Phira 时可选给地雷盖噪域，默认关闭（[D830](decisions/801-900.md#d830)）；音量和预览选项是弹出面板，放在画面右边（[D826](decisions/801-900.md#d826)、[D829](decisions/801-900.md#d829)）；连击不加描边（[D809](decisions/801-900.md#d809)）；判定线音符保留三种打击音（[D816](decisions/801-900.md#d816)）；流速和倍速点开弹出滑条或列表，也能手动输入（[D813](decisions/801-900.md#d813)、[D814](decisions/801-900.md#d814)）；画面布局可拖动、吸附，可停靠在谱面外（[D819](decisions/801-900.md#d819)）；“Touch 落到判定线”保留、默认关闭（[D800](decisions/701-800.md#d800)）；桌面背景视频先用 FFmpeg，没有就用系统解码，再缺就提示（[D833](decisions/801-900.md#d833)）。
+
+### 剩下的事
+
+1. 等维护者按 [M3 试玩说明](development/m3-tryout.md)和 [M3 目标对照](development/m3-status.md#需要你在真机上确认)的七项在真机上试，把结果记进 [M3 验收记录](development/m3-review.md)。
+2. 查清上面的 WebKit 失败，读完上面列出的测试文件。
+3. [需要维护者决定](development/m3-status.md#需要你决定)的事项：悬空 Touch 的默认值和视频循环多占的内存。
+4. [VISION 对照表](development/vision-audit.md)列出的缺口和没法核实的内容，等维护者看过再定先补哪些。
+5. [已知限制](development/m3-status.md#已知限制)和[待确认事项](decisions/review.md)。
+6. M4 只在 VISION 里定了交付目标（[客户端里程碑](../VISION.md#客户端里程碑)：圆环式与下落式均可手动游玩，支持标准判定、计分和基础结算），还没有详细计划或 RFC。维护者同意开始后，先在 `docs/rfcs/` 提交设计提案。
+
+### 编译、测试和推送
+
+常用命令见[开发指南](development/README.md#测试与检查)。推送前在仓库根目录跑：
+
+```bash
+cargo fmt --all --check
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
+RUSTFLAGS="-D warnings" cargo clippy -p urg-client --features desktop --all-targets --locked
+cargo test -p urg-tests
+cargo test --workspace --locked
+cargo test -p urg-client --features desktop --lib
+cargo test -p urg-client --features desktop --bin urg-player
+node --test apps/client/tests/*.test.mjs
+python3 -B -m pytest -q apps/client/tests/
+git diff --cached --check
+```
+
+- `cargo test -p urg-tests` 检查文档和代码风格：每行最多 120 个字符（`.mjs` 等网页脚本也算），Markdown 结尾只能有一个换行，每条决策记录要有 `**理由**` 段，页内链接要能找到标题。
+- `python3 -B -m pytest -q apps/client/tests/` 里的 `test_build_web.py` 检查界面文字是否都在内置字体子集里。加了新汉字就按[更新界面字体子集](development/README.md#更新界面字体子集)重新生成，`NotoSansSC.ttf` 本身不提交。
+- CI 对同一分支取消进行中的运行，连续推送会让前一次结果作废。要看某个提交的结果就等它跑完再推下一个。浏览器检查（`browser_check.py`）需要 Playwright 的 Chromium、Firefox 和 WebKit，不能装浏览器的机器上只能看 CI。
+- 不加 `--snapshot` 运行 `urg-player` 会打开窗口，在没有显示器的机器上要加 `--snapshot` 或用 Xvfb。
+
+踩过的坑：
+
+- 最低 Rust 版本是 1.88：可以用 `let` 链，不能用 `if let` 守卫。
+- 公开 API 的 rustdoc 不能链接私有条目，CI 用 `RUSTDOCFLAGS=-D warnings` 生成文档。
+- 在非 `mod.rs` 文件里的内联 `mod tests` 上写 `#[path]`，会按不存在的子目录解析，要把带 `#[path]` 的模块声明放到文件顶层。同一个 crate 里用 `#[path]` 两次加载同一文件会触发 Clippy 的 `duplicate_mod`，要在上级模块声明一次再共用，例子见 `tests/support/wav.rs` 在 `apps/client/src/audio/mod.rs` 的用法。
+- 桌面端默认语言跟随系统区域，测试要固定语言，否则在不同机器上结果不同。
+- Linux CI 曾因磁盘耗尽失败。本地磁盘紧张时用 `CARGO_INCREMENTAL=0`，并定期清理 `target/`。
+
+### 只在前一台机器上、已经丢失的东西
+
+前一位助手在云端机器的 `local-ref/` 目录放了一些只在本地用的核对程序，没有进仓库，接手时已经没有了。结论都写在对应的决策记录和兼容说明里，需要重做时按下面的说明自己重建，不要把第三方 GPL 代码复制进仓库：
+
+- **Phira 读谱对照**（[D821](decisions/801-900.md#d821)）：一个依赖 Phira 0.8.3 源码里 `prpr` 包的小 Rust 程序，每 0.05 秒采样判定线和音符再与 URG 比较。Phira 源码从 [Phira 仓库](https://github.com/TeamFlos/phira) 取得，用兼容说明里引用的 0.8.3 提交 `36d2669e`，程序用路径依赖引用 `prpr`。这个程序链接 GPL 代码，只能留在本地。另见[使用外部解析器复核导出谱面](compatibility/player-probes.md#在本地复测)，仓库里已有的离屏对照步骤在那里。
+- **MajdataPlay 路径对照**（[D822](decisions/801-900.md#d822)）：把 MajdataPlay 计算 Slide 路径的 C# 代码单独编译成 .NET 小程序，和 URG 的 `slide_path` 各取 201 个点比较。MajdataPlay 源码从其 GitHub 仓库取得。
+- **WGSL 检查**：用固定版本的 `naga`（25.0.1）把 Phira 着色器转成的 WGSL 编成 SPIR-V，确认能编译。需要时可以写成仓库内的测试。
+- **审查辅助脚本和截图脚本**：统计第三轮进度、给两端逐页截图的一次性脚本。进度以[第三轮通读](development/m3-code-review-reading.md)的表格为准，两端截图对照的结论见 [D803](decisions/801-900.md#d803)。
 
 ## M3 进展
 
@@ -202,7 +287,7 @@
 - 按 [D829](decisions/801-900.md#d829) 把两端的音量和预览选项面板移到画面右边，宽 360 像素，遮罩调暗 20%；网页端手机竖屏时贴底。
 - 按 [D830](decisions/801-900.md#d830) 在圆环谱转判定线谱时可选给地雷盖噪域，默认关闭。官方 Phira 忽略噪域，Phira Pro 读 RPE 谱面包旁的噪域文件，带第 901 号合并请求的版本读官方谱面里的。还没在支持噪域的 Phira 里实际打开。
 - 按 [D831](decisions/801-900.md#d831) 让桌面播放器和网页端一样播放 3 秒后隐藏控件，面板、列表、布局编辑打开或正在操作时不隐藏，网页端在布局编辑时也不再隐藏。
-- 第三轮代码审查逐个文件通读全部代码，进度和发现记在 [第三轮通读](development/m3-code-review-reading.md)；功能代码和 Python 构建工具已读完，Rust 测试代码也已读完，还剩网页端测试脚本和 Python 测试，下一步接着读这些。
+- 第三轮代码审查逐个文件通读全部代码，进度和发现记在 [第三轮通读](development/m3-code-review-reading.md)；功能代码和 Python 构建工具已读完，Rust 测试代码也已读完，网页端测试脚本读了 47 个；2026-12-31 按维护者要求停下，没读的文件见[接手须知](#没读完的代码审查)。
 - [M3 试玩说明](development/m3-tryout.md)讲怎样从 CI 产物拿到最新构建、要在真机上试什么、这一轮的改动在哪里看。
 - 按 [D833](decisions/801-900.md#d833) 让桌面视频在没有 FFmpeg 时改用系统解码器（Media Foundation、AVFoundation、GStreamer），FFmpeg 中途出错也换过去；都不行时提示缺什么、怎么装，`extra.json` 视频同样提示。Windows 和 macOS 只在 CI 上测过。
 - 按 [D832](decisions/801-900.md#d832) 新增试玩构建工作流，推送到 `feat/player` 后在 Actions 的产物里下载三个系统的桌面包和网页。网页端在纯 HTTP 的局域网地址下也能打开谱面了。
@@ -490,7 +575,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 验收 M3。** [M3 目标对照与已知限制](development/m3-status.md)按 VISION 的功能范围和验收标准逐项列出现状，并列出需要真机确认和需要用户决定的事项（2026-12-30，12-31 逐行重新核对，并按用户 12-30 反馈的每一项和两端每个播放控件列出结果）。 桌面 MP4、WebM 和长循环已用编号片复测，收藏与备份已覆盖 Windows、Mac mini 和网页间的迁移。已验证[变速下的首图准备](development/m3-review.md#变速下的首图准备)和[不同版本网页共存时的离线升级](development/m3-review.md#跨窗口更新和重新下载)。Windows 离屏端已测 30 和 60 fps 下的变速、定位与循环。下一步在实际显示器和音频设备上核对绘制间隔、回绕时的解码等待和声画偏移。Firefox 有更新等待时，先关闭本站所有窗口再退出浏览器。
+**先读本页开头的[接手须知](#接手须知2026-12-31)，再继续在 `feat/player` 验收 M3。** [M3 目标对照与已知限制](development/m3-status.md)按 VISION 的功能范围和验收标准逐项列出现状，并列出需要真机确认和需要用户决定的事项（2026-12-30，12-31 逐行重新核对，并按用户 12-30 反馈的每一项和两端每个播放控件列出结果）。 桌面 MP4、WebM 和长循环已用编号片复测，收藏与备份已覆盖 Windows、Mac mini 和网页间的迁移。已验证[变速下的首图准备](development/m3-review.md#变速下的首图准备)和[不同版本网页共存时的离线升级](development/m3-review.md#跨窗口更新和重新下载)。Windows 离屏端已测 30 和 60 fps 下的变速、定位与循环。下一步在实际显示器和音频设备上核对绘制间隔、回绕时的解码等待和声画偏移。Firefox 有更新等待时，先关闭本站所有窗口再退出浏览器。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
