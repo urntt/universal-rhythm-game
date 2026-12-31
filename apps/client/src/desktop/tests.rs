@@ -801,9 +801,8 @@ fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layou
         "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}]}, {"notes": [], "attachUI": "combonumber"},
         {"notes": [{"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "positionX": 0, "above": 1,
         "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255}]}]}"#;
-    let dir = std::env::temp_dir().join(format!("urg-attach-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join("attached.json");
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("attached.json");
     std::fs::write(&path, rpe)?;
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
     model.open_and_wait(std::slice::from_ref(&path))?;
@@ -828,7 +827,6 @@ fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layou
             "the combo is hidden at {size:?}"
         );
     }
-    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 
