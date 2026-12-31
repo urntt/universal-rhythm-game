@@ -684,7 +684,40 @@ def touch(page: Page, chromium: bool):
     page.mouse.click(point, y)
     position((point - box["x"]) / box["width"])
     timeline_shortcuts(page)
+    hud_layout(page)
     print("Verified touch, switching views, rotation, zoom, pointer capture and keyboard seeking.")
+
+
+def hud_layout(page: Page):
+    # The layout editor moves a part of the HUD, snaps it, leaves the buttons under it alone and puts it back (D819).
+    size = page.viewport_size
+    page.set_viewport_size({"width": 1280, "height": 800})
+    edit = page.locator("#layoutEdit")
+    expect(edit).to_be_visible()
+    edit.click()
+    expect(page.locator("#hudEditor")).to_be_visible()
+    expect(page.locator(".hud-outline:not([hidden])")).to_have_count(5)
+    field = page.evaluate("document.getElementById('stage').classList.contains('falling')")
+    view = page.locator("#lines" if not field else "#ring").bounding_box()
+    page.mouse.click(view["x"] + view["width"] / 2, view["y"] + view["height"] / 2)
+    assert page.evaluate("document.getElementById('stage').classList.contains('falling')") == field
+    score = page.locator("#result").bounding_box()
+    start = (score["x"] + score["width"] / 2, score["y"] + score["height"] / 2)
+    page.mouse.move(*start)
+    page.mouse.down()
+    page.mouse.move(start[0] - 400, start[1] + 160, steps=8)
+    expect(page.locator(".hud-outline.held")).to_have_count(1)
+    page.mouse.up()
+    moved = page.locator("#result").bounding_box()
+    assert abs(moved["x"] - (score["x"] - 400)) <= 8 and abs(moved["y"] - (score["y"] + 160)) <= 8, moved
+    page.keyboard.press("Escape")
+    expect(page.locator("#hudEditor")).to_be_hidden()
+    assert page.locator("#result").bounding_box() == moved
+    edit.click()
+    page.locator("#hudReset").click()
+    page.locator("#hudDone").click()
+    page.wait_for_function("() => !document.getElementById('result').style.translate")
+    page.set_viewport_size(size)
 
 
 def timeline_shortcuts(page: Page):

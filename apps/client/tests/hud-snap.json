@@ -1,0 +1,46 @@
+{
+    "about": "Cases both hosts check their HUD layout editor against (D819). Boxes are [x, y, w, h].",
+    "panel": [0, 0, 1000, 600],
+    "canvas": [200, 0, 600, 600],
+    "snap": [
+        {
+            "name": "the combo's middle and top snap to the panel's middle and margin",
+            "area": [446, 27, 100, 40], "others": [],
+            "area_after": [450, 24, 100, 40], "guides": [["vertical", 500], ["horizontal", 24]]
+        },
+        {
+            "name": "the score's right edge snaps to the canvas's right edge",
+            "area": [605, 40, 190, 60], "others": [],
+            "area_after": [610, 40, 190, 60], "guides": [["vertical", 800]]
+        },
+        {
+            "name": "a part snaps to another part's edge and to the panel's middle",
+            "area": [300, 300, 100, 50], "others": [[405, 0, 50, 50]],
+            "area_after": [305, 300, 100, 50], "guides": [["vertical", 405], ["horizontal", 300]]
+        },
+        {
+            "name": "a part pushed back inside the panel leaves the line it snapped to",
+            "area": [980, 100, 50, 50], "others": [],
+            "area_after": [950, 100, 50, 50], "guides": []
+        },
+        {
+            "name": "a part farther than the snap distance stays where it was dropped",
+            "area": [330, 140, 100, 50], "others": [],
+            "area_after": [330, 140, 100, 50], "guides": []
+        }
+    ],
+    "place": [
+        {
+            "name": "the score keeps its top right corner in proportion in a larger panel",
+            "part": "score", "area": [610, 40, 190, 60],
+            "point": [0.8, 0.06666666666666667],
+            "larger": [0, 0, 2000, 1200], "placed": [1410, 80, 190, 60]
+        },
+        {
+            "name": "the status keeps its bottom left corner",
+            "part": "status", "area": [24, 552, 300, 24],
+            "point": [0.024, 0.96],
+            "larger": [0, 0, 2000, 1200], "placed": [48, 1128, 300, 24]
+        }
+    ]
+}

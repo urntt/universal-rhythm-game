@@ -410,6 +410,24 @@ fn native_and_web_exports_share_a_manifest_identity() {
 }
 
 #[test]
+fn the_hud_layout_travels_in_preferences_and_a_place_off_the_panel_is_refused() {
+    let older = preferences();
+    assert_eq!(older.hud_layout, None);
+    let mut json = serde_json::to_value(&older).unwrap();
+    assert!(json.get("hudLayout").is_none());
+    json["hudLayout"] = serde_json::json!({ "score": [0.25, 0.5], "combo": [0.5, 0.75] });
+    let newer: Preferences = serde_json::from_value(json.clone()).unwrap();
+    let layout = newer.hud_layout.unwrap();
+    assert!(layout.is_moved(crate::hud::Part::Score) && !layout.is_moved(crate::hud::Part::Title));
+    assert!(newer.valid());
+    assert_eq!(serde_json::to_value(&newer).unwrap()["hudLayout"], json["hudLayout"]);
+    json["hudLayout"] = serde_json::json!({ "score": [1.5, 0.5] });
+    assert!(!serde_json::from_value::<Preferences>(json.clone()).unwrap().valid());
+    json["hudLayout"] = serde_json::json!({ "sidebar": [0.5, 0.5] });
+    assert!(serde_json::from_value::<Preferences>(json).is_err());
+}
+
+#[test]
 fn the_touch_line_setting_travels_in_preferences_and_older_backups_leave_it_unset() {
     let older = preferences();
     assert_eq!(older.touch_line, None);

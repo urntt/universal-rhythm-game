@@ -12,6 +12,7 @@ import {
     SPEED_KEYS, clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedEditor, speedLabel, speedTitle,
     stepper,
 } from "./speed.mjs";
+import { bindHudLayout, checkedLayout } from "./hud-layout.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -20,7 +21,7 @@ const defaults = {
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
     music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
-    fps: 0, monitor: false, compatibility: false, hide: true, video: true, touchLine: false,
+    fps: 0, monitor: false, compatibility: false, hide: true, video: true, touchLine: false, hudLayout: {},
 };
 
 export function preferences(saved) {
@@ -42,6 +43,7 @@ export function preferences(saved) {
             if (!containsSpeed(stepper(key), result[key])) result[key] = defaults[key];
         }
         if (!options.fps.includes(result.fps)) result.fps = defaults.fps;
+        result.hudLayout = checkedLayout(result.hudLayout);
         Object.assign(result, readOffsets(saved));
         if (!["measures", "frames", "beats", "seconds"].includes(result.unit)) result.unit = "seconds";
     } catch {
@@ -717,6 +719,7 @@ export function playbackControls(player, library) {
     const unit = $("unit");
     const nextRate = rateButton(player);
     noteSpeedButton(player);
+    bindHudLayout(prefs, save);
     // One step of the current view's own speed, as the desktop's S does (D813, D817).
     const nextSpeed = (steps) => {
         const key = viewSpeed(player);

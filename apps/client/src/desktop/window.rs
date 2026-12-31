@@ -821,6 +821,10 @@ impl App {
                 }
                 self.redraw();
             }
+            KeyCode::Escape if self.model.editing_layout => {
+                self.ui.hud_drag = None;
+                self.dispatch(Action::EditLayout, false, None);
+            }
             KeyCode::Escape if page == Page::Diagnostics => self.log_back(),
             KeyCode::Escape => {
                 if self.model.backups.confirming {
@@ -906,6 +910,13 @@ impl App {
 
     fn end_drag(&mut self) {
         self.drag = None;
+        // A part of the HUD stays where it was let go (D819).
+        if let Some(drag) = self.ui.hud_drag.take() {
+            if let Some((area, panel)) = drag.placed {
+                self.model.place_part(drag.part, area, panel);
+            }
+            self.redraw();
+        }
         if let Some(fraction) = self.ui.chart_drag.take() {
             self.dispatch(Action::Adjust(Setting::ChartOffset), false, Some(fraction));
         }
@@ -926,7 +937,10 @@ impl App {
         screen.window.set_cursor(cursor);
         let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
         self.ui.mouse = Some(coords);
-        if let Some(drag) = self.drag {
+        if let Some(drag) = self.ui.hud_drag.as_mut().filter(|drag| drag.finger.is_none()) {
+            drag.pointer = coords;
+            self.redraw();
+        } else if let Some(drag) = self.drag {
             if is_field(drag.action) {
                 self.place_text(drag.action, coords[0], true);
             } else {
@@ -942,6 +956,9 @@ impl App {
             return;
         }
         let over = self.ui.hit(coords);
+        if self.hud_touch(id, phase, coords, over) {
+            return;
+        }
         if phase == TouchPhase::Started && self.finger.is_none() {
             self.drag = None;
             self.ui.chart_drag = None;
@@ -977,6 +994,55 @@ impl App {
         }
     }
 
+    /// A finger that takes hold of a part of the HUD in the layout editor moves it until it lifts (D819). Returns
+    /// whether the touch was the editor's.
+    fn hud_touch(&mut self, id: u64, phase: TouchPhase, coords: [f32; 2], over: Option<Hit>) -> bool {
+        if let Some(drag) = self.ui.hud_drag {
+            if drag.finger != Some(id) {
+                return drag.finger.is_some() || phase != TouchPhase::Started;
+            }
+            match phase {
+                TouchPhase::Started => {}
+                TouchPhase::Moved => {
+                    self.ui.hud_drag = Some(crate::ui::HudDrag {
+                        pointer: coords,
+                        ..drag
+                    });
+                    self.redraw();
+                }
+                TouchPhase::Ended => self.end_drag(),
+                TouchPhase::Cancelled => {
+                    self.ui.hud_drag = None;
+                    self.redraw();
+                }
+            }
+            return true;
+        }
+        let Some(Hit {
+            action: Action::MovePart(part),
+            ..
+        }) = over
+        else {
+            return false;
+        };
+        let Some(area) = self
+            .ui
+            .hud_box(part)
+            .filter(|_| phase == TouchPhase::Started && self.finger.is_none())
+        else {
+            return false;
+        };
+        self.ui.hud_drag = Some(crate::ui::HudDrag {
+            part,
+            grab: [coords[0] - area.x, coords[1] - area.y],
+            pointer: coords,
+            placed: None,
+            finger: Some(id),
+        });
+        self.redraw();
+        true
+    }
+
     fn press(&mut self, reverse: bool) {
         if self.ui.hits.is_empty() {
             return;
@@ -988,6 +1054,19 @@ impl App {
             if is_field(hit.action) {
                 self.place_text(hit.action, position[0], false);
                 self.drag = Some(hit);
+                return;
+            }
+            if let Action::MovePart(part) = hit.action
+                && let Some(area) = self.ui.hud_box(part)
+            {
+                self.ui.hud_drag = Some(crate::ui::HudDrag {
+                    part,
+                    grab: [position[0] - area.x, position[1] - area.y],
+                    pointer: position,
+                    placed: None,
+                    finger: None,
+                });
+                self.redraw();
                 return;
             }
             let value = hit.fraction(position[0]);
@@ -1014,6 +1093,7 @@ impl App {
 
     fn clear_pointer(&mut self) {
         self.drag = None;
+        self.ui.hud_drag = None;
         self.ui.chart_drag = None;
         self.finger = None;
         self.ui.mouse = None;
@@ -1126,13 +1206,18 @@ impl ApplicationHandler for App {
                 self.ui.mouse = None;
                 self.redraw();
             }
-            WindowEvent::MouseInput { state, button, .. } if self.finger.is_none() => match (state, button) {
-                (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
-                    self.press(button == MouseButton::Right || self.modifiers.shift_key());
+            // A finger that holds a part of the HUD keeps it until it lifts.
+            WindowEvent::MouseInput { state, button, .. }
+                if self.finger.is_none() && self.ui.hud_drag.is_none_or(|drag| drag.finger.is_none()) =>
+            {
+                match (state, button) {
+                    (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
+                        self.press(button == MouseButton::Right || self.modifiers.shift_key());
+                    }
+                    (ElementState::Released, MouseButton::Left | MouseButton::Right) => self.end_drag(),
+                    _ => {}
                 }
-                (ElementState::Released, MouseButton::Left | MouseButton::Right) => self.end_drag(),
-                _ => {}
-            },
+            }
             WindowEvent::Touch(touch) => {
                 let p = touch.location.to_logical::<f32>(screen.window.scale_factor());
                 self.touch(touch.id, touch.phase, [p.x, p.y]);

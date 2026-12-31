@@ -51,6 +51,7 @@ impl Settings {
             compatibility: None,
             hide: None,
             touch_line: Some(self.touch_line),
+            hud_layout: Some(self.hud_layout),
             brightness: Some(self.brightness),
             strategy: None,
         })
@@ -94,6 +95,7 @@ impl Settings {
             monitor: source.monitor,
             vsync: source.vsync.unwrap_or(self.vsync),
             touch_line: source.touch_line.unwrap_or(self.touch_line),
+            hud_layout: source.hud_layout.unwrap_or(self.hud_layout),
             ..self
         })
     }
@@ -157,6 +159,34 @@ mod tests {
         assert_eq!(restored.preferred_output, receiver.preferred_output);
         assert_eq!(restored.offset_ms, -30);
         assert_eq!(restored.output_offset_ms(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_moved_hud_travels_in_a_backup_and_one_without_it_keeps_the_local_layout() -> Result<()> {
+        use urg_client::hud::{Box, Part};
+        let mut sender = Settings::default();
+        let panel = Box::new(0.0, 0.0, 1000.0, 600.0);
+        sender
+            .hud_layout
+            .set(Part::Combo, Box::new(100.0, 100.0, 120.0, 60.0), panel);
+        let mut portable = sender.portable()?;
+        let restored = Settings::default().importing(&portable)?;
+        assert_eq!(restored.hud_layout, sender.hud_layout);
+        // A backup from a device that never moved anything puts the parts back.
+        assert!(Settings::default().portable()?.hud_layout.is_some());
+        assert!(
+            sender
+                .importing(&Settings::default().portable()?)?
+                .hud_layout
+                .is_default()
+        );
+        portable.hud_layout = None;
+        assert_eq!(
+            Settings::default().importing(&portable)?.hud_layout,
+            Settings::default().hud_layout
+        );
+        assert_eq!(sender.importing(&portable)?.hud_layout, sender.hud_layout);
         Ok(())
     }
 

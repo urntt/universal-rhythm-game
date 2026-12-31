@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-30。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
+更新于 2026-12-31。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
 
 ## M3 进展
 
@@ -197,6 +197,9 @@
 - 按 [D803](decisions/801-900.md#d803) 两端逐页截图后统一圆环连击、开关样式、样例按钮、曲库难度按钮宽度和 BPM 写法。
 - 按 [D804](decisions/801-900.md#d804) 让两端都能打开解包后的 Phira 文件夹。参考谱面的试播结果记在 [M3 目标对照](development/m3-status.md#参考谱面试播)。
 - 按 [D805](decisions/801-900.md#d805) 修好代码审查发现的问题，审查范围、结论和缺口记在 [M3 代码审查](development/m3-code-review.md)。
+- 按 [D806](decisions/801-900.md#d806) 至 [D812](decisions/801-900.md#d812) 重画 Touch，补上 Phira 的 `global` 特效、`attachUI`、`extra.json` 视频和连击层次，以及 MajdataPlay 的双押连线和 Touch 叠加边框。
+- 按 [D813](decisions/801-900.md#d813) 和 [D814](decisions/801-900.md#d814) 让流速和播放倍速既能选也能手动输入；按 [D815](decisions/801-900.md#d815) 和 [D816](decisions/801-900.md#d816) 画出 RPE 画笔线、播放谱面自带的打击音；按 [D817](decisions/801-900.md#d817) 统一两端快捷键、设置名称和字体；按 [D818](decisions/801-900.md#d818) 画出绝赞闪烁和保护光晕。
+- 按 [D819](decisions/801-900.md#d819) 让两端都能拖动曲名、难度、分数、连击和状态五块并自动对齐，布局随设置和备份保存。待办：Tap、Hold、Slide 和下落音符的外形方案需先给用户挑选；连击描边等用户决定。
 - 已分开复测[桌面混音](development/m3-review.md#桌面混音基准)与[桌面持续播放](development/m3-review.md#桌面单独播放复测)。305 秒内 588 次独立定位均一致，混音欠载 0 次，设备报告 23 次。
 - [网页单独播放复测](development/m3-review.md#网页单独播放复测)中，Chromium 跑 305 秒，Firefox 与 WebKit 各跑 60 秒，共 417 次独立定位都一致。前两者音频时钟落后于页面时间，WebKit 的空输出仍报告写入失败。
 - 没有并行编译时又测了两轮[万条曲库](development/m3-review.md#单独滚动复测)。六次均滚动 240 帧，最多同时挂载 22 张卡片。三种引擎各有超过 100 毫秒的刷新间隔。

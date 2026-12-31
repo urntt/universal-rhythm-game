@@ -311,6 +311,55 @@ option { color: CanvasText; background: Canvas; }
     inset: auto var(--pad) 16px;
 }
 .stats { color: #ffffffbf; font-size: 13px; font-weight: 500; gap: 18px; }
+/* The layout editor: its button beside the fullscreen one, an outline over each part it moves, the lines a dragged
+   part snaps to and its two buttons (D819). */
+#layoutEdit { margin-left: auto; min-height: 30px; padding: 4px 12px; font-size: 12px; font-weight: 650; }
+#stage #layoutEdit { background: #ffffff14; border-radius: 8px; }
+#stage #layoutEdit[aria-pressed=true] { background: #ffffff38; }
+#hudEditor { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+/* While the editor is open the combo keeps its place even at zero, as a blank the user can move. */
+#stage.editing-layout #streak[hidden] { display: block !important; visibility: hidden; }
+#stage.editing-layout #combo:empty::before { content: "0"; }
+.hud-outline {
+    position: absolute;
+    border: 1.5px solid #56ffdacc;
+    border-radius: 8px;
+    background: #56ffda12;
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+}
+.hud-outline.held { background: #56ffda29; cursor: grabbing; }
+.hud-tag {
+    position: absolute;
+    right: -1.5px;
+    top: -19px;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: #56ffdad9;
+    color: #101223;
+    font-size: 10px;
+    font-weight: 750;
+    line-height: 14px;
+}
+.hud-guide { position: absolute; background: #56ffdae6; }
+.hud-guide.vertical { top: 0; bottom: 0; width: 1px; }
+.hud-guide.horizontal { left: 0; right: 0; height: 1px; }
+.hud-tools {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 10px;
+    background: #1d1f33;
+    pointer-events: auto;
+}
+#stage .hud-tools button { min-height: 26px; padding: 3px 18px; font-size: 12px; font-weight: 650; border-radius: 7px; }
+#stage #hudReset { background: #ffffff1a; }
+#stage #hudDone { background: var(--action); color: white; }
 #frameAudio { display: none; }
 @media (min-width: 960px) and (min-height: 620px) and (min-aspect-ratio: 9/11) {
     #frameAudio {

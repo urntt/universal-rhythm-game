@@ -22,7 +22,7 @@ SHELL = (
     "pcm.mjs", "loop-audio.mjs", "loop-pictures.mjs", "offline.mjs", "install.mjs",
     "database.mjs", "originals.mjs", "catalog.mjs", "site-storage.mjs",
     "transfer.mjs", "backups.mjs", "calibration.mjs", "sync-view.mjs", "offsets.mjs",
-    "journal.mjs", "diagnostics.mjs", "faults.mjs", "tint.mjs", "extra-videos.mjs", "speed.mjs",
+    "journal.mjs", "diagnostics.mjs", "faults.mjs", "tint.mjs", "extra-videos.mjs", "speed.mjs", "hud-layout.mjs",
 )
 CONVERTER = ("convert.mjs", "results.mjs")
 WASM = ("urg_client_bg.wasm", "urg_client.js")

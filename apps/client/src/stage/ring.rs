@@ -186,7 +186,11 @@ impl Stage {
         // A protected (EX) note glows behind its body, as MajdataPlay's EX effect does (D818).
         // Three bands of light outside the note, brightest next to it, read as a halo at any size.
         if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. }) {
-            let reach = if matches!(note.part, RingPart::Touch { .. }) { 1.75 } else { 1.0 };
+            let reach = if matches!(note.part, RingPart::Touch { .. }) {
+                1.75
+            } else {
+                1.0
+            };
             for (radius, opacity) in [(1.42, 0.62), (1.62, 0.34), (1.82, 0.14)] {
                 let band = WHITE.fade(opacity * note.opacity).stroke(r * 0.24 * reach);
                 batch.circle(point, r * radius * reach, band);

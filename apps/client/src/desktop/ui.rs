@@ -62,6 +62,19 @@ pub struct Hit {
     pub action: Action,
 }
 
+/// A part of the HUD held by the pointer in the layout editor (D819).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HudDrag {
+    pub part: urg_client::hud::Part,
+    /// Where the pointer took hold, from the part's top left corner.
+    pub grab: [f32; 2],
+    pub pointer: [f32; 2],
+    /// Where the part was last drawn, snapped, and the panel it is on.
+    pub placed: Option<(urg_client::hud::Box, urg_client::hud::Box)>,
+    /// The finger that holds it, or none for the mouse.
+    pub finger: Option<u64>,
+}
+
 impl Hit {
     pub fn fraction(self, x: f32) -> Option<f64> {
         use crate::outputs::Control;
@@ -96,6 +109,12 @@ pub struct Ui {
     disabled_focus: Option<Hit>,
     pub scroll_limit: f32,
     pub chart_drag: Option<f64>,
+    /// The part of the HUD that the layout editor drags (D819).
+    pub hud_drag: Option<HudDrag>,
+    // Where each part of the HUD was drawn in the last frame and in this one, and the lines a dragged part snapped to.
+    hud_boxes: [Option<Rect>; urg_client::hud::Part::ALL.len()],
+    hud_next: [Option<Rect>; urg_client::hud::Part::ALL.len()],
+    hud_guides: Vec<urg_client::hud::Guide>,
     // Action and the vertical movement needed to reveal it. Only visible targets belong in hits.
     stops: Vec<(Action, f32)>,
     library_rows: Option<library::Rows>,
@@ -113,6 +132,10 @@ impl Default for Ui {
             disabled_focus: None,
             scroll_limit: 0.0,
             chart_drag: None,
+            hud_drag: None,
+            hud_boxes: [None; urg_client::hud::Part::ALL.len()],
+            hud_next: [None; urg_client::hud::Part::ALL.len()],
+            hud_guides: Vec::new(),
             stops: Vec::new(),
             library_rows: None,
             colors: DARK,
@@ -288,6 +311,11 @@ impl Ui {
             card.y = y;
         }
         card
+    }
+
+    /// Where the layout editor last drew `part`, to take hold of it.
+    pub fn hud_box(&self, part: urg_client::hud::Part) -> Option<Rect> {
+        self.hud_boxes[part as usize]
     }
 
     pub fn hit(&self, position: [f32; 2]) -> Option<Hit> {

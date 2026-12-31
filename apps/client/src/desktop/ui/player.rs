@@ -3,6 +3,7 @@
 mod compact;
 
 use urg_client::attach::Carried;
+use urg_client::hud::{self, Guide, HudLayout, Part};
 use urg_client::performance::GRAPH_SAMPLES;
 use urg_client::screen::Pass;
 use urg_client::screen::custom::Program;
@@ -77,6 +78,37 @@ enum Place {
     Under,
     /// Over the lines and notes, for a chart shown as written, as Phira draws it.
     Over,
+}
+
+fn to_box(area: Rect) -> hud::Box {
+    hud::Box::new(area.x.into(), area.y.into(), area.w.into(), area.h.into())
+}
+
+/// The chart's own drawing area on `game`, for parts to snap to: the ring's square, or a falling chart's canvas.
+fn chart_canvas(player: &urg_client::Player, game: Rect) -> Rect {
+    let (width, height) = match player.view().scene() {
+        urg_client::Scene::Lines(scene) => {
+            let (w, h) = scene.canvas_size();
+            (w as f32, h as f32)
+        }
+        urg_client::Scene::Ring { .. } => (1.0, 1.0),
+    };
+    let scale = (game.w / width).min(game.h / height);
+    let (w, h) = (width * scale, height * scale);
+    Rect::new(game.cx() - w / 2.0, game.cy() - h / 2.0, w, h)
+}
+
+/// Where the combo is laid out on `game`, as [`Ui::combo`] draws it with its caption and judgment (D819).
+fn combo_box(ring: bool, game: Rect) -> Rect {
+    let font = if ring {
+        (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
+    } else {
+        (game.h * 0.05).clamp(17.0, 30.0)
+    };
+    let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
+    let (top, bottom) = (center - font * 0.62, center + font * 0.48 + 36.0);
+    let w = (font * 3.0).max(130.0);
+    Rect::new(game.cx() - w / 2.0, top, w, bottom - top)
 }
 
 impl Ui {
@@ -166,8 +198,21 @@ impl Ui {
         let combo = result.filter(|state| compact.is_none() && settings.hud && state.combo > 0);
         let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
         let timing = (sampled.visual, settings.rate);
+        // Each part of the HUD goes where the user moved it, or stays in place (D819). A small window keeps its own
+        // compact layout.
+        let layout = settings.hud_layout;
+        let editing = model.editing_layout && compact.is_none();
+        let canvas = chart_canvas(player, game);
+        let movable = |ui: &mut Self, part, default| {
+            if compact.is_some() {
+                (0.0, 0.0)
+            } else {
+                ui.hud_part(&layout, part, default, r, canvas)
+            }
+        };
+        let combo_shift = movable(self, Part::Combo, combo_box(ring, game));
         if let Some(state) = combo.filter(|_| place != Place::Over) {
-            self.combo(state, ring, game, timing, parts, place);
+            self.combo(state, ring, game, timing, parts, (place, combo_shift));
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
@@ -188,7 +233,7 @@ impl Ui {
             self.scene.screen_effects(r, time, passes, programs, false);
         }
         if let Some(state) = combo.filter(|_| place == Place::Over) {
-            self.combo(state, ring, game, timing, parts, place);
+            self.combo(state, ring, game, timing, parts, (place, combo_shift));
         }
 
         if let Some(layout) = compact {
@@ -206,9 +251,14 @@ impl Ui {
         }
 
         let pad = 24.0;
-        let x = r.x + pad;
-        let top = r.y + pad;
+        let left_edge = r.x + pad;
+        let top_edge = r.y + pad;
         let cover_size = 54.0;
+        let cover_room = if song.has_cover_slot() { cover_size + 12.0 } else { 0.0 };
+        let title_width = (r.cx() - left_edge - cover_room - 5.0).min(270.0);
+        let title_box = Rect::new(left_edge, top_edge, (cover_room + title_width).max(216.0), cover_size);
+        let (dx, dy) = movable(self, Part::Title, title_box);
+        let (x, top) = (left_edge + dx, top_edge + dy);
         if !self.media_notice(model, song, Rect::new(x, top, 216.0, cover_size)) {
             let mut text_x = x;
             let name = carry(UiElement::Name);
@@ -220,12 +270,7 @@ impl Ui {
                 }
                 text_x = art.right() + 12.0;
             }
-            let title = Rect::new(
-                text_x,
-                top - 3.0,
-                (r.cx() - text_x - 5.0).min(270.0),
-                cover_size * 0.6 + 3.0,
-            );
+            let title = Rect::new(text_x, top - 3.0, title_width, cover_size * 0.6 + 3.0);
             let byline = Rect::new(text_x, title.bottom(), title.w, cover_size * 0.46);
             let artist = &player.source().document().metadata.artist;
             if let Some(part) = name {
@@ -246,7 +291,10 @@ impl Ui {
         }
         if let Some(state) = result.filter(|_| settings.hud) {
             let score_width = (r.w * 0.45).min(265.0);
-            let side = r.right() - pad - score_width;
+            let score_box = Rect::new(r.right() - pad - score_width, top_edge - 2.0, score_width, 60.0);
+            let (dx, dy) = movable(self, Part::Score, score_box);
+            let side = score_box.x + dx;
+            let top = top_edge + dy;
             let (heading, score) = score_text(model, state.score);
             let caption = Rect::new(side, top - 2.0, score_width, 16.0);
             let points = Rect::new(side, top + 12.0, score_width, 46.0);
@@ -281,7 +329,10 @@ impl Ui {
 
         let level = Self::level_label(model, song);
         let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
-        let badge = Rect::new(x, top + cover_size + 16.0, width, 34.0);
+        let level_box = Rect::new(left_edge, top_edge + cover_size + 16.0, 196.0, 44.0 + FIELD_HEIGHT);
+        let (dx, dy) = movable(self, Part::Difficulty, level_box);
+        let x = left_edge + dx;
+        let badge = Rect::new(x, level_box.y + dy, width, 34.0);
         self.level_badge(song, level, badge, false);
         let fields = Rect::new(x, badge.bottom() + 10.0, 196.0, FIELD_HEIGHT);
         if settings.monitor && model.monitor.is_some() && r.w >= 900.0 {
@@ -294,8 +345,17 @@ impl Ui {
 
         // Leave room below the falling view's default line.
         let inset = (r.h * 0.08).clamp(14.0, 34.0);
-        let y = r.bottom() - inset;
-        let mut left = x;
+        let full = Rect::new(r.right() - pad - 32.0, r.bottom() - inset.max(23.0) - 18.0, 36.0, 36.0);
+        // The layout editor opens from beside the fullscreen button (D819).
+        let edit = Rect::new(full.x - 66.0, full.y + 3.0, 58.0, 30.0);
+        // The status line takes the row up to that button while the monitor's readings share it.
+        let room = edit.x - 8.0 - left_edge;
+        let status_width = if settings.monitor { room } else { room.min(310.0) };
+        let status_box = Rect::new(left_edge, r.bottom() - inset - 12.0, status_width, 24.0);
+        let (dx, dy) = movable(self, Part::Status, status_box);
+        let y = r.bottom() - inset + dy;
+        let mut left = left_edge + dx;
+        let right = left + status_box.w;
         if settings.auto {
             self.scene.icon(Icon::Pulse, left + 9.0, y, 17.0, MINT);
             self.scene.label(
@@ -308,8 +368,6 @@ impl Ui {
             );
             left += 76.0;
         }
-        let full = Rect::new(r.right() - pad - 32.0, r.bottom() - inset.max(23.0) - 18.0, 36.0, 36.0);
-        let right = full.x - 8.0;
         let approximate = player.view().report().is_some();
         let reserved = if settings.monitor { 74.0 } else { 0.0 } + if approximate { 88.0 } else { 0.0 };
         if right - left >= 88.0 + reserved {
@@ -356,6 +414,94 @@ impl Ui {
             self.frame_stats(model, Rect::new(left, y - 20.0, right - left, 40.0), playing);
         }
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
+        self.scene
+            .panel(edit, 8.0, Paint::hex(WHITE).fade(if editing { 0.22 } else { 0.08 }));
+        self.scene
+            .label(edit, model.t("布局", "Layout"), 12.0, WHITE, 650, Align::Center);
+        self.bind(edit, Action::EditLayout);
+        self.finish_hud(model, r, editing);
+    }
+
+    /// Where `part`, laid out at `default`, is drawn: where the pointer drags it, snapped to `panel`, `canvas` and
+    /// the other parts, where the user left it, or in place. Returns how far it moved (D819).
+    fn hud_part(&mut self, layout: &HudLayout, part: Part, default: Rect, panel: Rect, canvas: Rect) -> (f32, f32) {
+        let size = [f64::from(default.w), f64::from(default.h)];
+        let others: Vec<_> = Part::ALL
+            .into_iter()
+            .filter(|other| *other != part)
+            .filter_map(|other| self.hud_boxes[other as usize].map(to_box))
+            .collect();
+        let placed = match self.hud_drag.as_mut().filter(|drag| drag.part == part) {
+            Some(drag) => {
+                let moving = hud::Box::new(
+                    f64::from(drag.pointer[0] - drag.grab[0]),
+                    f64::from(drag.pointer[1] - drag.grab[1]),
+                    size[0],
+                    size[1],
+                );
+                let snapped = hud::snap(moving, &others, to_box(panel), to_box(canvas));
+                drag.placed = Some((snapped.area, to_box(panel)));
+                self.hud_guides = snapped.guides;
+                snapped.area
+            }
+            None => layout.place(part, size, to_box(panel)).unwrap_or(to_box(default)),
+        };
+        let area = Rect::new(placed.x as f32, placed.y as f32, default.w, default.h);
+        self.hud_next[part as usize] = Some(area);
+        (area.x - default.x, area.y - default.y)
+    }
+
+    /// Keep where the parts were drawn for the next frame, and in the layout editor outline each one, draw the lines a
+    /// dragged part snapped to and offer to put them all back (D819).
+    fn finish_hud(&mut self, model: &Model, panel: Rect, editing: bool) {
+        self.hud_boxes = std::mem::take(&mut self.hud_next);
+        let guides = std::mem::take(&mut self.hud_guides);
+        if !editing {
+            return;
+        }
+        let accent = Paint::hex(0x56ffda);
+        for part in Part::ALL {
+            let Some(area) = self.hud_boxes[part as usize] else {
+                continue;
+            };
+            let held = self.hud_drag.is_some_and(|drag| drag.part == part);
+            self.scene
+                .panel(area.inset(-4.0, -4.0), 8.0, accent.fade(if held { 0.16 } else { 0.07 }));
+            self.scene
+                .panel(area.inset(-4.0, -4.0), 8.0, accent.fade(0.8).stroke(1.5));
+            let name = match part {
+                Part::Title => model.t("曲名", "Title"),
+                Part::Difficulty => model.t("难度", "Difficulty"),
+                Part::Score => model.t("分数", "Score"),
+                Part::Combo => model.t("连击", "Combo"),
+                Part::Status => model.t("状态", "Status"),
+            };
+            // The part's name sits in a tab just above its outline's top right corner, clear of what the part shows.
+            let tag = Rect::new(area.right() - 48.0, area.y - 21.0, 52.0, 16.0);
+            self.scene.panel(tag, 5.0, accent.fade(0.85));
+            self.scene.label(tag, name, 10.0, 0x101223, 750, Align::Center);
+            // Over the part's own buttons, so dragging never presses them.
+            self.pointer_target(area.inset(-4.0, -4.0), Action::MovePart(part));
+        }
+        for guide in guides {
+            let (start, end) = match guide {
+                Guide::Vertical(x) => ((x as f32, panel.y), (x as f32, panel.bottom())),
+                Guide::Horizontal(y) => ((panel.x, y as f32), (panel.right(), y as f32)),
+            };
+            self.scene.line(start, end, 1.0, accent.fade(0.9));
+        }
+        let bar = Rect::new(panel.cx() - 110.0, panel.y + 10.0, 220.0, 34.0);
+        self.scene.panel(bar, 10.0, Paint::hex(0x1d1f33));
+        let reset = Rect::new(bar.x + 6.0, bar.y + 4.0, 118.0, 26.0);
+        self.scene.panel(reset, 7.0, Paint::hex(WHITE).fade(0.1));
+        self.scene
+            .label(reset, model.t("恢复默认", "Reset"), 12.0, WHITE, 650, Align::Center);
+        self.bind(reset, Action::ResetLayout);
+        let done = Rect::new(reset.right() + 6.0, reset.y, bar.right() - reset.right() - 12.0, 26.0);
+        self.scene.panel(done, 7.0, Paint::hex(0xff508f));
+        self.scene
+            .label(done, model.t("完成", "Done"), 12.0, WHITE, 700, Align::Center);
+        self.bind(done, Action::EditLayout);
     }
 
     fn media_notice(&mut self, model: &Model, song: &Song, area: Rect) -> bool {
@@ -415,15 +561,15 @@ impl Ui {
         game: Rect,
         (visual, rate): (f64, f64),
         (count, word): (Option<Carried>, Option<Carried>),
-        place: Place,
+        (place, (dx, dy)): (Place, (f32, f32)),
     ) {
         let font = if ring {
             (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
         } else {
             (game.h * 0.05).clamp(17.0, 30.0)
         };
-        let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
-        let x = game.cx();
+        let center = if ring { game.cy() } else { game.y + game.h * 0.14 } + dy;
+        let x = game.cx() + dx;
         let parts = [
             (
                 count,

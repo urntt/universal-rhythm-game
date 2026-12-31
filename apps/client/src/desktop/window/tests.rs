@@ -5,6 +5,7 @@ mod clipboard;
 mod convert;
 mod difficulty;
 mod editing;
+mod hud;
 mod layout;
 mod menu;
 #[cfg(any(target_os = "linux", windows))]

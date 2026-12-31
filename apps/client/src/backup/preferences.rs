@@ -101,6 +101,9 @@ pub struct Preferences {
     /// Draw falling Touch notes on the judgment line. Older backups leave it out.
     #[serde(default, rename = "touchLine", skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
+    #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
+    pub hud_layout: Option<crate::hud::HudLayout>,
 }
 
 impl Preferences {
@@ -123,5 +126,6 @@ impl Preferences {
             && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset)
             && [self.music, self.hits, self.guide].into_iter().all(percent)
             && self.brightness.is_none_or(percent)
+            && self.hud_layout.is_none_or(|layout| layout == layout.checked())
     }
 }

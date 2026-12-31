@@ -193,12 +193,14 @@ mod tests {
         assert_eq!(orange.shine(0.0), orange);
         // At the peak each channel is multiplied by 1.65, then drawn 55 % of the way to middle gray.
         let peak = orange.shine(1.0);
-        let expected = [255.0, 117.0, 78.0].map(|c: f64| {
-            ((0.5 + ((c / 255.0 * 1.65) - 0.5) * 0.45).clamp(0.0, 1.0) * 255.0).round() as u8
-        });
+        let expected = [255.0, 117.0, 78.0]
+            .map(|c: f64| ((0.5 + ((c / 255.0 * 1.65) - 0.5) * 0.45).clamp(0.0, 1.0) * 255.0).round() as u8);
         assert_eq!(peak.rgb, expected);
         assert_eq!(Paint::hex(0xffffff).shine(1.0).rgb, [255; 3], "white stays white");
-        assert!(Paint::hex(0x121326).shine(1.0).rgb.iter().all(|&c| c > 0x48), "dark lifts toward gray");
+        assert!(
+            Paint::hex(0x121326).shine(1.0).rgb.iter().all(|&c| c > 0x48),
+            "dark lifts toward gray"
+        );
         assert_eq!(orange.shine(2.0), peak, "past the peak is the peak");
     }
 

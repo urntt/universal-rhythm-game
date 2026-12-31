@@ -108,6 +108,12 @@ pub enum Action {
     Open,
     OpenPreview,
     DismissNotice,
+    /// Start or end moving the parts of the HUD (D819).
+    EditLayout,
+    /// Put every part of the HUD back where the player lays it out (D819).
+    ResetLayout,
+    /// A part of the HUD that the layout editor drags (D819).
+    MovePart(urg_client::hud::Part),
     Browse(Browse),
     Favorite,
     Toggle,
@@ -193,6 +199,9 @@ pub struct Settings {
     pub monitor: bool,
     /// Approximated falling views put hovering Touches on the judgment line (D800).
     pub touch_line: bool,
+    /// Where the user moved the parts of the HUD (D819).
+    #[serde(skip_serializing_if = "urg_client::hud::HudLayout::is_default")]
+    pub hud_layout: urg_client::hud::HudLayout,
 }
 
 impl Default for Settings {
@@ -228,6 +237,7 @@ impl Default for Settings {
             compatibility: false,
             monitor: false,
             touch_line: false,
+            hud_layout: urg_client::hud::HudLayout::default(),
         }
     }
 }
@@ -331,6 +341,8 @@ pub struct Model {
     pub sync_report: Option<SyncReport>,
     pub sync_audio: Option<FrameAudio>,
     pub sample_draw: bool,
+    /// The parts of the HUD can be dragged (D819).
+    pub editing_layout: bool,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
     pub memory_reading: Option<FrameMemory>,
@@ -408,6 +420,7 @@ impl Model {
             sync_report: None,
             sync_audio: None,
             sample_draw: false,
+            editing_layout: false,
             stage_draw: None,
             audio_reading: None,
             memory_reading: None,
@@ -1398,6 +1411,15 @@ impl Model {
         result
     }
 
+    /// Keep the part of the HUD that the layout editor let go at `area` of `panel` (D819).
+    pub fn place_part(&mut self, part: urg_client::hud::Part, area: urg_client::hud::Box, panel: urg_client::hud::Box) {
+        let before = self.settings;
+        self.settings.hud_layout.set(part, area, panel);
+        if before != self.settings {
+            self.settings_changed(before);
+        }
+    }
+
     fn settings_changed(&mut self, before: Settings) {
         if !self.settings.monitor {
             self.clear_sync();
@@ -1412,6 +1434,16 @@ impl Model {
         let picked = self.picked.take();
         match action {
             Action::Pick(index) => return self.pick(index),
+            Action::EditLayout => {
+                self.editing_layout = !self.editing_layout && self.page == Page::Player;
+                return Ok(());
+            }
+            Action::ResetLayout => {
+                self.settings.hud_layout.clear();
+                return Ok(());
+            }
+            // The window moves the part while the pointer is held, and keeps it where it is let go.
+            Action::MovePart(_) => return Ok(()),
             Action::CloseMenu => {
                 self.menu = None;
                 return Ok(());
@@ -1458,6 +1490,7 @@ impl Model {
             }
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
+                self.editing_layout = false;
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
                 }
