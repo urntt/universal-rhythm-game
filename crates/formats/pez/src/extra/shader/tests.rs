@@ -147,3 +147,11 @@ fn extensions_lead_the_web_text_and_leave_the_desktop() -> Result<(), Rejection>
     assert!(!program.desktop.contains("#extension"));
     Ok(())
 }
+
+#[test]
+fn a_loop_or_if_at_the_very_end_is_refused_rather_than_read_past() {
+    for tail in ["while (true) for", "for (;;) if", "if (true) for", "do for"] {
+        let source = format!("void main() {{ gl_FragColor = vec4(1.0); }} {tail}");
+        assert!(matches!(rejection(&source), Rejection::Unsupported(_)), "{tail}");
+    }
+}

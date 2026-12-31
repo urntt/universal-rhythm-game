@@ -227,10 +227,11 @@ fn is(token: Option<&Token>, mark: &str) -> bool {
 
 // The index after the group opened at `open`.
 fn close(list: &[Token], open: usize) -> Result<usize, Rejection> {
-    let (start, end) = match &list[open] {
-        Token::Mark("(") => ("(", ")"),
-        Token::Mark("{") => ("{", "}"),
-        Token::Mark("[") => ("[", "]"),
+    let (start, end) = match list.get(open) {
+        Some(Token::Mark("(")) => ("(", ")"),
+        Some(Token::Mark("{")) => ("{", "}"),
+        Some(Token::Mark("[")) => ("[", "]"),
+        // Also a loop or `if` that is the last word of the shader, with nothing after it.
         _ => return Err(Rejection::Unsupported("unbalanced brackets".into())),
     };
     let mut depth = 0usize;
