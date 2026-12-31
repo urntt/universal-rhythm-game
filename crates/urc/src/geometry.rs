@@ -475,8 +475,9 @@ fn external_tangent(first: Circle, second: Circle, clockwise: bool) -> (f64, f64
 /// Describes the first step of a Slide Code segment that MajSimai cannot draw, or returns `None` when it can.
 ///
 /// A node may not be one that does not exist, a path may not join or leave a circle from a node strictly inside it,
-/// a counterclockwise turn may not directly follow a clockwise one or the other way round, and circles 0 and 9 may
-/// not follow each other.
+/// a counterclockwise turn may not directly follow a clockwise one or the other way round, circles 0 and 9 may
+/// not follow each other, and a path that only names its start point, such as `1A1K1`, does not move, which
+/// MajdataPlay refuses (D822).
 pub fn code_problem(start: Key, steps: &[PathStep], end: Key) -> Option<String> {
     if let Some(step) = steps.iter().find(|step| !step.is_valid()) {
         return Some(match step {
@@ -501,7 +502,12 @@ pub fn code_problem(start: Key, steps: &[PathStep], end: Key) -> Option<String> 
             _ => {}
         }
     }
-    None
+    let origin = key_position(start);
+    let still = commands.iter().all(|command| match command {
+        Command::Node(node) => node.distance(origin) < 1e-6,
+        Command::Turn(..) => false,
+    });
+    still.then(|| "the path never leaves its start key".to_owned())
 }
 
 /// A touch area that a slide path passes through, with the stretch of the path inside it.
@@ -1087,5 +1093,8 @@ mod tests {
         let missing = code_problem(key(1), &[node(TouchGroup::D, 1)], key(5));
         assert!(missing.unwrap().contains("D1"));
         assert!(code_problem(key(1), &[turn(10, true)], key(5)).is_some());
+        let still = code_problem(key(1), &[node(TouchGroup::A, 1)], key(1));
+        assert!(still.unwrap().contains("never leaves"));
+        assert_eq!(code_problem(key(1), &[turn(0, true)], key(1)), None, "a turn moves");
     }
 }

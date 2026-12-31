@@ -1500,6 +1500,8 @@ mod tests {
             "1A3[2:1]K",
             "1P3Q4K5[2:1]",
             "1B1P1K5[2:1]",
+            // MajdataPlay finds no path in one that never leaves its start key (D822).
+            "1A1K1[2:1]",
         ] {
             let chart = parse(&format!("(120){{4}}{text},E"));
             assert!(
