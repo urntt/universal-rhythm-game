@@ -281,9 +281,11 @@ export function onPanelClose(cleanup, signal) {
     panelSession.signal.addEventListener("abort", cleanup, { once: true, signal });
 }
 
-export function panel(title, children) {
+// `side` opens it on the right, where the player's own panels go so the chart stays in view (D829).
+export function panel(title, children, side = false) {
     const dialog = $("panel");
     if (!dialog.open) finishPanel();
+    dialog.classList.toggle("side", side);
     const content = $("panelContent");
     const entering = !dialog.open || $("panelTitle").textContent !== title;
     $("panelTitle").textContent = title;

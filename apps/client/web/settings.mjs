@@ -202,14 +202,14 @@ function chartOffsets(player, library) {
 
 // A file picker may finish after the dialog opens. Cover both that case and
 // opening the dialog while a selection is still reading its library record.
-function chartPanel(player, title, show) {
+function chartPanel(player, title, show, side = false) {
     let first;
     const render = () => {
         let focus;
         if (player.openingChart) {
             const status = el("p", $("loading").textContent, "hint");
             status.setAttribute("role", "status");
-            panel(title, [status]);
+            panel(title, [status], side);
             focus = $("close");
         } else {
             focus = show(title);
@@ -248,7 +248,7 @@ export function panels(player, library, refresh, offline, backups) {
         line.append(el("span", speedTitle(key)), editor.root);
         return line;
     };
-    const audio = () => chartPanel(player, t("音量和同步", "Mixer & sync"), showAudio);
+    const audio = () => chartPanel(player, t("音量和同步", "Mixer & sync"), showAudio, true);
     const showAudio = (title) => {
         const { info, chartSession } = player;
         const limit = options.offsetLimitMs;
@@ -308,7 +308,7 @@ export function panels(player, library, refresh, offline, backups) {
                 "Increase the offset if notes appear late. Profiles leave audio routing unchanged."), "hint"),
             launch,
         );
-        panel(title, controls);
+        panel(title, controls, true);
         return launch;
     };
     const zoom = () => choice(t("缩放时间轴", "Zoom timeline"),
@@ -341,7 +341,7 @@ export function panels(player, library, refresh, offline, backups) {
             set("strategy", strategy);
         }),
         button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
-    ]);
+    ], true);
     const shortcuts = () => panel(t("快捷键", "Shortcuts"), [
         [t("播放或暂停", "Play or pause"), "Space"],
         [t("回到开头", "Start"), "Home"],

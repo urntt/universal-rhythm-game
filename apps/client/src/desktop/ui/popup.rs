@@ -5,9 +5,13 @@ use super::*;
 
 const EDGE: f32 = 18.0;
 const HEAD: f32 = 52.0;
-const WIDTH: f32 = 460.0;
+/// Narrow enough to leave the whole ring of a 1280-pixel-wide window in view (D829).
+const WIDTH: f32 = 360.0;
 const ROW: f32 = 46.0;
 const BUTTON: f32 = 40.0;
+/// How much the player behind the panel is darkened: enough to set the panel apart, little enough to watch the notes
+/// (D829). The web player's panel backdrop uses the same.
+const DIM: f64 = 0.2;
 /// The rows shrink this far to fit a short window; past that the panel scrolls.
 const MIN_SCALE: f32 = 0.8;
 
@@ -70,7 +74,8 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
 fn height(line: &Line) -> f32 {
     match line {
         Line::Row(..) => ROW,
-        Line::Hint(..) => 34.0,
+        // Room for two lines, which the hint takes in English at the panel's width.
+        Line::Hint(..) => 48.0,
         Line::Button(..) => BUTTON + 8.0,
     }
 }
@@ -87,8 +92,9 @@ impl Ui {
         let room = size[1] - 2.0 * EDGE - HEAD - 12.0;
         let scale = (room / content).clamp(MIN_SCALE, 1.0);
         let card_h = HEAD + (content * scale).min(room) + 12.0;
+        // On the right of the window, as the user chose, so the chart stays in view while it is adjusted (D829).
         let card = Rect::new(
-            (size[0] - width) * 0.5,
+            size[0] - width - EDGE,
             ((size[1] - card_h) * 0.5).max(EDGE),
             width,
             card_h,
@@ -115,7 +121,7 @@ impl Ui {
         self.scene.panel(
             Rect::new(0.0, 0.0, size[0], size[1]),
             0.0,
-            Paint::hex(0x000000).fade(0.45),
+            Paint::hex(0x000000).fade(DIM),
         );
         self.scene.panel(card, 16.0, Paint::hex(c.raised));
         self.scene.panel(card, 16.0, Paint::hex(c.muted).fade(0.3).stroke(1.0));
@@ -144,8 +150,12 @@ impl Ui {
             match line {
                 Line::Row(setting, zh, en) => self.setting(model, setting, model.t(zh, en), r),
                 Line::Hint(zh, en) => {
-                    let text = Rect::new(r.x + 4.0, r.y, r.w - 8.0, r.h);
-                    self.scene.name(text, model.t(zh, en), 12.0, c.muted, 500, Align::Left);
+                    let lines = wrap(model.t(zh, en), r.w - 8.0);
+                    let top = r.cy() - lines.len() as f32 * 8.0;
+                    for (index, line) in lines.into_iter().take(2).enumerate() {
+                        let text = Rect::new(r.x + 4.0, top + index as f32 * 16.0, r.w - 8.0, 16.0);
+                        self.scene.name(text, line, 12.0, c.muted, 500, Align::Left);
+                    }
                 }
                 Line::Button(icon, zh, en, action) => {
                     let button = Rect::new(r.x, r.y + 4.0, r.w, (BUTTON * scale).min(r.h));

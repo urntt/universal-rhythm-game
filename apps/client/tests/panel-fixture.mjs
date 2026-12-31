@@ -2,7 +2,7 @@
 class Element extends EventTarget {
     children = [];
     dataset = {};
-    classList = { add() {}, remove() {} };
+    classList = { add() {}, remove() {}, toggle() {} };
     constructor(tag) { super(); this.tagName = tag.toUpperCase(); }
     append(...items) { this.children.push(...items); }
     add(item) { this.append(item); }

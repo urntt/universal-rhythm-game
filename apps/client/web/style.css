@@ -551,6 +551,13 @@ dialog {
 }
 /* Dim the player without blurring it, as the desktop panels do, so the chart stays readable while it plays (D827). */
 dialog::backdrop { background: #00000073; }
+/* The player's own panels open on the right, narrow and over a light dimming, so the chart can be watched as it is
+   adjusted; a portrait phone has them along the bottom, under the stage (D829). */
+dialog.side { width: min(360px, 94vw); margin: auto 18px auto auto; }
+dialog.side::backdrop { background: #00000033; }
+@media (max-width: 600px), (orientation: portrait) {
+    dialog.side { width: 94vw; max-height: 40dvh; margin: auto auto 8px; }
+}
 /* Keep keyboard focus out from under the header when tabbing backwards. */
 dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
 dialog header {

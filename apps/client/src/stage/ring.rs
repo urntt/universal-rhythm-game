@@ -375,6 +375,25 @@ fn rail(batch: &mut Batch, space: Space, path: &Path, passed: f64, color: Paint)
     }
 }
 
+/// Two curved arrows around a star that turns as it falls (D828), turning with it, so that a rotating star Tap is
+/// told from a plain one even before it starts to turn.
+fn spin_mark(batch: &mut Batch, center: Point, r: f64, turn: f64, white: Paint, dark: Paint) {
+    let radius = r * 1.62;
+    for half in [0.0, 180.0] {
+        let start = turn + half + 20.0;
+        let sweep = 110.0;
+        for (paint, width) in [(dark, r * 0.3), (white, r * 0.15)] {
+            batch.arc(center, radius, [start, sweep], width, paint);
+            // The head points the way the star turns, clockwise.
+            let tip = center.turned(start + sweep + 14.0, radius, 0.0);
+            for side in [-1.0, 1.0] {
+                let back = center.turned(start + sweep - 4.0, radius + side * r * 0.36, 0.0);
+                batch.line(back, tip, width, paint);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use urg_renderer::batch::STRIDE;
@@ -416,24 +435,5 @@ mod tests {
         let reverse = corner(ChartPoint::CENTER);
         assert_eq!(reverse.instances(), 12);
         assert!(reverse.data().iter().all(|n| n.is_finite()));
-    }
-}
-
-/// Two curved arrows around a star that turns as it falls (D828), turning with it, so that a rotating star Tap is
-/// told from a plain one even before it starts to turn.
-fn spin_mark(batch: &mut Batch, center: Point, r: f64, turn: f64, white: Paint, dark: Paint) {
-    let radius = r * 1.62;
-    for half in [0.0, 180.0] {
-        let start = turn + half + 20.0;
-        let sweep = 110.0;
-        for (paint, width) in [(dark, r * 0.3), (white, r * 0.15)] {
-            batch.arc(center, radius, [start, sweep], width, paint);
-            // The head points the way the star turns, clockwise.
-            let tip = center.turned(start + sweep + 14.0, radius, 0.0);
-            for side in [-1.0, 1.0] {
-                let back = center.turned(start + sweep - 4.0, radius + side * r * 0.36, 0.0);
-                batch.line(back, tip, width, paint);
-            }
-        }
     }
 }

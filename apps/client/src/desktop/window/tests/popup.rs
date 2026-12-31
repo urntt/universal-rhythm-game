@@ -47,15 +47,17 @@ fn the_panels_open_over_the_playing_chart_and_close_without_stopping_it() -> Res
         assert!(shows(&app, word), "{word}");
     }
     assert!(app.model.is_playing(), "opening the panel leaves the chart playing");
+    // On the right, as the user chose, leaving the ring of a 1280-pixel window in view (D829).
+    let card = control(&app, Action::CloseMenu)?.area;
+    assert_eq!(card.right(), SIZE[0] - 18.0);
+    assert!(card.x >= SIZE[0] * 0.5 + 0.29 * SIZE[1], "{card:?}");
     // A notice moves off the card rather than cover its controls.
     app.model.tell("A notice");
     app.ui.render(&mut app.model, SIZE)?;
     let card = control(&app, Action::CloseMenu)?.area;
     let notice = control(&app, Action::DismissNotice)?.area;
-    assert!(
-        notice.bottom() <= card.y || notice.y >= card.bottom(),
-        "{notice:?} {card:?}"
-    );
+    let overlap = notice.intersection(card);
+    assert!(overlap.w <= 0.0 || overlap.h <= 0.0, "{notice:?} {card:?}");
     // A click beside the card closes the panel and nothing under it.
     app.touch(2, Started, [8.0, 400.0]);
     app.touch(2, Ended, [8.0, 400.0]);
