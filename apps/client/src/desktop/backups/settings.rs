@@ -55,7 +55,7 @@ impl Settings {
             monitor: self.monitor,
             vsync: Some(self.vsync),
             compatibility: None,
-            hide: None,
+            hide: Some(self.hide),
             touch_line: Some(self.touch_line),
             hud_layout: Some(self.hud_layout),
             brightness: Some(self.brightness),
@@ -101,6 +101,7 @@ impl Settings {
             monitor: source.monitor,
             vsync: source.vsync.unwrap_or(self.vsync),
             touch_line: source.touch_line.unwrap_or(self.touch_line),
+            hide: source.hide.unwrap_or(self.hide),
             hud_layout: source.hud_layout.unwrap_or(self.hud_layout),
             ..self
         })
@@ -228,11 +229,10 @@ mod tests {
         let sample: Preferences = serde_json::from_value(sample["preferences"].clone())?;
         let restored = Settings::default().importing(&sample)?;
         assert!(restored.valid());
-        // The conversion strategy, the compatibility mode and hiding the cursor are set on the web only.
+        // The conversion strategy and the compatibility mode are set on the web only.
         let expected = Preferences {
             strategy: None,
             compatibility: None,
-            hide: None,
             ..sample
         };
         assert_eq!(restored.portable()?, expected);

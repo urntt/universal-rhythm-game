@@ -6,6 +6,7 @@ use super::*;
 
 const GRADE_WIDTH: f32 = 96.0;
 
+#[derive(Clone, Copy)]
 pub(super) struct Layout {
     pub game: Rect,
     track: Rect,
@@ -105,9 +106,6 @@ impl Ui {
             score,
             combo,
             status,
-            difficulty,
-            fields,
-            full,
             ..
         } = layout;
         let ring = song.player.view().field() == PlayfieldKind::Ring;
@@ -126,7 +124,9 @@ impl Ui {
             title.w -= 26.0;
             let heading = Rect { h: 20.0, ..title };
             let byline = Rect::new(title.x, title.y + 20.0, title.w, 16.0);
-            self.heart(model, title.right() + 2.0, heading.cy(), 24.0);
+            if !self.quiet {
+                self.heart(model, title.right() + 2.0, heading.cy(), 24.0);
+            }
             let artist = &song.player.source().document().metadata.artist;
             if let Some(part) = name {
                 let pivot = (title.x, heading.cy());
@@ -218,6 +218,25 @@ impl Ui {
         if let Some((area, (time, passes, programs))) = global {
             self.scene.screen_effects(area, time, passes, programs, true);
         }
+        if !self.quiet {
+            self.compact_controls(model, song, sample, layout, ring);
+        }
+        if model.settings.monitor {
+            let wide = status.w >= FRAME_SUMMARY_WIDTH;
+            let h = if wide { 40.0 } else { 18.0 };
+            self.frame_stats(model, Rect::new(status.x, status.bottom() - h, status.w, h), playing);
+        }
+    }
+
+    /// The difficulty, view and fullscreen buttons and the status line, which playback hides a moment in (D831).
+    fn compact_controls(&mut self, model: &Model, song: &Song, sample: Sample, layout: Layout, ring: bool) {
+        let Layout {
+            status,
+            difficulty,
+            fields,
+            full,
+            ..
+        } = layout;
         self.level_badge(song, Self::level_label(model, song), difficulty, true);
         self.field_buttons(model, ring, fields);
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
@@ -253,10 +272,6 @@ impl Ui {
             let bpm = song.player.timeline().bpm_at(sample.at).to_f64();
             self.scene
                 .label(line, super::tempo_text(bpm), 11.0, WHITE, 600, Align::Left);
-        }
-        if model.settings.monitor {
-            let h = if wide { 40.0 } else { line.h };
-            self.frame_stats(model, Rect::new(status.x, status.bottom() - h, status.w, h), playing);
         }
     }
 }

@@ -129,6 +129,7 @@ impl Ui {
             (Brightness, model.t("背景亮度", "Background")),
             (Wave, model.t("音乐波形", "Waveform")),
             (Density, model.t("音符密度", "Note density")),
+            (Hide, model.t("播放时隐藏控件", "Hide controls during playback")),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
         ];
         if model.library.active().is_none() {
@@ -256,6 +257,7 @@ impl Ui {
             Wave => toggle(s.wave),
             Density => toggle(s.density),
             TouchLine => toggle(s.touch_line),
+            Hide => toggle(s.hide),
             Zoom => (format!("{}×", model.zoom), None),
         };
         let switch = match key {
@@ -270,10 +272,17 @@ impl Ui {
             Wave => Some(s.wave),
             Density => Some(s.density),
             TouchLine => Some(s.touch_line),
+            Hide => Some(s.hide),
             _ => None,
         };
         self.scene.panel(r, 10.0, Paint::hex(c.surface));
-        let title = Rect::new(r.x + 14.0, r.y, 115.0, r.h);
+        // A switch takes little room, so its name can run up to it rather than stop where a slider would start.
+        let title_width = if slider.is_none() && switch.is_some() {
+            (r.w - 14.0 - 70.0).max(115.0)
+        } else {
+            115.0
+        };
+        let title = Rect::new(r.x + 14.0, r.y, title_width, r.h);
         let output = key == Offset && s.outputs.group != OutputGroup::Global;
         let detail = if key == MusicLoading {
             model.loading_status()

@@ -113,6 +113,8 @@ pub struct Ui {
     disabled_focus: Option<Hit>,
     pub scroll_limit: f32,
     pub chart_drag: Option<f64>,
+    /// The player's controls are hidden in this frame, a moment into playback (D831).
+    pub quiet: bool,
     /// The part of the HUD that the layout editor drags (D819).
     pub hud_drag: Option<HudDrag>,
     // Where each part of the HUD was drawn in the last frame and in this one, and the lines a dragged part snapped to.
@@ -136,6 +138,7 @@ impl Default for Ui {
             disabled_focus: None,
             scroll_limit: 0.0,
             chart_drag: None,
+            quiet: false,
             hud_drag: None,
             hud_boxes: [None; urg_client::hud::Part::ALL.len()],
             hud_next: [None; urg_client::hud::Part::ALL.len()],
@@ -203,7 +206,18 @@ impl Ui {
         }
         self.scene.begin(size, self.colors.bg);
         let playing = model.page == Page::Player && model.song.is_some();
-        let [header, body, footer] = panels(size, playing)?;
+        // A control that has the keyboard's focus or a part being dragged keeps the controls shown (D831).
+        let busy = self.focus.is_some() || self.hud_drag.is_some() || self.chart_drag.is_some();
+        if busy {
+            model.reveal_controls();
+        }
+        self.quiet = playing && model.quiet_controls();
+        // The stage takes the room of the hidden control bar, as on the web player.
+        let [header, mut body, footer] = panels(size, playing && !self.quiet)?;
+        if self.quiet {
+            // The stage keeps the margin it has at its sides, as the web player keeps one under it.
+            body.h -= if size[0] < 720.0 { 6.0 } else { 18.0 };
+        }
         self.navigation(model, header);
         let mut settings_title = None;
         let mut readings = None;
@@ -299,6 +313,19 @@ impl Ui {
         let clears = |y: f32, area: Option<Rect>| area.is_none_or(|r| y + card.h <= r.y || y >= r.bottom());
         if clears(card.y, focus) && clears(card.y, reserved) {
             return card;
+        }
+        // A panel on the right leaves the notice room beside it, where the chart is drawn (D829), before the notice
+        // has to move up or down past a panel that fills the window's height.
+        if let Some(area) = reserved
+            && clears(card.y, focus)
+            && area.x - card.w >= 2.0 * GAP
+        {
+            let x = ((area.x - card.w) * 0.5).max(GAP);
+            let beside = Rect { x, ..card };
+            let still = |r: Rect| r.x < beside.right() && r.right() > beside.x && !clears(beside.y, Some(r));
+            if !focus.is_some_and(still) {
+                return beside;
+            }
         }
         // Preserve keyboard focus first if the window is too short to avoid both.
         let choices = [

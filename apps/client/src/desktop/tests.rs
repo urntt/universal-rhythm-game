@@ -492,7 +492,7 @@ fn settings_fit_after_scrolling_and_sliders_respond_to_keyboard_and_pointer() ->
     assert!(ui.scroll_limit > 0.0);
     model.settings_scroll = ui.scroll_limit;
     ui.render(&mut model, [320.0, 280.0])?;
-    assert!(ui.hits.iter().any(|h| h.action == Action::Adjust(Setting::Density)));
+    assert!(ui.hits.iter().any(|h| h.action == Action::Adjust(Setting::TouchLine)));
     ui.render(&mut model, [1280.0, 800.0])?;
     assert_eq!(model.settings_scroll, 0.0);
     assert_eq!(ui.scroll_limit, 0.0);

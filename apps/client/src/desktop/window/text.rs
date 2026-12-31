@@ -172,6 +172,7 @@ impl App {
     }
 
     pub(super) fn keyboard(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        self.input_seen();
         self.stop_text_drag();
         let Some((editor, buffer)) = self.active_input() else {
             self.key(code, repeat);

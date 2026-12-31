@@ -104,6 +104,8 @@ struct App {
     loading_frame: Option<Instant>,
     advancing: bool,
     hidden: bool,
+    // The pointer is hidden with the controls, a moment into playback (D831).
+    cursor_hidden: bool,
 }
 
 impl App {
@@ -129,11 +131,13 @@ impl App {
             next_frame: now,
             loading_frame: None,
             advancing: false,
+            cursor_hidden: false,
             hidden: false,
         }
     }
 
     fn open_window(&mut self, events: &ActiveEventLoop) -> Result<()> {
+        self.cursor_hidden = false;
         let attrs = Window::default_attributes()
             .with_title(if self.model.profile.safe_mode() {
                 self.model
@@ -253,7 +257,15 @@ impl App {
         } else {
             now + Duration::from_secs_f64(1.0 / f64::from(fps))
         };
+        // A held button, a dragged slider or a finger on the screen keeps the controls shown (D831).
+        if self.drag.is_some() || self.finger.is_some() {
+            self.model.reveal_controls();
+        }
         self.ui.render(&mut self.model, [size.width, size.height])?;
+        if self.ui.quiet != self.cursor_hidden {
+            self.cursor_hidden = self.ui.quiet;
+            screen.window.set_cursor_visible(!self.cursor_hidden);
+        }
         // A new session has no report yet. Retire pending reads even if pause
         // and resume were both handled between redraws.
         match screen.draw(&self.ui.scene, self.model.monitor.is_some()) {
@@ -720,6 +732,7 @@ impl App {
     }
 
     fn scroll(&mut self, delta: f32) {
+        self.input_seen();
         // Until layout is visible, a zero scroll limit means unknown, not the top of the page.
         if self.ui.hits.is_empty() {
             return;
@@ -773,7 +786,16 @@ impl App {
         }
     }
 
+    /// Any input shows the hidden controls again, as on the web player (D831).
+    fn input_seen(&mut self) {
+        self.model.reveal_controls();
+        if self.ui.quiet {
+            self.redraw();
+        }
+    }
+
     fn key(&mut self, code: KeyCode, repeat: bool) {
+        self.input_seen();
         if self.finger.is_some() || self.ui.chart_drag.is_some() {
             self.cancel_input();
         }
@@ -940,6 +962,7 @@ impl App {
     }
 
     fn pointer(&mut self, position: PhysicalPosition<f64>) {
+        self.input_seen();
         let Some(screen) = &self.screen else { return };
         let point = position.to_logical::<f32>(screen.window.scale_factor());
         let coords = [point.x, point.y];
@@ -969,6 +992,7 @@ impl App {
     }
 
     fn touch(&mut self, id: u64, phase: TouchPhase, coords: [f32; 2]) {
+        self.input_seen();
         if phase == TouchPhase::Started && self.ui.hits.is_empty() {
             return;
         }
@@ -1062,6 +1086,7 @@ impl App {
     }
 
     fn press(&mut self, reverse: bool) {
+        self.input_seen();
         if self.ui.hits.is_empty() {
             return;
         }

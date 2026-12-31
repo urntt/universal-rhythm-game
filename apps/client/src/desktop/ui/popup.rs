@@ -65,6 +65,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
             Row(Brightness, "背景亮度", "Background"),
             Row(Wave, "音乐波形", "Waveform"),
             Row(Density, "音符密度", "Note density"),
+            Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
             Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
             Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts),
         ],

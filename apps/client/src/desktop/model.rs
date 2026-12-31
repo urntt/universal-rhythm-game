@@ -92,6 +92,8 @@ pub enum Setting {
     RingSpeed,
     TouchSpeed,
     TouchLine,
+    /// Hide the controls a moment into playback, as the web player does (D831).
+    Hide,
     /// The timeline zoom, as a list in the View options panel. The zoom button and Z step through it instead.
     Zoom,
 }
@@ -214,6 +216,8 @@ pub struct Settings {
     pub monitor: bool,
     /// Approximated falling views put hovering Touches on the judgment line (D800).
     pub touch_line: bool,
+    /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
+    pub hide: bool,
     /// Where the user moved the parts of the HUD (D819).
     #[serde(skip_serializing_if = "urg_client::hud::HudLayout::is_default")]
     pub hud_layout: urg_client::hud::HudLayout,
@@ -252,6 +256,7 @@ impl Default for Settings {
             compatibility: false,
             monitor: false,
             touch_line: false,
+            hide: true,
             hud_layout: urg_client::hud::HudLayout::default(),
         }
     }
@@ -363,6 +368,8 @@ pub struct Model {
     pub shortcuts: bool,
     /// The panel of settings open over the player (D826).
     pub popup: Option<Popup>,
+    /// When the controls last had to show, on [`Model::clock`]: input, a pause or an open panel (D831).
+    pub controls_shown: f64,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
     pub memory_reading: Option<FrameMemory>,
@@ -445,6 +452,7 @@ impl Model {
             editing_layout: false,
             shortcuts: false,
             popup: None,
+            controls_shown: 0.0,
             stage_draw: None,
             audio_reading: None,
             memory_reading: None,
@@ -528,6 +536,29 @@ impl Model {
 
     pub fn clock(&self) -> f64 {
         self.origin.elapsed().as_secs_f64()
+    }
+
+    /// Shows the controls again, for [`CONTROLS_LINGER`] seconds of playback (D831).
+    pub fn reveal_controls(&mut self) {
+        self.controls_shown = self.clock();
+    }
+
+    /// Whether the player hides its controls in this frame: playing with the setting on, for a while with no input,
+    /// and with no panel, list, layout editor or typed speed open over it. Anything else keeps them shown and starts
+    /// the wait again (D831).
+    pub fn quiet_controls(&mut self) -> bool {
+        let playing = self.is_playing();
+        let open = self.popup.is_some()
+            || self.menu.is_some()
+            || self.shortcuts
+            || self.editing_layout
+            || self.speed_edit.is_some()
+            || self.typed_rate.is_some();
+        if !self.settings.hide || self.page != Page::Player || !playing || open {
+            self.reveal_controls();
+            return false;
+        }
+        self.clock() - self.controls_shown >= CONTROLS_LINGER
     }
 
     pub fn audible(&self) -> f64 {
@@ -1912,6 +1943,7 @@ impl Model {
                 self.picked = picked;
                 return self.perform(Action::Zoom, reverse, None);
             }
+            Setting::Hide => s.hide = !s.hide,
             Setting::TouchLine => {
                 s.touch_line = !s.touch_line;
                 self.remap_layout();
@@ -1964,6 +1996,8 @@ pub fn choose<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool, picke
 }
 
 /// The timeline zooms, the same as the web player's `ZOOM_LEVELS`.
+/// How long the controls stay after the last input once playback runs, as on the web player (D831).
+pub const CONTROLS_LINGER: f64 = 3.0;
 pub const ZOOM_LEVELS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
 pub const LANGUAGES: [Language; 2] = [Language::Chinese, Language::English];
 pub const VSYNC_MODES: [VSync; 4] = [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast];

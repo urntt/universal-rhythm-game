@@ -630,10 +630,12 @@ export class Player {
         clearTimeout(this.#timer);
         if ($("player").classList.contains("quiet")) this.invalidate();
         $("player").classList.remove("quiet");
-        if (this.state.playing && this.prefs.hide && !$("panel").open) {
+        // An open panel or layout editor, a dragged timeline and a control the keyboard is on keep them (D831).
+        const open = () => $("panel").open || $("stage").classList.contains("editing-layout");
+        if (this.state.playing && this.prefs.hide && !open()) {
             this.#timer = setTimeout(() => {
                 const focused = $("player").querySelector(":is(button, select, input):focus-visible");
-                if (this.state.playing && !this.timeline.dragging && !$("panel").open && !focused) {
+                if (this.state.playing && !this.timeline.dragging && !open() && !focused) {
                     $("player").classList.add("quiet");
                 }
             }, 3000);

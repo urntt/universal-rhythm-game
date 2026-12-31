@@ -203,7 +203,10 @@ impl Ui {
         // Fetching a movie frame or drawing a dense chart can cross a loop boundary.
         // Keep the uncorrected timeline and corrected visuals on the same observation.
         self.playfield(model, area, sampled, playing, image);
-        self.controls(model, footer, sampled.at, playing);
+        // While playback hides the controls, the stage keeps its title, score, combo and frame readings (D831).
+        if !self.quiet {
+            self.controls(model, footer, sampled.at, playing);
+        }
     }
 
     fn playfield(
@@ -377,7 +380,9 @@ impl Ui {
         let notice = Rect::new(x, top, 216.0, cover_size);
         if self.media_notice(model, song, notice) {
             // While the notice covers the title, the favorite button waits beside it.
-            self.heart(model, notice.right() + 6.0, notice.cy(), HEART);
+            if !self.quiet {
+                self.heart(model, notice.right() + 6.0, notice.cy(), HEART);
+            }
         } else {
             let mut text_x = x;
             let name = carry(UiElement::Name);
@@ -409,7 +414,9 @@ impl Ui {
             }
             // Just after the title, as on the web player (D823).
             let words = rough_width(song.title(), 23.0).min(title_width - HEART);
-            self.heart(model, text_x + words + 6.0, title.cy() + 1.0, HEART);
+            if !self.quiet {
+                self.heart(model, text_x + words + 6.0, title.cy() + 1.0, HEART);
+            }
         }
         if let Some(state) = result.filter(|_| settings.hud) {
             let score_box = boxes[Part::Score as usize];
@@ -458,7 +465,10 @@ impl Ui {
         let (dx, dy) = movable(self, Part::Difficulty, level_box);
         let x = left_edge + dx;
         let badge = Rect::new(x, level_box.y + dy, width, 34.0);
-        self.level_badge(song, level, badge, false);
+        let quiet = self.quiet;
+        if !quiet {
+            self.level_badge(song, level, badge, false);
+        }
         let fields = Rect::new(x, badge.bottom() + 10.0, 196.0, FIELD_HEIGHT);
         if settings.monitor && model.monitor.is_some() && r.w >= 900.0 {
             let y = fields.bottom() + FIELD_PADDING + 14.0;
@@ -466,7 +476,9 @@ impl Ui {
             let line = (!ring).then_some(r.bottom() - r.h / 6.0);
             self.frame_details(model, room, line);
         }
-        self.field_buttons(model, ring, fields);
+        if !quiet {
+            self.field_buttons(model, ring, fields);
+        }
 
         // Leave room below the falling view's default line.
         let inset = status_inset(r);
@@ -476,7 +488,7 @@ impl Ui {
         let y = r.bottom() - inset + dy;
         let mut left = left_edge + dx;
         let right = left + status_box.w;
-        if settings.auto {
+        if settings.auto && !quiet {
             self.scene.icon(Icon::Pulse, left + 9.0, y, 17.0, MINT);
             self.scene.label(
                 Rect::new(left + 25.0, y - 12.0, 48.0, 24.0),
@@ -490,7 +502,7 @@ impl Ui {
         }
         let approximate = player.view().report().is_some();
         let reserved = if settings.monitor { 74.0 } else { 0.0 } + if approximate { 88.0 } else { 0.0 };
-        if right - left >= 88.0 + reserved {
+        if right - left >= 88.0 + reserved && !quiet {
             let bpm = player.timeline().bpm_at(sampled.at).to_f64();
             self.scene.label(
                 Rect::new(left, y - 12.0, 87.0, 24.0),
@@ -502,7 +514,8 @@ impl Ui {
             );
             left += 88.0;
         }
-        if approximate {
+        if quiet {
+        } else if approximate {
             self.scene.label(
                 Rect::new(left, y - 12.0, 86.0, 24.0),
                 model.t("近似映射", "Approximate"),
@@ -533,12 +546,14 @@ impl Ui {
         if settings.monitor {
             self.frame_stats(model, Rect::new(left, y - 20.0, right - left, 40.0), playing);
         }
-        self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
-        self.scene
-            .panel(edit, 8.0, Paint::hex(WHITE).fade(if editing { 0.22 } else { 0.08 }));
-        self.scene
-            .label(edit, model.t("布局", "Layout"), 12.0, WHITE, 650, Align::Center);
-        self.bind(edit, Action::EditLayout);
+        if !quiet {
+            self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
+            self.scene
+                .panel(edit, 8.0, Paint::hex(WHITE).fade(if editing { 0.22 } else { 0.08 }));
+            self.scene
+                .label(edit, model.t("布局", "Layout"), 12.0, WHITE, 650, Align::Center);
+            self.bind(edit, Action::EditLayout);
+        }
         self.finish_hud(model, (r, canvas), editing);
     }
 

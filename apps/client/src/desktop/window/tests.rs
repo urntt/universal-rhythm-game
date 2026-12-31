@@ -17,6 +17,7 @@ mod output;
 mod playback;
 mod popup;
 mod queued;
+mod quiet;
 mod samples;
 mod selection;
 mod shortcuts;
