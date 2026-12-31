@@ -219,8 +219,8 @@ fn choices(model: &Model) -> [Choice; 3] {
             Command::Library,
             model.t("曲库", "Library"),
             model.t(
-                "收藏、历史、难度、书签和本谱校正",
-                "Favorites, history, levels, marks and chart offsets",
+                "收藏、历史、进度、书签、单谱设置和校正",
+                "Favorites, visits, progress, marks and chart settings",
             ),
             selection.library,
             available.library,
@@ -351,8 +351,8 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
             lines.push((
                 model
                     .t(
-                        "补全缺失的校正和标签，保留已有记录",
-                        "Fill missing offsets and labels. Keep local values.",
+                        "补全校正、单谱设置和标签，保留已有值",
+                        "Fill gaps in chart settings, offsets and labels.",
                     )
                     .to_owned(),
                 false,

@@ -50,6 +50,11 @@ export class Player {
     info;
     source;
     chartOffsetMs;
+    viewOverrides;
+
+    viewValue(key) {
+        return this.viewOverrides?.[key] ?? this.prefs[key];
+    }
     state = INITIAL;
     prefs;
     timeline;
@@ -223,6 +228,7 @@ export class Player {
         this.#acceptView(info);
         this.source = source;
         this.chartOffsetMs = undefined;
+        this.viewOverrides = undefined;
         this.#hasTruncated = false;
         this.#destination = undefined;
         this.#motion = undefined;
@@ -246,14 +252,15 @@ export class Player {
             this.timeline.audio = peaks;
             this.invalidate();
         }, retained);
+        await this.onopen?.();
         for (const key of PLAYBACK_OPTIONS) {
-            if (key === "ringSpeeds") await this.control(key, this.prefs.ringSpeed, this.prefs.touchSpeed);
-            else await this.control(key, Number(this.prefs[key]));
+            if (key === "ringSpeeds") {
+                await this.control(key, this.viewValue("ringSpeed"), this.viewValue("touchSpeed"));
+            } else await this.control(key, Number(this.viewValue(key)));
         }
         if (Number.isFinite(at)) await this.#control("seek", at);
         this.timeline.render(this.state, false);
         this.details();
-        await this.onopen?.();
         logEvent("loaded");
         if (info.mapping) logEvent("approximation");
     }
@@ -299,7 +306,7 @@ export class Player {
         try {
             // A Touch stays where it is while its corners close in, or lands on the line when asked (D800, D806).
             // Fireworks always show, and mines show as gray notes that are never judged (D828).
-            const touches = this.prefs.touchLine ? "line" : "converge";
+            const touches = this.viewValue("touchLine") ? "line" : "converge";
             const settings = { strategy, touches, fireworks: "lines", mines: "fake" };
             this.#switchingViews = this.#client.call("layout", { field, settings });
             const { info } = await this.#switchingViews;

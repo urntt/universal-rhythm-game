@@ -6,7 +6,7 @@ import { SongGrid } from "./song-grid.mjs";
 import { Client, localChart, trackPicker } from "./client.mjs";
 import {
     SongIndex, bookmarks, changeMark, changeOffset, chartOffset, checkpoint, legacyIdentity, nearestMark, recordView,
-    resumePosition, visit,
+    changeOverride, chartOverrides, resumePosition, visit,
 } from "./catalog.mjs";
 import { digest, reopen, retainFiles, verify } from "./originals.mjs";
 import * as db from "./database.mjs";
@@ -158,6 +158,7 @@ export class Library {
         const id = player.info.id;
         player.timeline.marks = activeMarks(entry, id);
         player.chartOffsetMs = chartOffset(entry, id);
+        player.viewOverrides = chartOverrides(entry, id);
         $("favorite").setAttribute("aria-pressed", String(entry.card.favorite));
         player.invalidate();
     }
@@ -199,6 +200,7 @@ export class Library {
         this.#active = null;
         this.#visitTime = undefined;
         player.chartOffsetMs = undefined;
+        player.viewOverrides = undefined;
         $("favorite").setAttribute("aria-pressed", "false");
         source.record = info.record ?? source.record;
         if (!source.record) {
@@ -326,6 +328,18 @@ export class Library {
 
     get sessionRevision() {
         return this.temporary ? this.#sessionRevision : undefined;
+    }
+
+    async setOverride(player, key, value, session = player.chartSession) {
+        const entry = this.#editable(player, session);
+        const id = player.info.id;
+        await this.#queue(async () => {
+            const update = current => changeOverride(current, id, key, value);
+            const result = this.#available ? await db.update(entry, update) :
+                update(this.#records.get(entry.card.id) ?? entry);
+            this.#remember(result);
+            this.#sync(player, result, session);
+        });
     }
 
     async setChartOffset(player, value, session = player.chartSession) {
@@ -543,10 +557,10 @@ export class Library {
         const label = t("清除最近记录", "Clear recent");
         const clear = button(label, async () => {
             if (this.#clearing || !clear.isConnected || page.hidden) return;
-            const message = this.temporary ? t("仅清除此标签页的最近记录和进度？保留书签和本谱校正。",
-                "Clear visits and progress in this tab only? Keep bookmarks and chart offsets.") :
-                t("清除最近记录和进度？保留收藏、原件、书签和校正。",
-                    "Clear visits and progress? Keep favorites, files, bookmarks and chart offsets.");
+            const message = this.temporary ? t("仅清除此标签页的最近记录和进度？保留书签和单谱设置。",
+                "Clear visits and progress in this tab only? Keep bookmarks and chart settings.") :
+                t("清除最近记录和进度？保留收藏、原件、书签和单谱设置。",
+                    "Clear visits and progress? Keep favorites, files, bookmarks and chart settings.");
             if (!window.confirm(message)) return;
             this.#clearing = true;
             let changed = false;

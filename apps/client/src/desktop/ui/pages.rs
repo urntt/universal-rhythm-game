@@ -149,6 +149,9 @@ impl Ui {
                 self.setting(model, setting, title, r);
             } else {
                 self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
+                if model.local_scope(setting).is_some() {
+                    self.offscreen(Action::Scope(setting), r, top, area.bottom() - 6.0);
+                }
                 if setting == ChartOffset {
                     self.offscreen(Action::ResetChartOffset, r, top, area.bottom() - 6.0);
                 } else if setting == Offset && model.settings.outputs.current().is_some() {
@@ -166,6 +169,20 @@ impl Ui {
             );
         }
         heading
+    }
+
+    pub(super) fn scope_button(&mut self, model: &Model, key: Setting, local: bool, area: Rect) {
+        let c = self.colors;
+        let name = if local {
+            model.t("仅此谱面", "This chart")
+        } else {
+            model.t("跟随全局", "Global")
+        };
+        let color = if local { c.accent } else { c.muted };
+        let pill = area.inset(0.0, ((area.h - 20.0) * 0.5).max(0.0));
+        self.scene.panel(pill, 8.0, Paint::hex(color).fade(0.12));
+        self.scene.label(area, name, 11.0, color, 650, Align::Center);
+        self.bind(area, Action::Scope(key));
     }
 
     pub(super) fn setting(&mut self, model: &Model, key: Setting, name: &str, r: Rect) {
@@ -256,7 +273,7 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
-            TouchLine => toggle(s.touch_line),
+            TouchLine => toggle(model.view_settings().touch_line),
             Hide => toggle(s.hide),
             Zoom => (format!("{}×", model.zoom), None),
         };
@@ -271,7 +288,7 @@ impl Ui {
             Video => Some(s.video),
             Wave => Some(s.wave),
             Density => Some(s.density),
-            TouchLine => Some(s.touch_line),
+            TouchLine => Some(model.view_settings().touch_line),
             Hide => Some(s.hide),
             _ => None,
         };
@@ -308,7 +325,11 @@ impl Ui {
             None
         };
         let resettable = detail.is_some();
-        if let Some(detail) = detail {
+        let scope = model.local_scope(key);
+        if scope.is_some() {
+            self.scene
+                .label(Rect { h: r.h * 0.5, ..title }, name, 13.0, c.text, 550, Align::Left);
+        } else if let Some(detail) = detail {
             self.scene
                 .label(Rect { h: r.h * 0.5, ..title }, name, 14.0, c.text, 550, Align::Left);
             self.scene.label(
@@ -393,7 +414,12 @@ impl Ui {
             let x = if on { knob.right() - 12.0 } else { knob.x + 12.0 };
             self.scene
                 .disc(x, knob.cy(), 9.0, Paint::hex(if on { WHITE } else { c.muted }));
-            self.bind(r, action);
+            let area = if scope.is_some() {
+                Rect::new(r.x + 112.0, r.y, r.w - 112.0, r.h)
+            } else {
+                r
+            };
+            self.bind(area, action);
         } else {
             let value_box = if matches!(key, OutputDevice | MusicLoading | MusicCache) {
                 Rect::new(r.x + 124.0, r.y, r.w - 159.0, r.h)
@@ -405,6 +431,9 @@ impl Ui {
             let icon = if key == OutputDevice { Icon::Right } else { Icon::Down };
             self.scene.icon(icon, r.right() - 18.0, r.cy(), 13.0, c.muted);
             self.bind(r, action);
+        }
+        if let Some(local) = scope {
+            self.scope_button(model, key, local, Rect::new(title.x, r.cy(), 88.0, r.h * 0.5));
         }
     }
 }

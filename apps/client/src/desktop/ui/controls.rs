@@ -377,7 +377,11 @@ impl Ui {
         let value = model.shown_speed(which);
         let w = 240.0_f32.min(area.w - 12.0);
         let x = button.x.clamp(area.x + 6.0, (area.right() - w - 6.0).max(area.x + 6.0));
-        let pop = Rect::new(x, button.y - 76.0, w, 68.0);
+        let scope = which
+            .setting()
+            .and_then(|key| model.local_scope(key).map(|local| (key, local)));
+        let extra = if scope.is_some() { 30.0 } else { 0.0 };
+        let pop = Rect::new(x, button.y - 76.0 - extra, w, 68.0 + extra);
         self.scene.panel(pop, 12.0, Paint::hex(c.raised));
         self.scene.panel(pop, 12.0, Paint::hex(c.muted).fade(0.3).stroke(1.0));
         let title = match which {
@@ -407,5 +411,13 @@ impl Ui {
             .label(ends, which.label(stepper.min), 11.0, c.muted, 500, Align::Left);
         self.scene
             .label(ends, which.label(stepper.max), 11.0, c.muted, 500, Align::Right);
+        if let Some((key, local)) = scope {
+            self.scope_button(
+                model,
+                key,
+                local,
+                Rect::new(pop.x + 14.0, pop.y + 64.0, pop.w - 28.0, 30.0),
+            );
+        }
     }
 }

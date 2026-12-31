@@ -52,8 +52,8 @@ impl Model {
     }
 
     /// Use the mapping options of the settings, and prepare the shown layout again if it is approximated.
-    pub(super) fn remap_layout(&mut self) {
-        let mapping = self.settings.mapping();
+    pub(crate) fn remap_layout(&mut self) {
+        let mapping = self.view_settings().mapping();
         let Some(song) = &mut self.song else { return };
         song.player.set_mapping(mapping);
         // The other layout is prepared again when it is next shown, since its options no longer match.

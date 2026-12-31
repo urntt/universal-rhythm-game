@@ -144,6 +144,8 @@ pub enum Action {
     Difficulty,
     Fullscreen,
     Adjust(Setting),
+    /// Toggle an independent value for one setting of the selected difficulty.
+    Scope(Setting),
     ResetChartOffset,
     ResetOutputOffset,
     RefreshOutputs,
@@ -911,8 +913,6 @@ impl Model {
         }
         let player = &mut song.player;
         player.set_rate(0.0, self.settings.rate)?;
-        player.set_scroll_rate(self.settings.scroll)?;
-        player.set_ring_speeds([self.settings.ring_speed, self.settings.touch_speed])?;
         player.set_auto(self.settings.auto);
         if let Some(at) = at {
             player.seek(0.0, at)?;
@@ -944,9 +944,12 @@ impl Model {
                 "Recent item not saved. Check permissions or close other writers.",
             ));
         }
-        song.player.set_mapping(self.settings.mapping());
+        let view = self.view_settings();
+        song.player.set_scroll_rate(view.scroll)?;
+        song.player.set_ring_speeds([view.ring_speed, view.touch_speed])?;
+        song.player.set_mapping(view.mapping());
         self.song = Some(song);
-        if self.settings.touch_line {
+        if view.touch_line {
             // A view chosen at startup was prepared with the default mapping.
             self.remap_layout();
         }
@@ -1702,6 +1705,7 @@ impl Model {
                 self.settings_scroll = 0.0;
                 return Ok(());
             }
+            Action::Scope(key) => return self.toggle_scope(key),
             Action::ResetChartOffset => return self.set_chart_offset(0),
             Action::ResetOutputOffset => {
                 self.settings.outputs.reset();
@@ -2042,7 +2046,11 @@ impl Model {
             }
             Setting::Hide => s.hide = !s.hide,
             Setting::TouchLine => {
-                s.touch_line = !s.touch_line;
+                if let Some(local) = self.library.overrides().touch_line {
+                    self.edit_view(|prefs| prefs.touch_line = Some(!local))?;
+                } else {
+                    s.touch_line = !s.touch_line;
+                }
                 self.remap_layout();
                 return Ok(());
             }

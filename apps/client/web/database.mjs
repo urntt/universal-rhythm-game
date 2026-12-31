@@ -158,7 +158,7 @@ export function update(seed, change, legacyKey) {
 
 export function keepEntry(entry) {
     return entry.card.favorite || entry.managed || Object.keys(entry.marks).length > 0 ||
-        Object.keys(entry.visual_offsets_ms ?? {}).length > 0;
+        Object.keys(entry.visual_offsets_ms ?? {}).length > 0 || Object.keys(entry.view_overrides ?? {}).length > 0;
 }
 
 // Bound structured cloning per task, even for a catalog of entirely saved packages.

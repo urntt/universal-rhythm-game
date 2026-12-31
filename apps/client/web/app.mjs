@@ -39,6 +39,7 @@ let sampleEntry;
 player.preferred = (record, source) => library.preferred(record, source);
 player.resumePosition = () => library.resume(player);
 player.oncheckpoint = (at) => library.checkpoint(player, at);
+player.setOverride = (key, value, session) => library.setOverride(player, key, value, session);
 player.onopen = async () => {
     try {
         await library.opened(player);

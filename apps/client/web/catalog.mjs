@@ -1,6 +1,7 @@
 // Pure operations on the portable index. Treat every level ID as data, including "__proto__".
 import { digest } from "./originals.mjs";
 import options from "./options.mjs";
+import { containsSpeed, stepper } from "./speed.mjs";
 
 export function recordView(entry, sample) {
     const { card, package: source, ids, selected, last_opened, managed } = entry;
@@ -164,6 +165,48 @@ export function checkpoint(entry, id, visit, at) {
     if (!Number.isFinite(at)) delete points[id];
     if (Object.keys(points).length) entry.resume_seconds = points;
     else delete entry.resume_seconds;
+    return entry;
+}
+
+// The on-disk names match the native library. A false value is distinct from inheritance.
+const viewFields = { ringSpeed: "ring_speed", touchSpeed: "touch_speed", scroll: "scroll", touchLine: "touch_line" };
+
+function validateViewField(key, value) {
+    if (!Object.hasOwn(viewFields, key) ||
+        !(key === "touchLine" ? typeof value === "boolean" : containsSpeed(stepper(key), value))) {
+        throw Error("Invalid chart setting");
+    }
+}
+
+export function chartOverrides(entry, id) {
+    const table = entry.view_overrides;
+    const prefs = {};
+    if (!table || !Object.hasOwn(table, id)) return prefs;
+    const row = table[id];
+    for (const [key, field] of Object.entries(viewFields)) {
+        if (Object.hasOwn(row, field)) {
+            validateViewField(key, row[field]);
+            prefs[key] = row[field];
+        }
+    }
+    return prefs;
+}
+
+export function changeOverride(entry, id, key, value) {
+    if (!entry.ids.includes(id) || !Object.hasOwn(viewFields, key)) throw Error("Unknown chart setting");
+    const table = { ...entry.view_overrides };
+    const row = Object.hasOwn(table, id) ? { ...table[id] } : {};
+    if (value === undefined) delete row[viewFields[key]];
+    else {
+        validateViewField(key, value);
+        row[viewFields[key]] = value;
+    }
+    if (Object.keys(row).length) entry.view_overrides = { ...table, [id]: row };
+    else {
+        delete table[id];
+        if (Object.keys(table).length) entry.view_overrides = table;
+        else delete entry.view_overrides;
+    }
     return entry;
 }
 

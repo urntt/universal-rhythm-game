@@ -244,6 +244,7 @@ impl Library {
             seed.marks = saved.marks;
             seed.visual_offsets_ms = saved.visual_offsets_ms;
             seed.resume_seconds = saved.resume_seconds;
+            seed.view_overrides = saved.view_overrides;
         }
         status
     }
@@ -277,6 +278,15 @@ impl Library {
             Ok(())
         })?;
         Ok(saved.bookmarks()?)
+    }
+
+    pub fn overrides(&self) -> urg_library::local::ViewOverrides {
+        self.active().map(Entry::overrides).unwrap_or_default()
+    }
+
+    pub fn edit_overrides(&mut self, edit: impl FnOnce(&mut urg_library::local::ViewOverrides)) -> Result<()> {
+        self.change_level(|entry| Ok(entry.edit_overrides(edit)?))?;
+        Ok(())
     }
 
     pub fn checkpoint(&mut self, at: Option<f64>) -> Result<()> {

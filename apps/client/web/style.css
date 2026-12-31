@@ -1174,6 +1174,20 @@ dialog.log-view { width: min(690px, 94vw); }
 .speed-editor { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .speed-editor input[type=range] { flex: 1; min-width: 72px; }
 .speed-row > span { min-width: 6.5em; }
+.scope-label { display: grid; justify-items: start; gap: 4px; }
+.scope-toggle { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.scope-toggle .row { flex: 1; }
+button.view-scope {
+    min-height: 26px;
+    border-radius: 8px;
+    padding: 3px 10px;
+    background: var(--surface);
+    color: var(--sub);
+    font-size: 12px;
+    font-weight: 600;
+}
+button.view-scope[aria-pressed=true] { background: var(--action); color: #171924; }
+button.view-scope:hover { box-shadow: inset 0 0 0 1px var(--action); }
 .speed-editor .speed-field {
     display: inline-flex;
     align-items: center;

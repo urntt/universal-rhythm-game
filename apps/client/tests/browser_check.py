@@ -1138,6 +1138,68 @@ def resume_preview(page: Page):
     print("Verified per-difficulty progress, an ordinary open at zero and one-tap resume.")
 
 
+def chart_view_scopes(page: Page):
+    chart = page.locator("#chart")
+    content = page.locator("#panelContent")
+    speed = content.get_by_role("textbox", name="Falling speed", exact=True)
+    touch = content.get_by_role("switch", name="Touches on the line", exact=True)
+    speed_scope = content.locator(".view-scope[data-key=scroll]")
+    touch_scope = content.locator(".view-scope[data-key=touchLine]")
+
+    def options():
+        page.locator("#display").tap()
+        expect(speed_scope).to_be_visible()
+        assert content.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+
+    def change_level(level):
+        page.locator("#close").tap()
+        chart.select_option(level)
+        wait_for_player(page)
+        expect(chart).to_have_value(level)
+        options()
+
+    expect(chart).to_have_value("remaster")
+    options()
+    expect(speed_scope).to_have_text("Global")
+    expect(speed).to_have_value("1.00")
+    speed_scope.tap()
+    expect(speed_scope).to_have_text("This chart")
+    speed.fill("1.25")
+    speed.press("Enter")
+    touch_scope.tap()
+    expect(touch_scope).to_have_text("This chart")
+    touch.check()
+    change_level("master")
+    expect(speed_scope).to_have_text("Global")
+    expect(speed).to_have_value("1.00")
+    expect(touch).not_to_be_checked()
+    change_level("remaster")
+    expect(speed).to_have_value("1.25")
+    expect(touch).to_be_checked()
+    page.locator("#close").tap()
+    page.locator("#lines").tap()
+    expect(page.locator("#lines")).to_have_attribute("aria-pressed", "true")
+    chip = page.locator("#scroll")
+    expect(chip).to_have_value("1.25")
+    chip.tap()
+    expect(page.locator("#speedPop .view-scope")).to_have_text("This chart")
+    chip.fill("1.50")
+    chip.press("Enter")
+    page.locator("#ring").tap()
+    expect(page.locator("#ring")).to_have_attribute("aria-pressed", "true")
+    options()
+    expect(speed).to_have_value("1.50")
+    speed_scope.tap()
+    expect(speed_scope).to_have_text("Global")
+    expect(speed).to_have_value("1.00")
+    expect(touch).to_be_checked()
+    touch_scope.tap()
+    expect(touch_scope).to_have_text("Global")
+    expect(touch).not_to_be_checked()
+    page.locator("#close").tap()
+    print("Verified independent view settings, the speed shortcut and restoring one field at a time.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#display").tap()
@@ -4251,6 +4313,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             rapid_difficulties(page)
             leave_preview(page)
             resume_preview(page)
+            chart_view_scopes(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

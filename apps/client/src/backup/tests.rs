@@ -325,6 +325,42 @@ fn merge_keeps_local_visits_and_labels_even_if_the_backup_mark_is_earlier() {
 }
 
 #[test]
+fn chart_view_restore_fills_only_absent_fields_and_validates_the_players_ranges() {
+    let mut local = entry("name.txt");
+    local
+        .edit_overrides(|p| {
+            p.scroll = Some(1.0);
+            p.touch_line = Some(false);
+        })
+        .unwrap();
+    let mut source = entry("name.txt");
+    source
+        .edit_overrides(|p| {
+            p.ring_speed = Some(7.25);
+            p.scroll = Some(1.5);
+            p.touch_line = Some(true);
+        })
+        .unwrap();
+    source.selected = source.ids[1].clone();
+    source.edit_overrides(|p| p.touch_speed = Some(8.5)).unwrap();
+    let data = full(std::slice::from_ref(&source));
+    let incoming = open(&data).snapshot(INDEX_ONLY).unwrap().entries.unwrap();
+    let merged = merge(&[local], &incoming, &[]).unwrap();
+    let row = &merged.entries[0];
+    assert_eq!(row.overrides().ring_speed, Some(7.25));
+    assert_eq!(row.overrides().scroll, Some(1.0));
+    assert_eq!(row.overrides().touch_line, Some(false));
+    assert_eq!(row.view_overrides[&source.selected].touch_speed, Some(8.5));
+    assert_eq!(merge(&merged.entries, &incoming, &[]).unwrap().entries, merged.entries);
+    assert_eq!(
+        merge(&merged.entries, &[entry("name.txt")], &[]).unwrap().entries,
+        merged.entries
+    );
+    source.edit_overrides(|p| p.scroll = Some(99.0)).unwrap();
+    assert!(matches!(merge(&[], &[source], &[]), Err(Error::Index)));
+}
+
+#[test]
 fn library_backup_restores_chart_corrections_without_replacing_local_ones() {
     let mut local = entry("name.txt");
     local.set_visual_offset_ms(-10).unwrap();

@@ -1,10 +1,11 @@
 //! Note speeds set with a slider and a typed value (D813): the ring's tap and touch speeds and the falling view's
 //! multiplier, each kept on its own. The music speed takes a typed value beside its list in the same way (D814).
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use urg_client::choices::{CHOICES, Stepper};
+use urg_library::local::ViewOverrides;
 
-use super::{Action, Model};
+use super::{Action, Model, Setting, Settings};
 use crate::editor::{Change, Edit, Editor};
 
 /// Which note speed.
@@ -21,6 +22,15 @@ pub enum Speed {
 }
 
 impl Speed {
+    pub fn setting(self) -> Option<Setting> {
+        match self {
+            Self::Ring => Some(Setting::RingSpeed),
+            Self::Touch => Some(Setting::TouchSpeed),
+            Self::Lines => Some(Setting::NoteSpeed),
+            Self::Rate => None,
+        }
+    }
+
     pub fn stepper(self) -> Stepper {
         match self {
             Self::Ring | Self::Touch => CHOICES.ring_speed,
@@ -61,11 +71,72 @@ pub struct SpeedEdit {
 }
 
 impl Model {
+    /// Keep the persisted profile global. Resolve only when applying a view or showing a control.
+    pub fn view_settings(&self) -> Settings {
+        let prefs = self.library.overrides();
+        Settings {
+            ring_speed: prefs.ring_speed.unwrap_or(self.settings.ring_speed),
+            touch_speed: prefs.touch_speed.unwrap_or(self.settings.touch_speed),
+            scroll: prefs.scroll.unwrap_or(self.settings.scroll),
+            touch_line: prefs.touch_line.unwrap_or(self.settings.touch_line),
+            ..self.settings
+        }
+    }
+
+    /// None means the current page or setting has no chart-specific target.
+    pub fn local_scope(&self, key: Setting) -> Option<bool> {
+        let prefs = self.library.active()?.overrides();
+        Some(match key {
+            Setting::RingSpeed => prefs.ring_speed.is_some(),
+            Setting::TouchSpeed => prefs.touch_speed.is_some(),
+            Setting::NoteSpeed => prefs.scroll.is_some(),
+            Setting::TouchLine => prefs.touch_line.is_some(),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn edit_view(&mut self, edit: impl FnOnce(&mut ViewOverrides)) -> Result<()> {
+        let message = self.t(
+            "本谱设置未保存，请检查曲库权限后重试",
+            "Chart setting not saved. Check library permissions and retry.",
+        );
+        self.library.edit_overrides(edit).context(message)?;
+        self.refresh_bookmarks().context(message)
+    }
+
+    pub(super) fn toggle_scope(&mut self, key: Setting) -> Result<()> {
+        let Some(local) = self.local_scope(key) else {
+            return Ok(());
+        };
+        let before = self.view_settings();
+        self.edit_view(|prefs| match key {
+            Setting::RingSpeed => prefs.ring_speed = (!local).then_some(before.ring_speed),
+            Setting::TouchSpeed => prefs.touch_speed = (!local).then_some(before.touch_speed),
+            Setting::NoteSpeed => prefs.scroll = (!local).then_some(before.scroll),
+            Setting::TouchLine => prefs.touch_line = (!local).then_some(before.touch_line),
+            _ => {}
+        })?;
+        if before.touch_line != self.view_settings().touch_line {
+            self.remap_layout();
+        }
+        self.apply_view_speeds()
+    }
+
+    pub(crate) fn apply_view_speeds(&mut self) -> Result<()> {
+        let view = self.view_settings();
+        if let Some(song) = &mut self.song {
+            song.player.set_scroll_rate(view.scroll)?;
+            song.player.set_ring_speeds([view.ring_speed, view.touch_speed])?;
+        }
+        Ok(())
+    }
+
     pub fn speed(&self, which: Speed) -> f64 {
+        let view = self.view_settings();
         match which {
-            Speed::Ring => self.settings.ring_speed,
-            Speed::Touch => self.settings.touch_speed,
-            Speed::Lines => self.settings.scroll,
+            Speed::Ring => view.ring_speed,
+            Speed::Touch => view.touch_speed,
+            Speed::Lines => view.scroll,
             Speed::Rate => self.settings.rate,
         }
     }
@@ -113,20 +184,24 @@ impl Model {
             }
             return Ok(());
         }
-        match which {
-            Speed::Ring => self.settings.ring_speed = value,
-            Speed::Touch => self.settings.touch_speed = value,
-            Speed::Lines => self.settings.scroll = value,
-            Speed::Rate => unreachable!("set above"),
+        if which.setting().and_then(|key| self.local_scope(key)) == Some(true) {
+            if value != self.speed(which) {
+                self.edit_view(|prefs| match which {
+                    Speed::Ring => prefs.ring_speed = Some(value),
+                    Speed::Touch => prefs.touch_speed = Some(value),
+                    Speed::Lines => prefs.scroll = Some(value),
+                    Speed::Rate => {}
+                })?;
+            }
+        } else {
+            match which {
+                Speed::Ring => self.settings.ring_speed = value,
+                Speed::Touch => self.settings.touch_speed = value,
+                Speed::Lines => self.settings.scroll = value,
+                Speed::Rate => unreachable!("set above"),
+            }
         }
-        let (scroll, speeds) = (
-            self.settings.scroll,
-            [self.settings.ring_speed, self.settings.touch_speed],
-        );
-        if let Some(song) = &mut self.song {
-            song.player.set_scroll_rate(scroll)?;
-            song.player.set_ring_speeds(speeds)?;
-        }
+        self.apply_view_speeds()?;
         if let Some(edit) = &mut self.speed_edit
             && edit.which == which
         {

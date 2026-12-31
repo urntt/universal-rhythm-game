@@ -130,9 +130,9 @@ export async function applySettings(player, next) {
     player.onrate?.(baseline.rate);
     if (previous.compatibility !== baseline.compatibility) player.createPainter();
     for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
-        await player.control(key, Number(baseline[key]));
+        await player.control(key, Number(player.viewValue(key)));
     }
-    await player.control("ringSpeeds", baseline.ringSpeed, baseline.touchSpeed);
+    await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
     player.onspeeds?.();
     player.appearance();
     player.details();
@@ -243,10 +243,37 @@ export function panels(player, library, refresh, offline, backups) {
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
     // The same slider and typed value as the player's speed button (D813).
     const speed = (key) => {
-        const editor = speedEditor(key, prefs[key], (value) => setSpeed(player, key, value).catch(report));
+        const session = player.chartSession;
+        const editor = speedEditor(key, player.viewValue(key), (value) => {
+            if (session !== player.chartSession) return;
+            setSpeed(player, key, value).catch(error => {
+                editor.update(player.viewValue(key));
+                report(error);
+            });
+        });
         const line = el("div", undefined, "row speed-row");
-        line.append(el("span", speedTitle(key)), editor.root);
+        const label = el("span", speedTitle(key), "scope-label");
+        label.append(scopeButton(player, key, () => editor.update(player.viewValue(key))));
+        line.append(label, editor.root);
         return line;
+    };
+    const touchMapping = () => {
+        const session = player.chartSession;
+        const key = "touchLine";
+        const line = toggle(touchTitle(), player.viewValue(key), async (yes) => {
+            if (session !== player.chartSession || player.openingChart) return;
+            try {
+                if (isLocal(player, key)) await player.setOverride(key, yes, session);
+                else set(key, yes);
+                if (session === player.chartSession && player.info?.mapping) await player.layout(player.info.field);
+            } finally {
+                sync();
+            }
+        });
+        const sync = () => { line.querySelector("input").checked = player.viewValue(key); };
+        const group = el("div", undefined, "scope-toggle");
+        group.append(line, scopeButton(player, key, sync));
+        return group;
     };
     const audio = () => chartPanel(player, t("音量和同步", "Mixer & sync"), showAudio, true);
     const showAudio = (title) => {
@@ -316,7 +343,8 @@ export function panels(player, library, refresh, offline, backups) {
             player.timeline.zoom(player.state.at, Number(value));
             player.invalidate();
         });
-    const display = () => panel(t("预览选项", "View options"), [
+    const display = () => chartPanel(player, t("预览选项", "View options"), showDisplay, true);
+    const showDisplay = (title) => panel(title, [
         ...(player.info && !$("player").hidden ? [zoom()] : []),
         check(t("自动演示", "Auto play"), "auto"),
         ...SPEED_KEYS.map(speed),
@@ -328,10 +356,7 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("音乐波形", "Waveform"), "wave"),
         check(t("音符密度", "Note density"), "density"),
         check(t("播放时隐藏控件", "Hide controls during playback"), "hide"),
-        toggle(t("Touch 落到判定线", "Touches on the line"), prefs.touchLine, async (yes) => {
-            set("touchLine", yes);
-            if (player.info?.mapping) await player.layout(player.info.field);
-        }),
+        touchMapping(),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],
@@ -428,14 +453,60 @@ export function panels(player, library, refresh, offline, backups) {
     };
 }
 
-// Give a note speed to the player and keep it, then show it on every control that sets it (D813).
-async function setSpeed(player, key, value) {
-    const prefs = player.prefs;
-    prefs[key] = value;
-    save(prefs);
-    if (key === "scroll") await player.control("scroll", value);
-    else await player.control("ringSpeeds", prefs.ringSpeed, prefs.touchSpeed);
+const touchTitle = () => t("Touch 落到判定线", "Touches on the line");
+const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
+
+function scopeButton(player, key, sync) {
+    const session = player.chartSession;
+    const label = key === "touchLine" ? touchTitle() : speedTitle(key);
+    const update = () => {
+        const local = isLocal(player, key);
+        control.hidden = !player.viewOverrides;
+        control.textContent = local ? t("仅此谱面", "This chart") : t("跟随全局", "Global");
+        control.setAttribute("aria-pressed", String(local));
+        control.setAttribute("aria-label", label + " · " + control.textContent);
+        control.title = local ? t("恢复跟随全局", "Use global setting") :
+            t("只为当前难度保存", "Save separately for this difficulty");
+    };
+    const control = button("", async () => {
+        if (session !== player.chartSession || player.openingChart || !control.isConnected) return;
+        const before = player.viewValue(key);
+        control.disabled = true;
+        try {
+            await player.setOverride(key, isLocal(player, key) ? undefined : before, session);
+            if (session !== player.chartSession) return;
+            update();
+            sync();
+            if (key === "touchLine") {
+                if (player.info?.mapping && before !== player.viewValue(key)) await player.layout(player.info.field);
+            } else await applySpeed(player, key);
+        } finally {
+            control.disabled = false;
+        }
+    }, "", "view-scope");
+    control.dataset.key = key;
+    update();
+    return control;
+}
+
+async function applySpeed(player, key) {
+    if (key === "scroll") await player.control("scroll", player.viewValue("scroll"));
+    else await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
     player.onspeeds?.();
+}
+
+// Resolve the destination before awaiting storage. A later selection owns different controls.
+async function setSpeed(player, key, value) {
+    if (player.openingChart) return;
+    const session = player.chartSession;
+    if (isLocal(player, key)) {
+        await player.setOverride(key, value, session);
+        if (session !== player.chartSession || player.openingChart) return;
+    } else {
+        player.prefs[key] = value;
+        save(player.prefs);
+    }
+    await applySpeed(player, key);
 }
 
 // The speed that the player's button sets: the ring's tap speed on the ring, the multiplier otherwise.
@@ -576,6 +647,8 @@ function noteSpeedButton(player) {
     const place = () => placePopover(chip, pop, 260);
     const open = () => {
         if (!pop.hidden) return;
+        pop.querySelector(".view-scope")?.remove();
+        pop.append(scopeButton(player, key, () => editor.update(player.viewValue(key))));
         pop.hidden = false;
         chip.classList.add("editing");
         place();
@@ -586,7 +659,7 @@ function noteSpeedButton(player) {
     };
     const build = () => {
         key = viewSpeed(player);
-        const value = player.prefs[key];
+        const value = player.viewValue(key);
         editor = speedEditor(key, value, (next) => setSpeed(player, key, next).catch(report));
         editor.input.id = "scroll";
         editor.input.disabled = Boolean(player.openingChart);
@@ -636,8 +709,8 @@ function noteSpeedButton(player) {
             close();
             build();
         } else {
-            editor.update(player.prefs[key]);
-            $("speedNow").textContent = speedLabel(key, player.prefs[key]);
+            editor.update(player.viewValue(key));
+            $("speedNow").textContent = speedLabel(key, player.viewValue(key));
         }
     };
     player.onlanguage = build;
@@ -727,7 +800,7 @@ export function playbackControls(player, library) {
     // One step of the current view's own speed, as the desktop's S does (D813, D817).
     const nextSpeed = (steps) => {
         const key = viewSpeed(player);
-        return setSpeed(player, key, movedSpeed(stepper(key), player.prefs[key], steps));
+        return setSpeed(player, key, movedSpeed(stepper(key), player.viewValue(key), steps));
     };
     // The next difficulty or step size in their lists, wrapping round, as the desktop's D and U do (D817).
     const cycle = (select, steps) => {

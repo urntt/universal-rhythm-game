@@ -239,7 +239,13 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), Error> {
 pub fn encode_entry(entry: &Entry) -> Result<String, Error> {
     entry.check().map_err(|_| Error::Index)?;
     let range = -CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms;
-    if !entry.visual_offsets_ms.values().all(|ms| range.contains(ms)) {
+    if !entry.visual_offsets_ms.values().all(|ms| range.contains(ms))
+        || entry.view_overrides.values().any(|p| {
+            !p.ring_speed.is_none_or(|v| CHOICES.ring_speed.contains(v))
+                || !p.touch_speed.is_none_or(|v| CHOICES.ring_speed.contains(v))
+                || !p.scroll.is_none_or(|v| CHOICES.scroll.contains(v))
+        })
+    {
         return Err(Error::Index);
     }
     urg_wasm::Format::parse(&entry.card.format).map_err(|_| Error::Index)?;

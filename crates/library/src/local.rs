@@ -94,6 +94,9 @@ pub enum Error {
     /// An unfinished position has no corresponding visit or difficulty, or is not a finite time.
     #[error("invalid chart resume position")]
     Resume,
+    /// A difficulty has empty or invalid view preferences, or no longer exists.
+    #[error("invalid chart view overrides")]
+    ViewOverrides,
 }
 
 impl Package {
@@ -147,6 +150,42 @@ impl Package {
     }
 }
 
+/// Explicit preferences for one difficulty. Each field belongs to a single playfield.
+/// Absence means inheritance, even when the current global value equals an explicit value.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ViewOverrides {
+    /// Ring tap and hold speed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_speed: Option<f64>,
+    /// Ring touch and touch hold speed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub touch_speed: Option<f64>,
+    /// Falling scroll multiplier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<f64>,
+    /// Map ring touches to the judgment line in the falling playfield.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub touch_line: Option<bool>,
+}
+
+impl ViewOverrides {
+    fn valid(self) -> bool {
+        [self.ring_speed, self.touch_speed, self.scroll]
+            .into_iter()
+            .flatten()
+            .all(|speed| speed.is_finite() && speed > 0.0)
+    }
+
+    /// Fill gaps from a backup without overriding a value chosen on this device.
+    pub fn fill_missing(&mut self, other: Self) {
+        self.ring_speed = self.ring_speed.or(other.ring_speed);
+        self.touch_speed = self.touch_speed.or(other.touch_speed);
+        self.scroll = self.scroll.or(other.scroll);
+        self.touch_line = self.touch_line.or(other.touch_line);
+    }
+}
+
 /// The index data of one package, including per-difficulty bookmarks. A host may keep a record when the
 /// originals are missing, for example after restoring an index-only backup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -172,6 +211,9 @@ pub struct Entry {
     /// Unfinished playback in song seconds per difficulty. Clearing recent visits removes these positions.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resume_seconds: BTreeMap<String, f64>,
+    /// Sparse per-playfield preferences by difficulty, independent of recent visits.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub view_overrides: BTreeMap<String, ViewOverrides>,
 }
 
 fn valid_visual_offset(ms: i32) -> bool {
@@ -233,6 +275,7 @@ impl EntryTemplate {
             marks: BTreeMap::new(),
             visual_offsets_ms: BTreeMap::new(),
             resume_seconds: BTreeMap::new(),
+            view_overrides: BTreeMap::new(),
         };
         entry.check()?;
         Ok(entry)
@@ -281,6 +324,11 @@ impl Entry {
                 return Err(Error::Resume);
             }
         }
+        for (id, &prefs) in &self.view_overrides {
+            if !ids.contains(id.as_str()) || prefs == ViewOverrides::default() || !prefs.valid() {
+                return Err(Error::ViewOverrides);
+            }
+        }
         for (id, marks) in &self.marks {
             if !ids.contains(id.as_str())
                 || marks.iter().any(|mark| !mark.position.is_finite())
@@ -309,6 +357,30 @@ impl Entry {
         } else {
             self.marks.insert(self.selected.clone(), bookmarks.list().to_vec());
         }
+    }
+
+    /// Return only the preferences explicitly set for the current chart.
+    pub fn overrides(&self) -> ViewOverrides {
+        self.view_overrides.get(&self.selected).copied().unwrap_or_default()
+    }
+
+    /// Change selected fields for the current chart, omitting a fully inherited row.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ViewOverrides`] without changing the entry for a missing chart or invalid speed.
+    pub fn edit_overrides(&mut self, edit: impl FnOnce(&mut ViewOverrides)) -> Result<(), Error> {
+        let mut prefs = self.overrides();
+        edit(&mut prefs);
+        if !self.ids.contains(&self.selected) || !prefs.valid() {
+            return Err(Error::ViewOverrides);
+        }
+        if prefs == ViewOverrides::default() {
+            self.view_overrides.remove(&self.selected);
+        } else {
+            self.view_overrides.insert(self.selected.clone(), prefs);
+        }
+        Ok(())
     }
 
     /// Additional visual correction for the selected chart, independent of the host's calibration.
@@ -349,6 +421,7 @@ impl Entry {
         self.managed
             || self.card.favorite
             || !self.visual_offsets_ms.is_empty()
+            || !self.view_overrides.is_empty()
             || self.marks.values().any(|marks| !marks.is_empty())
     }
 }

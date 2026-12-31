@@ -512,6 +512,48 @@ mod integration {
     }
 
     #[test]
+    fn independent_difficulty_settings_follow_the_displayed_source_and_survive_a_history_clear() -> Result<()> {
+        use crate::model::Speed;
+        let root = tempdir()?;
+        let mut model = load(root.path())?;
+        let card = index(&model, "adx")?;
+        browse(&mut model, Command::Pick(card, 4))?;
+        model.wait_for_difficulty()?;
+        let speed = Setting::NoteSpeed;
+        let touches = Setting::TouchLine;
+        assert_eq!(model.local_scope(speed), Some(false));
+        model.apply(Action::Scope(speed), false, None)?;
+        assert_eq!(model.local_scope(speed), Some(true));
+        assert_eq!(model.speed(Speed::Lines), model.settings.scroll);
+        model.set_speed(Speed::Lines, 1.25)?;
+        model.apply(Action::Scope(touches), false, None)?;
+        model.apply(Action::Adjust(touches), false, None)?;
+        model.set_speed(Speed::Lines, 1.5)?;
+        assert_eq!(model.speed(Speed::Lines), 1.5);
+        assert_eq!(model.settings.scroll, 1.0);
+        assert!(model.view_settings().touch_line && !model.settings.touch_line);
+        model.library.clear_recent()?;
+        drop(model);
+        let mut model = load(root.path())?;
+        let card = index(&model, "adx")?;
+        browse(&mut model, Command::Pick(card, 3))?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.speed(Speed::Lines), 1.0);
+        assert!(!model.view_settings().touch_line);
+        model.set_speed(Speed::Lines, 1.75)?;
+        let card = index(&model, "adx")?;
+        browse(&mut model, Command::Pick(card, 4))?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.speed(Speed::Lines), 1.5);
+        model.apply(Action::Scope(speed), false, None)?;
+        assert_eq!(model.speed(Speed::Lines), 1.75);
+        assert_eq!(model.local_scope(speed), Some(false));
+        assert!(model.view_settings().touch_line);
+        assert_eq!(model.local_scope(touches), Some(true));
+        Ok(())
+    }
+
+    #[test]
     fn two_windows_keep_chart_offsets_separate_and_preserve_the_latest_selection() -> Result<()> {
         let root = tempdir()?;
         let mut first = load(root.path())?;

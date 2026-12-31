@@ -96,6 +96,7 @@ impl Store {
                 marks: BTreeMap::new(),
                 visual_offsets_ms: BTreeMap::new(),
                 resume_seconds: BTreeMap::new(),
+                view_overrides: BTreeMap::new(),
             }
         };
         self.write_change(&active.card.id, missing, update)

@@ -1085,13 +1085,17 @@ fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Res
 
     app.ui.render(&mut app.model, SMALL)?;
     assert!(control(&app, action).is_err());
-    for _ in 0..24 {
+    let mut visited = Vec::new();
+    loop {
         app.key(KeyCode::Tab, false);
         app.ui.render(&mut app.model, SMALL)?;
         if app.ui.focus == Some(Action::ResetChartOffset) {
             break;
         }
+        assert!(!visited.contains(&app.ui.focus), "Tab skipped Reset chart offset");
+        visited.push(app.ui.focus);
     }
+    assert!(visited.contains(&Some(Action::Scope(Setting::NoteSpeed))));
     assert_eq!(app.ui.focus, Some(Action::ResetChartOffset));
     control(&app, Action::ResetChartOffset)?;
     app.key(KeyCode::Enter, false);

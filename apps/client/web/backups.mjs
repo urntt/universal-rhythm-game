@@ -137,7 +137,7 @@ export async function backups(player, library, refresh) {
 
     function categories() {
         const labels = [
-            ["library", t("曲库、收藏、书签和本谱校正", "Library, favorites, bookmarks and chart offsets")],
+            ["library", t("曲库、收藏、进度、书签和单谱设置", "Library, favorites, progress, bookmarks and chart settings")],
             ["originals", t("谱包原件和配套文件", "Original charts and media")],
             ["settings", t("偏好设置", "Preferences")],
         ];
@@ -194,8 +194,8 @@ export async function backups(player, library, refresh) {
             ]));
             if (summary.offsets) rows.push(text(t("新增本谱校正 ", "New chart offsets ") + summary.offsets));
             if (summary.matched) rows.push(text(t(
-                "合并收藏和书签，补齐空白标签和缺少的本谱校正。保留已有标签、难度和访问记录。",
-                "Merge favorites and marks. Fill missing labels and chart offsets. Keep local levels and visits.",
+                "合并收藏和书签，补齐标签、单谱设置和校正。保留已有值、难度和访问记录。",
+                "Merge favorites and marks. Fill gaps in labels, chart settings and offsets. Keep levels and visits.",
             )));
             if (summary.missing) rows.push(text(t(
                 `还需为 ${summary.missing} 份谱包补齐原件。`,
@@ -234,8 +234,17 @@ export async function backups(player, library, refresh) {
             summary = undefined;
             Object.assign(selected, all);
             try {
+                const touches = player.viewValue("touchLine");
                 info = await flow.load(library, player);
                 if (restored.prefs) await applySettings(player, restored.prefs);
+                else if (player.info) {
+                    await player.control("scroll", player.viewValue("scroll"));
+                    await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
+                    player.onspeeds?.();
+                }
+                if (player.info?.mapping && touches !== player.viewValue("touchLine")) {
+                    await player.layout(player.info.field);
+                }
                 await refresh();
                 success = restored.missing ? t(
                     `恢复完成，${restored.missing} 份谱包仍需原件。`,
@@ -268,8 +277,8 @@ export async function backups(player, library, refresh) {
             stats([[t("临时谱包", "Temporary packages"), info.packages]]),
             text(t("关闭本页会丢失临时记录。请先下载备份。原有曲库不会改动。",
                 "Download before closing this tab or edits will be lost. Your saved library stays intact."), true),
-            text(t("未加密的 ZIP 只含本页曲库、书签和本谱校正。请保留原件，存储恢复后另开页面读取备份。",
-                "The unencrypted ZIP includes only this tab's library, bookmarks and chart offsets. " +
+            text(t("未加密的 ZIP 只含本页曲库、进度、书签和单谱设置。请保留原件，存储恢复后另开页面读取备份。",
+                "The unencrypted ZIP includes only this tab's library, progress, bookmarks and chart settings. " +
                 "Keep your files. When storage works again, open another tab to restore the backup.")),
         ] : [...details(), ...categories()];
         if (!Object.values(selected).some(Boolean)) {

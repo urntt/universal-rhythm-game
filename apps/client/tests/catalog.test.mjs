@@ -2,11 +2,33 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     SongIndex, bookmarks, changeMark, changeOffset, chartOffset, checkpoint, legacyIdentity, recordView,
-    resumePosition, visit,
+    changeOverride, chartOverrides, resumePosition, visit,
 } from "../web/catalog.mjs";
 import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
+
+test("view scopes preserve explicit false, equal speeds and other levels across individual resets", () => {
+    const entry = freshEntry(record());
+    assert.deepEqual(chartOverrides(entry, "hard"), {});
+    changeOverride(entry, "hard", "scroll", 1);
+    changeOverride(entry, "hard", "touchLine", false);
+    changeOverride(entry, "__proto__", "ringSpeed", 7.5);
+    assert.deepEqual(chartOverrides(entry, "hard"), { scroll: 1, touchLine: false });
+    assert.deepEqual(chartOverrides(entry, "__proto__"), { ringSpeed: 7.5 });
+    assert.equal(entry.view_overrides.__proto__.ring_speed, 7.5);
+    assert.throws(() => changeOverride(entry, "hard", "scroll", 0));
+    assert.throws(() => changeOverride(entry, "hard", "touchLine", 0));
+    assert.throws(() => changeOverride(entry, "other", "touchSpeed", 5));
+    assert.throws(() => changeOverride(entry, "hard", "__proto__", true));
+    changeOverride(entry, "hard", "scroll", undefined);
+    assert.deepEqual(chartOverrides(entry, "hard"), { touchLine: false });
+    changeOverride(entry, "__proto__", "ringSpeed", undefined);
+    assert.ok(keepEntry(entry));
+    changeOverride(entry, "hard", "touchLine", undefined);
+    assert.ok(!keepEntry(entry));
+    assert.ok(!Object.hasOwn(entry, "view_overrides"));
+});
 
 function record() {
     return {

@@ -327,18 +327,23 @@ impl crate::model::Model {
     }
 
     fn finish_restore(&mut self, restored: Restored) -> Result<String> {
+        let previous = self.view_settings();
         let library = restored.entries.is_some();
         if let Some(entries) = restored.entries {
             self.library.restored(entries, self.song.as_mut())?;
+            self.apply_view_speeds()?;
+            if previous.touch_line != self.view_settings().touch_line {
+                self.remap_layout();
+            }
         }
         if let Some((expected, next)) = restored.settings {
+            let previous = self.view_settings();
             self.profile
                 .restore(expected, next)
                 .map_err(|settings| PartialRestore { settings, library })?;
             let now = self.clock();
             if let Some(song) = &mut self.song {
                 song.player.set_rate(now, next.rate)?;
-                song.player.set_scroll_rate(next.scroll)?;
                 song.player.set_auto(next.auto);
             }
             // The worker merged portable preferences into the stored profile. The running session
@@ -349,6 +354,10 @@ impl crate::model::Model {
                 compatibility: self.settings.compatibility,
                 ..next
             };
+            self.apply_view_speeds()?;
+            if previous.touch_line != self.view_settings().touch_line {
+                self.remap_layout();
+            }
         }
         let mut message = self.t("恢复完成", "Restore complete").to_owned();
         if restored.summary.missing > 0 {

@@ -139,6 +139,41 @@ fn malformed_file_references_cannot_be_used_as_storage_keys() {
 }
 
 #[test]
+fn overriding_a_view_keeps_explicit_defaults_and_clearing_the_last_field_restores_inheritance() {
+    let mut entry = opened();
+    let original = entry.selected.clone();
+    let old = serde_json::to_string(&entry).unwrap();
+    assert!(!old.contains("view_overrides"));
+    assert_eq!(
+        serde_json::from_str::<Entry>(&old).unwrap().overrides(),
+        ViewOverrides::default()
+    );
+    entry.edit_overrides(|p| p.scroll = Some(1.0)).unwrap();
+    entry.edit_overrides(|p| p.touch_line = Some(false)).unwrap();
+    entry.selected = entry.ids[1].clone();
+    assert_eq!(entry.overrides(), ViewOverrides::default());
+    let mut stored: Entry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+    assert!(stored.clear_recent());
+    stored.selected = original.clone();
+    assert_eq!(stored.overrides().scroll, Some(1.0));
+    stored.edit_overrides(|p| p.scroll = None).unwrap();
+    assert_eq!(stored.overrides().touch_line, Some(false));
+    for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(stored.edit_overrides(|p| p.touch_speed = Some(invalid)).is_err());
+        assert_eq!(stored.overrides().touch_speed, None);
+    }
+    stored.edit_overrides(|p| p.touch_line = None).unwrap();
+    assert!(!stored.clear_recent());
+    assert!(!serde_json::to_string(&stored).unwrap().contains("view_overrides"));
+    stored.view_overrides.insert(original, ViewOverrides::default());
+    assert!(matches!(stored.check(), Err(Error::ViewOverrides)));
+    stored.view_overrides.clear();
+    stored.selected = "absent".into();
+    assert!(stored.edit_overrides(|p| p.ring_speed = Some(5.0)).is_err());
+    assert!(stored.view_overrides.is_empty());
+}
+
+#[test]
 fn unfinished_positions_follow_difficulty_and_clear_with_history() {
     let mut entry = opened();
     assert!(!serde_json::to_string(&entry).unwrap().contains("resume_seconds"));

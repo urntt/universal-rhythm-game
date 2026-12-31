@@ -260,6 +260,17 @@ async function offsetChecks(record, bookmarkTolerance) {
     check(a.chartOffsetMs === 0 && b.chartOffsetMs === 0, "No correction by default");
     await Promise.all([view.setChartOffset(a, 18), other.setChartOffset(b, -22)]);
     const lookup = async () => (await db.snapshot()).entries.find((e) => e.card.id === record.card.id);
+    await Promise.all([view.setOverride(a, "scroll", 1.5), other.setOverride(b, "touchLine", false)]);
+    await view.setOverride(a, "touchSpeed", 7.25);
+    const views = (await lookup()).view_overrides;
+    check(views[a.info.id].scroll === 1.5 && views[a.info.id].touch_speed === 7.25 &&
+        views[b.info.id].touch_line === false, "Simultaneous overrides preserve independent fields and levels");
+    await view.setOverride(a, "scroll", undefined);
+    check(a.viewOverrides.scroll === undefined && a.viewOverrides.touchSpeed === 7.25,
+        "Restoring the scroll multiplier does not remove the ring touch speed");
+    await view.setOverride(a, "touchSpeed", undefined);
+    await other.setOverride(b, "touchLine", undefined);
+    check(!(await lookup()).view_overrides, "The last reset drops the sparse table");
     const saved = await lookup();
     check(saved.visual_offsets_ms[a.info.id] === 18 && saved.visual_offsets_ms[b.info.id] === -22,
         "Concurrent corrections stay separate by difficulty");
@@ -281,6 +292,7 @@ async function offsetChecks(record, bookmarkTolerance) {
     check(a.chartOffsetMs === 23, "The same difficulty accepts a chart offset after switching views");
     a.chartSession = {};
     await rejects(() => view.setChartOffset(a, 0, session), "An obsolete panel cannot edit a reopened chart");
+    await rejects(() => view.setOverride(a, "scroll", 2, session), "A stale speed editor cannot edit another visit");
     const before = await db.snapshot();
     await rejects(() => view.setChartOffset(a, 1.2), "Invalid offset rejected inside transaction");
     check((await db.snapshot()).revision === before.revision, "A rejected offset does not change the library");
@@ -308,6 +320,11 @@ async function offsetChecks(record, bookmarkTolerance) {
     await other.opened(sample);
     check(sample.chartOffsetMs === -50, "Reopening restores the offset even after clearing history");
     await other.setChartOffset(sample, 0);
+    await other.setOverride(sample, "touchLine", true);
+    await db.clearRecent();
+    await other.opened(sample);
+    check(sample.viewOverrides.touchLine, "A chart with only an override survives clearing visits");
+    await other.setOverride(sample, "touchLine", undefined);
     await db.clearRecent();
     await other.checkpoint(sample, 30);
     check(!(await db.snapshot()).entries.some((e) => e.card.id === single.card.id),

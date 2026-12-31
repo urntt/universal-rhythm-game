@@ -126,6 +126,13 @@ pub fn merge_with_companions(
                 target.visual_offsets_ms.entry(id.clone()).or_insert(ms);
             }
             offsets += target.visual_offsets_ms.len() - previous_offsets;
+            for (id, &overrides) in &source.view_overrides {
+                target
+                    .view_overrides
+                    .entry(id.clone())
+                    .or_default()
+                    .fill_missing(overrides);
+            }
             for (id, list) in &source.marks {
                 let current = target.marks.entry(id.clone()).or_default();
                 bookmarks += union(current, list);
