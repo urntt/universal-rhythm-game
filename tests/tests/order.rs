@@ -208,11 +208,18 @@ fn check(format: &dyn ChartFormat, path: &str) {
             same_auto_play(chart, other);
         }
         for target in [Target::Ring, Target::Lines] {
-            let (Ok((converted, _)), Ok((other, _))) = (
+            // Either order converts, or neither does.
+            let (converted, other) = match (
                 convert(&document, target, Strategy::BestEffort),
                 convert(&listed, target, Strategy::BestEffort),
-            ) else {
-                continue;
+            ) {
+                (Ok((converted, _)), Ok((other, _))) => (converted, other),
+                (Err(_), Err(_)) => continue,
+                (first, second) => panic!(
+                    "{path} to {target:?} converts in one order only: {:?} and {:?}",
+                    first.err(),
+                    second.err()
+                ),
             };
             for (chart, other) in converted.charts.iter().zip(&other.charts) {
                 same_pictures(chart, other);
