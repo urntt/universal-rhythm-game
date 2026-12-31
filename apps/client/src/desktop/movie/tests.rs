@@ -643,10 +643,7 @@ fn missing_and_broken_video_keep_the_cover_behind_the_playfield_after_a_seek() -
 
 #[test]
 fn loop_hits_can_cover_a_restart_without_stopping_forward_decoding() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let range = Some(LoopRange::new(0.5, 0.6)?);
     let image = Arc::new(RgbaImage::new(2, 2));
     let sample = |index| Sample {
@@ -689,8 +686,7 @@ fn restarting_near_the_end_of_a_second_only_reads_the_requested_frame() -> anyho
     use std::cell::Cell;
 
     let clip = numbered_clip(false)?;
-    let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+    let mut decoder = ffmpeg_decoder(&clip)?;
     let count = Cell::new(0);
     let received = |_: &Sample| count.set(count.get() + 1);
     let target = decoder
@@ -786,10 +782,7 @@ fn preroll_prepares_the_first_image_but_never_draws_it_early() -> anyhow::Result
 }
 
 fn partial_loop() -> anyhow::Result<(Session, Option<LoopRange>)> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let range = Some(LoopRange::new(0.5, 1.5)?);
     {
         let mut slot = session.shared.lock();
@@ -800,6 +793,20 @@ fn partial_loop() -> anyhow::Result<(Session, Option<LoopRange>)> {
         assert_eq!(slot.cache.first_needed(15), Some(24));
     }
     Ok((session, range))
+}
+
+/// A session whose worker never runs, so a test can play its part by hand.
+fn idle_session() -> Session {
+    Session {
+        shared: Arc::new(Shared::default()),
+        worker: None,
+    }
+}
+
+/// A decoder that reads `clip` through FFmpeg.
+fn ffmpeg_decoder(clip: &[u8]) -> anyhow::Result<decoder::Decoder> {
+    let source = ffmpeg::Source::stage(clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    Ok(decoder::Decoder::new(backend::Source::ffmpeg(source), false))
 }
 
 fn sample(index: u64) -> Sample {
@@ -844,10 +851,7 @@ fn draw_steps(session: &Session, range: Option<LoopRange>, indices: &[u64]) -> a
 
 #[test]
 fn changing_speed_during_preroll_revises_the_first_estimate() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     for (index, speed, last) in [
         (60, 1.0, 62),
         (60, 4.0, 64),
@@ -869,10 +873,7 @@ fn changing_speed_during_preroll_revises_the_first_estimate() -> anyhow::Result<
 
 #[test]
 fn a_jittery_four_slot_cadence_does_not_restart_lookahead_on_every_other_draw() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     // At 4x and 30 Hz a draw just before a grid boundary can turn 4 + 4 into 3 + 5.
     for index in [20, 23, 28, 31, 36, 39, 44, 47, 52] {
         let exact = session.shared.lock().visible(index, false);
@@ -926,10 +927,7 @@ fn fast_linear_draws_receive_exact_images_even_with_alternating_steps() -> anyho
         [20, 24, 28, 32, 36, 40, 44, 48],
         [20, 22, 25, 27, 30, 32, 35, 37],
     ] {
-        let session = Session {
-            shared: Arc::new(Shared::default()),
-            worker: None,
-        };
+        let session = idle_session();
         draw_steps(&session, None, &indices)?;
     }
     Ok(())
@@ -937,10 +935,7 @@ fn fast_linear_draws_receive_exact_images_even_with_alternating_steps() -> anyho
 
 #[test]
 fn extra_video_slots_survive_duplicate_draws_and_retire_at_normal_speed() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let draw = |index, playing: bool| {
         session
             .request(index, playing.then_some(1.0), false, None)
@@ -1288,9 +1283,7 @@ fn a_single_draw_orders_both_loop_prefetch_slots_across_a_second() -> anyhow::Re
 fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Result<()> {
     use std::cell::Cell;
 
-    let source =
-        ffmpeg::Source::stage(&numbered_clip(false)?, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+    let mut decoder = ffmpeg_decoder(&numbered_clip(false)?)?;
     let (session, range) = partial_loop()?;
     let draw = |index| {
         session
@@ -1338,8 +1331,7 @@ fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Resul
 fn a_loop_stops_at_its_last_grid_slot_without_becoming_the_end_of_the_clip() -> anyhow::Result<()> {
     let clip = numbered_clip(false)?;
     for (start, last) in [(15, 44), (27, 44), (29, 29), (30, 30), (59, 62)] {
-        let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-        let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+        let mut decoder = ffmpeg_decoder(&clip)?;
         let window = Some(LoopRead {
             first_needed: start,
             last,
@@ -1383,8 +1375,7 @@ fn activating_or_shortening_a_loop_retires_an_older_pipe_at_the_new_end() -> any
     for webm in [false, true] {
         let clip = variable_rate_clip(webm)?;
         for limit in [None, Some(95)] {
-            let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-            let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+            let mut decoder = ffmpeg_decoder(&clip)?;
             let mut read = |index, end: Option<u64>| {
                 let window = end.map(|last| LoopRead { first_needed: 85, last });
                 let frame = decoder
@@ -1470,10 +1461,7 @@ fn a_small_backward_seek_needs_an_exact_frame_before_looking_ahead() -> anyhow::
 
 #[test]
 fn forward_playback_reads_ahead_after_the_requested_image_arrives() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let draw = |index, playing: bool| {
         session
             .request(index, playing.then_some(1.0), false, None)
@@ -1551,8 +1539,7 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn consecutive_grid_slots_share_only_identical_decoded_images() -> anyhow::Result<()> {
     let bytes = encode_numbers(false, (1280, 720), 24)?;
-    let source = ffmpeg::Source::stage(&bytes, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+    let mut decoder = ffmpeg_decoder(&bytes)?;
     let mut cache = cache::LoopFrames::default();
     cache.select(Some(LoopRange::new(0.5, 1.5)?));
     let mut previous: Option<Sample> = None;
@@ -1582,10 +1569,7 @@ fn consecutive_grid_slots_share_only_identical_decoded_images() -> anyhow::Resul
 #[test]
 fn slow_video_startup_keeps_the_open_stream_while_playback_advances() -> anyhow::Result<()> {
     for range in [None, Some(LoopRange::new(0.0, 3.0)?)] {
-        let session = Session {
-            shared: Arc::new(Shared::default()),
-            worker: None,
-        };
+        let session = idle_session();
         let draw = |index, playing: bool| {
             session
                 .request(index, playing.then_some(1.0), false, range)
@@ -1621,10 +1605,7 @@ fn slow_video_startup_keeps_the_open_stream_while_playback_advances() -> anyhow:
 
 #[test]
 fn a_stalled_decoder_cannot_accumulate_unbounded_catch_up_work() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let target = u64::from(Grid::default().fps()) * 3 + 1;
     for index in 0..=target {
         let _ = session
@@ -1637,10 +1618,7 @@ fn a_stalled_decoder_cannot_accumulate_unbounded_catch_up_work() -> anyhow::Resu
 
 #[test]
 fn pause_and_resume_keep_the_prefetched_video_window() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let draw = |index, playing: bool| {
         session
             .request(index, playing.then_some(1.0), false, None)
@@ -1686,9 +1664,7 @@ fn pause_and_resume_keep_the_prefetched_video_window() -> anyhow::Result<()> {
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn interrupted_video_read_continues_at_the_first_unread_frame() -> anyhow::Result<()> {
     use std::cell::Cell;
-    let source =
-        ffmpeg::Source::stage(&numbered_clip(false)?, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+    let mut decoder = ffmpeg_decoder(&numbered_clip(false)?)?;
     decoder
         .read(29, None, || false, |_| {})
         .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
@@ -1765,10 +1741,7 @@ fn resuming_a_numbered_video_reuses_the_whole_prefetched_window() -> anyhow::Res
 
 #[test]
 fn switching_a_paused_video_to_a_loop_keeps_the_displayed_and_prefetched_frames() -> anyhow::Result<()> {
-    let session = Session {
-        shared: Arc::new(Shared::default()),
-        worker: None,
-    };
+    let session = idle_session();
     let draw = |index, playing: bool, range| {
         session
             .request(index, playing.then_some(1.0), false, range)
@@ -1793,8 +1766,7 @@ fn switching_a_paused_video_to_a_loop_keeps_the_displayed_and_prefetched_frames(
 #[ignore = "requires FFmpeg with libx264rgb"]
 fn the_next_lap_reads_from_a_process_opened_before_the_loop_end() -> anyhow::Result<()> {
     let clip = numbered_clip(false)?;
-    let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
+    let mut decoder = ffmpeg_decoder(&clip)?;
     let window = Some(LoopRead {
         first_needed: 25,
         last: 44,
