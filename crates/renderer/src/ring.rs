@@ -28,6 +28,9 @@
 //!   of a beat, mines left out, in chart order, each with the next one on another key, by an arc of the ring from
 //!   one key to the other the short way (from the later key when they are opposite). The arc is at the distance of
 //!   the notes from the center and shows while both are drawn more than 0.3 grown and neither has been played.
+//! - When more Touches wait in one area than the one in front, the front one shows how many follow
+//!   ([`RingFrame::touch_stacks`], D812), as MajdataPlay's touch borders do: the second and third Touch or Touch Hold
+//!   shown in the area, with their break and EACH marks, from when they start to show until they are played.
 //!
 //! `<SV*x>` changes ([`SpeedTarget::Slides`]) are not drawn, as in MajdataPlay. Slide paths come from
 //! [`slide_path`], so loops and fans are only roughly the shape the player sees.
@@ -258,6 +261,21 @@ pub struct RingFrame {
     pub notes: Vec<DrawnRingNote>,
     /// The arcs that join notes on one beat (D811), drawn under the notes.
     pub each_lines: Vec<DrawnEachLine>,
+    /// The areas where more than one Touch is shown (D812).
+    pub touch_stacks: Vec<DrawnTouchStack>,
+}
+
+/// An area where more Touches wait behind the one in front (D812), as MajdataPlay marks them with its touch borders.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnTouchStack {
+    /// The area's center, as [`DrawnRingNote::x`] gives it.
+    pub x: f64,
+    /// See [`DrawnTouchStack::x`].
+    pub y: f64,
+    /// The break, EX and mine marks and whether it is an EACH, of the second and the third Touch, in time order.
+    pub behind: Vec<(NoteModifiers, bool)>,
+    /// The front Touch's opacity.
+    pub opacity: f64,
 }
 
 /// An arc of the ring that joins two notes on one beat, as MajdataPlay draws its each-lines (D811).
@@ -858,9 +876,11 @@ impl RingScene {
         // parts of one note.
         drawn.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
         let each_lines = self.each_lines(&drawn, &played);
+        let touch_stacks = touch_stacks(&drawn);
         RingFrame {
             notes: drawn.into_iter().map(|(_, _, note)| note).collect(),
             each_lines,
+            touch_stacks,
         }
     }
 
@@ -1048,6 +1068,38 @@ fn mark_eaches(notes: &mut [SceneNote]) {
         }
         start = end;
     }
+}
+
+/// The Touches shown in each area, front first, when there is more than one (D812).
+fn touch_stacks(drawn: &[(u8, f64, DrawnRingNote)]) -> Vec<DrawnTouchStack> {
+    let mut areas: Vec<(TouchArea, Vec<(f64, &DrawnRingNote)>)> = Vec::new();
+    for (_, time, note) in drawn {
+        let RingPart::Touch { area, .. } = note.part else {
+            continue;
+        };
+        match areas.iter_mut().find(|(shown, _)| *shown == area) {
+            Some((_, touches)) => touches.push((*time, note)),
+            None => areas.push((area, vec![(*time, note)])),
+        }
+    }
+    areas
+        .into_iter()
+        .filter(|(_, touches)| touches.len() > 1)
+        .map(|(_, mut touches)| {
+            touches.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let front = touches[0].1;
+            DrawnTouchStack {
+                x: front.x,
+                y: front.y,
+                behind: touches[1..]
+                    .iter()
+                    .take(2)
+                    .map(|(_, note)| (note.modifiers, note.is_each))
+                    .collect(),
+                opacity: front.opacity,
+            }
+        })
+        .collect()
 }
 
 /// The notes that each-lines join (D811): on each beat, the Taps, Holds and slide heads that are not mines, in the

@@ -150,6 +150,9 @@ impl Stage {
                         break;
                     }
                 }
+                for stack in &notes.touch_stacks {
+                    self.touch_stack(space, stack);
+                }
                 if frame.demo.is_some() {
                     self.ring_contacts(space, player, seconds, fingers, layers);
                 }

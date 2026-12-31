@@ -1,7 +1,7 @@
 use urg_gameplay::demo::Target;
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
-use urg_renderer::ring::{DrawnEachLine, DrawnFirework, DrawnRingNote, RingPart, RingScene};
+use urg_renderer::ring::{DrawnEachLine, DrawnFirework, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
 use urg_urc::geometry::{Path, Point as ChartPoint};
 use urg_urc::ring::TapStyle;
 
@@ -126,6 +126,32 @@ impl Stage {
         );
         self.batch
             .arc(space.center, radius, angles, width, GOLD.fade(0.9 * line.opacity));
+    }
+
+    /// Outlines around the front Touch of an area for the second and third Touch waiting behind it (D812), in their
+    /// own colors, as MajdataPlay's touch borders show them.
+    pub(super) fn touch_stack(&mut self, space: Space, stack: &DrawnTouchStack) {
+        let center = space.place(stack.x, stack.y);
+        // The same size as a Touch, whose corners meet at this distance from its center.
+        let size = space.scale * 0.084 * 1.3;
+        for (index, (modifiers, is_each)) in stack.behind.iter().enumerate() {
+            let paint = if modifiers.is_break {
+                ORANGE
+            } else if *is_each {
+                GOLD
+            } else {
+                MINT
+            };
+            // Clear of the Touch's own diamond, so the outline reads as a frame of its own.
+            let reach = size * (1.85 + 0.35 * index as f64);
+            let corners = [0.0, 90.0, 180.0, 270.0].map(|angle| center.turned(angle, reach, 0.0));
+            let width = (size * 0.09).max(1.0);
+            for side in 0..4 {
+                let (a, b) = (corners[side], corners[(side + 1) % 4]);
+                self.batch.line(a, b, width * 2.4, DARK.fade(0.5 * stack.opacity));
+                self.batch.line(a, b, width, paint.fade(stack.opacity));
+            }
+        }
     }
 
     pub(super) fn ring_note(&mut self, space: Space, scene: &RingScene, note: &DrawnRingNote) {

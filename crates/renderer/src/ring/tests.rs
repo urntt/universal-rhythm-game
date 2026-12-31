@@ -594,3 +594,18 @@ fn notes_on_one_beat_are_joined_by_arcs_the_short_way_while_they_approach() {
             .is_empty()
     );
 }
+
+#[test]
+fn an_area_with_more_touches_waiting_shows_how_many_follow_the_front_one() {
+    // Three Touches on C a quarter beat apart from 0.5 s, the third a break, and one on B1 alone.
+    let chart = scene("(120){4},{16}C/B1,C,Cb,E");
+    let frame = chart.frame(0.45, |_| Played::Waiting);
+    assert_eq!(frame.touch_stacks.len(), 1);
+    let stack = &frame.touch_stacks[0];
+    assert_eq!((stack.x, stack.y), (0.0, 0.0));
+    let marks: Vec<_> = stack.behind.iter().map(|(modifiers, _)| modifiers.is_break).collect();
+    assert_eq!(marks, [false, true]);
+    // The first one played leaves two, then one, and the mark goes.
+    assert_eq!(chart.auto_frame(0.55).touch_stacks[0].behind.len(), 1);
+    assert!(chart.auto_frame(0.65).touch_stacks.is_empty());
+}
