@@ -4,8 +4,11 @@
 //! After changing the model, run `URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test schema` to rewrite the file,
 //! then review the diff.
 
+#[path = "../support/schema_file.rs"]
+mod schema_file;
+
 use std::path::PathBuf;
-use urg_tests::root as repository;
+use urg_tests::{root as repository, sample};
 
 use serde_json::Value;
 use urg_converter::{Strategy, Target, convert};
@@ -39,24 +42,14 @@ fn committed() -> Value {
 #[test]
 fn committed_schema_matches_the_model() {
     let generated = generated();
-    if std::env::var_os("URG_UPDATE_SCHEMA").is_some() {
-        // Four-space indentation, as the EditorConfig asks for JSON files.
-        let mut bytes = Vec::new();
-        let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-        let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, formatter);
-        serde::Serialize::serialize(&generated, &mut serializer).expect("the schema serializes");
-        bytes.push(b'\n');
-        std::fs::write(schema_path(), bytes).expect("the schema file is writable");
+    if schema_file::is_update() {
+        schema_file::write(&schema_path(), &generated);
         return;
     }
     assert!(
         committed() == generated,
         "schemas/urc/urc-0.1.schema.json is out of date; rerun with URG_UPDATE_SCHEMA=1 and review the diff"
     );
-}
-
-fn sample(path: &str) -> Vec<u8> {
-    std::fs::read(repository().join("tests/samples").join(path)).expect("the sample exists")
 }
 
 fn assert_valid(validator: &jsonschema::Validator, document: &Document, what: &str) {

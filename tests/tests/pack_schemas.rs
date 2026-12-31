@@ -4,6 +4,9 @@
 //! After changing `urg_resources::urs::Description` or `urg_plugin::package::Description`, run
 //! `URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test pack_schemas` to rewrite the files, then review the diff.
 
+#[path = "../support/schema_file.rs"]
+mod schema_file;
+
 use urg_tests::root as repository;
 
 use serde_json::{Value, json};
@@ -43,15 +46,8 @@ fn committed(file: &SchemaFile) -> Value {
 fn check_committed(file: &SchemaFile) {
     let generated = generated(file);
     let path = repository().join(file.path);
-    if std::env::var_os("URG_UPDATE_SCHEMA").is_some() {
-        // Four-space indentation, as the EditorConfig asks for JSON files.
-        let mut bytes = Vec::new();
-        let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-        let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, formatter);
-        serde::Serialize::serialize(&generated, &mut serializer).expect("the schema serializes");
-        bytes.push(b'\n');
-        std::fs::create_dir_all(path.parent().expect("the path has a folder")).expect("the folder exists");
-        std::fs::write(&path, bytes).expect("the schema file is writable");
+    if schema_file::is_update() {
+        schema_file::write(&path, &generated);
         return;
     }
     assert!(

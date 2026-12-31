@@ -4,6 +4,9 @@
 //! After changing `Edit` or the URC model, run `URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test edit_schema` to
 //! rewrite the file, then review the diff.
 
+#[path = "../support/schema_file.rs"]
+mod schema_file;
+
 use std::path::PathBuf;
 use urg_tests::root as repository;
 
@@ -35,15 +38,8 @@ fn committed() -> Value {
 #[test]
 fn committed_schema_matches_the_editor() {
     let generated = generated();
-    if std::env::var_os("URG_UPDATE_SCHEMA").is_some() {
-        // Four-space indentation, as the EditorConfig asks for JSON files.
-        let mut bytes = Vec::new();
-        let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-        let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, formatter);
-        serde::Serialize::serialize(&generated, &mut serializer).expect("the schema serializes");
-        bytes.push(b'\n');
-        std::fs::create_dir_all(schema_path().parent().expect("the path has a folder")).expect("the folder exists");
-        std::fs::write(schema_path(), bytes).expect("the schema file is writable");
+    if schema_file::is_update() {
+        schema_file::write(&schema_path(), &generated);
         return;
     }
     assert!(
@@ -53,8 +49,10 @@ fn committed_schema_matches_the_editor() {
 }
 
 fn sample(reader: &dyn ChartFormat, path: &str) -> Document {
-    let bytes = std::fs::read(repository().join("tests/samples").join(path)).expect("the sample exists");
-    reader.import(&bytes).expect("the sample reads").document
+    reader
+        .import(&urg_tests::sample(path))
+        .expect("the sample reads")
+        .document
 }
 
 /// One edit of every kind, with real notes, lines and resources from the samples.
