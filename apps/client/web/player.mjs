@@ -278,8 +278,10 @@ export class Player {
         if (!this.info || this.#busy) return;
         const revision = ++this.#revision;
         try {
-            // Hovering Touches can land on the line whatever the strategy (D800).
-            const settings = this.prefs.touchLine ? { strategy, touches: "line" } : { strategy };
+            // A Touch stays where it is while its corners close in, or lands on the line when asked (D800, D806).
+            // Fireworks always show.
+            const touches = this.prefs.touchLine ? "line" : "converge";
+            const settings = { strategy, touches, fireworks: "lines" };
             this.#switchingViews = this.#client.call("layout", { field, settings });
             const { info } = await this.#switchingViews;
             // A longer track may already have supplied an updated grid for this same chart.

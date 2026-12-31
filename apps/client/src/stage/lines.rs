@@ -1,8 +1,11 @@
+use urg_converter::TouchSide;
 use urg_gameplay::falling::touch::{AUTO_FLICK_INTERVAL, AUTO_FLICK_STEP, AUTO_LIFT};
 use urg_renderer::lines::{DrawnLine, DrawnNote, LineScene};
+use urg_urc::animation::LinePose;
 use urg_urc::line::LineNoteKind;
 
 use super::*;
+use crate::view::TouchPiece;
 
 /// How far in canvas units a hovering note is from where it is judged when its mark starts to show (D793): half
 /// the default canvas height.
@@ -108,6 +111,64 @@ impl Stage {
         }
     }
 
+    /// A piece of a converging Touch (D806), drawn as one corner of the Touch it belongs to; its judged piece also
+    /// draws the dot in the middle and, once a Touch Hold is reached, the whole Touch with its ring.
+    pub(super) fn touch_piece(
+        &mut self,
+        space: Space,
+        note: &DrawnNote,
+        piece: &TouchPiece,
+        pose: Option<&LinePose>,
+        at: f64,
+    ) {
+        let half = urg_converter::touch_square_half();
+        let size = half * space.scale;
+        let (dx, dy) = piece.side.outward();
+        let is_hold = piece.end > piece.start;
+        let angle = match piece.side {
+            TouchSide::Top => 0.0,
+            TouchSide::Right => 90.0,
+            TouchSide::Bottom => 180.0,
+            TouchSide::Left => 270.0,
+        };
+        let color = if note.is_each { GOLD } else { MINT }.fade(note.opacity);
+        let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
+        let corner = |side: usize| {
+            if is_hold {
+                HOLD_CORNERS[side].fade(note.opacity)
+            } else {
+                color
+            }
+        };
+        let landing = pose.map_or((note.x, note.y), |pose| (pose.x, pose.y));
+        let center = space.place(landing.0 - dx * half, landing.1 - dy * half);
+        if is_hold && at >= piece.start {
+            // Held: the corners have met. Only the judged piece is still drawn, so it draws all four.
+            if piece.is_judged {
+                let progress = (at - piece.start) / (piece.end - piece.start);
+                let colors = [0, 1, 2, 3].map(corner);
+                self.touch(center, 0.0, size, 0.0, colors, edge, Some(progress), note.opacity);
+            }
+            return;
+        }
+        let side = match piece.side {
+            TouchSide::Top => 0,
+            TouchSide::Right => 1,
+            TouchSide::Bottom => 2,
+            TouchSide::Left => 3,
+        };
+        let apex = space.place(note.x, note.y);
+        self.touch_corner(apex, angle, size, [corner(side), edge], note.opacity);
+        if piece.is_judged {
+            self.batch.circle(center, size * 0.2, edge);
+            self.batch.circle(center, size * 0.14, WHITE.fade(note.opacity));
+            if is_hold {
+                self.batch
+                    .circle(center, size * 1.7, DARK.fade(0.6 * note.opacity).stroke(size * 0.26));
+            }
+        }
+    }
+
     pub(super) fn line_contacts(&mut self, space: Space, player: &Player, at: f64, scene: &LineScene) {
         let rate = player.transport().rate();
         let (width, _) = scene.canvas_size();
@@ -134,7 +195,12 @@ impl Stage {
                 } else {
                     0.0
                 };
-                let (x, y) = pose.point(0.0, across);
+                let (mut x, mut y) = pose.point(0.0, across);
+                // A converged Touch is played in the middle of its corners (D806).
+                if let Some(piece) = player.view().touch_piece(note.id) {
+                    let ((dx, dy), half) = (piece.side.outward(), urg_converter::touch_square_half());
+                    (x, y) = (x - dx * half, y - dy * half);
+                }
                 self.contact(space.place(x, y), size, fraction);
             }
             if self.batch.is_truncated() {

@@ -273,7 +273,7 @@ pub struct DrawnNote {
     pub is_each: bool,
     /// The color the note is multiplied by, as red, green and blue ([`LineNote::tint`], D332).
     pub tint: Option<[u8; 3]>,
-    /// For a Tap, Drag or Flick with a `y_offset`, in a scene made [`LineScene::with_offset_targets`]: where on
+    /// For a real Tap, Drag or Flick with a `y_offset`, in a scene made [`LineScene::with_offset_targets`]: where on
     /// the canvas it is judged, at its `y_offset` times its speed from the line (D793), and how far above the
     /// line that is, negative below it, as [`DrawnNote::above`] gives the note's own height.
     pub target: Option<OffsetTarget>,
@@ -944,7 +944,8 @@ impl NoteContext<'_> {
             let above = base + offset;
             let incline = 1.0 - self.incline * above / 360.0;
             let along = note.position_x * incline * control(&controls.position_x, at_distance);
-            if self.has_offset_targets && offset != 0.0 {
+            // A fake note is never judged, so it has no mark (D806), like the break marker beside a converted Break.
+            if self.has_offset_targets && offset != 0.0 && !note.is_fake {
                 let rest = 1.0 - self.incline * offset / 360.0;
                 let (x, y) = self.pose.point(
                     note.position_x * rest * control(&controls.position_x, note.y_offset),

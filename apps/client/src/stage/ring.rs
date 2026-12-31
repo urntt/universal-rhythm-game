@@ -151,27 +151,16 @@ impl Stage {
                 }
                 return;
             }
-            RingPart::Touch {
-                spread,
-                hold,
-                has_border,
-                ..
-            } => {
-                let arm = r * (0.72 + 1.8 * spread);
-                for i in 0..4 {
-                    let a = turn + f64::from(i) * 90.0;
-                    let center = point.turned(a, 0.0, -arm);
-                    batch.rect(center, [r * 1.15, r * 0.55], a, r * 0.18, dark);
-                    batch.rect(center, [r * 1.00, r * 0.42], a, r * 0.15, color);
-                    batch.rect(center, [r * 0.6, r * 0.12], a, r, white);
-                }
-                batch.circle(point, r * 0.28, color);
-                if let Some(progress) = hold {
-                    batch.circle(point, r * 1.25, white.fade(0.48).stroke(r * 0.08));
-                    batch.arc(point, r * 1.25, [-90.0, progress * 360.0], r * 0.16, GOLD);
-                } else if has_border {
-                    batch.circle(point, r * 1.2, color.stroke(r * 0.06));
-                }
+            RingPart::Touch { spread, hold, .. } => {
+                // Four corners close in from the four sides and meet as a diamond at its time (D806). A Touch Hold
+                // has a color for each corner and fills a ring as it is held; an EACH one has a gold outline.
+                let colors = if hold.is_some() && !note.modifiers.is_break {
+                    HOLD_CORNERS.map(|paint| paint.fade(note.opacity))
+                } else {
+                    [color; 4]
+                };
+                let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
+                self.touch(point, turn, r * 1.05, spread * 1.7, colors, edge, hold, note.opacity);
             }
             RingPart::SlideStar { .. }
             | RingPart::Tap {
@@ -204,11 +193,12 @@ impl Stage {
         }
         if note.modifiers.is_mine {
             for a in [45.0, -45.0] {
-                batch.line(point.turned(a, -r, 0.0), point.turned(a, r, 0.0), r * 0.25, white);
+                self.batch
+                    .line(point.turned(a, -r, 0.0), point.turned(a, r, 0.0), r * 0.25, white);
             }
         }
         if note.modifiers.is_ex {
-            batch.circle(point, r * 1.24, white.stroke(r * 0.08));
+            self.batch.circle(point, r * 1.24, white.stroke(r * 0.08));
         }
     }
 

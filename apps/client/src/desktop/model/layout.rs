@@ -228,7 +228,7 @@ mod tests {
     use crate::{Language, Options};
 
     #[test]
-    fn the_touch_line_setting_lands_hovering_touches_on_the_line_of_the_shown_view() -> Result<()> {
+    fn the_touch_line_setting_lands_converging_touches_on_the_line_of_the_shown_view() -> Result<()> {
         use anyhow::Context;
         use urg_client::Picture;
 
@@ -236,15 +236,21 @@ mod tests {
         let mut model = Model::new(&options)?;
         model.request_layout(Field::Lines);
         model.wait_for_layout();
-        let hovering = |model: &Model| -> Result<usize> {
+        let converging = |model: &Model| -> Result<usize> {
             let song = model.song.as_ref().context("song")?;
             assert_eq!(song.player.view().field(), PlayfieldKind::Lines);
             let Picture::Lines { field, .. } = song.player.frame_at(37.6).picture else {
                 return Err(anyhow!("a falling view"));
             };
-            Ok(field.notes.iter().filter(|note| note.target.is_some()).count())
+            // A converging Touch is drawn from its pieces where it is (D806).
+            let view = song.player.view();
+            Ok(field
+                .notes
+                .iter()
+                .filter(|note| view.touch_piece(note.id).is_some())
+                .count())
         };
-        assert!(hovering(&model)? > 0, "Touches hover by default");
+        assert!(converging(&model)? > 0, "Touches converge where they are by default");
         model.perform(
             crate::model::Action::Adjust(crate::model::Setting::TouchLine),
             false,
@@ -253,7 +259,7 @@ mod tests {
         assert!(model.layout_busy());
         model.wait_for_layout();
         assert!(model.settings.touch_line);
-        assert_eq!(hovering(&model)?, 0, "the shown view was prepared again");
+        assert_eq!(converging(&model)?, 0, "the shown view was prepared again");
         let song = model.song.as_ref().context("song")?;
         assert_eq!(song.density, song.player.view().notes().density(song.bucket));
         // Going to the ring and back keeps the choice.
@@ -261,14 +267,14 @@ mod tests {
         model.wait_for_layout();
         model.request_layout(Field::Lines);
         model.wait_for_layout();
-        assert_eq!(hovering(&model)?, 0);
+        assert_eq!(converging(&model)?, 0);
         model.perform(
             crate::model::Action::Adjust(crate::model::Setting::TouchLine),
             false,
             None,
         )?;
         model.wait_for_layout();
-        assert!(hovering(&model)? > 0);
+        assert!(converging(&model)? > 0);
         Ok(())
     }
 

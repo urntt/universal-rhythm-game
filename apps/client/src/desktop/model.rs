@@ -219,7 +219,13 @@ impl Default for Settings {
 impl Settings {
     /// How the player approximates a view the chart doesn't have.
     pub fn mapping(self) -> urg_converter::Options {
-        let mut options = urg_converter::Options::default();
+        // A Touch stays where it is and its corners close in on it, and a firework shows as rainbow lines through
+        // it (D806).
+        let mut options = urg_converter::Options {
+            touches: urg_converter::TouchLayout::Converge,
+            fireworks: urg_converter::FireworkLayout::Lines,
+            ..urg_converter::Options::default()
+        };
         if self.touch_line {
             options.touches = urg_converter::TouchLayout::Line;
         }

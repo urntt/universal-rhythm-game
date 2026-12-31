@@ -1,13 +1,15 @@
 //! Prepared layouts and deterministic frames for the two hosts.
 
-use urg_converter::{Options, Report};
+use std::collections::HashMap;
+
+use urg_converter::{Options, Report, TouchSide};
 use urg_gameplay::demo::{Demo, State, Target};
 use urg_gameplay::ring::Part;
 use urg_playback::{AutoFingers, Finger, NoteIndex};
 use urg_renderer::Preview;
 use urg_renderer::lines::{DrawnEffect, LineScene};
 use urg_renderer::ring::{RingFrame, RingScene};
-use urg_urc::PlayfieldKind;
+use urg_urc::{ObjectId, PlayfieldKind};
 use urg_wasm::Chart;
 
 use crate::PlayerError;
@@ -67,6 +69,19 @@ pub enum Scene {
     Lines(Box<LineScene>),
 }
 
+/// One piece of a Touch that a falling layout shows closing in on the Touch's own position (D806).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TouchPiece {
+    /// Which side of the Touch the piece comes from.
+    pub side: TouchSide,
+    /// When the pieces meet, in song seconds.
+    pub start: f64,
+    /// When a Touch Hold ends, or `start` for a Touch.
+    pub end: f64,
+    /// Whether this is the piece that is judged; the other three only show.
+    pub is_judged: bool,
+}
+
 /// One native or derived layout for the selected difficulty.
 pub struct View {
     scene: Scene,
@@ -74,6 +89,7 @@ pub struct View {
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
     screen: Option<Screen>,
+    touch_pieces: HashMap<ObjectId, TouchPiece>,
 }
 
 impl View {
@@ -106,17 +122,28 @@ impl View {
             )),
         };
         let screen = Screen::of(source, source.document(), chart.timing.offset.to_f64());
+        let touch_pieces = if mapping.is_some() {
+            touch_pieces(chart)
+        } else {
+            HashMap::new()
+        };
         Ok(Self {
             scene,
             demo,
             notes,
             mapping,
             screen,
+            touch_pieces,
         })
     }
 
     pub(super) fn matches(&self, field: PlayfieldKind, options: &Options) -> bool {
         self.field() == field && self.mapping.as_ref().is_none_or(|(used, _)| used == options)
+    }
+
+    /// The piece of a converging Touch that note `id` of an approximated falling layout is, if it is one (D806).
+    pub fn touch_piece(&self, id: ObjectId) -> Option<&TouchPiece> {
+        self.touch_pieces.get(&id)
     }
 
     /// The package's screen effects, if it has any (D796).
@@ -199,4 +226,45 @@ impl View {
             demo: preview.is_auto.then(|| self.demo.at(seconds)),
         }
     }
+}
+
+// The pieces of every Touch the conversion made converge (D806). The helper lines are reused by later Touches,
+// so each piece is found by its note. Only the judged piece of a Touch Hold lasts, so the four pieces of one Touch,
+// on lines of the same set at the same beat, share its end.
+fn touch_pieces(chart: &urg_urc::Chart) -> HashMap<ObjectId, TouchPiece> {
+    let mut pieces = HashMap::new();
+    let Some(playfield) = &chart.lines else {
+        return pieces;
+    };
+    let seconds = |beat| chart.timing.audio_seconds_at(beat).map(|time| time.to_f64());
+    let set = |name: &str| name.rsplit_once(' ').map(|(set, _)| set.to_owned());
+    let mut ends = HashMap::new();
+    for line in &playfield.lines {
+        if TouchSide::of_line(&line.name).is_none() {
+            continue;
+        }
+        for note in &line.notes {
+            let end = ends.entry((set(&line.name), note.beat)).or_insert(note.end_beat);
+            *end = (*end).max(note.end_beat);
+        }
+    }
+    for line in &playfield.lines {
+        let Some(side) = TouchSide::of_line(&line.name) else {
+            continue;
+        };
+        for note in &line.notes {
+            let end = ends[&(set(&line.name), note.beat)];
+            let (Ok(start), Ok(end)) = (seconds(note.beat), seconds(end)) else {
+                continue;
+            };
+            let piece = TouchPiece {
+                side,
+                start,
+                end: end.max(start),
+                is_judged: !note.is_fake,
+            };
+            pieces.insert(note.id, piece);
+        }
+    }
+    pieces
 }

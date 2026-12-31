@@ -317,6 +317,60 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap, offset: Rationa
     Ok(pool.into_entries().map(finish).collect())
 }
 
+/// Which side of its square a piece of a converging touch closes in from ([`TouchLayout::Converge`]).
+///
+/// [`TouchLayout::Converge`]: crate::TouchLayout::Converge
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TouchSide {
+    /// Above the touch's position; its piece is the judged note.
+    Top,
+    /// Below it.
+    Bottom,
+    /// To its left.
+    Left,
+    /// To its right.
+    Right,
+}
+
+impl TouchSide {
+    const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    /// The side a helper line of a converging touch carries the pieces of, from the line's name, or `None` for
+    /// any other line. A player can draw these pieces as one touch (D806).
+    pub fn of_line(name: &str) -> Option<Self> {
+        let rest = name.strip_prefix("touch ")?;
+        let (number, side) = rest.split_once(' ')?;
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        Self::ALL.into_iter().find(|candidate| candidate.name() == side)
+    }
+
+    /// Which way the side faces, away from the touch's position, as canvas `x` and `y` with `y` up.
+    pub fn outward(self) -> (f64, f64) {
+        match self {
+            Self::Top => (0.0, 1.0),
+            Self::Bottom => (0.0, -1.0),
+            Self::Left => (-1.0, 0.0),
+            Self::Right => (1.0, 0.0),
+        }
+    }
+}
+
+/// How far each line of a converging touch is from the touch's position, in canvas units: where its piece lands.
+pub fn touch_square_half() -> f64 {
+    SQUARE_SIDE * TOUCH_SIZE * PHIRA_NOTE_WIDTH / 2.0
+}
+
 /// Shows every touch as four pieces on four invisible lines that form a square around its position. The pieces sit
 /// still, just outside their sides, then fall onto them faster and faster: the acceleration grows linearly from zero
 /// over the run-up, so the speed grows with the square of the time. The top piece is the judged note; the others are
@@ -369,7 +423,8 @@ pub(crate) fn converge_lines(
             previous = next;
         }
         let lines = pool.take(start_seconds, t_seconds.max(end_seconds) + SETTLE, |n| {
-            ["top", "bottom", "left", "right"].map(|side| {
+            TouchSide::ALL.map(|side| {
+                let side = side.name();
                 let mut line = helper_line(format!("touch {n} {side}"));
                 // Phira keeps fake notes past their time on an uncovered line. These lines stop scrolling
                 // and move to later touches, so each decorative piece must disappear when it arrives.

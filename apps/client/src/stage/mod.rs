@@ -18,6 +18,8 @@ const SKY: Paint = Paint::hex(0x66d8ff);
 const GOLD: Paint = Paint::hex(0xffdc63);
 const ORANGE: Paint = Paint::hex(0xff754e);
 const VIOLET: Paint = Paint::hex(0xb298ff);
+/// The corners of a Touch Hold, clockwise from the top, so its four sides tell it from a Touch (D806).
+const HOLD_CORNERS: [Paint; 4] = [PINK, GOLD, MINT, VIOLET];
 const TRACE_SAMPLES: usize = 9;
 const TRAIL_SECONDS: f64 = 0.12;
 
@@ -151,10 +153,20 @@ impl Stage {
                     center,
                     scale: (size[0] / width).min(size[1] / height),
                 };
+                let view = player.view();
+                // Where each line is, for the converging Touches whose pieces land on them (D806).
+                let poses: std::collections::HashMap<_, _> =
+                    field.lines.iter().map(|line| (line.line, line.pose)).collect();
                 for line in field.lines {
                     self.judgment_line(space, line);
                 }
+                // Converged Touches go over the hit effects, so a held one stays readable under its repeated flashes.
+                let mut touches = Vec::new();
                 for note in &field.notes {
+                    if let Some(piece) = view.touch_piece(note.id) {
+                        touches.push((note, piece));
+                        continue;
+                    }
                     let first = self.batch.instances();
                     self.falling_note(space, note);
                     if let Some(counter) = &mut counter {
@@ -167,12 +179,31 @@ impl Stage {
                 if layers.effects {
                     for effect in effects {
                         let paint = effect.tint.map_or(GOLD, Paint::rgb);
-                        self.flash(
-                            space.place(effect.x, effect.y),
-                            width * space.scale * 0.075,
-                            effect.progress,
-                            paint,
-                        );
+                        // A converged Touch is hit in the middle of its corners, not where its judged piece lands.
+                        let (x, y) = match view.touch_piece(effect.id) {
+                            Some(piece) => {
+                                // A held Touch flashes once as it is reached, not every moment it is held, so its
+                                // ring stays visible.
+                                let life = urg_renderer::lines::HIT_EFFECT_DURATION * player.transport().rate();
+                                if seconds - effect.progress * life > piece.start + 0.05 {
+                                    continue;
+                                }
+                                let ((dx, dy), half) = (piece.side.outward(), urg_converter::touch_square_half());
+                                (effect.x - dx * half, effect.y - dy * half)
+                            }
+                            None => (effect.x, effect.y),
+                        };
+                        self.flash(space.place(x, y), width * space.scale * 0.075, effect.progress, paint);
+                    }
+                }
+                for (note, piece) in touches {
+                    let first = self.batch.instances();
+                    self.touch_piece(space, note, piece, poses.get(&note.line), seconds);
+                    if let Some(counter) = &mut counter {
+                        counter.observe(note.id, &self.batch, first, size);
+                    }
+                    if self.batch.is_truncated() {
+                        break;
                     }
                 }
                 if layers.contacts && frame.demo.is_some() {
@@ -204,6 +235,62 @@ impl Stage {
                 paint.fade(life),
             );
         }
+    }
+
+    /// One corner of a Touch (D806): two arms from `apex` back toward the Touch at 45 degrees on each side of the
+    /// direction `angle` it faces, clockwise from up. Four of them meet as a diamond at the Touch's time.
+    /// An EACH Touch passes a gold `edge` in place of the dark outline.
+    fn touch_corner(&mut self, apex: Point, angle: f64, size: f64, [color, edge]: [Paint; 2], opacity: f64) {
+        let reach = size * 0.62 * std::f64::consts::FRAC_1_SQRT_2;
+        let width = size * 0.24;
+        let ends = [-1.0, 1.0].map(|side| apex.turned(angle, side * reach, reach));
+        for (scale, paint) in [
+            (1.9, DARK.fade(opacity)),
+            (1.45, edge),
+            (1.0, color),
+            (0.32, WHITE.fade(opacity)),
+        ] {
+            for end in ends {
+                self.batch.line(apex, end, width * scale, paint);
+            }
+        }
+    }
+
+    /// A whole Touch (D806): four corners `size` from `center` at `spread` 0, farther apart by `spread` times
+    /// `size`, and a dot in the middle. `colors` gives each corner's color, clockwise from the top, and `edge` their
+    /// outline. A Touch Hold
+    /// passes `hold`, how much of it has been held, which fills a ring around it.
+    #[allow(clippy::too_many_arguments)]
+    fn touch(
+        &mut self,
+        center: Point,
+        turn: f64,
+        size: f64,
+        spread: f64,
+        colors: [Paint; 4],
+        edge: Paint,
+        hold: Option<f64>,
+        opacity: f64,
+    ) {
+        if let Some(progress) = hold {
+            let radius = size * 1.7;
+            self.batch
+                .circle(center, radius, DARK.fade(0.6 * opacity).stroke(size * 0.26));
+            self.batch.arc(
+                center,
+                radius,
+                [-90.0, progress.clamp(0.0, 1.0) * 360.0],
+                size * 0.2,
+                GOLD.fade(opacity),
+            );
+        }
+        for (index, color) in colors.into_iter().enumerate() {
+            let angle = turn + index as f64 * 90.0;
+            let apex = center.turned(angle, 0.0, -size * (1.0 + spread));
+            self.touch_corner(apex, angle, size, [color, edge], opacity);
+        }
+        self.batch.circle(center, size * 0.2, edge);
+        self.batch.circle(center, size * 0.14, WHITE.fade(opacity));
     }
 
     fn contact(&mut self, center: Point, radius: f64, fraction: f64) {

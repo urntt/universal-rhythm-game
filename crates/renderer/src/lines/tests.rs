@@ -632,6 +632,7 @@ fn a_scene_asked_to_marks_where_a_note_away_from_its_line_is_judged_and_leaves_i
             r#""type": 4, "positionX": 100, "yOffset": 40"#,
             r#""type": 2, "startTime": [6, 0, 1], "endTime": [8, 0, 1], "yOffset": 40"#,
             r#""startTime": [6, 0, 1]"#,
+            r#""type": 1, "positionX": -100, "yOffset": 40, "isFake": 1"#,
         ],
     )]);
     let plain = LineScene::new(&chart).unwrap();
@@ -642,7 +643,7 @@ fn a_scene_asked_to_marks_where_a_note_away_from_its_line_is_judged_and_leaves_i
     let target = drag.target.unwrap();
     assert!(target.above > 0.0 && drag.above > target.above);
     assert!(close(target.x, 100.0) && close(target.y, target.above));
-    // Only a Tap, Drag or Flick with an offset is marked.
+    // Only a real Tap, Drag or Flick with an offset is marked, not the fake Tap.
     assert!(
         frame
             .notes
