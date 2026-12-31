@@ -92,6 +92,8 @@ pub enum Setting {
     RingSpeed,
     TouchSpeed,
     TouchLine,
+    /// The timeline zoom, as a list in the View options panel. The zoom button and Z step through it instead.
+    Zoom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +155,17 @@ pub enum Action {
     CloseMenu,
     /// Show or hide the list of keyboard shortcuts over the player (D823).
     Shortcuts,
+    /// Show or hide a panel of settings over the player, as the web player's buttons open them (D826).
+    Popup(Popup),
+}
+
+/// A panel of settings over the player (D826), with the same rows in the same order as the web player's panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Popup {
+    /// Mixer & sync: the volumes, the pitch and the visual offsets.
+    Mixer,
+    /// View options: what the stage shows and how fast the notes move.
+    View,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -347,6 +360,8 @@ pub struct Model {
     pub editing_layout: bool,
     /// The list of keyboard shortcuts is open over the player (D823).
     pub shortcuts: bool,
+    /// The panel of settings open over the player (D826).
+    pub popup: Option<Popup>,
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
     pub memory_reading: Option<FrameMemory>,
@@ -426,6 +441,7 @@ impl Model {
             sample_draw: false,
             editing_layout: false,
             shortcuts: false,
+            popup: None,
             stage_draw: None,
             audio_reading: None,
             memory_reading: None,
@@ -1451,6 +1467,7 @@ impl Model {
             Action::Pick(index) => return self.pick(index),
             Action::EditLayout => {
                 self.editing_layout = !self.editing_layout && self.page == Page::Player;
+                self.popup = None;
                 return Ok(());
             }
             Action::ResetLayout => {
@@ -1465,6 +1482,13 @@ impl Model {
             }
             Action::Shortcuts => {
                 self.shortcuts = !self.shortcuts && self.page == Page::Player;
+                self.popup = None;
+                return Ok(());
+            }
+            Action::Popup(popup) => {
+                self.popup = (self.popup != Some(popup) && self.page == Page::Player).then_some(popup);
+                self.shortcuts = false;
+                self.menu = None;
                 return Ok(());
             }
             Action::Convert(command) => {
@@ -1511,6 +1535,7 @@ impl Model {
             Action::Page(mut page) => {
                 self.editing_layout = false;
                 self.shortcuts = false;
+                self.popup = None;
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
                 }
@@ -1689,7 +1714,7 @@ impl Model {
                 }
             }
             Action::Zoom => {
-                self.zoom = if self.zoom < 16.0 { self.zoom * 2.0 } else { 1.0 };
+                self.zoom = choose(&ZOOM_LEVELS, self.zoom, reverse, picked);
                 center = true;
             }
             Action::Unit => {
@@ -1876,6 +1901,11 @@ impl Model {
             }
             Setting::Wave => s.wave = !s.wave,
             Setting::Density => s.density = !s.density,
+            Setting::Zoom => {
+                // Zooming keeps the playhead in view, which needs the player, so it goes the zoom button's way.
+                self.picked = picked;
+                return self.perform(Action::Zoom, reverse, None);
+            }
             Setting::TouchLine => {
                 s.touch_line = !s.touch_line;
                 self.remap_layout();
@@ -1927,6 +1957,8 @@ pub fn choose<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool, picke
         .unwrap_or_else(|| next(items, current, reverse))
 }
 
+/// The timeline zooms, the same as the web player's `ZOOM_LEVELS`.
+pub const ZOOM_LEVELS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
 pub const LANGUAGES: [Language; 2] = [Language::Chinese, Language::English];
 pub const VSYNC_MODES: [VSync; 4] = [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast];
 

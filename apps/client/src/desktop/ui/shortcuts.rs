@@ -26,7 +26,7 @@ fn entries() -> Vec<(&'static str, &'static str, String)> {
         ("下一个步进单位", "Next step size", "U"),
         ("按住 Shift 反向", "Hold Shift to go back", "Shift"),
         ("全屏", "Fullscreen", "F / F11"),
-        ("设置", "Settings", "M"),
+        ("音量和同步", "Mixer & sync", "M"),
         ("转换", "Convert", "C"),
     ]
     .into_iter()
@@ -42,7 +42,7 @@ fn entries() -> Vec<(&'static str, &'static str, String)> {
 }
 
 /// `rgb` under the shade around the card: black at 45%.
-fn dim(rgb: u32) -> u32 {
+pub(super) fn dim(rgb: u32) -> u32 {
     let channel = |shift: u32| (((rgb >> shift) & 0xff) as f32 * 0.55).round() as u32;
     (channel(16) << 16) | (channel(8) << 8) | channel(0)
 }

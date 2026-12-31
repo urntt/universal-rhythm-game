@@ -29,6 +29,8 @@ pub enum Icon {
     Speed,
     Zoom,
     Keys,
+    /// Three sliders, for the view options (D826).
+    Sliders,
 }
 
 impl Scene {
@@ -181,6 +183,20 @@ impl Scene {
                     }
                 }
                 stroke(self, &[(8, 15), (16, 15)]);
+            }
+            Icon::Sliders => {
+                // Three upright tracks with a knob at a different height on each, as the web player draws it.
+                for (column, knob) in [(5, 14), (12, 8), (19, 17)] {
+                    stroke(self, &[(column, 3), (column, knob - 2)]);
+                    stroke(self, &[(column, knob + 2), (column, 21)]);
+                    let r = Rect::new(
+                        x + (column as f32 - 2.0) * k,
+                        y + (knob as f32 - 2.0) * k,
+                        4.0 * k,
+                        4.0 * k,
+                    );
+                    self.panel(r, 0.5 * k, paint.stroke(f64::from(2.0 * k)));
+                }
             }
         }
     }

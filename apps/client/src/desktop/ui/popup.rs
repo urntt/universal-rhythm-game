@@ -1,0 +1,163 @@
+//! The panels of settings over the player (D826): Mixer & sync and View options, with the rows of the web player's
+//! panels in the same order. Each row is the settings page's own row, so the two places always agree.
+
+use super::*;
+
+const EDGE: f32 = 18.0;
+const HEAD: f32 = 52.0;
+const WIDTH: f32 = 460.0;
+const ROW: f32 = 46.0;
+const BUTTON: f32 = 40.0;
+
+/// What a panel shows, top to bottom.
+enum Line {
+    Row(Setting, &'static str, &'static str),
+    Hint(&'static str, &'static str),
+    Button(Icon, &'static str, &'static str, Action),
+}
+
+fn lines(popup: Popup, model: &Model) -> Vec<Line> {
+    use Line::*;
+    use Setting::*;
+    match popup {
+        Popup::Mixer => {
+            let mut lines = vec![
+                Row(Music, "音乐", "Music"),
+                Row(Hits, "打击音", "Hit sounds"),
+                Row(Guide, "正解音", "Timing guide"),
+                Row(Pitch, "保持音高", "Keep pitch"),
+                Row(CalibrationTarget, "校正方案", "Calibration"),
+                Row(Offset, "画面偏移", "Visual offset"),
+            ];
+            if model.library.active().is_some() {
+                lines.push(Row(ChartOffset, "本谱画面", "This chart"));
+            }
+            lines.extend([
+                Hint(
+                    "画面偏晚时调大偏移。切换方案不更改声音输出。",
+                    "Increase the offset if notes appear late. Profiles leave audio routing unchanged.",
+                ),
+                Button(
+                    Icon::Pulse,
+                    "音画校准",
+                    "Timing calibration",
+                    Action::Page(Page::Calibration),
+                ),
+            ]);
+            lines
+        }
+        Popup::View => vec![
+            Row(Zoom, "缩放时间轴", "Zoom timeline"),
+            Row(Auto, "自动演示", "Auto play"),
+            Row(RingSpeed, "圆环流速", "Ring speed"),
+            Row(TouchSpeed, "Touch 速度", "Touch speed"),
+            Row(NoteSpeed, "下落流速", "Falling speed"),
+            Row(Hud, "判定和分数", "Judgment and score"),
+            Row(Trails, "触摸轨迹", "Touch trails"),
+            Row(Effects, "打击与画面特效", "Hit and screen effects"),
+            Row(Video, "背景视频", "Background video"),
+            Row(Brightness, "背景亮度", "Background"),
+            Row(Wave, "音乐波形", "Waveform"),
+            Row(Density, "音符密度", "Note density"),
+            Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
+            Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts),
+        ],
+    }
+}
+
+fn height(line: &Line) -> f32 {
+    match line {
+        Line::Row(..) => ROW,
+        Line::Hint(..) => 34.0,
+        Line::Button(..) => BUTTON + 8.0,
+    }
+}
+
+impl Ui {
+    /// Draw the open panel over the player and return its card. A click outside the card, its close button or
+    /// Esc closes it; the player keeps playing underneath.
+    pub(super) fn popup(&mut self, model: &Model, size: [f32; 2]) -> Option<Rect> {
+        let popup = model.popup.filter(|_| model.page == Page::Player)?;
+        let c = self.colors;
+        let lines = lines(popup, model);
+        let content: f32 = lines.iter().map(height).sum();
+        let width = WIDTH.min(size[0] - 2.0 * EDGE);
+        let room = size[1] - 2.0 * EDGE - HEAD - 12.0;
+        let scale = (room / content).min(1.0);
+        let card_h = HEAD + content * scale + 12.0;
+        let card = Rect::new(
+            (size[0] - width) * 0.5,
+            ((size[1] - card_h) * 0.5).max(EDGE),
+            width,
+            card_h,
+        );
+        self.hits.push(Hit {
+            area: Rect::new(0.0, 0.0, size[0], size[1]),
+            action: Action::Popup(popup),
+        });
+        // A click on the card itself does nothing but close a list that is open on it.
+        self.hits.push(Hit {
+            area: card,
+            action: Action::CloseMenu,
+        });
+        // Only the panel's own controls take the keyboard focus while it is open.
+        self.stops.clear();
+        let own = self.hits.len();
+        self.scene.words.retain(|label| {
+            let overlap = label.bounds.intersection(card);
+            overlap.w == 0.0 || overlap.h == 0.0
+        });
+        for label in &mut self.scene.words {
+            label.color = super::shortcuts::dim(label.color);
+        }
+        self.scene.panel(
+            Rect::new(0.0, 0.0, size[0], size[1]),
+            0.0,
+            Paint::hex(0x000000).fade(0.45),
+        );
+        self.scene.panel(card, 16.0, Paint::hex(c.raised));
+        self.scene.panel(card, 16.0, Paint::hex(c.muted).fade(0.3).stroke(1.0));
+        let title = match popup {
+            Popup::Mixer => model.t("音量和同步", "Mixer & sync"),
+            Popup::View => model.t("预览选项", "View options"),
+        };
+        let heading = Rect::new(card.x + 22.0, card.y, card.w - 80.0, HEAD);
+        self.scene.label(heading, title, 17.0, c.text, 800, Align::Left);
+        let close = Rect::new(card.right() - 48.0, card.y + 8.0, 36.0, 36.0);
+        self.symbol(close, Icon::Clear, c.text, Action::Popup(popup));
+        let rule = Rect::new(card.x, card.y + HEAD, card.w, 1.0);
+        self.scene.panel(rule, 0.0, Paint::hex(c.muted).fade(0.25));
+        let mut y = card.y + HEAD + 8.0;
+        let inner = Rect::new(card.x + 12.0, 0.0, card.w - 24.0, 0.0);
+        for line in lines {
+            let h = height(&line) * scale;
+            let r = Rect::new(inner.x, y, inner.w, h - 4.0);
+            match line {
+                Line::Row(setting, zh, en) => self.setting(model, setting, model.t(zh, en), r),
+                Line::Hint(zh, en) => {
+                    let text = Rect::new(r.x + 4.0, r.y, r.w - 8.0, r.h);
+                    self.scene.name(text, model.t(zh, en), 12.0, c.muted, 500, Align::Left);
+                }
+                Line::Button(icon, zh, en, action) => {
+                    let button = Rect::new(r.x, r.y + 4.0, r.w, (BUTTON * scale).min(r.h));
+                    self.scene.panel(button, 10.0, Paint::hex(c.surface));
+                    let words = model.t(zh, en);
+                    let half = (words.chars().map(wrap_units).sum::<usize>() as f32 * WRAP_UNIT + 26.0) * 0.5;
+                    self.scene.icon(icon, button.cx() - half, button.cy(), 15.0, c.text);
+                    let label = Rect::new(button.cx() - half + 14.0, button.y, 2.0 * half, button.h);
+                    self.scene.label(label, words, 14.0, c.text, 650, Align::Left);
+                    self.bind(button, action);
+                }
+            }
+            y += h;
+        }
+        // A focus left on the page underneath goes; one on the panel's own control, a typed note speed among them,
+        // stays.
+        if let Some(focus) = self.focus
+            && !self.hits[own..].iter().any(|hit| hit.action == focus)
+        {
+            self.focus = None;
+        }
+        Some(card)
+    }
+}

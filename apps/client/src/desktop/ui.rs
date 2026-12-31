@@ -10,6 +10,7 @@ mod menu;
 mod outputs;
 mod pages;
 mod player;
+mod popup;
 mod shortcuts;
 mod sync;
 mod text;
@@ -20,7 +21,7 @@ use taffy::prelude::{AvailableSpace, FlexDirection, Size, Style, TaffyTree, leng
 use urg_renderer::batch::Paint;
 
 use crate::icon::Icon;
-use crate::model::{Action, Model, Page, Setting};
+use crate::model::{Action, Model, Page, Popup, Setting};
 use crate::scene::{Align, Rect, Scene};
 
 const WHITE: u32 = 0xf6f6fb;
@@ -218,6 +219,7 @@ impl Ui {
             Page::Diagnostics => self.diagnostics(model, body),
             Page::Convert => self.convert(model, body),
         }
+        let popup = self.popup(model, size);
         self.focus_outline();
         self.menu(model, size);
         self.shortcuts(model, size);
@@ -247,8 +249,11 @@ impl Ui {
                 .pending_difficulty()
                 .map(|_| Action::Difficulty)
                 .or_else(|| model.requested_layout().map(Action::Switch));
-            // Keep output feedback visible while the notice explains what caused a fallback.
-            let reserved = readings.or_else(|| pending.and_then(|action| self.action_area(action)));
+            // Keep output feedback visible while the notice explains what caused a fallback, and never cover an open
+            // panel's controls.
+            let reserved = popup
+                .or(readings)
+                .or_else(|| pending.and_then(|action| self.action_area(action)));
             let card = self.avoid_controls(card, body.y, size[1], reserved);
             // Hit testing runs front to back. The temporary overlay absorbs a
             // tap without adding an extra stop to keyboard navigation.

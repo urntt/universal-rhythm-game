@@ -228,7 +228,7 @@ fn repeated_shortcuts_and_pointer_choices_change_only_the_requested_target() -> 
 fn completed_layout_does_not_navigate_away_from_settings_or_restart_playback() -> Result<()> {
     let mut app = preview()?;
     app.key(KeyCode::KeyV, false);
-    app.key(KeyCode::KeyM, false);
+    app.dispatch(Action::Page(Page::Settings), false, None);
     assert_eq!(app.model.page, Page::Settings);
     app.ui.render(&mut app.model, SMALL)?;
     app.key(KeyCode::Tab, false);

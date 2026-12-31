@@ -1,0 +1,154 @@
+//! The Mixer & sync and View options panels over the player (D826).
+
+use super::*;
+use crate::model::{Popup, Speed};
+
+const SIZE: [f32; 2] = [1280.0, 800.0];
+
+fn player() -> Result<App> {
+    let model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--language",
+        "en",
+    ])?)?;
+    let mut app = App::new(model, [1280, 800]);
+    app.ui.render(&mut app.model, SIZE)?;
+    Ok(app)
+}
+
+fn tap(app: &mut App, id: u64, action: Action) -> Result<()> {
+    app.ui.render(&mut app.model, SIZE)?;
+    let area = control(app, action)?.area;
+    app.touch(id, Started, [area.cx(), area.cy()]);
+    app.touch(id, Ended, [area.cx(), area.cy()]);
+    app.ui.render(&mut app.model, SIZE)
+}
+
+fn shows(app: &App, word: &str) -> bool {
+    app.ui.scene.words.iter().any(|w| w.value == word)
+}
+
+#[test]
+fn the_panels_open_over_the_playing_chart_and_close_without_stopping_it() -> Result<()> {
+    let mut app = player()?;
+    app.key(KeyCode::Space, false);
+    assert!(app.model.is_playing());
+    tap(&mut app, 1, Action::Popup(Popup::View))?;
+    assert_eq!(app.model.popup, Some(Popup::View));
+    for word in [
+        "View options",
+        "Zoom timeline",
+        "Ring speed",
+        "Touches on the line",
+        "Shortcuts",
+    ] {
+        assert!(shows(&app, word), "{word}");
+    }
+    assert!(app.model.is_playing(), "opening the panel leaves the chart playing");
+    // A notice moves off the card rather than cover its controls.
+    app.model.tell("A notice");
+    app.ui.render(&mut app.model, SIZE)?;
+    let card = control(&app, Action::CloseMenu)?.area;
+    let notice = control(&app, Action::DismissNotice)?.area;
+    assert!(
+        notice.bottom() <= card.y || notice.y >= card.bottom(),
+        "{notice:?} {card:?}"
+    );
+    // A click beside the card closes the panel and nothing under it.
+    app.touch(2, Started, [8.0, 400.0]);
+    app.touch(2, Ended, [8.0, 400.0]);
+    assert_eq!(app.model.popup, None);
+    assert_eq!(app.model.page, Page::Player);
+    assert!(app.model.is_playing());
+    // M opens the other panel, and Esc closes it.
+    app.key(KeyCode::KeyM, false);
+    assert_eq!(app.model.popup, Some(Popup::Mixer));
+    app.ui.render(&mut app.model, SIZE)?;
+    for word in [
+        "Mixer & sync",
+        "Music",
+        "Hit sounds",
+        "Timing guide",
+        "Visual offset",
+        "Timing calibration",
+    ] {
+        assert!(shows(&app, word), "{word}");
+    }
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.popup, None);
+    assert!(app.model.is_playing());
+    // Its own button closes it too, and opening one panel closes the other.
+    tap(&mut app, 3, Action::Popup(Popup::Mixer))?;
+    tap(&mut app, 4, Action::Popup(Popup::Mixer))?;
+    assert_eq!(app.model.popup, None);
+    app.key(KeyCode::KeyM, false);
+    app.ui.render(&mut app.model, SIZE)?;
+    app.model.apply(Action::Popup(Popup::View), false, None)?;
+    assert_eq!(app.model.popup, Some(Popup::View));
+    Ok(())
+}
+
+#[test]
+fn the_panel_rows_are_the_settings_rows_and_change_the_same_values() -> Result<()> {
+    let mut app = player()?;
+    tap(&mut app, 1, Action::Popup(Popup::Mixer))?;
+    let slider = control(&app, Action::Adjust(Setting::Music))?.area;
+    app.touch(2, Started, [slider.right() - 1.0, slider.cy()]);
+    app.touch(2, Ended, [slider.right() - 1.0, slider.cy()]);
+    assert!(app.model.settings.controls.music > 0.99);
+    assert_eq!(app.model.popup, Some(Popup::Mixer), "a slider leaves the panel open");
+    // The calibration button leaves the player for its page and takes the panel with it.
+    tap(&mut app, 3, Action::Page(Page::Calibration))?;
+    assert_eq!(app.model.page, Page::Calibration);
+    assert_eq!(app.model.popup, None);
+    app.model.apply(Action::Page(Page::Player), false, None)?;
+    // A typed note speed keeps its field while the panel is open.
+    tap(&mut app, 4, Action::Popup(Popup::View))?;
+    tap(&mut app, 5, Action::EditSpeed(Speed::Ring))?;
+    assert_eq!(app.ui.focus, Some(Action::EditSpeed(Speed::Ring)));
+    for c in "8.5".chars() {
+        let value = c.to_string();
+        app.keyboard(KeyCode::KeyA, Some(&value), false);
+    }
+    app.keyboard(KeyCode::Enter, None, false);
+    assert_eq!(app.model.settings.ring_speed, 8.5);
+    assert_eq!(app.model.popup, Some(Popup::View));
+    // The zoom row is a list, like the web player's, while the zoom button steps.
+    tap(&mut app, 6, Action::Adjust(Setting::Zoom))?;
+    assert!(app.model.menu.is_some());
+    for word in ["1×", "2×", "4×", "8×", "16×"] {
+        assert!(shows(&app, word), "{word}");
+    }
+    tap(&mut app, 7, Action::Pick(2))?;
+    assert_eq!(app.model.zoom, 4.0);
+    assert_eq!(app.model.popup, Some(Popup::View));
+    app.model.apply(Action::Zoom, false, None)?;
+    assert_eq!(app.model.zoom, 8.0);
+    app.model.apply(Action::Zoom, true, None)?;
+    assert_eq!(app.model.zoom, 4.0);
+    Ok(())
+}
+
+#[test]
+fn the_panel_moves_the_keyboard_focus_onto_its_own_controls() -> Result<()> {
+    let mut app = player()?;
+    app.ui.focus = Some(Action::Toggle);
+    tap(&mut app, 1, Action::Popup(Popup::View))?;
+    assert_eq!(app.ui.focus, None);
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SIZE)?;
+    let focus = app.ui.focus.context("a focused control")?;
+    let card = control(&app, Action::CloseMenu)?.area;
+    let area = app
+        .ui
+        .hits
+        .iter()
+        .rev()
+        .find(|hit| hit.action == focus)
+        .context("the focused control")?
+        .area;
+    assert!(card.contains([area.cx(), area.cy()]), "{focus:?} is on the panel");
+    Ok(())
+}

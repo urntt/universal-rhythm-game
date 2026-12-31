@@ -833,6 +833,11 @@ impl App {
             KeyCode::Escape if self.model.shortcuts => {
                 self.dispatch(Action::Shortcuts, false, None);
             }
+            KeyCode::Escape if self.model.menu.is_none() && self.model.popup.is_some() => {
+                if let Some(popup) = self.model.popup {
+                    self.dispatch(Action::Popup(popup), false, None);
+                }
+            }
             KeyCode::Escape if self.model.editing_layout => {
                 self.ui.hud_drag = None;
                 self.dispatch(Action::EditLayout, false, None);

@@ -227,7 +227,7 @@ fn a_selection_keeps_the_current_product_until_the_files_have_been_read() -> Res
     ));
     app.ui.render(&mut app.model, SMALL)?;
     assert!(!app.ui.hits.iter().any(|hit| matches!(hit.action, Action::Convert(_))));
-    app.key(KeyCode::KeyM, false);
+    app.dispatch(Action::Page(Page::Settings), false, None);
     assert_eq!(app.model.page, Page::Settings);
     finish(&mut app);
     assert_eq!(app.model.page, Page::Settings);

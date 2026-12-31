@@ -38,7 +38,7 @@ fn navigation_during_a_read_leaves_the_old_preview_and_history_untouched() -> Re
     drain(&mut app);
     let entries = app.model.library.entries.clone();
     app.selected(&[chart(dir.path(), "Abandoned")?]);
-    app.key(KeyCode::KeyM, false);
+    app.dispatch(Action::Page(Page::Settings), false, None);
     drain(&mut app);
     assert_eq!(app.model.page, Page::Settings);
     assert_eq!(active(&app)?, "Playing.txt");

@@ -119,6 +119,7 @@ impl Model {
             Setting::MusicLoading => listed(&loading::STRATEGIES, &s.music_loading.strategy, |&strategy| {
                 self.strategy_name(strategy).to_owned()
             }),
+            Setting::Zoom => listed(&super::ZOOM_LEVELS, &self.zoom, |zoom| format!("{zoom}×")),
             Setting::MusicCache => listed(&loading::BUDGETS, &s.music_loading.cache_mib, |mib| {
                 format!("{mib} MiB")
             }),

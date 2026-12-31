@@ -24,7 +24,7 @@ fn switching_pages_while_preparing_an_output_keeps_the_converter_and_history() -
     assert!(app.model.library.opening());
     app.ui.render(&mut app.model, [1280.0, 800.0])?;
     control(&app, Action::Convert(Command::Save(FileKind::Chart)))?;
-    app.key(KeyCode::KeyM, false);
+    app.dispatch(Action::Page(Page::Settings), false, None);
     drain(&mut app);
     assert_eq!(app.model.page, Page::Settings);
     assert!(app.model.song.is_none());

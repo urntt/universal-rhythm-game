@@ -49,7 +49,29 @@ pub(super) fn message(check: &StartCheck, language: Language) -> String {
     }
 }
 
+/// Whether a message box can be shown. On Linux and the BSDs rfd shows it with `zenity`; without it the box returns
+/// at once as if Cancel had been pressed, and the player used to quit without a word (D826).
+fn can_ask(path: Option<&std::ffi::OsStr>) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        return true;
+    }
+    path.is_some_and(|paths| std::env::split_paths(paths).any(|dir| dir.join("zenity").is_file()))
+}
+
 pub(super) fn offer(check: &StartCheck, language: Language) -> Option<bool> {
+    if !can_ask(std::env::var_os("PATH").as_deref()) {
+        // Safe mode is the careful answer after a launch that did not finish, and it lasts for this launch only.
+        eprintln!(
+            "{}",
+            if language == Language::Chinese {
+                "URG：上次启动没有完成，又无法弹出询问窗口（缺少 zenity），这次以安全模式启动。"
+            } else {
+                "URG: the last launch did not finish and no dialog can be shown (zenity is missing), \
+                 so this launch uses safe mode."
+            }
+        );
+        return Some(true);
+    }
     let result = MessageDialog::new()
         .set_title("Universal Rhythm Game")
         .set_level(MessageLevel::Warning)
@@ -60,5 +82,24 @@ pub(super) fn offer(check: &StartCheck, language: Language) -> Option<bool> {
         MessageDialogResult::Yes => Some(true),
         MessageDialogResult::No => Some(false),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_dialog_program_is_noticed_instead_of_read_as_cancel() {
+        if cfg!(any(windows, target_os = "macos")) {
+            assert!(can_ask(None));
+            return;
+        }
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        assert!(!can_ask(None));
+        assert!(!can_ask(Some(dir.path().as_os_str())));
+        std::fs::write(dir.path().join("zenity"), b"").expect("a stand-in program");
+        let paths = std::env::join_paths([std::path::Path::new("/nowhere"), dir.path()]).expect("a search path");
+        assert!(can_ask(Some(&paths)));
     }
 }

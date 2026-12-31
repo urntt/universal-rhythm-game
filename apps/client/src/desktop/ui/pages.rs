@@ -167,7 +167,7 @@ impl Ui {
         heading
     }
 
-    fn setting(&mut self, model: &Model, key: Setting, name: &str, r: Rect) {
+    pub(super) fn setting(&mut self, model: &Model, key: Setting, name: &str, r: Rect) {
         use Setting::*;
         let c = self.colors;
         let s = &model.settings;
@@ -256,6 +256,7 @@ impl Ui {
             Wave => toggle(s.wave),
             Density => toggle(s.density),
             TouchLine => toggle(s.touch_line),
+            Zoom => (format!("{}×", model.zoom), None),
         };
         let switch = match key {
             Auto => Some(s.auto),

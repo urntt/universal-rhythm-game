@@ -5,7 +5,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 use crate::Field;
 use crate::convert::Command;
 use crate::library::Command as Browse;
-use crate::model::{Action, Page};
+use crate::model::{Action, Page, Popup};
 
 pub fn shortcut(
     code: KeyCode,
@@ -54,6 +54,8 @@ pub fn shortcut(
         F11 => Action::Fullscreen,
         Enter | NumpadEnter => focus?,
         Space if focus.is_some() && !matches!(focus, Some(Action::Seek)) => focus?,
+        // On the player M opens the mixer, as on the web (D826); elsewhere it opens the settings.
+        KeyM if page == Page::Player => Action::Popup(Popup::Mixer),
         KeyM if page != Page::Settings => Action::Page(Page::Settings),
         KeyB if page == Page::Settings => Action::Page(Page::Backups),
         KeyK if page == Page::Settings => Action::Page(Page::Calibration),

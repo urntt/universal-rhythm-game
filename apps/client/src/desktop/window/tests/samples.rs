@@ -59,7 +59,7 @@ fn escape_or_settings_leave_the_existing_preview_and_history_intact() -> Result<
     assert_eq!(app.model.page, Page::Library);
     assert_eq!(app.model.library.entries, original);
     app.key(KeyCode::Enter, false);
-    app.key(KeyCode::KeyM, false);
+    app.dispatch(Action::Page(Page::Settings), false, None);
     drain(&mut app);
     assert_eq!(app.model.page, Page::Settings);
     assert_eq!(app.model.library.entries, original);

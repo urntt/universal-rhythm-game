@@ -87,7 +87,7 @@ impl Ui {
         );
         // The step unit sits beside the step buttons it sets, and zoom joins the other tools on the right, as on
         // the web player (D798). Narrow windows keep the unit on the second row.
-        // On the right, as on the web player: volume, zoom, then the list of shortcuts (D823).
+        // On the right, as on the web player: volume, view options, zoom, then the list of shortcuts (D823, D826).
         let zoom_offset = if small {
             100.0
         } else {
@@ -233,17 +233,28 @@ impl Ui {
             self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
             self.bind(r, Action::Unit);
         }
+        // The mixer and the view options open over the player, as on the web (D826).
+        let open = |popup| if model.popup == Some(popup) { PINK } else { c.text };
         if small {
+            // Volume comes before the view options, as in the full layout; the narrowest keeps only volume.
+            let both = area.w >= 480.0;
             if area.w >= 430.0 {
+                let x = area.right() - inset - if both { 80.0 } else { 36.0 };
+                let r = Rect::new(x, cy - 18.0, 36.0, 36.0);
+                self.symbol(r, Icon::Sound, open(Popup::Mixer), Action::Popup(Popup::Mixer));
+            }
+            if both {
                 let r = Rect::new(area.right() - inset - 36.0, cy - 18.0, 36.0, 36.0);
-                self.symbol(r, Icon::Sound, c.text, Action::Page(Page::Settings));
+                self.symbol(r, Icon::Sliders, open(Popup::View), Action::Popup(Popup::View));
             }
         } else {
             let keys = Rect::new(area.right() - inset - 36.0, cy - 18.0, 36.0, 36.0);
             let color = if model.shortcuts { PINK } else { c.text };
             self.symbol(keys, Icon::Keys, color, Action::Shortcuts);
-            let sound = Rect::new(area.right() - inset - 160.0, cy - 18.0, 36.0, 36.0);
-            self.symbol(sound, Icon::Sound, c.text, Action::Page(Page::Settings));
+            let view = Rect::new(area.right() - inset - 160.0, cy - 18.0, 36.0, 36.0);
+            self.symbol(view, Icon::Sliders, open(Popup::View), Action::Popup(Popup::View));
+            let sound = Rect::new(area.right() - inset - 222.0, cy - 18.0, 36.0, 36.0);
+            self.symbol(sound, Icon::Sound, open(Popup::Mixer), Action::Popup(Popup::Mixer));
         }
     }
 

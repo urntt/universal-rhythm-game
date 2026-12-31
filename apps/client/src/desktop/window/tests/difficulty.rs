@@ -71,7 +71,8 @@ fn revisiting_the_current_level_or_pressing_escape_keeps_the_current_transport()
 fn leaving_the_player_or_opening_another_file_supersedes_the_difficulty() -> Result<()> {
     let mut app = preview()?;
     app.key(KeyCode::KeyD, false);
-    app.key(KeyCode::KeyM, false);
+    // On the player M opens the mixer panel (D826), so leave through the settings button.
+    app.dispatch(Action::Page(Page::Settings), false, None);
     drain(&mut app);
     assert_eq!(app.model.page, Page::Settings);
     assert_eq!(level(&app)?, "advanced");
