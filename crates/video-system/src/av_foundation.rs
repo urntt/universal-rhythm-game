@@ -158,9 +158,10 @@ fn copy(sample: &CMSampleBuffer) -> Result<Picture, Error> {
             CVPixelBufferGetBaseAddress(&image).cast::<u8>(),
             CVPixelBufferGetBytesPerRow(&image),
         );
-        let row = width * 4;
-        let valid = !base.is_null() && stride >= row && width > 0 && height > 0;
-        let mut rgba = vec![0; if valid { row * height } else { 0 }];
+        let row = width.saturating_mul(4);
+        let length = row.checked_mul(height);
+        let valid = !base.is_null() && stride >= row && width > 0 && height > 0 && length.is_some();
+        let mut rgba = vec![0; if valid { length.unwrap_or(0) } else { 0 }];
         if valid {
             for (y, target) in rgba.chunks_exact_mut(row).enumerate() {
                 let source = std::slice::from_raw_parts(base.add(y * stride), row);

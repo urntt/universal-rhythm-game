@@ -729,11 +729,12 @@ pub fn ring_to_lines(
     }
 
     // Every note a shown mine became, before the deferred notes are moved out of the context (D828).
+    let mine_ids: HashSet<ObjectId> = mines.iter().copied().collect();
     let made: HashSet<ObjectId> = context
         .report
         .origins
         .iter()
-        .filter(|origin| origin.chart == chart_id && mines.contains(&origin.source))
+        .filter(|origin| origin.chart == chart_id && mine_ids.contains(&origin.source))
         .map(|origin| origin.note)
         .collect();
     for &id in &mines {
@@ -741,7 +742,7 @@ pub fn ring_to_lines(
             .report
             .origins
             .iter()
-            .filter(|origin| origin.source == id)
+            .filter(|origin| origin.chart == chart_id && origin.source == id)
             .map(|origin| origin.note)
             .collect();
         let entry = if options.mines == MineLayout::Block {
@@ -833,7 +834,7 @@ pub fn ring_to_lines(
         context.report.entries.retain(|entry| {
             let from_mine = matches!(
                 &entry.diagnostic.location,
-                Some(Location::Object { chart, object }) if chart == chart_id && mines.contains(&ObjectId(*object))
+                Some(Location::Object { chart, object }) if chart == chart_id && mine_ids.contains(&ObjectId(*object))
             );
             let stays = !from_mine || entry.diagnostic.code == "convert.mine_blocked";
             if !stays {
@@ -868,6 +869,7 @@ fn mine_areas(
         .filter(|origin| origin.chart == chart.id)
         .map(|origin| (origin.note, origin.source))
         .collect();
+    let notes: HashMap<ObjectId, _> = ring.notes.iter().map(|note| (note.id, note)).collect();
     let poser = Poser::new(field);
     let seconds = |beat: Rational| -> Result<f64, ConversionError> {
         let at = tempo.seconds_at(beat).map_err(|_| overflow())?;
@@ -880,10 +882,7 @@ fn mine_areas(
             .iter()
             .filter(|note| made.contains(&note.id) && !note.is_fake)
         {
-            let Some(mine) = sources
-                .get(&note.id)
-                .and_then(|id| ring.notes.iter().find(|n| n.id == *id))
-            else {
+            let Some(mine) = sources.get(&note.id).and_then(|id| notes.get(id)) else {
                 continue;
             };
             let touch = matches!(mine.kind, RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. });

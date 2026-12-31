@@ -843,7 +843,7 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
             &areas,
             playfield.canvas_width,
             playfield.canvas_height,
-            chart.timing.offset.to_f64(),
+            offset,
         ));
     }
     let mut bytes = serde_json::to_vec_pretty(&root).map_err(|error| FormatError::Overflow(error.to_string()))?;

@@ -1,0 +1,56 @@
+# M3 代码审查：第三轮通读
+
+本页是 [M3 代码审查](m3-code-review.md)的第三轮记录，2026-12-31 起逐个文件阅读代码本身。第二轮（[逐文件检查](m3-code-review-files.md)）实际是用脚本搜索九类写法、再人工看每处命中，没有把文件从头读完，本轮补上。
+
+## 范围和顺序
+
+范围是仓库里的全部代码：
+
+1. D828 到 D833 新增和改动的代码（提交 `244c73d5` 到 `fdc5b53a`），先读其中唯一允许 `unsafe` 的 `crates/video-system`。
+2. 第二轮列出的 245 个文件（相对 `main` 改动过的非测试 Rust 和网页脚本）。
+3. 其余代码：相对 `main` 没改的 157 个 Rust 源文件、全部测试代码、网页脚本和 Python 构建工具。
+
+每个文件除了崩溃和内存，也看逻辑错误、边界情况、两端行为不一致、重复或没用的代码、错误处理、测试缺口，以及与 VISION 和决策记录不符的地方。表中“读过”写明读的是全文还是某次提交的改动；没读的写“未读”。
+
+## 进度
+
+| 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
+| 第二轮的 245 个文件 | 245 | 0 | | | |
+| 其余代码 | 未统计 | 0 | | | |
+
+## D828 到 D833
+
+| 文件 | 读过 | 发现 | 处理 |
+| --- | --- | --- | --- |
+| `crates/video-system/src/lib.rs` | 全文 | 定位到视频末尾之后，各平台表现不同：GStreamer 重放最后一个关键帧之后的画面，Media Foundation 在 Windows CI 上报错，播放器跳到末尾之后因此读不到最后一帧 | 已修：定位到时长末尾或之后时不再交给系统，直接读不到画面，与 FFmpeg 一致；新增 `crates/video-system/tests/clip.rs`，在三个系统的 CI 上核对顺序读取、回跳和越过末尾 |
+| `crates/video-system/src/gstreamer.rs` | 全文 | 结构体布局、常量和引用计数与 GStreamer 1.x 的头文件一致；播放途中定位失败被报成“系统不支持这种编码”，会提示装 FFmpeg | 已修：开头预读失败仍报编码问题，之后的定位失败报解码失败 |
+| `crates/video-system/src/media_foundation.rs` | 全文 | COM 和 Media Foundation 的初始化与释放成对，读取器先于会话释放；锁定缓冲区时检查了行距；末尾之后的问题见 `lib.rs` | 无需另改 |
+| `crates/video-system/src/av_foundation.rs` | 全文 | 画面缓冲区的长度用未检查的乘法算出 | 已修：改为检查溢出的乘法 |
+| `crates/video-system/tests/clip.rs` | 全文 | 本轮新增 | — |
+| `apps/client/src/desktop/movie/system.rs` | 全文 | 临时文件夹随 `Source` 删除，读取线程可能还开着文件；Windows 删不掉打开的文件，会留下临时文件 | 已修：每个读取线程持有文件夹，最后一个结束时才删除 |
+| `apps/client/src/desktop/movie/system.rs` | 全文 | FFmpeg 会按视频的旋转标记转正画面，三种系统解码器都不转；不带编辑列表、第一帧时间不为 0 的 MP4，FFmpeg 把时间移到 0，系统解码器保留原时间，可能差一两格 | 记为已知限制：谱面视频很少带旋转标记或这种时间，按平台分别处理的代价大 |
+| `apps/client/src/desktop/movie/backend.rs` | 全文 | 失败后换系统解码、只在没装 FFmpeg 时提示装 FFmpeg，逻辑与 D833 一致 | 无需修改 |
+| `apps/client/src/desktop/movie/decoder.rs` | 全文 | 硬件解码失败先换软件解码，再换系统解码，顺序与 D833 一致 | 无需修改 |
+| `apps/client/src/desktop/movie/ffmpeg.rs` | `edfe1ad6` 的改动 | 测试用的失败程序只在测试中编译 | 无需修改 |
+| `apps/client/src/desktop/movie.rs` | `edfe1ad6` 的改动 | 三个平台的提示都写明缺什么、怎么装 | 无需修改 |
+| `apps/client/src/desktop/model.rs` | `244c73d5`、`24cc147d`、`edfe1ad6` 的改动 | `extra.json` 视频的第一次失败提示一次，之后不再重复；控件隐藏的条件与网页端一致 | 无需修改 |
+| `apps/client/src/desktop/ui.rs` | `24cc147d` 的改动 | 隐藏控件时谱面占用控制栏的位置，提示条避开右侧面板 | 无需修改 |
+| `apps/client/src/desktop/window.rs` | `24cc147d` 的改动 | 每种输入都会让控件重新出现，按住拖动时不隐藏 | 无需修改 |
+| `apps/client/src/desktop/ui/popup.rs` | `1c6fd614`、`5768ebd6`、`24cc147d` 的改动 | 说明文字最多显示两行；现有的中英文说明在 360 像素宽的面板里都是两行以内 | 无需修改 |
+| `apps/client/src/desktop/ui/player.rs` | `5768ebd6`、`24cc147d` 的改动 | 谱面让出面板的宽度，空间不够时保持原样 | 无需修改 |
+| `apps/client/src/desktop/ui/player/compact.rs`、`ui/pages.rs`、`backups/settings.rs`、`window/text.rs` | `24cc147d` 的改动 | 新设置项在设置页、预览选项和备份中一致 | 无需修改 |
+| `apps/client/web/ui.mjs` | `1c6fd614`、`5768ebd6` 的改动 | 直接引用全局的 `matchMedia`，没有它的环境会抛出引用错误 | 已修：改为 `globalThis.matchMedia?.()` |
+| `apps/client/web/settings.mjs`、`web/player.mjs` | `1c6fd614`、`244c73d5`、`24cc147d` 的改动 | 两个面板都开在右侧，布局编辑时不隐藏控件 | 无需修改 |
+| `apps/client/web/sha256.mjs` | 全文 | 按 FIPS 180-4 实现，补位和长度字段正确，有标准向量测试 | 无需修改 |
+| `apps/client/web/originals.mjs` | `8f6c696b` 的改动 | 只有摘要需要安全上下文，随机数在普通 HTTP 下也可用 | 无需修改 |
+| `apps/client/src/stage/lines.rs` | `244c73d5` 的改动 | 保护 Hold 的光晕函数返回一个没人用的值 | 已修：只返回颜色 |
+| `apps/client/src/stage/ring.rs`、`stage/mod.rs`、`crates/renderer/src/ring.rs` | `244c73d5`、`1c6fd614` 的改动 | 网页端共用这些绘制代码，两端一致；`urg-wasm` 的 `ring_frame` 接口不带烟花标记，网页播放器不用这个接口 | 无需修改 |
+| `apps/client/src/view.rs` | `244c73d5` 的改动 | 保护和烟花标记按来源音符找到所有生成的音符 | 无需修改 |
+| `crates/converter/src/ring_to_lines.rs` | `244c73d5`、`8f0d64bb` 的改动 | 对每个地雷和每个生成的音符线性查找，地雷多时耗时按乘积增长；报告条目的来源没有按谱面过滤，与其他几处不一致 | 已修：改用哈希表查找，来源按谱面过滤 |
+| `crates/converter/src/lib.rs` | `244c73d5`、`8f0d64bb` 的改动 | 新选项在三种策略下的默认值都是省略地雷 | 无需修改 |
+| `crates/urc/src/noise.rs` | 全文 | 坐标和时间换算有测试 | 无需修改 |
+| `crates/formats/pgr/src/write.rs` | `8f0d64bb` 的改动 | 噪域的时间按未取整的偏移换算，而谱面写入的是取整后的偏移 | 已修：用写入的偏移 |
+| `crates/formats/pez/src/lib.rs`、`rpe`、`pec`、`pbc` | `8f0d64bb` 的改动 | 不能写噪域的格式都会警告，RPE 谱面包写出旁边的文件 | 无需修改 |
+| `apps/cli/src/main.rs`、`config.rs`、`load.rs`，`apps/client/src/desktop/convert/*`、`ui/convert.rs`、`web/convert.mjs`、`crates/wasm/src/lib.rs` | `8f0d64bb` 的改动 | 命令行、桌面端和网页端都只提供省略和噪域两种 | 无需修改 |

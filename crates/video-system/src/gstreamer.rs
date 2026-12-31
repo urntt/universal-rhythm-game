@@ -155,11 +155,12 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
-    fn settle(&self) -> Result<(), Error> {
+    /// Waits for a state change to finish, answering `failed` if it can't.
+    fn settle(&self, failed: Error) -> Result<(), Error> {
         // SAFETY: the pipeline is alive until drop.
         let result = unsafe { (self.api.get_state)(self.pipeline, ptr::null_mut(), ptr::null_mut(), WAIT) };
         if result == STATE_CHANGE_FAILURE {
-            Err(Error::Codec)
+            Err(failed)
         } else {
             Ok(())
         }
@@ -202,7 +203,7 @@ impl Decoder {
                 return Err(Error::Codec);
             }
             // Prerolling fails when no plugin can demux or decode the clip.
-            reader.settle()?;
+            reader.settle(Error::Codec)?;
             let mut nanoseconds = 0;
             if (api.query_duration)(pipeline, FORMAT_TIME, &mut nanoseconds) != 0 && nanoseconds > 0 {
                 reader.duration = Some(nanoseconds as f64 / SECOND);
@@ -234,7 +235,8 @@ impl Decoder {
         if done == 0 {
             return Err(Error::Decode);
         }
-        self.settle()
+        // A clip that prerolled can be decoded, so a seek that fails is a failure partway, not a codec.
+        self.settle(Error::Decode)
     }
 
     pub(crate) fn next_picture(&mut self) -> Result<Option<Picture>, Error> {

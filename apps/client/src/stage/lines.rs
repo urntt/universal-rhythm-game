@@ -87,7 +87,7 @@ impl Stage {
             // than a bar like its head, as the user chose (D825).
             batch.rect(middle, [w * 0.86 + rim, height], turn, round, color.stroke(rim));
             if is_ex {
-                batch.rect(middle, [w * 0.86 + rim, height], turn, round, halo(note.opacity, w).0);
+                batch.rect(middle, [w * 0.86 + rim, height], turn, round, halo(note.opacity, w));
             }
             if !hold.has_head {
                 batch.rect(point, [w * 1.25, h * 3.0], turn, h, color.glow());
@@ -233,7 +233,7 @@ impl Stage {
     }
 }
 
-/// The light along a protected Hold's body (D828), and how far it reaches past the body.
-fn halo(opacity: f64, width: f64) -> (Paint, f64) {
-    (WHITE.fade(0.55 * opacity).stroke(width * 0.05), width * 0.05)
+/// The light along a protected Hold's body (D828).
+fn halo(opacity: f64, width: f64) -> Paint {
+    WHITE.fade(0.55 * opacity).stroke(width * 0.05)
 }

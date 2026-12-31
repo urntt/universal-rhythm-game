@@ -290,7 +290,8 @@ function besidePanel() {
     const dialog = $("panel");
     const stage = $("stage");
     if (!stage?.style || !dialog?.getBoundingClientRect) return;
-    const room = dialog.open && dialog.classList.contains("side") && !matchMedia?.("(orientation: portrait)").matches
+    const portrait = globalThis.matchMedia?.("(orientation: portrait)").matches;
+    const room = dialog.open && dialog.classList.contains("side") && !portrait
         ? stage.getBoundingClientRect().right - dialog.getBoundingClientRect().left + PANEL_GAP
         : 0;
     const keep = stage.clientWidth - room >= MIN_BESIDE_PANEL;

@@ -5,6 +5,7 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -93,8 +94,8 @@ impl Reader for Platform {
 
 /// A clip copied where the system decoder can open it by name, with the extension it picks a demuxer by.
 pub(super) struct Source {
-    // Removed with the source. A reader thread still running on Unix keeps its open file.
-    _dir: TempDir,
+    // Removed once the source and every reader thread are gone, since Windows can't remove a file still open.
+    dir: Arc<TempDir>,
     path: PathBuf,
     size: (u32, u32),
 }
@@ -120,7 +121,11 @@ impl Source {
         drop(file);
         // Opening once tells a missing decoder or codec apart from a later failure, and finds the size to ask for.
         let size = probe(&path)?;
-        Ok(Self { _dir: dir, path, size })
+        Ok(Self {
+            dir: Arc::new(dir),
+            path,
+            size,
+        })
     }
 
     /// A source with no clip, for tests of what it reports.
@@ -129,7 +134,7 @@ impl Source {
         let dir = tempfile::tempdir().expect("temporary directory");
         let path = dir.path().join("clip.mp4");
         Self {
-            _dir: dir,
+            dir: Arc::new(dir),
             path,
             size: (WIDTH, HEIGHT),
         }
@@ -137,8 +142,9 @@ impl Source {
 
     pub(super) fn open(&self, start: Start, hardware: bool) -> Stream {
         let (send, receive) = mpsc::sync_channel(0);
-        let (path, size) = (self.path.clone(), self.size);
+        let (path, size, dir) = (self.path.clone(), self.size, self.dir.clone());
         let spawned = thread::Builder::new().name("system video".into()).spawn(move || {
+            let _dir = dir;
             // A reader that fails to open reports it as the stream's first result.
             let result = Platform::open(&path, size, hardware).and_then(|mut reader| grid(&mut reader, start, &send));
             if let Err(issue) = result {
