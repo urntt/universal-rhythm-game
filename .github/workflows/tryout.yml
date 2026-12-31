@@ -79,9 +79,11 @@ jobs:
           | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@v2
         with:
-          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+          tool: cargo-about@0.9.3,wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - name: Build the web player
         run: |
+          # The license notices are read offline from every platform's metadata.
+          cargo fetch --locked
           python3 -B apps/client/build_web.py
           for module in dist/player/*.mjs dist/player/sw.js; do node --check "$module"; done
           mkdir "$RUNNER_TEMP/urg-web"

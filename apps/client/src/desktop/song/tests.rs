@@ -9,7 +9,12 @@ use urg_urc::{Resource, ResourceKind};
 fn the_track_slot_lists_all_media_types_and_keeps_video_details_in_the_full_message() {
     for (language, missing, density, video) in [
         (Language::English, "No art/video", "Note density", "No video decoder"),
-        (Language::Chinese, "缺曲绘和视频", "显示音符密度", "没有可用的视频解码器"),
+        (
+            Language::Chinese,
+            "缺曲绘和视频",
+            "显示音符密度",
+            "没有可用的视频解码器",
+        ),
     ] {
         let mut issues = MediaIssues::default();
         assert!(issues.preview_labels(language).is_empty());
