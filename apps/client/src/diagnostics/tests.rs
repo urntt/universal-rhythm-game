@@ -219,3 +219,41 @@ fn native_crash_locations_never_include_build_machine_paths_or_symbols() -> Resu
     assert_eq!(Crash::decode(&serialized), Some(report));
     Ok(())
 }
+
+#[test]
+fn crash_stacks_can_name_every_module_of_the_player() {
+    // A module missing from the lists drops its frames from every crash report, so a new file must be added there.
+    fn sources(folder: &std::path::Path, prefix: &str, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).expect("the player's sources can be listed") {
+            let path = entry.expect("a source entry").path();
+            let name = path.file_name().and_then(|name| name.to_str()).expect("a UTF-8 name");
+            if path.is_dir() {
+                if name != "tests" && !(prefix.is_empty() && name == "web") {
+                    sources(&path, &format!("{prefix}{name}/"), found);
+                }
+            } else if name.ends_with(".rs") && name != "tests.rs" && !(prefix.is_empty() && name == "web.rs") {
+                found.push(format!("{prefix}{name}"));
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut native = Vec::new();
+    sources(&root.join("src"), "", &mut native);
+    let unnamed: Vec<_> = native
+        .iter()
+        .filter(|path| Frame::native(&format!("apps/client/src/{path}"), 1, 1).is_none())
+        .collect();
+    assert!(unnamed.is_empty(), "add {unnamed:?} to the native crash sources");
+    let unnamed: Vec<_> = std::fs::read_dir(root.join("web"))
+        .expect("the web sources can be listed")
+        .map(|entry| {
+            entry
+                .expect("a web entry")
+                .file_name()
+                .into_string()
+                .expect("a UTF-8 name")
+        })
+        .filter(|name| name.ends_with(".mjs") && !WEB_SOURCES.contains(&name.as_str()))
+        .collect();
+    assert!(unnamed.is_empty(), "add {unnamed:?} to the web crash sources");
+}
