@@ -8,7 +8,7 @@
 
 1. D828 到 D833 新增和改动的代码（提交 `244c73d5` 到 `fdc5b53a`），先读其中唯一允许 `unsafe` 的 `crates/video-system`。
 2. 第二轮列出的 245 个文件（相对 `main` 改动过的非测试 Rust 和网页脚本）。
-3. 其余代码：相对 `main` 没改的 157 个 Rust 源文件、全部测试代码、网页脚本和 Python 构建工具。
+3. 其余代码：相对 `main` 没改的 172 个 Rust 源文件（含 `fuzz/fuzz_targets/` 的 16 个入口和 `tools/rust_consumer.rs`）、第二轮之后才改动的 3 个 Rust 文件（`apps/cli/src/config.rs`、`apps/client/src/desktop/ui/popup.rs`、`crates/renderer/src/svg/gif_frames.rs`）、全部测试代码和 Python 构建工具。网页脚本都改动过，已在第二部分。
 
 每个文件除了崩溃和内存，也看逻辑错误、边界情况、两端行为不一致、重复或没用的代码、错误处理、测试缺口，以及与 VISION 和决策记录不符的地方。表中“读过”写明读的是全文还是某次提交的改动；没读的写“未读”。
 
@@ -18,7 +18,8 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
-| 其余代码 | 未统计 | 134 | 13 | 13 | 0 |
+| 其余代码中的 Rust 源文件 | 175 | 175 | 13 | 13 | 0 |
+| 其余代码中的测试代码和 Python 工具 | 未统计 | 0 | 0 | 0 | 0 |
 
 ## D828 到 D833
 
@@ -134,4 +135,5 @@
 | `crates/protocol/src/` 下的 7 个文件（`lib`、`catalog`、`disputes`、`host`、`preview`、`share`、`visibility`；不在 245 个之列，计入其余代码） | 全文；分享链接的百分号解码用 `u8::from_str_radix` 读两位十六进制，它也接受带正负号的写法，`%+F` 会被当成合法转义 | 已修复：先确认两个字符都是十六进制数字；`share` 的测试加上 `%+F` 一例，修复前通过解析 |
 | `crates/storage/src/` 下的 5 个文件（`lib`、`cache`、`dirs`、`removal`、`sync`）与 `crates/library/src/` 下的 5 个文件（`browse`、`identity`、`imports`、`migration`、`select`；都不在 245 个之列，计入其余代码） | 全文；核对了缓存先按闲置时间再按容量清理且正在用的不动、便携模式下各目录不能相同也不能在缓存目录里、同步按三方比较决定上传下载或冲突、虚拟列表在最后一行不满时停在最后一张卡片 | 无需修改 |
 | `crates/converter/src/` 下的 `diff`、`file_report`、`html`、`lines_to_ring`、`transform`（不在 245 个之列，计入其余代码） | 全文；查出两处：`transform::sway_lines` 和 `dynamic_speed` 按每 4 拍一段一直生成到最后一个音符，文件里一个拍位大得离谱的音符会让它们生成上千亿个事件，`dynamic_speed` 查每段倍率时还逐段遍历；`lines_to_ring` 把结束早于开始的 hold 变成负长度的 hold | 已修复：两者最多处理 10 万小节（40 万拍），查倍率改为二分；反向的 hold 长度按 0 处理。新增测试 `sways_and_speed_changes_stop_at_a_bar_limit_for_a_note_at_an_absurd_beat` 与 `a_reversed_hold_becomes_a_hold_of_no_length`，后者修复前失败；前者在修复前按代码推算要生成约 7500 亿个事件，没有实际运行 |
+| `crates/ui/src/`、`crates/input/src/`、`crates/analyzer/src/` 下各 4 个文件，`crates/plugin/src/`、`crates/logging/src/` 下各 3 个，`crates/network/src/`、`crates/wasm/src/embed.rs` 与 `timing.rs`，`crates/archive/src/lib.rs`，`tools/rust_consumer.rs` 和 `fuzz/fuzz_targets/` 下的 16 个入口（不在 245 个之列，计入其余代码） | 全文；核对了字体按覆盖范围分段且组合字符跟着前一个字、标记文字的嵌套层数和尺寸上限、歌词按时间排序和逐字点亮、键位冲突和导航可达性检查、插件按依赖顺序加载并报出循环、插件和资源包的大小和路径检查、压缩包里大小写不同的同名文件和文件夹冲突、统计只在同意且在线时发送 | 无需修改 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
