@@ -262,7 +262,7 @@ fn has_animation_control(png: &[u8]) -> bool {
         }
         let Some(next) = usize::try_from(length)
             .ok()
-            .and_then(|length| offset.checked_add(12 + length))
+            .and_then(|length| offset.checked_add(length.checked_add(12)?))
         else {
             return false;
         };
