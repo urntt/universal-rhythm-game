@@ -19,7 +19,12 @@
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
 | 其余代码中的 Rust 源文件 | 175 | 175 | 13 | 13 | 0 |
-| 其余代码中的测试代码和 Python 工具 | 未统计 | 0 | 0 | 0 | 0 |
+| 其余代码中的 Rust 测试文件 | 164 | 132 | 16 | 16 | 0 |
+| 其余代码中写在源文件里的测试模块 | 142 | 142 | 4 | 4 | 0 |
+| 其余代码中的 Python 构建和发布工具 | 16 | 16 | 0 | 0 | 0 |
+| 其余代码中的网页端和 Python 测试 | 82 | 0 | 0 | 0 | 0 |
+
+截至提交 `399bcf19`，还没读的是 `apps/client` 下 32 个 Rust 测试文件（`src/` 中除桌面窗口测试和 `desktop/movie/tests.rs` 以外的测试，以及 `apps/client/tests/*.rs`）、55 个网页端测试脚本（`apps/client/tests/*.mjs`、`crates/wasm/tests`、`tests/player-checks`）和 27 个 Python 测试文件。
 
 ## D828 到 D833
 
@@ -136,7 +141,7 @@
 | `crates/storage/src/` 下的 5 个文件（`lib`、`cache`、`dirs`、`removal`、`sync`）与 `crates/library/src/` 下的 5 个文件（`browse`、`identity`、`imports`、`migration`、`select`；都不在 245 个之列，计入其余代码） | 全文；核对了缓存先按闲置时间再按容量清理且正在用的不动、便携模式下各目录不能相同也不能在缓存目录里、同步按三方比较决定上传下载或冲突、虚拟列表在最后一行不满时停在最后一张卡片 | 无需修改 |
 | `crates/converter/src/` 下的 `diff`、`file_report`、`html`、`lines_to_ring`、`transform`（不在 245 个之列，计入其余代码） | 全文；查出两处：`transform::sway_lines` 和 `dynamic_speed` 按每 4 拍一段一直生成到最后一个音符，文件里一个拍位大得离谱的音符会让它们生成上千亿个事件，`dynamic_speed` 查每段倍率时还逐段遍历；`lines_to_ring` 把结束早于开始的 hold 变成负长度的 hold | 已修复：两者最多处理 10 万小节（40 万拍），查倍率改为二分；反向的 hold 长度按 0 处理。新增测试 `sways_and_speed_changes_stop_at_a_bar_limit_for_a_note_at_an_absurd_beat` 与 `a_reversed_hold_becomes_a_hold_of_no_length`，后者修复前失败；前者在修复前按代码推算要生成约 7500 亿个事件，没有实际运行 |
 | `crates/ui/src/`、`crates/input/src/`、`crates/analyzer/src/` 下各 4 个文件，`crates/plugin/src/`、`crates/logging/src/` 下各 3 个，`crates/network/src/`、`crates/wasm/src/embed.rs` 与 `timing.rs`，`crates/archive/src/lib.rs`，`tools/rust_consumer.rs` 和 `fuzz/fuzz_targets/` 下的 16 个入口（不在 245 个之列，计入其余代码） | 全文；核对了字体按覆盖范围分段且组合字符跟着前一个字、标记文字的嵌套层数和尺寸上限、歌词按时间排序和逐字点亮、键位冲突和导航可达性检查、插件按依赖顺序加载并报出循环、插件和资源包的大小和路径检查、压缩包里大小写不同的同名文件和文件夹冲突、统计只在同意且在线时发送 | 无需修改 |
-| Python 构建与发布工具：`tools/release_*.py`、`build_web.py`、`build_desktop.py`、`web_bindings.py`、`npm_package.py`、`check_install.py`、`check_rust_packages.py`、`test_rust_bundle.py`、`player_font.py`，`apps/cli` 的 `package.py`、`smoke.py`，`crates/wasm/examples/worker` 的 `bundle.py`、`samples.py`（测试代码和 Python 工具） | 全文；`build_web.py` 列出的网页文件与 `apps/client/web/` 实际文件一致 | 无需修改 |
+| Python 构建与发布工具：`tools/release_*.py`、`build_web.py`、`build_desktop.py`、`web_bindings.py`、`npm_package.py`、`check_install.py`、`check_rust_packages.py`、`test_rust_bundle.py`、`player_font.py`，`apps/cli` 的 `package.py`、`smoke.py`，`crates/wasm/examples/worker` 的 `bundle.py`、`samples.py`、`apps/client/release_files.py`（测试代码和 Python 工具） | 全文；`build_web.py` 列出的网页文件与 `apps/client/web/` 实际文件一致 | 无需修改 |
 | `crates/core` 与 `crates/gameplay` 的测试：各模块内联测试，`compound`、`reactions`、`replay`、`ring/keys`、`ring/touch`、`falling/touch` 的 `tests.rs`（测试代码） | 全文；`rational` 测试模块的 `use` 不在开头 | 已修：把导入移到测试模块开头 |
 | `tests/` 下的集成测试、`src/lib.rs`、`support/unary_touch.rs`、`examples/line_samples.rs`、`benches/pipeline.rs`（测试代码） | 全文；查出四处：`order.rs` 在一种顺序能转换、另一种不能时直接跳过，会掩盖与顺序有关的转换错误；`robustness.rs` 的 `URG_FUZZ_SEED` 大于轮数时一个种子也不跑，测试却算通过；`docs.rs` 解码链接里的 `%` 转义时，`from_str_radix` 会把 `%+F` 当成转义（与 `protocol::share` 同类）；三个 schema 测试各自复制了一份写 schema 和读样谱的代码。另有一处基准测试的文档注释断行 | 已修：`order.rs` 改为两种顺序必须同时能转换或同时不能；单独给的种子总会运行；`%` 后必须是两位十六进制数字，补了修复前会失败的测试；schema 写入改用共用的 `tests/support/schema_file.rs`，样谱改用 `urg_tests::sample`，重写后三个 schema 文件不变 |
 | `crates/analyzer`、`archive`、`audio`、`converter`、`editor` 的测试文件，`crates/formats` 下 `simai/text`、`pez/extra`、`pez/extra/shader`、`ma2`、`pbc` 的 `tests.rs`（测试代码） | 全文；`converter::transform` 测试在 `for beat in 0..12` 里检查 `beat >= 12`，这一句永远不会执行 | 已修：删掉这条走不到的检查 |
@@ -144,4 +149,6 @@
 | `crates/wasm/src/tests.rs`（测试代码） | 全文；网页接口的测试覆盖读谱、转换、导出、判定、成绩和各类错误，用到的样谱都在 `tests/samples/` 里 | 无需修改 |
 | `apps/`、`crates/` 下 142 个写在源文件里的测试模块（`core` 和 `gameplay` 的已在上面），按大小从 `crates/editor/src/stress.rs` 读到 `crates/formats/pez/src/lib.rs`（测试代码） | 全文；查出四处：`hud.rs` 的共用吸附用例在一个测试里写了两遍读参考线的代码；`urc::geometry` 的注释说 MajdataPlay 对 `1V75` 接受两种判定区，测试里却只有 `1V72`；`urc::animation` 的测试清空一条本来就没有音符的判定线；`simai::parse` 的 `seconds_division_uses_current_bpm` 与上一个测试的第一种情况完全相同 | 已修：参考线改用同一个辅助函数；补了 `1V75` 的判定区（`A1 A8 A7 A6 A5`，与注释一致）；删掉多余的清空和重复的测试 |
 | `apps/cli/tests/cli.rs` 与 `cli/` 下的 5 个文件（测试代码） | 全文；查出三处：已有 `checked` 辅助函数，却有一百多处各自写一遍“运行 `urg` 再断言成功并打印错误输出”，另有二十多处只断言成功、失败时看不到错误；`convert_mirrors_rotates_and_changes_notes` 等测试比较两次运行的输出前没有检查运行成功，两次都失败时输出同为空，断言照样通过（`--rotate -4` 对比两次镜像、`--phrase-shuffle` 找变化的种子都是这样）；`judge` 测试自己拼了一段管道输入代码，没有清掉 `URG_CONFIG`，开发者本机的配置会混进测试。另外两处局部变量名和 `checked` 重名，MA2 与判定线格式的“每谱一个文件”测试重复 | 已修：成功检查统一改用 `checked`，管道输入新增 `checked_with_stdin`；被比较的运行全部先检查成功；`judge` 改用共用的管道函数；两个变量改名；MA2 并入另一个测试 |
+| `apps/client/src/desktop/window/tests.rs` 与 `tests/` 下的 21 个文件（测试代码） | 全文；查出一处：找出画面中谱面区域的代码在 `hud.rs`、`quiet.rs`、`popup.rs`、`layout.rs` 和 `playback.rs` 各写了一遍，逐字输入一段文字的代码在 `menu.rs` 的两个测试和 `popup.rs` 里各写了一遍，`menu.rs` 还连着画了两次同一帧；`sync.rs` 在返回 `Result` 的测试里用 `unwrap()` | 已修：`stage` 和 `type_in` 移到 `tests.rs` 共用，去掉重复的一帧，`unwrap()` 改为带说明的 `?` |
+| `apps/client/src/desktop/movie/tests.rs`（测试代码） | 全文；查出一处：不带后台线程的视频会话在 11 个测试里各写一遍，经 FFmpeg 读片的解码器在 7 个测试里各写一遍 | 已修：改用 `idle_session` 和 `ffmpeg_decoder` 两个辅助函数；本机装有 FFmpeg，连同默认忽略的 29 个测试全部重跑通过 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
