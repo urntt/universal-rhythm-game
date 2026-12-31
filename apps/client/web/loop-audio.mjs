@@ -272,9 +272,11 @@ export class LoopCues {
             }
             const when = time(index);
             if (when >= until) return when;
-            const [at, , path] = sounds[index];
+            const [at, , sound, custom] = sounds[index];
             const previous = index === begin ? undefined : sounds[index - 1];
-            if (!previous || at !== previous[0] || path !== previous[2]) play(when, path);
+            if (!previous || at !== previous[0] || sound !== previous[2] || custom !== previous[3]) {
+                play(when, sound, custom);
+            }
             ++index;
         }
         return until;

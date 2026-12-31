@@ -229,6 +229,8 @@ pub(super) struct MediaIssues {
     artwork: Option<anyhow::Error>,
     waveform: Option<anyhow::Error>,
     pub video: Option<Issue>,
+    /// Some of the chart's own hit sounds can't be decoded, so their notes play the app's own (D816).
+    pub hitsounds: bool,
 }
 
 impl MediaIssues {
@@ -289,6 +291,12 @@ impl MediaIssues {
         }
         if let Some(issue) = self.video {
             parts.push(issue.message(language));
+        }
+        if self.hitsounds {
+            parts.push(text(
+                "谱面的部分打击音无法播放，改用默认打击音。",
+                "Some of the chart's hit sounds can't play. Using the default ones.",
+            ));
         }
         (!parts.is_empty()).then(|| parts.join(text("", " ")))
     }
@@ -394,7 +402,10 @@ impl Song {
         loading: Loading,
     ) -> Result<Self> {
         let paths = player.source().media_paths(Some(player.id()))?;
-        let mut issues = MediaIssues::default();
+        let mut issues = MediaIssues {
+            hitsounds: !player.view().unplayable_hitsounds().is_empty(),
+            ..MediaIssues::default()
+        };
         // Snapshots and the installation check need a complete picture before their only frame.
         let mut pending_cover = paths.illustration.and_then(|p| player.source().shared_file(p));
         if paths.illustration.is_some() && pending_cover.is_none() {

@@ -66,7 +66,10 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
             let cues = view.cues();
             let sounds: Vec<_> = cues
                 .iter()
-                .map(|cue| [cue.start, cue.judged, f64::from(u8::from(cue.is_path))])
+                .map(|cue| {
+                    let custom = cue.custom.map_or(-1.0, |index| index as f64);
+                    [cue.start, cue.judged, f64::from(cue.sound.code()), custom]
+                })
                 .collect();
             let mapping = view.report().map(|report| &report.summary);
             let document = player.source().document();

@@ -89,6 +89,8 @@ Phira 把歌曲到达偏移前的谱面时钟保持在零。若此时已有需�
 
 `videos` 中的视频按 Phira 的方式播放（[D810](../decisions/801-900.md#d810)）：从 `time` 的拍位开始播放一次，不出声，画在背景之上、判定线和音符之下，按 `scale` 铺满、完整显示或拉伸到谱面画布，`alpha` 和 `dim` 可以是固定值或事件。带 `attach` 的视频随判定线移动、旋转、缩放和变色，各个系数的含义与 Phira 相同，`alphaFactor` 和 `tintFactor` 同样不起作用。只有以原本的下落式显示时才画视频，由“背景视频”开关控制。
 
+音符的 `hitsound` 指定包内文件时（[D816](../decisions/801-900.md#d816)），RPE 读取器把每个文件作为一份打击音资源 `hitsound_0`、`hitsound_1` 等（按文件名排序）列出，PEZ 读取器只保留包里有的文件并随导出写回；`tap.mp3`、`flick.mp3` 和 `drag.mp3` 与 Phira 一样表示内置的 Tap、Flick 和 Drag 打击音，不读取同名文件。包里缺少的文件报告 `pez.hitsound.missing_file`，这些音符播放默认打击音，名字仍保留在音符上。
+
 `global` 在 Phira 中决定特效是否也盖住分数、连击数等界面。URG 中 `global` 特效生效时，曲名、曲绘、分数和连击数也画在特效之下，按钮和其余控件仍在特效上方（D807）。网页端只对完全落在谱面画布内的这些元素这样处理；圆环视图的画布不含舞台上下边缘，落在边缘的元素不受特效影响。同一帧既有 `global` 又有普通特效时，所有特效都盖住这些界面。
 
 ## 扩展字段
@@ -113,6 +115,7 @@ Phira 把歌曲到达偏移前的谱面时钟保持在零。若此时已有需�
 | `pez.export.no_music` / `pez.export.one_chart` / `pez.export.reserved_path` | 警告 | 见“写出” |
 | `pez.extra.unreadable` | 警告 | `extra.json` 无法按 Phira 的读法解析，屏幕特效不显示；文件仍保留并随导出写回 |
 | `pez.extra.missing_file` | 警告 | `extra.json` 引用的着色器或视频不在包内 |
+| `pez.hitsound.missing_file` | 警告 | 音符的 `hitsound` 指定的文件不在包内，这些音符播放默认打击音 |
 | `pez.extra.shader_refused` | 警告 | 包内着色器没有通过检查（消息中注明原因），用到它的特效不显示 |
 | `urc.source.restored` | 提示 | 包里附带的原始 URC 数据已恢复 |
 | `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取包内的谱面 |

@@ -27,6 +27,12 @@ const CUE_LOOKAHEAD = 0.085;
 const CUE_LEAD = 0.060;
 const MAX_CUE_LATENESS = 0.035;
 const MAX_QUEUED_TONES = 64;
+// The app's own hit sounds by the code the worker gives: Tap, slide path, Flick, Drag. Each is a pitch, whether
+// it rises instead of falling, and a level (D816).
+const HIT_TONES = [[470, false, 1], [740, false, 1], [880, true, 1], [620, false, 0.6]];
+// A package's own hit sound plays at most this long, at this level, as on the desktop (D816).
+const MAX_HITSOUND_SECONDS = 2;
+const HITSOUND_GAIN = 0.45;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -202,6 +208,8 @@ export class Mixer extends EventTarget {
     #cueGains = new Map();
     #toneFailure = false;
     #queued = new Set();
+    #hitsounds = [];
+    #hitsoundLoad = 0;
     #through;
     #cueTimer;
     #cueStart;
@@ -732,6 +740,9 @@ export class Mixer extends EventTarget {
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
         if (issues.has("tones")) messages.push(t("提示音不可用。", "Hit sounds unavailable."));
+        if (issues.has("hitsounds")) messages.push(t(
+            "谱面的部分打击音无法播放，改用默认打击音。", "Some of the chart's hit sounds can't play. Using the default ones.",
+        ));
         if (issues.has("tones") || (issues.has("music") && this.#assets.get("music")?.duration)) {
             messages.push(t("请检查输出后暂停再播放。", "Check the output, then pause and play again."));
         }
@@ -1491,8 +1502,15 @@ export class Mixer extends EventTarget {
             };
             return;
         }
-        const play = (when, path) => {
-            if (state.auto) this.#tone(when, path ? 740 : 470, this.prefs.hits, "triangle");
+        const play = (when, sound, custom) => {
+            if (state.auto) {
+                const buffer = custom >= 0 ? this.#hitsounds[custom] : undefined;
+                if (buffer) this.#sample(when, buffer);
+                else {
+                    const [pitch, rises, level] = HIT_TONES[sound] ?? HIT_TONES[0];
+                    this.#tone(when, pitch, this.prefs.hits, "triangle", this.#queued, rises, level);
+                }
+            }
             this.#tone(when, 1410, this.prefs.guide, "sine");
         };
         if (this.#loop.active) {
@@ -1530,10 +1548,11 @@ export class Mixer extends EventTarget {
         const base = audio.currentTime;
         try {
             for (; i < sounds.length && sounds[i][0] < to; i++) {
-                const [start, , path] = sounds[i];
-                if (i > first && start === sounds[i - 1][0] && path === sounds[i - 1][2]) continue;
+                const [start, , sound, custom] = sounds[i];
+                const before = sounds[i - 1];
+                if (i > first && start === before[0] && sound === before[2] && custom === before[3]) continue;
                 const when = base + Math.max(0, (start - at) / state.rate);
-                play(when, path);
+                play(when, sound, custom);
             }
         } catch {
             this.#disableTones();
@@ -1579,18 +1598,61 @@ export class Mixer extends EventTarget {
         return { source, gain };
     }
 
-    #tone(at, pitch, volume, type, queue = this.#queued) {
+    #sample(at, buffer) {
+        if (!this.prefs.hits || this.#queued.size >= MAX_QUEUED_TONES) return;
+        const audio = this.#audio;
+        const source = audio.createBufferSource();
+        const gain = audio.createGain();
+        source.buffer = buffer;
+        gain.gain.value = HITSOUND_GAIN;
+        source.connect(gain).connect(this.#cueOutput("triangle"));
+        at = Math.max(at, audio.currentTime);
+        source.onended = () => this.#queued.delete(source);
+        source.start(at);
+        this.#queued.add(source);
+        source.stop(at + Math.min(buffer.duration, MAX_HITSOUND_SECONDS));
+    }
+
+    // Decode the package's own hit sounds, by their place in `names` (D816). A sound that can't be decoded plays the
+    // app's own in its place, with a notice.
+    async hitsounds(names = [], files = []) {
+        const load = ++this.#hitsoundLoad;
+        this.#hitsounds = [];
+        this.#resolveIssue("hitsounds");
+        if (!names.length) return;
+        let context;
+        try {
+            context = new OfflineAudioContext(2, 1, 48000);
+        } catch {
+            context = undefined;
+        }
+        const decoded = await Promise.all(names.map(async (_, i) => {
+            const bytes = files[i];
+            if (!bytes || !context) return null;
+            try {
+                return await context.decodeAudioData(bytes.slice().buffer);
+            } catch {
+                return null;
+            }
+        }));
+        if (load !== this.#hitsoundLoad) return;
+        this.#hitsounds = decoded;
+        if (decoded.some((buffer) => !buffer)) this.#mediaNotice("hitsounds");
+    }
+
+    #tone(at, pitch, volume, type, queue = this.#queued, rises = false, level = 1) {
         if (!volume || queue.size >= MAX_QUEUED_TONES) return;
         const playback = queue === this.#queued;
         const primed = playback && this.#primed.get(type);
         if (primed) this.#primed.delete(type);
         const { source, gain } = primed || this.#voice(type, playback);
         at = Math.max(at, this.#audio.currentTime);
-        source.frequency.setValueAtTime(pitch * 1.25, at);
-        source.frequency.exponentialRampToValueAtTime(pitch * 0.75, at + 0.035);
+        source.frequency.setValueAtTime(pitch * (rises ? 0.85 : 1.25), at);
+        source.frequency.exponentialRampToValueAtTime(pitch * (rises ? 1.35 : 0.75), at + 0.035);
         gain.gain.setValueAtTime(0, at);
-        gain.gain.linearRampToValueAtTime((playback ? 100 : volume) * 0.0018, at + 0.0015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
+        gain.gain.linearRampToValueAtTime((playback ? 100 : volume) * 0.0018 * level, at + 0.0015);
+        // A soft sound also fades sooner, as the desktop's Drag does.
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + (level < 1 ? 0.035 : 0.055));
         source.onended = () => queue.delete(source);
         source.start(at);
         queue.add(source);

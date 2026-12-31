@@ -537,6 +537,7 @@ pub fn import_with_missing(
         attach.push(id);
     }
     attach_extra(document, &local, &root, read, diagnostics);
+    attach_hitsounds(document, &local, diagnostics);
     if let Some(chart) = document.charts.first_mut() {
         chart.music = attach.contains(&"music").then(|| "music".into());
         chart.illustration = attach.contains(&"illustration").then(|| "illustration".into());
@@ -646,6 +647,30 @@ fn attach_extra(
                 .at(Location::Path(path.to_owned())),
             );
         }
+    }
+}
+
+/// Keep the hit sound files that the notes name and the package holds as resources, so a player can play them and
+/// an export writes them back (D816). Phira refuses a chart that names a file the package lacks; here the note
+/// plays its usual sound, with a warning.
+fn attach_hitsounds(document: &mut Document, local: &[&str], diagnostics: &mut Vec<Diagnostic>) {
+    urg_format_rpe::declare_hitsounds(document);
+    let (kept, missing): (Vec<_>, Vec<_>) = document
+        .resources
+        .drain(..)
+        .partition(|resource| resource.kind != ResourceKind::Hitsound || local.contains(&resource.path.as_str()));
+    document.resources = kept;
+    for resource in missing {
+        diagnostics.push(
+            Diagnostic::warning(
+                "pez.hitsound.missing_file",
+                format!(
+                    "the package has no hit sound `{}`; its notes play their usual sound",
+                    resource.path
+                ),
+            )
+            .at(Location::Path(resource.path)),
+        );
     }
 }
 
@@ -861,6 +886,51 @@ mod tests {
 
     fn codes(imported: &Imported) -> Vec<&str> {
         imported.output.diagnostics.iter().map(|d| d.code.as_str()).collect()
+    }
+
+    #[test]
+    fn the_hit_sounds_the_notes_name_are_kept_as_resources() {
+        let chart = r#"{"BPMList": [{"bpm": 120.0, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150},
+            "judgeLineList": [{"notes": [
+                {"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "positionX": 0.0, "above": 1,
+                 "hitsound": "keys/c4.wav"},
+                {"type": 4, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 0.0, "above": 1,
+                 "hitsound": "tap.mp3"},
+                {"type": 1, "startTime": [3, 0, 1], "endTime": [3, 0, 1], "positionX": 0.0, "above": 1,
+                 "hitsound": "keys/c4.wav"},
+                {"type": 1, "startTime": [4, 0, 1], "endTime": [4, 0, 1], "positionX": 0.0, "above": 1,
+                 "hitsound": "gone.ogg"}]}]}"#;
+        let imported = package(&[
+            ("chart.json", chart.as_bytes()),
+            ("info.yml", b"chart: chart.json\nmusic: meta.ogg\n"),
+            ("meta.ogg", b"audio"),
+            ("keys/c4.wav", b"sound"),
+            // Phira plays its own Tap sound for this name, not the file.
+            ("tap.mp3", b"ignored"),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        let kept: Vec<_> = document
+            .resources
+            .iter()
+            .filter(|resource| resource.kind == ResourceKind::Hitsound)
+            .map(|resource| (resource.id.as_str(), resource.path.as_str()))
+            .collect();
+        assert_eq!(kept, [("hitsound_1", "keys/c4.wav")], "the IDs follow the sorted names");
+        let missing: Vec<_> = imported
+            .output
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "pez.hitsound.missing_file")
+            .map(|d| &d.location)
+            .collect();
+        assert_eq!(missing, [&Some(Location::Path("gone.ogg".into()))]);
+        let notes = &document.charts[0].lines.as_ref().unwrap().lines[0].notes;
+        assert_eq!(
+            notes[3].hitsound.as_deref(),
+            Some("gone.ogg"),
+            "the note keeps the name for an export"
+        );
     }
 
     #[test]

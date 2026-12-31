@@ -41,12 +41,15 @@ function describe(includeMedia, current = player, reusable) {
     // The package's videos come with every chart it opens, by their place in `extra.json` (D810).
     const extras = includeMedia ? (info.videos ?? []).map((name) => current.resource(name) ?? null) : [];
     for (const bytes of extras) if (bytes) transfer.push(bytes.buffer);
+    // The chart's own hit sounds, by their place in `info.hitsounds` (D816).
+    const hitsounds = includeMedia ? (info.hitsounds ?? []).map((name) => current.resource(name) ?? null) : [];
+    for (const bytes of hitsounds) if (bytes) transfer.push(bytes.buffer);
     const timing = videoTiming(current, media.video, info.media.video);
     if (timing) {
         info.videoTiming = timing;
         transfer.push(timing.frames.buffer);
     }
-    return [{ info, media, retained, extras }, transfer];
+    return [{ info, media, retained, extras, hitsounds }, transfer];
 }
 
 function read({ files, format, level, restore = false }, catalog = false) {

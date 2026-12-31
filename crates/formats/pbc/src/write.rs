@@ -816,8 +816,8 @@ fn line(
     };
     let scale_unit = if line.texture.is_some() { 1.0 / HALF_WIDTH } else { 1.0 };
     let extended = &line.extended;
-    let kind = match &line.texture {
-        Some(texture) => {
+    let kind = match (&line.texture, &extended.paint) {
+        (Some(texture), _) => {
             if !extended.text.is_empty() {
                 clock.losses.add("pbc.export.text", clock.object);
             }
@@ -827,13 +827,13 @@ fn line(
             LineKind::Texture(texture.clone())
         }
         // Phira paints with a line that has paint events and no texture, whatever its text says (D815).
-        None if let Some(paint) = &extended.paint => {
+        (None, Some(paint)) => {
             if !extended.text.is_empty() {
                 clock.losses.add("pbc.export.paint_text", clock.object);
             }
             LineKind::Paint(unlayered(paint, 1.0, vec![None], changes, clock))
         }
-        None if !extended.text.is_empty() => LineKind::Text(vec![Some(value_keyframes(
+        (None, None) if !extended.text.is_empty() => LineKind::Text(vec![Some(value_keyframes(
             &extended.text,
             |value| match value {
                 EventValue::Text(text) => Some(text.clone()),
@@ -841,7 +841,7 @@ fn line(
             },
             clock,
         ))]),
-        None => LineKind::Normal,
+        (None, None) => LineKind::Normal,
     };
     let color = value_keyframes(
         &extended.color,

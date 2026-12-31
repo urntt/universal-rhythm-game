@@ -33,7 +33,7 @@ use urg_wasm::{ApiError, Chart, Format};
 
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub use mp4::mp4_video_delay;
-pub use view::{Cue, Frame, Picture, Scene, TouchPiece, View};
+pub use view::{BUILT_IN_HITSOUNDS, Cue, Frame, MAX_HITSOUNDS, Picture, Scene, Sound, TouchPiece, View};
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub use webm::webm_video_delay;
 

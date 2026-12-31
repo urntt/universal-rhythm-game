@@ -57,6 +57,42 @@ pub const EXTENSION_VERSION: u32 = 1;
 /// The `RPEVersion` written when the source did not say.
 pub const DEFAULT_RPE_VERSION: u64 = 150;
 
+/// The `hitsound` names that Phira plays its own Tap, Flick and Drag sounds for, not a file (D816).
+pub const BUILT_IN_HITSOUNDS: [&str; 3] = ["tap.mp3", "flick.mp3", "drag.mp3"];
+
+/// The prefix of the IDs of the resources for the files that notes name as their hit sounds (D816).
+pub const HITSOUND_ID: &str = "hitsound";
+
+/// List each file that a line note of `document` names as its hit sound once, sorted, as a hit sound resource with
+/// an ID from [`HITSOUND_ID`], so a host gives the chart the file and an export keeps it (D816). Phira's own three
+/// names and paths that leave the chart's folder are left out. Replaces the hit sound resources the document had.
+pub fn declare_hitsounds(document: &mut Document) {
+    let mut named: Vec<String> = document
+        .charts
+        .iter()
+        .filter_map(|chart| chart.lines.as_ref())
+        .flat_map(|field| &field.lines)
+        .flat_map(|line| &line.notes)
+        .filter_map(|note| note.hitsound.clone())
+        .filter(|path| !BUILT_IN_HITSOUNDS.contains(&path.as_str()))
+        .filter(|path| urg_urc::validate::check_relative_path(path).is_ok())
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    document
+        .resources
+        .retain(|resource| resource.kind != ResourceKind::Hitsound);
+    for (index, path) in named.into_iter().enumerate() {
+        document.resources.push(Resource {
+            rights: None,
+            id: format!("{HITSOUND_ID}_{index}"),
+            kind: ResourceKind::Hitsound,
+            path,
+            extensions: Extensions::new(),
+        });
+    }
+}
+
 /// The RPE format adapter.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Rpe;
@@ -871,6 +907,7 @@ impl ChartFormat for Rpe {
             chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
         }
         document.charts.push(chart);
+        declare_hitsounds(&mut document);
         Ok(ImportOutput {
             document,
             diagnostics: importer.diagnostics,
@@ -1352,6 +1389,15 @@ mod tests {
         assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
         let document = output.document;
         assert_eq!(document.metadata.title, "Test");
+        let sound = document
+            .resources
+            .iter()
+            .find(|resource| resource.kind == ResourceKind::Hitsound);
+        assert_eq!(
+            sound.map(|resource| (resource.id.as_str(), resource.path.as_str())),
+            Some(("hitsound_0", "a.wav")),
+            "the note's own hit sound is a resource the host gives the chart (D816)"
+        );
         let chart = &document.charts[0];
         assert_eq!(chart.timing.offset, Rational::new(-1, 40).unwrap());
         assert_eq!(chart.timing.tempo.changes()[1].beat, Rational::new(17, 2).unwrap());

@@ -16,6 +16,36 @@ use crate::PlayerError;
 use crate::screen::Screen;
 use crate::videos::Videos;
 
+/// The file names that Phira takes for its own three hit sounds, not for a file in the package (D816).
+pub const BUILT_IN_HITSOUNDS: [(&str, Sound); 3] = [
+    ("tap.mp3", Sound::Tap),
+    ("flick.mp3", Sound::Flick),
+    ("drag.mp3", Sound::Drag),
+];
+
+/// The most sounds of its own a chart may play, so a package naming a file per note can't fill memory (D816).
+pub const MAX_HITSOUNDS: usize = 512;
+
+/// One of the app's own hit sounds. A note of a judgment line sounds by its kind, as in Phira (D816).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Sound {
+    /// A Tap, the start of a Hold, or any ring note but a slide path.
+    Tap,
+    /// A slide path on the ring.
+    Path,
+    /// A Flick.
+    Flick,
+    /// A Drag.
+    Drag,
+}
+
+impl Sound {
+    /// The sound's number, which a host's list of sounds starts with.
+    pub const fn code(self) -> u16 {
+        self as u16
+    }
+}
+
 /// The two hosts play the same note onsets, even when judgment occurs on release.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cue {
@@ -23,8 +53,21 @@ pub struct Cue {
     pub start: f64,
     /// When the preview awards the judgment.
     pub judged: f64,
-    /// Slide paths have a sound distinct from taps.
-    pub is_path: bool,
+    /// The app's own sound, which also plays in place of a package sound that can't be played.
+    pub sound: Sound,
+    /// The package's own sound for the note, as its place in [`View::hitsounds`] (D816).
+    pub custom: Option<usize>,
+}
+
+impl Cue {
+    /// Its sound as one number: the app's own sound's [`Sound::code`], or 4 and up for the package's sounds that
+    /// `playable` says a host can play, by their place in [`View::hitsounds`].
+    pub fn code(&self, playable: impl Fn(usize) -> bool) -> u16 {
+        match self.custom {
+            Some(index) if playable(index) => 4 + index as u16,
+            _ => self.sound.code(),
+        }
+    }
 }
 
 /// Everything needed to paint one position. No time is accumulated between frames.
@@ -96,6 +139,10 @@ pub struct View {
     videos: Option<Videos>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
     eaches: HashMap<ObjectId, bool>,
+    hitsounds: Vec<String>,
+    sounds: HashMap<ObjectId, (Sound, Option<usize>)>,
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    clips: std::sync::Arc<[Option<crate::audio::Clip>]>,
 }
 
 impl View {
@@ -147,6 +194,13 @@ impl View {
             }
             _ => (HashMap::new(), HashMap::new()),
         };
+        let hitsounds = hitsounds(source, source.chart(Some(id))?);
+        // Only a chart shown as written has the notes that name the sounds.
+        let sounds = if field == PlayfieldKind::Lines && mapping.is_none() {
+            line_sounds(chart, &hitsounds)
+        } else {
+            HashMap::new()
+        };
         Ok(Self {
             scene,
             demo,
@@ -156,7 +210,50 @@ impl View {
             videos,
             touch_pieces,
             eaches,
+            #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+            clips: if sounds.is_empty() {
+                std::sync::Arc::new([])
+            } else {
+                hitsounds
+                    .iter()
+                    .map(|path| {
+                        let bytes = source.file_bytes(path)?;
+                        crate::audio::Clip::decode(bytes.into()).ok()
+                    })
+                    .collect()
+            },
+            hitsounds,
+            sounds,
         })
+    }
+
+    /// The package's own hit sounds, decoded in the order of [`Self::hitsounds`], each `None` where the file can't
+    /// be played or no note of this layout plays it (D816).
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    pub fn clips(&self) -> std::sync::Arc<[Option<crate::audio::Clip>]> {
+        self.clips.clone()
+    }
+
+    /// The package's own hit sounds that this layout plays and the host can't, by path. A note plays its own
+    /// sound in their place.
+    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+    pub fn unplayable_hitsounds(&self) -> Vec<&str> {
+        if self.sounds.is_empty() {
+            return Vec::new();
+        }
+        let clips = self.clips.iter().map(Option::is_some).chain(std::iter::repeat(false));
+        self.hitsounds
+            .iter()
+            .zip(clips)
+            .filter(|(_, playable)| !playable)
+            .map(|(path, _)| path.as_str())
+            .collect()
+    }
+
+    /// The paths of the package files that the chart's notes play as their hit sounds, in the order that
+    /// [`Cue::custom`] counts. The same for both layouts of a difficulty (D816).
+    pub fn hitsounds(&self) -> &[String] {
+        &self.hitsounds
     }
 
     pub(super) fn matches(&self, field: PlayfieldKind, options: &Options) -> bool {
@@ -225,19 +322,28 @@ impl View {
             .demo
             .hits()
             .iter()
-            .map(|hit| Cue {
-                start: hit.start,
-                judged: hit.at,
-                is_path: matches!(
-                    hit.target,
+            .map(|hit| {
+                let (sound, custom) = match hit.target {
                     Target::Ring {
-                        part: Part::Path(_),
-                        ..
-                    }
-                ),
+                        part: Part::Path(_), ..
+                    } => (Sound::Path, None),
+                    Target::Ring { .. } => (Sound::Tap, None),
+                    Target::Line { kind, .. } => self.sounds.get(&hit.id).copied().unwrap_or((kind_sound(kind), None)),
+                };
+                Cue {
+                    start: hit.start,
+                    judged: hit.at,
+                    sound,
+                    custom,
+                }
             })
             .collect();
-        cues.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.is_path.cmp(&b.is_path)));
+        cues.sort_by(|a, b| {
+            a.start
+                .total_cmp(&b.start)
+                .then(a.sound.cmp(&b.sound))
+                .then(a.custom.cmp(&b.custom))
+        });
         cues
     }
 
@@ -316,6 +422,52 @@ fn touch_pieces(chart: &urg_urc::Chart, eaches: &HashMap<ObjectId, bool>) -> Has
 
 // The notes of a falling layout approximated from a ring chart that stand for a head in the ring: its Taps and
 // Holds, and the judged piece of each converging Touch.
+fn kind_sound(kind: urg_urc::line::LineNoteKind) -> Sound {
+    match kind {
+        urg_urc::line::LineNoteKind::Tap | urg_urc::line::LineNoteKind::Hold => Sound::Tap,
+        urg_urc::line::LineNoteKind::Flick => Sound::Flick,
+        urg_urc::line::LineNoteKind::Drag => Sound::Drag,
+    }
+}
+
+/// The files that the chart's line notes name as hit sounds and that the package holds, sorted and each once, at
+/// most [`MAX_HITSOUNDS`]. Phira's own three names stay its own sounds even when the package has such a file.
+fn hitsounds(source: &Chart, chart: &urg_urc::Chart) -> Vec<String> {
+    let mut paths: Vec<&str> = chart
+        .lines
+        .iter()
+        .flat_map(|field| &field.lines)
+        .flat_map(|line| &line.notes)
+        .filter_map(|note| note.hitsound.as_deref())
+        .filter(|path| BUILT_IN_HITSOUNDS.iter().all(|(name, _)| name != path))
+        .filter(|path| source.file_bytes(path).is_some())
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths.truncate(MAX_HITSOUNDS);
+    paths.into_iter().map(str::to_owned).collect()
+}
+
+/// What each line note plays: one of Phira's three names, a file of the package, or by its kind when it names
+/// neither or a file the package lacks.
+fn line_sounds(chart: &urg_urc::Chart, hitsounds: &[String]) -> HashMap<ObjectId, (Sound, Option<usize>)> {
+    let notes = chart
+        .lines
+        .iter()
+        .flat_map(|field| &field.lines)
+        .flat_map(|line| &line.notes);
+    notes
+        .map(|note| {
+            let named = note.hitsound.as_deref();
+            let sound = named
+                .and_then(|path| BUILT_IN_HITSOUNDS.iter().find(|(name, _)| *name == path))
+                .map_or(kind_sound(note.kind), |(_, sound)| *sound);
+            let custom = named.and_then(|path| hitsounds.binary_search_by(|known| known.as_str().cmp(path)).ok());
+            (note.id, (sound, custom))
+        })
+        .collect()
+}
+
 fn heads(chart: &urg_urc::Chart) -> std::collections::HashSet<ObjectId> {
     use urg_urc::line::LineNoteKind;
     let Some(playfield) = &chart.lines else {

@@ -695,3 +695,141 @@ fn rejected_gains_do_not_reach_the_callback() -> Result<()> {
     );
     Ok(())
 }
+
+// A mono 16-bit recording at 8192 Hz that holds `level` for `frames` frames.
+fn wav(level: i16, frames: u32) -> Vec<u8> {
+    let mut data = b"RIFF".to_vec();
+    data.extend_from_slice(&(36 + frames * 2).to_le_bytes());
+    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    data.extend_from_slice(&8192_u32.to_le_bytes());
+    data.extend_from_slice(&(8192_u32 * 2).to_le_bytes());
+    data.extend_from_slice(b"\x02\0\x10\0data");
+    data.extend_from_slice(&(frames * 2).to_le_bytes());
+    for _ in 0..frames {
+        data.extend_from_slice(&level.to_le_bytes());
+    }
+    data
+}
+
+/// A falling chart at 120 BPM whose notes at 1, 2, 3 and 4 s name a file of the package, nothing, Phira's own Tap
+/// sound and a second file.
+fn sounding(second: Option<Vec<u8>>) -> Result<Player> {
+    let note = |kind: u8, beat: u8, sound: &str| {
+        format!(
+            r#"{{"type": {kind}, "startTime": [{beat}, 0, 1], "endTime": [{beat}, 0, 1], "positionX": 0, "above": 1,
+            "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255{sound}}}"#
+        )
+    };
+    let json = format!(
+        r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
+        "judgeLineList": [{{"notes": [{}, {}, {}, {}]}}]}}"#,
+        note(1, 2, r#", "hitsound": "keys/a.wav""#),
+        note(4, 4, ""),
+        note(3, 6, r#", "hitsound": "tap.mp3""#),
+        note(1, 8, r#", "hitsound": "keys/b.wav""#),
+    );
+    let mut chart = urg_wasm::Chart::read_as_written(json.as_bytes(), None, None, true)?;
+    chart.set_file("keys/a.wav", wav(16_384, 2048))?;
+    if let Some(bytes) = second {
+        chart.set_file("keys/b.wav", bytes)?;
+    }
+    let mut player = Player::open(chart, None)?;
+    player.set_audio_length(0.0, Some(5.0))?;
+    Ok(player)
+}
+
+#[test]
+fn a_note_plays_the_packages_own_hit_sound_and_a_flick_or_drag_its_own() -> Result<()> {
+    use crate::Sound;
+
+    let player = sounding(Some(wav(-8192, 4096)))?;
+    let view = player.view();
+    assert_eq!(view.hitsounds(), ["keys/a.wav", "keys/b.wav"]);
+    let cues: Vec<_> = view
+        .cues()
+        .iter()
+        .map(|cue| (cue.start, cue.sound, cue.custom))
+        .collect();
+    assert_eq!(
+        cues,
+        [
+            (1.0, Sound::Tap, Some(0)),
+            (2.0, Sound::Drag, None),
+            (3.0, Sound::Tap, None),
+            (4.0, Sound::Tap, Some(1)),
+        ],
+        "Phira's `tap.mp3` gives a Flick the Tap sound"
+    );
+    assert!(view.unplayable_hitsounds().is_empty());
+
+    let mut player = player;
+    player.play(0.0);
+    let controls = Controls {
+        music: 0.0,
+        hits: 1.0,
+        guide: 0.0,
+        ..Controls::default()
+    };
+    let mut mixer = Mixer::new(None, 8192)?;
+    mixer.apply(Plan::new(&player, controls), 0.0)?;
+    let mut layers = vec![Layers::default(); 8192 * 5];
+    mixer.render_layers(&mut layers)?;
+    let at = |seconds: f64| layers[(seconds * 8192.0) as usize].hits;
+    // A file at half scale plays at the clip level for its quarter second, then stops.
+    assert!((at(1.1) - 0.5 * 0.45).abs() < 1e-3, "{}", at(1.1));
+    assert!((at(1.2) - 0.5 * 0.45).abs() < 1e-3);
+    assert_eq!(at(1.3), 0.0);
+    assert!(
+        (at(4.4) + 0.25 * 0.45).abs() < 1e-3,
+        "the second file, half a second long"
+    );
+    assert_eq!(at(4.55), 0.0);
+    // The app's own Drag is softer than its Tap.
+    let peak = |from: f64| {
+        let first = (from * 8192.0) as usize;
+        layers[first..first + 600]
+            .iter()
+            .map(|layer| layer.hits.abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(
+        peak(2.0) > 0.0 && peak(2.0) < peak(3.0) * 0.8,
+        "{} {}",
+        peak(2.0),
+        peak(3.0)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_hit_sound_that_cant_be_decoded_is_listed_and_its_note_plays_its_own_sound() -> Result<()> {
+    let player = sounding(Some(b"not a sound".to_vec()))?;
+    let view = player.view();
+    assert_eq!(view.unplayable_hitsounds(), ["keys/b.wav"]);
+    let mut player = player;
+    player.play(0.0);
+    let controls = Controls {
+        music: 0.0,
+        hits: 1.0,
+        guide: 0.0,
+        ..Controls::default()
+    };
+    let mut mixer = Mixer::new(None, 8192)?;
+    mixer.apply(Plan::new(&player, controls), 0.0)?;
+    let mut layers = vec![Layers::default(); 8192 * 5];
+    mixer.render_layers(&mut layers)?;
+    let first = 4 * 8192;
+    let tone: Vec<_> = layers[first..first + 400].iter().map(|layer| layer.hits).collect();
+    assert!(
+        tone.iter().any(|level| level.abs() > 0.05),
+        "the Tap sound plays in its place"
+    );
+    assert!(layers[first + 1000..first + 4000].iter().all(|layer| layer.hits == 0.0));
+
+    // A file the package lacks is left out, and its note plays its own sound without a notice.
+    let player = sounding(None)?;
+    assert_eq!(player.view().hitsounds(), ["keys/a.wav"]);
+    assert!(player.view().unplayable_hitsounds().is_empty());
+    assert_eq!(player.view().cues()[3].custom, None);
+    Ok(())
+}

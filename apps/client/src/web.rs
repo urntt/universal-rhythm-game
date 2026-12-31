@@ -314,7 +314,15 @@ impl WebPlayer {
         let sounds: Vec<_> = preview
             .cues()
             .into_iter()
-            .map(|cue| [cue.start, cue.judged, if cue.is_path { 1.0 } else { 0.0 }])
+            // The app's own sound, then the package's own by its place in `hitsounds`, or -1 (D816).
+            .map(|cue| {
+                [
+                    cue.start,
+                    cue.judged,
+                    f64::from(cue.sound.code()),
+                    cue.custom.map_or(-1.0, |i| i as f64),
+                ]
+            })
             .collect();
         let media = source.media_paths(Some(player.id())).map_err(error)?;
         let music = media
@@ -342,6 +350,7 @@ impl WebPlayer {
             "bars": bars,
             "bucket": bucket, "density": preview.notes().density(bucket),
             "sounds": sounds,
+            "hitsounds": preview.hitsounds(),
             "backgroundDim": player.background_dim(),
             "screenPrograms": screen_programs(player),
             // The files of the `extra.json` videos the shown chart plays (D810), by their place in the file.

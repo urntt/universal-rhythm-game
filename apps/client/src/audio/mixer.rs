@@ -14,6 +14,58 @@ use crate::Player;
 
 const TONE_SECONDS: f64 = 0.060;
 
+/// The longest part of a package's own hit sound that plays, in seconds (D816). Phira's sounds are short; a
+/// longer file is cut so a voice can't hold the mix.
+pub const MAX_CLIP_SECONDS: f64 = 2.0;
+
+// A package's sound at full scale plays about as loud as the app's own at its peak, times this.
+const CLIP_GAIN: f32 = 0.45;
+
+// The columns of the app's own sounds follow `Sound::code`: Tap, slide path, Flick, Drag. The guide comes last.
+const DRAG: usize = 3;
+const GUIDE: usize = 4;
+// The first code of a package's own sound.
+const CUSTOM: u16 = 4;
+
+/// A package's own hit sound, decoded and folded to mono, at most [`MAX_CLIP_SECONDS`] long (D816).
+#[derive(Clone, Debug)]
+pub struct Clip {
+    rate: f64,
+    samples: Arc<[f32]>,
+}
+
+impl Clip {
+    /// Decode a sound file of the package.
+    ///
+    /// # Errors
+    ///
+    /// Reports an unsupported, damaged or empty file.
+    pub fn decode(bytes: Arc<[u8]>) -> Result<Self> {
+        let (rate, frames) = super::track::decode_short(bytes, MAX_CLIP_SECONDS)?;
+        Ok(Self {
+            rate: f64::from(rate.get()),
+            samples: frames.iter().map(|[left, right]| (left + right) * 0.5).collect(),
+        })
+    }
+
+    /// How long it plays, in seconds.
+    pub fn seconds(&self) -> f64 {
+        self.samples.len() as f64 / self.rate
+    }
+
+    /// The level at `seconds` from its start, between samples by a straight line, or none past its end.
+    fn at(&self, seconds: f64) -> Option<f32> {
+        if seconds < 0.0 {
+            return None;
+        }
+        let place = seconds * self.rate;
+        let index = place as usize;
+        let first = *self.samples.get(index)?;
+        let next = self.samples.get(index + 1).copied().unwrap_or(0.0);
+        Some(first + (next - first) * (place - index as f64) as f32)
+    }
+}
+
 /// Live levels are linear gains in [0, 1].
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -66,8 +118,8 @@ impl Default for Controls {
 #[derive(Clone, Copy, Debug)]
 struct Trigger {
     start: f64,
-    // Only two hit timbres. Keep both layouts' cue lists compact even on 64-bit hosts.
-    hit: Option<u8>,
+    // The app's four sounds, then the package's (D816). Keep the cue lists compact even on 64-bit hosts.
+    hit: Option<u16>,
     guide: bool,
 }
 
@@ -76,6 +128,9 @@ struct Trigger {
 pub struct Plan {
     transport: Transport,
     cues: Arc<[Trigger]>,
+    clips: Arc<[Option<Clip>]>,
+    // The longest a voice rings, in song seconds at the normal speed.
+    longest: f64,
     hitsound_offset: f64,
     max_voices: u16,
     controls: Controls,
@@ -84,19 +139,26 @@ pub struct Plan {
 impl Plan {
     /// Take a snapshot for this difficulty and view. No charts or media cross the real-time boundary.
     pub fn new(player: &Player, controls: Controls) -> Self {
-        let mut cues = player.view().cues();
+        let view = player.view();
+        let clips = view.clips();
+        let playable = |index: usize| clips.get(index).is_some_and(Option::is_some);
+        let mut cues: Vec<_> = view
+            .cues()
+            .into_iter()
+            .map(|cue| Trigger {
+                start: cue.start,
+                hit: Some(cue.code(playable)),
+                guide: true,
+            })
+            .collect();
         // Keep each voice once per chord to avoid amplifying stacked notes.
-        cues.dedup_by(|a, b| a.start == b.start && a.is_path == b.is_path);
+        cues.dedup_by(|a, b| a.start == b.start && a.hit == b.hit);
+        let longest = clips.iter().flatten().map(Clip::seconds).fold(TONE_SECONDS, f64::max);
         let mut plan = Self {
             transport: player.transport().clone(),
-            cues: cues
-                .into_iter()
-                .map(|cue| Trigger {
-                    start: cue.start,
-                    hit: Some(u8::from(cue.is_path)),
-                    guide: true,
-                })
-                .collect(),
+            cues: cues.into(),
+            clips,
+            longest,
             hitsound_offset: 0.0,
             max_voices: devices::DEFAULT_VOICES,
             controls,
@@ -143,6 +205,8 @@ impl Plan {
         Ok(Self {
             transport,
             cues: cues.into(),
+            clips: Arc::new([]),
+            longest: TONE_SECONDS,
             hitsound_offset: 0.0,
             max_voices: devices::DEFAULT_VOICES,
             controls: Controls {
@@ -235,7 +299,7 @@ impl Plan {
 }
 
 struct Tones {
-    samples: Vec<[f32; 3]>,
+    samples: Vec<[f32; 5]>,
 }
 
 impl Tones {
@@ -243,12 +307,20 @@ impl Tones {
         let samples = (0..(rate * TONE_SECONDS).ceil() as usize)
             .map(|index| {
                 let t = index as f64 / rate;
-                let envelope = (t / 0.0015).min(1.0) * (-100.0 * t).exp() * (1.0 - t / TONE_SECONDS);
-                let tone = |frequency: f64| {
-                    let phase = std::f64::consts::TAU * frequency * t * (1.25 - 6.0 * t);
-                    (phase.sin() * 0.18 * envelope) as f32
+                let fade = (t / 0.0015).min(1.0) * (1.0 - t / TONE_SECONDS);
+                let envelope = fade * (-100.0 * t).exp();
+                // The pitch falls, or for a Flick rises, through the sound. A Drag is shorter and softer (D816).
+                let tone = |frequency: f64, sweep: f64, level: f64| {
+                    let phase = std::f64::consts::TAU * frequency * t * (1.25 + sweep * t);
+                    (phase.sin() * 0.18 * level) as f32
                 };
-                [tone(470.0), tone(740.0), tone(1410.0)]
+                [
+                    tone(470.0, -6.0, envelope),
+                    tone(740.0, -6.0, envelope),
+                    tone(880.0, 9.0, envelope),
+                    tone(620.0, -6.0, 0.6 * fade * (-170.0 * t).exp()),
+                    tone(1410.0, -6.0, envelope),
+                ]
             })
             .collect();
         Self { samples }
@@ -262,18 +334,27 @@ impl Tones {
         }
         let tempo = plan.transport.rate();
         for cue in state.voices(position, true) {
-            let index = ((position - cue.start) * rate / tempo).round() as usize;
-            if let Some(tones) = self.samples.get(index) {
-                // A muted layer may be absent from the compensated voice schedule. Do
-                // not revive those cues at an incorrect time if it is enabled later.
-                if controls.hits > 0.0
-                    && let Some(hit) = cue.hit
-                {
-                    layers.hits += tones[usize::from(hit)];
+            let since = (position - cue.start) / tempo;
+            let tones = self.samples.get((since * rate).round() as usize);
+            // A muted layer may be absent from the compensated voice schedule. Do
+            // not revive those cues at an incorrect time if it is enabled later.
+            if controls.hits > 0.0
+                && let Some(hit) = cue.hit
+            {
+                if let Some(index) = hit.checked_sub(CUSTOM) {
+                    let clip = plan.clips.get(usize::from(index)).and_then(Option::as_ref);
+                    if let Some(level) = clip.and_then(|clip| clip.at(since)) {
+                        layers.hits += level * CLIP_GAIN;
+                    }
+                } else if let Some(tones) = tones {
+                    layers.hits += tones[usize::from(hit).min(DRAG)];
                 }
-                if controls.guide > 0.0 && cue.guide {
-                    layers.guide += tones[2];
-                }
+            }
+            if controls.guide > 0.0
+                && cue.guide
+                && let Some(tones) = tones
+            {
+                layers.guide += tones[GUIDE];
             }
         }
     }
@@ -296,7 +377,9 @@ struct Playing {
 impl Playing {
     /// Newest first, across all layout and mute changes since the current seek or lap.
     fn voices(&self, position: f64, include_now: bool) -> impl Iterator<Item = &Trigger> {
-        let earliest = self.first.max(position - TONE_SECONDS * self.plan.transport.rate());
+        let earliest = self
+            .first
+            .max(position - self.plan.longest * self.plan.transport.rate());
         let end = self.schedule.partition_point(|cue| {
             if include_now {
                 cue.start <= position

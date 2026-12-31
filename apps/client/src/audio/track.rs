@@ -235,6 +235,32 @@ fn scan(
     Ok(Some(builder.finish()))
 }
 
+/// Decode the start of a short sound whole, as stereo frames at its own rate, up to `max_seconds` (D816). A gap
+/// in its timestamps is silence and an overlap keeps the earlier samples.
+///
+/// # Errors
+///
+/// Reports an unsupported or damaged file, a gap longer than a second, or a sound with no samples.
+pub(super) fn decode_short(bytes: Arc<[u8]>, max_seconds: f64) -> Result<(NonZeroU32, Vec<Stereo>)> {
+    let mut stream = Stream::open(bytes)?;
+    let rate = stream.rate;
+    let limit = (max_seconds.max(0.0) * f64::from(rate.get())) as usize;
+    let mut pcm: Vec<Stereo> = Vec::new();
+    while pcm.len() < limit
+        && let Some(start) = stream.next()?
+    {
+        let gap = start.saturating_sub(pcm.len());
+        ensure!(gap <= rate.get() as usize, "discontinuity in audio timestamps");
+        pcm.resize((pcm.len() + gap).min(limit), [0.0; 2]);
+        let discard = pcm.len().saturating_sub(start).min(stream.packet.len());
+        let room = limit - pcm.len();
+        let packet = &stream.packet[discard..];
+        pcm.extend_from_slice(&packet[..packet.len().min(room)]);
+    }
+    ensure!(!pcm.is_empty(), "empty recording");
+    Ok((rate, pcm))
+}
+
 /// A local audio track with a sliding playback window or a fully decoded recording.
 pub struct Track {
     rate: NonZeroU32,

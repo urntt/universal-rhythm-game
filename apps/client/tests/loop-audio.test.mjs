@@ -147,6 +147,16 @@ test("repeated scheduling includes each distinct hit once, even at exact refill 
     assert.deepEqual(events.slice(7), [[50100, undefined]]);
 });
 
+test("a chord plays each of the chart's own sounds once, beside the app's own (D816)", () => {
+    const section = { start: 1, stop: 2 };
+    // Two Taps with one file, a Tap with another file, a Drag of the app's own and a Tap of the app's own.
+    const sounds = [[1.5, 0, 0, 0], [1.5, 0, 0, 0], [1.5, 0, 0, 1], [1.5, 0, 0, -1], [1.5, 0, 3, -1]];
+    const cues = new LoopCues(section, { position: 1, rate: 1 }, 3);
+    const events = [];
+    cues.fill(sounds, 3, 0.035, 3.9, 64, (time, sound, custom) => events.push([sound, custom]));
+    assert.deepEqual(events, [[0, 0], [0, 1], [0, -1], [3, -1]]);
+});
+
 test("a typed rate between the listed ones repeats each hit once per lap at that rate (D814)", () => {
     const section = { start: 1.1, stop: 1.4 };
     for (const rate of [0.83, 1.37]) {

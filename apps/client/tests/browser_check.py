@@ -1570,6 +1570,73 @@ def scheduled_tone_levels(page: Page):
     print("Verified scheduled Web Audio gains and independent calibration against isolated tones.", result)
 
 
+def scheduled_hitsounds(page: Page):
+    # A chart's own hit sound plays in place of the app's tone at the hit level, and one that can't be decoded
+    # falls back to the note's own sound with a notice (D816). Flick and Drag have tones of their own.
+    result = page.evaluate("""async () => {
+        const { Mixer } = await import("./media.mjs");
+        const Native = window.AudioContext;
+        const state = { playing: true, auto: true, at: 0, visual: 0, position: 0, rate: 1, end: 1, laps: 0 };
+        // A quarter second of a mono 16-bit recording at half scale.
+        const frames = 12000;
+        const wav = new DataView(new ArrayBuffer(44 + frames * 2));
+        const text = (at, word) => [...word].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+        text(0, "RIFF"); wav.setUint32(4, 36 + frames * 2, true); text(8, "WAVEfmt ");
+        wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+        wav.setUint32(24, 48000, true); wav.setUint32(28, 96000, true); wav.setUint16(32, 2, true);
+        wav.setUint16(34, 16, true); text(36, "data"); wav.setUint32(40, frames * 2, true);
+        for (let i = 0; i < frames; i++) wav.setInt16(44 + i * 2, 16384, true);
+        const bytes = new Uint8Array(wav.buffer);
+        async function render(sounds, files) {
+            const ctx = new OfflineAudioContext(1, 24000, 48000);
+            window.AudioContext = class {
+                state = "running";
+                currentTime = 0;
+                destination = ctx.destination;
+                createGain() { return ctx.createGain(); }
+                createOscillator() { return ctx.createOscillator(); }
+                createBufferSource() { return ctx.createBufferSource(); }
+            };
+            const mixer = new Mixer({ hits: 50, guide: 0, music: 0, pitch: true });
+            try {
+                mixer.unlock();
+                await mixer.hitsounds(["a.wav"], files);
+                mixer.sync(state, true);
+                mixer.cues(state, sounds);
+                const status = mixer.mediaStatus;
+                return { samples: (await ctx.startRendering()).getChannelData(0), status };
+            } finally {
+                mixer.clear();
+            }
+        }
+        const peak = (samples, from = 0, to = samples.length) =>
+            samples.slice(from, to).reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+        try {
+            const own = await render([[0.04, 0, 0, 0]], [bytes]);
+            const broken = await render([[0.04, 0, 0, 0]], [new Uint8Array([1, 2, 3])]);
+            const tap = await render([[0.04, 0, 0, -1]], []);
+            const drag = await render([[0.04, 0, 3, -1]], []);
+            const flick = await render([[0.04, 0, 2, -1]], []);
+            return {
+                level: own.samples[0.2 * 48000],
+                after: peak(own.samples, 0.3 * 48000),
+                quiet: own.status,
+                fallback: peak(broken.samples) / peak(tap.samples),
+                notice: broken.status,
+                drag: peak(drag.samples) / peak(tap.samples),
+                flick: peak(flick.samples),
+            };
+        } finally {
+            window.AudioContext = Native;
+        }
+    }""")
+    assert abs(result["level"] - 0.5 * 0.45 * 0.5) < 2e-3, result
+    assert result["after"] < 1e-6 and result["quiet"] == "", result
+    assert abs(result["fallback"] - 1) < 1e-3 and "hit sounds can't play" in result["notice"], result
+    assert result["drag"] < 0.8 and result["flick"] > 0.01, result
+    print("Verified a chart's own hit sounds, their fallback and the Flick and Drag tones.", result)
+
+
 def compact_calibration(page: Page):
     # Watch is silent and uses the real timing pattern in the offline worker.
     panel = page.locator("#panelContent")
@@ -3975,6 +4042,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         with virtual_output(root, engine) as env, launch(env=env) as context:
             checks = offline_page(context, url + "#convert", engine == "webkit")
             scheduled_tone_levels(checks)
+            scheduled_hitsounds(checks)
             waveform_resolution(checks)
             timeline_markers(checks)
             page = offline_page(context, url + "#unary-adx", engine == "webkit")

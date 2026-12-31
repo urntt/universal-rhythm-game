@@ -208,7 +208,7 @@ export class Player {
         stage.removeAttribute("aria-describedby");
     }
 
-    async #present({ info, media, retained, extras }, source, at) {
+    async #present({ info, media, retained, extras, hitsounds }, source, at) {
         this.#song = {};
         const generation = this.#song;
         this.#acceptView(info);
@@ -224,6 +224,8 @@ export class Player {
         this.#loopNotice = undefined;
         this.timeline.set(info);
         await this.#extras.load(info.videos, extras);
+        if (generation !== this.#song) return;
+        await this.mixer.hitsounds(info.hitsounds, hitsounds);
         if (generation !== this.#song) return;
         await this.mixer.load(info, media, (duration) => {
             if (generation !== this.#song) return;
