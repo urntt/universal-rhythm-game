@@ -940,7 +940,7 @@ mod tests {
 
     #[test]
     fn layers_add_up_and_children_follow_their_parent() {
-        let mut parent = line(
+        let parent = line(
             1,
             vec![
                 EventLayer {
@@ -954,7 +954,6 @@ mod tests {
                 },
             ],
         );
-        parent.notes.clear();
         let mut child = line(
             2,
             vec![EventLayer {
