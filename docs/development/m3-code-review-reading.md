@@ -93,5 +93,5 @@
 | `apps/client/src/attach.rs`、`calibration.rs`、`choices.rs`、`videos.rs`、`exchange.rs`、`performance.rs` | 校准只把落在提示窗口内的敲击算进去；导出前先检查包里的资源能否读出 | 无需修改 |
 | `apps/client/src/performance/sync.rs`、`web/sync-readings.mjs` | D814 起倍速可以手动输入列表之外的值，同步检查两端仍只接受列表中的档位，输入 0.83× 这类倍速时一直没有读数 | 已修：按倍速范围和两位小数判断，两端都补了测试，D814 同步更新 |
 | `apps/client/src/backup.rs`、`backup/*`（4 个）、`diagnostics.rs`、`diagnostics/events.rs`、`diagnostics/reports.rs` | 备份链按基准逐个接上，每个文件按清单核对大小和哈希；合并书签按位置线性归并；诊断报告的描述和步骤先脱敏 | 无需修改 |
-| `apps/client/src/diagnostics/crash.rs` | 崩溃堆栈只保留列表里的源文件，列表停在早先的版本，之后新增的 56 个桌面端模块和 16 个网页模块的堆栈帧都会被丢掉，崩溃报告看不出出错位置 | 已修：补全两份列表，补了测试，以后新增文件没列进去时测试会失败 |
+| `apps/client/src/diagnostics/crash.rs` | 崩溃堆栈只保留列表里的源文件，列表停在早先的版本，之后新增的 56 个 Rust 模块和 16 个网页脚本的堆栈帧都会被丢掉，崩溃报告看不出出错位置 | 已修：补全两份列表，补了测试，以后新增文件没列进去时测试会失败 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
