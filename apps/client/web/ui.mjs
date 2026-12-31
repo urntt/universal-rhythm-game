@@ -281,11 +281,34 @@ export function onPanelClose(cleanup, signal) {
     panelSession.signal.addEventListener("abort", cleanup, { once: true, signal });
 }
 
+// The narrowest chart worth drawing beside a panel on the right (D829).
+const MIN_BESIDE_PANEL = 220;
+const PANEL_GAP = 12;
+
+// While a panel is open on the right, the chart moves left of it, smaller if it has to, and the HUD stays (D829).
+function besidePanel() {
+    const dialog = $("panel");
+    const stage = $("stage");
+    if (!stage?.style || !dialog?.getBoundingClientRect) return;
+    const room = dialog.open && dialog.classList.contains("side") && !matchMedia?.("(orientation: portrait)").matches
+        ? stage.getBoundingClientRect().right - dialog.getBoundingClientRect().left + PANEL_GAP
+        : 0;
+    const keep = stage.clientWidth - room >= MIN_BESIDE_PANEL;
+    if (room > 0 && keep) stage.style.setProperty("--panel", `${Math.round(room)}px`);
+    else stage.style.removeProperty("--panel");
+}
+let watchingPanel = false;
+
 // `side` opens it on the right, where the player's own panels go so the chart stays in view (D829).
 export function panel(title, children, side = false) {
     const dialog = $("panel");
     if (!dialog.open) finishPanel();
     dialog.classList.toggle("side", side);
+    if (!watchingPanel && dialog.addEventListener) {
+        watchingPanel = true;
+        dialog.addEventListener("close", besidePanel);
+        globalThis.addEventListener?.("resize", besidePanel);
+    }
     const content = $("panelContent");
     const entering = !dialog.open || $("panelTitle").textContent !== title;
     $("panelTitle").textContent = title;
@@ -293,6 +316,7 @@ export function panel(title, children, side = false) {
     dialog.setAttribute("aria-labelledby", "panelTitle");
     if (!dialog.open) dialog.showModal();
     else if (!dialog.contains(document.activeElement)) $("close").focus({ preventScroll: true });
+    besidePanel();
     if (entering) content.scrollTop = 0;
 }
 

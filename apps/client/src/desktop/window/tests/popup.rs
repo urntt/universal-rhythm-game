@@ -192,3 +192,37 @@ fn a_short_window_scrolls_the_panel_and_keeps_hidden_rows_from_taking_clicks() -
     assert_eq!(app.model.popup_scroll, 0.0);
     Ok(())
 }
+
+#[test]
+fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<()> {
+    let mut app = player()?;
+    let stage = |app: &App| {
+        app.ui.scene.layers.iter().find_map(|layer| match layer {
+            crate::scene::Layer::Stage(rect, _) => Some(*rect),
+            _ => None,
+        })
+    };
+    let words = |app: &App| -> Vec<_> { app.ui.scene.words.iter().map(|w| (w.value.clone(), w.bounds)).collect() };
+    app.ui.render(&mut app.model, SIZE)?;
+    let before = stage(&app).context("the stage")?;
+    let title = words(&app)
+        .into_iter()
+        .find(|(value, _)| value == "Unary")
+        .context("the title")?;
+    tap(&mut app, 1, Action::Popup(Popup::View))?;
+    let beside = stage(&app).context("the stage")?;
+    let card = control(&app, Action::CloseMenu)?.area;
+    assert!(beside.right() <= card.x, "{beside:?} {card:?}");
+    assert_eq!((beside.x, beside.y, beside.h), (before.x, before.y, before.h));
+    // The ring keeps its size: the chart is still as wide as it is tall.
+    assert!(beside.w >= beside.h, "{beside:?}");
+    let still = words(&app)
+        .into_iter()
+        .find(|(value, _)| value == "Unary")
+        .context("the title")?;
+    assert_eq!(still.1, title.1, "the HUD does not move");
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SIZE)?;
+    assert_eq!(stage(&app), Some(before));
+    Ok(())
+}

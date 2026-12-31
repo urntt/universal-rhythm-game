@@ -131,6 +131,11 @@ fn hud_defaults(model: &Model, song: &Song, r: Rect, ring: bool) -> [Rect; Part:
 /// The side of the favorite button beside the title (D823).
 const HEART: f32 = 30.0;
 
+/// The room between the chart and an open panel beside it (D829).
+const PANEL_GAP: f32 = 12.0;
+/// The narrowest chart worth drawing beside an open panel (D829).
+const MIN_BESIDE_PANEL: f32 = 220.0;
+
 impl Ui {
     /// The button that adds the open song to the favorites or takes it out, at `x` from its left and `cy`, filled
     /// in the accent color while the song is a favorite.
@@ -250,6 +255,15 @@ impl Ui {
                 let inner = self.dragged_layout(layout).insets(&sizes, to_box(r)).inside(to_box(r));
                 Rect::new(inner.x as f32, inner.y as f32, inner.w as f32, inner.h as f32)
             }
+        };
+        // An open panel on the right takes its width from the chart, which moves left of it, smaller if it has to,
+        // and comes back when the panel closes; the HUD stays where it is (D829). Too little room left keeps it as
+        // it was, under the panel.
+        let game = match super::popup::popup_left(model, self.scene.size) {
+            Some(left) if left - PANEL_GAP < game.right() && left - PANEL_GAP - game.x >= MIN_BESIDE_PANEL => {
+                Rect::new(game.x, game.y, left - PANEL_GAP - game.x, game.h)
+            }
+            _ => game,
         };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {

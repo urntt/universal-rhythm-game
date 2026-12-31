@@ -80,6 +80,13 @@ fn height(line: &Line) -> f32 {
     }
 }
 
+/// Where the left edge of the open panel is in a window of `size`, so the chart can be drawn beside it (D829).
+pub(super) fn popup_left(model: &Model, size: [f32; 2]) -> Option<f32> {
+    model.popup.filter(|_| model.page == Page::Player)?;
+    let width = WIDTH.min(size[0] - 2.0 * EDGE);
+    Some(size[0] - width - EDGE)
+}
+
 impl Ui {
     /// Draw the open panel over the player and return its card. A click outside the card, its close button or
     /// Esc closes it; the player keeps playing underneath.
@@ -88,7 +95,7 @@ impl Ui {
         let c = self.colors;
         let lines = lines(popup, model);
         let content: f32 = lines.iter().map(height).sum();
-        let width = WIDTH.min(size[0] - 2.0 * EDGE);
+        let width = size[0] - EDGE - popup_left(model, size)?;
         let room = size[1] - 2.0 * EDGE - HEAD - 12.0;
         let scale = (room / content).clamp(MIN_SCALE, 1.0);
         let card_h = HEAD + (content * scale).min(room) + 12.0;

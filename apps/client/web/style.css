@@ -152,7 +152,7 @@ nav a[aria-current] svg { color: var(--action); }
     z-index: -1;
     pointer-events: none;
     /* Parts of the HUD docked to a side take a strip of the stage, and the chart is drawn beside them (D819). */
-    inset: calc(var(--play-top) + var(--dock-top, 0px)) var(--dock-right, 0px)
+    inset: calc(var(--play-top) + var(--dock-top, 0px)) calc(var(--dock-right, 0px) + var(--panel, 0px))
         calc(var(--play-bottom) + var(--dock-bottom, 0px)) var(--dock-left, 0px);
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
@@ -264,7 +264,7 @@ option { color: CanvasText; background: Canvas; }
     --chart-top: calc(var(--play-top) + var(--dock-top, 0px));
     --chart-height: calc(100% - var(--play-top) - var(--play-bottom) - var(--dock-top, 0px) - var(--dock-bottom, 0px));
     top: max(24px, calc(var(--chart-top) + var(--chart-height) * var(--position)));
-    left: calc(var(--dock-left, 0px) + (100% - var(--dock-left, 0px) - var(--dock-right, 0px)) / 2);
+    left: calc(var(--dock-left, 0px) + (100% - var(--dock-left, 0px) - var(--dock-right, 0px) - var(--panel, 0px)) / 2);
     transform: translate(-50%, -50%);
     line-height: 1;
     pointer-events: none;
