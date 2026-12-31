@@ -146,6 +146,17 @@ pub struct Scene {
     clip: Option<Rect>,
 }
 
+#[cfg(test)]
+impl Scene {
+    /// Where the chart was drawn in this frame.
+    pub fn stage_area(&self) -> Option<Rect> {
+        self.layers.iter().find_map(|layer| match layer {
+            Layer::Stage(area, _) => Some(*area),
+            _ => None,
+        })
+    }
+}
+
 impl Scene {
     pub fn begin(&mut self, size: [f32; 2], background: u32) {
         self.size = size;

@@ -268,18 +268,6 @@ fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
     Ok(())
 }
 
-fn preview_stage(ui: &Ui) -> Result<crate::scene::Rect> {
-    use crate::scene::Layer;
-    ui.scene
-        .layers
-        .iter()
-        .find_map(|layer| match layer {
-            Layer::Stage(area, _) => Some(*area),
-            _ => None,
-        })
-        .context("stage")
-}
-
 #[test]
 fn the_frame_summary_preserves_the_ring_diameter_in_a_short_window() -> Result<()> {
     let mut model = model()?;
@@ -287,11 +275,11 @@ fn the_frame_summary_preserves_the_ring_diameter_in_a_short_window() -> Result<(
     for size in [[720.0, 480.0], [720.0, 513.0], [874.0, 460.0]] {
         model.settings.monitor = false;
         ui.render(&mut model, size)?;
-        let game = preview_stage(&ui)?;
+        let game = ui.scene.stage_area().context("stage")?;
         let diameter = game.w.min(game.h);
         model.settings.monitor = true;
         ui.render(&mut model, size)?;
-        let game = preview_stage(&ui)?;
+        let game = ui.scene.stage_area().context("stage")?;
         assert!(game.w.min(game.h) >= diameter, "{size:?} {diameter} {game:?}");
         let stats = ui
             .scene
@@ -337,7 +325,7 @@ fn small_previews_keep_the_stage_clear_and_all_layout_buttons_reachable() -> Res
                 [1280.0, 320.0],
             ] {
                 ui.render(&mut model, size)?;
-                let game = preview_stage(&ui)?;
+                let game = ui.scene.stage_area().context("stage")?;
                 assert!(game.w >= 120.0 && game.h >= 120.0, "{size:?} {game:?}");
                 for word in &ui.scene.words {
                     let overlap = game.intersection(word.bounds);
@@ -830,11 +818,10 @@ fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layou
     Ok(())
 }
 
-#[test]
-fn a_package_video_that_cannot_play_says_why_and_the_chart_plays_on() -> Result<()> {
+/// Write each file of the demo package into `dir`, as a player would see an unpacked folder.
+fn unpacked_demo(dir: &std::path::Path) -> Result<Vec<PathBuf>> {
     use std::io::Read;
-    // The demo package with an extra.json video that is not a video at all (D833).
-    let dir = tempfile::tempdir()?;
+
     let pez = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.pez"))?;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pez))?;
     let mut files = Vec::new();
@@ -842,10 +829,18 @@ fn a_package_video_that_cannot_play_says_why_and_the_chart_plays_on() -> Result<
         let mut entry = archive.by_index(index)?;
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes)?;
-        let path = dir.path().join(entry.name());
+        let path = dir.join(entry.name());
         std::fs::write(&path, bytes)?;
         files.push(path);
     }
+    Ok(files)
+}
+
+#[test]
+fn a_package_video_that_cannot_play_says_why_and_the_chart_plays_on() -> Result<()> {
+    // The demo package with an extra.json video that is not a video at all (D833).
+    let dir = tempfile::tempdir()?;
+    let mut files = unpacked_demo(dir.path())?;
     std::fs::write(dir.path().join("clip.webm"), b"not a video at all")?;
     files.push(dir.path().join("clip.webm"));
     let extra = br#"{"bpm": 102, "videos": [{"path": "clip.webm", "time": [0, 0, 1], "scale": "fit"}]}"#;
@@ -876,20 +871,9 @@ fn a_package_video_that_cannot_play_says_why_and_the_chart_plays_on() -> Result<
 #[ignore = "requires FFmpeg with libvpx-vp9"]
 fn a_package_video_plays_from_its_start_under_the_lines_and_moves_with_its_line() -> Result<()> {
     use crate::scene::Layer;
-    use std::io::Read;
     // The demo package's chart and song, with a clip of numbered pictures that plays from beat 8 (D810).
     let dir = tempfile::tempdir()?;
-    let pez = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.pez"))?;
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pez))?;
-    let mut files = Vec::new();
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes)?;
-        let path = dir.path().join(entry.name());
-        std::fs::write(&path, bytes)?;
-        files.push(path);
-    }
+    let mut files = unpacked_demo(dir.path())?;
     let clip = crate::movie::tests::numbered_clip(true)?;
     std::fs::write(dir.path().join("clip.webm"), &*clip)?;
     files.push(dir.path().join("clip.webm"));

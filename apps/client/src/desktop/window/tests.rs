@@ -57,15 +57,7 @@ fn center(app: &App, key: Setting) -> Result<[f32; 2]> {
 
 /// Where the chart was drawn in the last frame.
 fn stage(app: &App) -> Result<crate::scene::Rect> {
-    app.ui
-        .scene
-        .layers
-        .iter()
-        .find_map(|layer| match layer {
-            crate::scene::Layer::Stage(rect, _) => Some(*rect),
-            _ => None,
-        })
-        .context("stage")
+    app.ui.scene.stage_area().context("stage")
 }
 
 /// Types `text` one character at a time, as a keyboard sends it.
