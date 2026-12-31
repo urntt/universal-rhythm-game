@@ -53,19 +53,21 @@ pub enum RationalError {
     Invalid(String),
 }
 
-const fn gcd(mut a: i128, mut b: i128) -> i128 {
-    if a < 0 {
-        a = -a;
-    }
-    if b < 0 {
-        b = -b;
-    }
+/// The greatest common divisor of `|a|` and `|b|`, worked out on magnitudes so that `i128::MIN` cannot overflow.
+const fn magnitude_gcd(a: i128, b: i128) -> u128 {
+    let (mut a, mut b) = (a.unsigned_abs(), b.unsigned_abs());
     while b != 0 {
         let t = a % b;
         a = b;
         b = t;
     }
     a
+}
+
+/// The greatest common divisor of `a` and a positive `b`, which is at most `b` and so fits in an `i128`.
+const fn gcd(a: i128, b: i128) -> i128 {
+    debug_assert!(b > 0);
+    magnitude_gcd(a, b) as i128
 }
 
 impl Rational {
@@ -86,7 +88,10 @@ impl Rational {
         if den == 0 {
             return Err(RationalError::ZeroDenominator);
         }
-        let g = gcd(num, den);
+        // The divisor is 2^127 only for 0 or `i128::MIN` over `i128::MIN`, which are 0 and 1.
+        let Ok(g) = i128::try_from(magnitude_gcd(num, den)) else {
+            return Ok(if num == 0 { Self::ZERO } else { Self::ONE });
+        };
         let (mut num, mut den) = (num / g, den / g);
         if den < 0 {
             num = num.checked_neg().ok_or(RationalError::Overflow)?;
@@ -656,6 +661,21 @@ fn nearest_f64(num: u128, den: u128) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_smallest_numerator_reduces_without_overflow() {
+        assert_eq!(Rational::new(i128::MIN, 1).unwrap().numer(), i128::MIN);
+        assert_eq!(
+            Rational::new(i128::MIN, 2).unwrap(),
+            Rational::new(-(1 << 126), 1).unwrap()
+        );
+        assert_eq!(Rational::new(i128::MIN, i128::MIN).unwrap(), Rational::ONE);
+        assert_eq!(Rational::new(0, i128::MIN).unwrap(), Rational::ZERO);
+        assert_eq!(Rational::new(1, i128::MIN), Err(RationalError::Overflow));
+        let low = Rational::new(-(1 << 63), 1).unwrap();
+        let high = Rational::new(1 << 64, 3).unwrap();
+        assert_eq!(low.checked_mul(high).unwrap(), Rational::new(i128::MIN, 3).unwrap());
+    }
+
     #[test]
     fn round_to_picks_the_nearest_step() {
         let value = Rational::new(1, 3).unwrap();
