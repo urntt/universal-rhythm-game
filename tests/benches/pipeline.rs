@@ -75,8 +75,7 @@ fn line_chart(format: &dyn ChartFormat, measures: usize) -> Vec<u8> {
 }
 
 /// An RPE chart with two lines that move, turn and change speed every beat, the second following the first, and
-/// `measures`
-/// measures of sixteenth notes that alternate between taps, drags, holds and flicks across both lines.
+/// `measures` measures of sixteenth notes that alternate between taps, drags, holds and flicks across both lines.
 fn rpe_motion_chart(measures: usize) -> Vec<u8> {
     let beats = measures * 4;
     let time = |sixteenths: usize| format!("[{}, {}, 4]", sixteenths / 4, sixteenths % 4);
