@@ -280,12 +280,13 @@ function fallback(ctx) {
             // The ring's combo lies over its fixed shapes and under the notes (D809).
             const words = floor ? overlay?.(false) : undefined;
             const split = words?.under ? floor * STRIDE : -1;
+            const under = () => {
+                const { canvas, rect } = words.under;
+                ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+                ctx.drawImage(canvas, rect?.x ?? 0, rect?.y ?? 0);
+            };
             for (let i = 0; i < data.length; i += STRIDE) {
-                if (i === split) {
-                    const { canvas, rect } = words.under;
-                    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-                    ctx.drawImage(canvas, rect?.x ?? 0, rect?.y ?? 0);
-                }
+                if (i === split) under();
                 const [x, y, c, s, w, h, radius, stroke, r, g, b, a] = data.subarray(i, i + STRIDE);
                 const rgb = [r, g, b].map((n) => Math.round(n * 255)).join(",");
                 ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX, c * scaleY, x * scaleX, y * scaleY);
@@ -321,6 +322,8 @@ function fallback(ctx) {
                     ctx.fill();
                 }
             }
+            // With nothing drawn over the fixed shapes, the combo still goes over them, as WebGL draws it.
+            if (split === data.length) under();
             if (measure) return { paths };
         },
         dispose() {},

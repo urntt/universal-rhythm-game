@@ -62,3 +62,14 @@ test("the 2D fallback draws no combo picture for a stage without a floor", () =>
     assert.equal(asked, false);
     assert.ok(!calls.includes("drawImage"));
 });
+
+test("the 2D fallback still draws the ring's combo when only the fixed shapes are on screen", () => {
+    const { painter, calls } = fallbackPainter();
+    const data = new Float32Array([...box(10), ...box(20)]);
+    const words = { under: { canvas: {}, rect: { x: 4, y: 6, w: 20, h: 10 } } };
+    painter.draw(data, 200, 100, 0, false, null, undefined, () => words, 2);
+    const fills = calls.map((call, index) => [call, index]).filter(([call]) => call === "fill").map(([, i]) => i);
+    const image = calls.indexOf("drawImage");
+    assert.equal(fills.length, 2);
+    assert.ok(fills[1] < image, calls.join(" "));
+});

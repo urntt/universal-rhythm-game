@@ -17,7 +17,7 @@
 | 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
-| 第二轮的 245 个文件 | 245 | 203 | 13 | 13 | 0 |
+| 第二轮的 245 个文件 | 245 | 237 | 14 | 14 | 0 |
 | 其余代码 | 未统计 | 7 | 1 | 1 | 0 |
 
 ## D828 到 D833
@@ -111,4 +111,6 @@
 | `apps/client/src/desktop/ui.rs`、`ui/*`（17 个，`ui/popup.rs` 不在 245 个之列） | 列表放不下时行高最小 22 像素并贴在按钮上下；提示框避开键盘焦点和打开的面板；曲库换列数时保持第一张可见的卡片；快捷键列表和 `keys.rs` 的按键一一对应 | 无需修改 |
 | `apps/client/web/tint.mjs` | 颜色滤镜满 16 个后总是去掉最早建的那个，一条线逐帧变色时，颜色不变的元素的滤镜也会被去掉，那一帧没有颜色 | 已修：改为去掉最久没用到的，补了测试，D808 同步更新 |
 | `apps/client/web/options.mjs`、`offsets.mjs`、`gpu-timer.mjs`、`media-clock.mjs` | 计时查询只在上一次的结果可读时开始下一次，GPU 断续时丢弃；媒体时钟每秒最多追 12.5% | 无需修改 |
+| `apps/client/web/draw.mjs` | 圆环视图的连击画在固定图形之后、音符之前；Canvas 2D 后备渲染只在循环走到第一个音符时贴连击图片，画面上只有固定图形（如长间奏）时连击不见，WebGL 照常显示 | 已修：循环结束时若还没贴过就补贴，补了测试，D809 一段同步更新 |
+| `apps/client/web/` 下的 `ring-layout`、`fixed-layer`、`install`、`faults`、`aac`、`mp3`、`vorbis`、`pcm`、`loop-audio`、`loop-pictures`、`site-storage`、`transfer`、`originals`、`database`、`journal`、`archives`、`client`、`catalog`、`song-grid`、`timeline`、`monitor`、`results`、`sync-view`、`ui`、`speed`、`app`、`extra-videos`、`video-sync`、`hud-layout`、`backups`、`calibration`、`convert`、`diagnostics`（均为 `.mjs`） | 全文；重点核对了时间轴拖动与缩放、流速步进与倍速列表的取整、视频跟随的纠偏、布局编辑的吸附与停靠、备份的确认流程和日志筛选 | 无需修改 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
