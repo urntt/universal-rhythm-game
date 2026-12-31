@@ -223,6 +223,7 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
             .iter()
             .map(|line| (line.id.0, line.parent.map(|parent| parent.0)))
             .collect();
+        let cyclic = in_cycles(&known);
         for line in &lines.lines {
             check_id(line.id.0, out);
             if let Some(parent) = line.parent {
@@ -231,7 +232,7 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
                         Diagnostic::error("urc.unknown_parent", format!("the parent line {parent} does not exist"))
                             .at(object(chart, line.id.0)),
                     );
-                } else if has_cycle(line.id.0, &known) {
+                } else if cyclic.contains(&line.id.0) {
                     out.push(
                         Diagnostic::error("urc.parent_cycle", "the line is its own ancestor")
                             .at(object(chart, line.id.0)),
@@ -281,16 +282,34 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
     }
 }
 
-fn has_cycle(start: u64, parents: &BTreeMap<u64, Option<u64>>) -> bool {
-    let mut seen = BTreeSet::new();
-    let mut current = Some(start);
-    while let Some(id) = current {
-        if !seen.insert(id) {
-            return true;
+/// The lines whose chain of parents comes back to a line it passed, in a loop or leading into one. Each line is
+/// walked once: a walk stops at a line whose answer is known and gives that answer to every line it passed.
+fn in_cycles(parents: &BTreeMap<u64, Option<u64>>) -> BTreeSet<u64> {
+    let mut answers: BTreeMap<u64, bool> = BTreeMap::new();
+    for &start in parents.keys() {
+        if answers.contains_key(&start) {
+            continue;
         }
-        current = parents.get(&id).copied().flatten();
+        let (mut path, mut passed) = (Vec::new(), BTreeSet::new());
+        let mut current = Some(start);
+        let cyclic = loop {
+            let Some(id) = current else { break false };
+            if let Some(&known) = answers.get(&id) {
+                break known;
+            }
+            if !passed.insert(id) {
+                break true;
+            }
+            path.push(id);
+            current = parents.get(&id).copied().flatten();
+        };
+        answers.extend(path.into_iter().map(|id| (id, cyclic)));
     }
-    false
+    answers
+        .into_iter()
+        .filter(|&(_, cyclic)| cyclic)
+        .map(|(id, _)| id)
+        .collect()
 }
 
 #[cfg(test)]
@@ -332,6 +351,37 @@ mod tests {
         for bad in ["", "/etc/passwd", "C:/x", "a/../b", "./a", "a//b", "a\\b"] {
             assert!(check_relative_path(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn cycles_are_found_along_long_chains_once() {
+        // 1 → 2 → 3 → 2 is a loop that line 1 leads into; a long chain of parents below line 4 has none.
+        let count = 200_000;
+        let mut lines = vec![line(1, Some(2)), line(2, Some(3)), line(3, Some(2)), line(4, None)];
+        lines.extend((5..count).map(|id| line(id, Some(id - 1))));
+        let mut chart = Chart::new("c", Rational::from_integer(120));
+        chart.lines = Some(LinePlayfield {
+            lines,
+            ..LinePlayfield::default()
+        });
+        let mut document = Document::new();
+        document.charts.push(chart);
+        let started = std::time::Instant::now();
+        let cycles: Vec<_> = validate(&document)
+            .into_iter()
+            .filter(|diagnostic| diagnostic.code == "urc.parent_cycle")
+            .filter_map(|diagnostic| match diagnostic.location {
+                Some(Location::Object { object, .. }) => Some(object),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cycles, [1, 2, 3]);
+        // Walking each chain from every line takes minutes here.
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

@@ -49,7 +49,7 @@ impl Key {
     /// Returns the key `steps` positions clockwise (negative values go counter-clockwise).
     #[must_use]
     pub fn rotate(self, steps: i32) -> Self {
-        let index = (i32::from(self.0) - 1 + steps).rem_euclid(8);
+        let index = (i32::from(self.0) - 1 + steps.rem_euclid(8)).rem_euclid(8);
         Self(u8::try_from(index + 1).unwrap_or(1))
     }
 
@@ -628,6 +628,9 @@ mod tests {
         let key = Key::new(8).unwrap();
         assert_eq!(key.rotate(1).number(), 1);
         assert_eq!(key.rotate(-8).number(), 8);
+        // Any number of steps, as a mod or a script can give, goes round without overflowing.
+        assert_eq!(key.rotate(i32::MAX).number(), 7);
+        assert_eq!(Key::FIRST.rotate(i32::MIN).number(), 1);
         assert_eq!(Key::new(1).unwrap().clockwise_distance(Key::new(8).unwrap()), 7);
         assert!(Key::new(0).is_err());
         assert!(Key::new(9).is_err());
