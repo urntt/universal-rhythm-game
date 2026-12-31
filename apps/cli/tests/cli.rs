@@ -62,6 +62,17 @@ fn urg_with_stdin(args: &[&str], input: &[u8]) -> Output {
     output
 }
 
+/// Runs `urg` with `input` on standard input and checks that it succeeds.
+fn checked_with_stdin(args: &[&str], input: &[u8]) -> Output {
+    let output = urg_with_stdin(args, input);
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
 fn path(path: &Path) -> &str {
     path.to_str().expect("test paths are UTF-8")
 }
@@ -155,16 +166,10 @@ fn piped_song_packages_keep_resources_with_explicit_and_detected_formats() -> st
         let renamed = source.join("unknown.zip");
         fs::write(&renamed, &package.stdout)?;
         let from_file = checked(&["info", "--json", path(&renamed)]);
-        let from_pipe = urg_with_stdin(&["info", "--json", "-"], &package.stdout);
-        assert!(
-            from_pipe.status.success(),
-            "{}",
-            String::from_utf8_lossy(&from_pipe.stderr)
-        );
+        let from_pipe = checked_with_stdin(&["info", "--json", "-"], &package.stdout);
         assert_eq!(json(&from_file), json(&from_pipe));
         let result = source.join("converted");
-        let output = urg_with_stdin(&["import", "--format", to, "-", "-o", path(&result)], &package.stdout);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        checked_with_stdin(&["import", "--format", to, "-", "-o", path(&result)], &package.stdout);
         assert_eq!(fs::read(result.join(audio))?, media);
     }
     Ok(())
@@ -272,7 +277,7 @@ fn converting_and_repacking_a_newer_urc_keeps_the_unrecognized_fields() {
         "charts":[{"id":"normal","timing":{"tempo":[{"beat":"0","bpm":"120"}]},
         "ring":{"notes":[{"id":1,"beat":"1","type":"tap","key":3,"trail":{"width":2}}]}}]}"#;
     let archive = dir.path().join("converted.urc");
-    let result = urg_with_stdin(
+    checked_with_stdin(
         &[
             "convert",
             "-",
@@ -285,7 +290,6 @@ fn converting_and_repacking_a_newer_urc_keeps_the_unrecognized_fields() {
         ],
         chart,
     );
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let folder = dir.path().join("song");
     checked(&["unpack", path(&archive), "-o", path(&folder)]);
     let again = dir.path().join("again.urc");
@@ -2194,8 +2198,7 @@ fn batch_fail_fast_stops_at_the_first_broken_chart() {
 #[test]
 fn convert_reads_standard_input_and_writes_standard_output() {
     let simai = fs::read(samples().join("simai/features/maidata.txt")).unwrap();
-    let output = urg_with_stdin(&["convert", "-", "--to", "rpe", "-o", "-"], &simai);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked_with_stdin(&["convert", "-", "--to", "rpe", "-o", "-"], &simai);
     let chart: Value = serde_json::from_slice(&output.stdout).expect("standard output holds only the chart");
     assert!(chart["judgeLineList"][0]["notes"].as_array().unwrap().len() > 30);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2206,8 +2209,7 @@ fn convert_reads_standard_input_and_writes_standard_output() {
     assert!(!stderr.contains("Wrote"));
 
     // The RPE text read back from standard input converts to Simai on standard output.
-    let back = urg_with_stdin(&["convert", "-", "--to", "simai", "-o", "-"], &output.stdout);
-    assert!(back.status.success(), "{}", String::from_utf8_lossy(&back.stderr));
+    let back = checked_with_stdin(&["convert", "-", "--to", "simai", "-o", "-"], &output.stdout);
     assert!(String::from_utf8_lossy(&back.stdout).contains("&inote_"));
 }
 
@@ -2221,11 +2223,10 @@ fn a_urc_archive_on_standard_input_keeps_its_resources() {
     let archive = dir.path().join("features.urc");
     checked(&["import", path(&source), "-o", path(&archive)]);
     let folder = dir.path().join("out");
-    let output = urg_with_stdin(
+    checked_with_stdin(
         &["--json", "import", "-", "-o", path(&folder)],
         &fs::read(&archive).unwrap(),
     );
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(folder.join("urc.json").is_file());
     assert_eq!(fs::read(folder.join("music.ogg")).unwrap(), b"not really audio");
 }
@@ -2427,8 +2428,7 @@ fn repacking_skips_unreferenced_media_but_unpacking_checks_every_entry() -> Resu
     let single = temp.path().join("single.urc");
     let piped = temp.path().join("piped.urc");
     checked(&["convert", path(&input), "--to", "urc", "-o", path(&single)]);
-    let run = urg_with_stdin(&["convert", "-", "--to", "urc", "-o", path(&piped)], &fs::read(&input)?);
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    checked_with_stdin(&["convert", "-", "--to", "urc", "-o", path(&piped)], &fs::read(&input)?);
     for extra in [&["--dry-run"][..], &[]] {
         let mut args = vec![
             "--json",
@@ -2839,8 +2839,7 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
             "-o",
             "-",
         ]);
-        let back = urg_with_stdin(&["info", "--json", "-"], &output.stdout);
-        assert!(back.status.success(), "{}", String::from_utf8_lossy(&back.stderr));
+        let back = checked_with_stdin(&["info", "--json", "-"], &output.stdout);
         assert_eq!(json(&back)["source_format"], "pez");
         let out = dir.path().join(format!("batch-{format}"));
         let run = |extra: &[&str]| {
@@ -2860,12 +2859,12 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
             let output = checked(&args);
             json(&output)
         };
-        let checked = run(&["--dry-run"]);
+        let preview = run(&["--dry-run"]);
         assert!(!out.exists());
         let written = run(&[]);
-        assert_eq!(codes(&checked["jobs"][0]), codes(&written["jobs"][0]));
+        assert_eq!(codes(&preview["jobs"][0]), codes(&written["jobs"][0]));
         if format == "pbc" {
-            assert!(codes(&checked["jobs"][0]).contains(&"pbc.export.time_rounded".to_owned()));
+            assert!(codes(&preview["jobs"][0]).contains(&"pbc.export.time_rounded".to_owned()));
         }
         assert!(zip_names(&out.join("chart.pez")).contains(&filename.to_owned()));
     }
@@ -2888,10 +2887,10 @@ fn phira_embedded_source_tracks_the_selected_binary_instead_of_a_fixed_json_name
         path(&folder),
     ]);
     assert!(!folder.join("chart.json").exists());
-    let checked = || json(&urg(&["--json", "validate", path(&folder)]));
-    assert!(codes(&checked()).contains(&"urc.source.restored".to_owned()));
+    let validated = || json(&urg(&["--json", "validate", path(&folder)]));
+    assert!(codes(&validated()).contains(&"urc.source.restored".to_owned()));
     fs::copy(samples().join("pbc/features/chart.pbc"), folder.join("chart.pbc")).unwrap();
-    assert!(codes(&checked()).contains(&"urc.source.outdated".to_owned()));
+    assert!(codes(&validated()).contains(&"urc.source.outdated".to_owned()));
 }
 
 #[test]
@@ -2946,8 +2945,7 @@ fn phira_packages_convert_in_and_out() {
     // The archive reads back by its extension and from standard input.
     let output = checked(&["info", "--json", path(&archive)]);
     assert_eq!(json(&output)["charts"][0]["offset_seconds"], "0.62");
-    let output = urg_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
     assert_eq!(json(&output)["source_format"], "pez");
 
     // Writing to a folder unpacks the package, keeping fields URC has no place for.
@@ -3031,8 +3029,7 @@ fn astrodx_packages_convert_in_and_out() {
     fs::copy(&archive, &renamed).unwrap();
     let output = urg(&["info", "--json", path(&renamed)]);
     assert_eq!(json(&output)["source_format"], "adx");
-    let output = urg_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
     assert_eq!(json(&output)["source_format"], "adx");
 
     // Writing to a folder unpacks the level with its files.
@@ -3349,8 +3346,7 @@ fn phira_binary_charts_read_and_convert() {
         assert_eq!(info["source_format"], "pbc");
         assert_eq!(info["charts"][0]["offset_seconds"], "0.25");
     }
-    let output = urg_with_stdin(&["info", "--json", "-"], &bytes);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked_with_stdin(&["info", "--json", "-"], &bytes);
     assert_eq!(json(&output)["source_format"], "pbc");
 
     let rpe = dir.path().join("chart.json");
@@ -3390,8 +3386,7 @@ fn ma2_charts_read_convert_and_write() {
         let output = checked(&["info", "--json", path(input)]);
         assert_eq!(json(&output)["source_format"], "ma2");
     }
-    let output = urg_with_stdin(&["info", "--json", "-"], &bytes);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked_with_stdin(&["info", "--json", "-"], &bytes);
     assert_eq!(json(&output)["source_format"], "ma2");
 
     let again = dir.path().join("again.ma2");
@@ -3663,8 +3658,7 @@ fn folders_are_searched_by_kind_and_refused_when_they_hold_no_chart() {
 fn urc_documents_and_packages_pass_through_standard_streams_and_archives() {
     let dir = tempfile::tempdir().unwrap();
     let document = checked(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
-    let output = urg_with_stdin(&["info", "--json", "-"], &document.stdout);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked_with_stdin(&["info", "--json", "-"], &document.stdout);
     assert_eq!(json(&output)["source_format"], "urc");
 
     let chart = samples().join("rpe/features/chart.json");
@@ -3853,7 +3847,7 @@ fn convert_mirrors_rotates_and_changes_notes() {
 
     let dir = tempfile::tempdir().expect("a temp folder");
     let output = dir.path().join("broken.urc.json");
-    let changed = urg_with_stdin(
+    let changed = checked_with_stdin(
         &[
             "--json",
             "convert",
@@ -3867,12 +3861,11 @@ fn convert_mirrors_rotates_and_changes_notes() {
         ],
         b"&first=0\n&inote_5=(120){4}1,?raw?,E\n",
     );
-    assert!(changed.status.success(), "{}", String::from_utf8_lossy(&changed.stderr));
     assert!(codes(&json(&changed)).contains(&"cli.mods.raw_notes".to_owned()));
     let document: Value = serde_json::from_slice(&fs::read(&output).expect("the output")).expect("JSON");
     assert_eq!(document["charts"][0]["ring"]["notes"][0]["modifiers"]["is_break"], true);
 
-    let tapped = urg_with_stdin(
+    let tapped = checked_with_stdin(
         &[
             "--json",
             "convert",
@@ -3886,7 +3879,6 @@ fn convert_mirrors_rotates_and_changes_notes() {
         ],
         b"&first=0\n&inote_5=(120){4}1/A1,B2,C,E\n",
     );
-    assert!(tapped.status.success(), "{}", String::from_utf8_lossy(&tapped.stderr));
     let tapped = codes(&json(&tapped));
     assert!(tapped.contains(&"cli.mods.removed_notes".to_owned()));
     assert!(tapped.contains(&"cli.mods.skipped_notes".to_owned()));
@@ -3904,7 +3896,7 @@ fn convert_mirrors_rotates_and_changes_notes() {
     ]);
     assert!(codes(&json(&none)).contains(&"cli.mods.no_ring_notes".to_owned()));
     let simple = dir.path().join("simple.txt");
-    let simplified = urg_with_stdin(
+    let simplified = checked_with_stdin(
         &[
             "--json",
             "convert",
@@ -3917,11 +3909,6 @@ fn convert_mirrors_rotates_and_changes_notes() {
             "simplify",
         ],
         b"&first=0\n&inote_5=(120){4}1-5[4:1]*-3[4:1],2w6[4:1],E\n",
-    );
-    assert!(
-        simplified.status.success(),
-        "{}",
-        String::from_utf8_lossy(&simplified.stderr)
     );
     assert!(codes(&json(&simplified)).contains(&"cli.mods.tracks_removed".to_owned()));
     let written = fs::read_to_string(&simple).expect("the output");

@@ -5,7 +5,7 @@ use std::io::Cursor;
 
 use urg_urc::package::{ArchiveFiles, UnpackLimits, write_entries};
 
-use super::{checked, codes, json, path, samples, urg, urg_with_stdin};
+use super::{checked, checked_with_stdin, codes, json, path, samples, urg};
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 const SIMAI: &[u8] = b"&title=Selected\n&inote_5=(120){4}1,2,3,E\n";
@@ -61,12 +61,7 @@ fn a_corrupt_original_does_not_hide_the_exported_chart_or_its_media() -> Result 
         assert!(validate(&[]).contains(&"urc.source.invalid".to_owned()));
         assert!(!validate(&["--as-written"]).contains(&"urc.source.invalid".to_owned()));
         let output = dir.path().join(format!("{kind}.urc"));
-        let converted = urg_with_stdin(&["convert", "-", "--to", "urc", "-o", path(&output)], &input);
-        assert!(
-            converted.status.success(),
-            "{}",
-            String::from_utf8_lossy(&converted.stderr)
-        );
+        checked_with_stdin(&["convert", "-", "--to", "urc", "-o", path(&output)], &input);
         let mut zip = ArchiveFiles::open(fs::File::open(output)?, UnpackLimits::default())?;
         assert_eq!(zip.read(music)?, b"nested music");
         assert!(zip.names().iter().all(|name| !name.starts_with("Song/")));

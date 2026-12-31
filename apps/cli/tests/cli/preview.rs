@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use super::{checked, json, path, urg, urg_with_stdin};
+use super::{checked, checked_with_stdin, json, path, urg, urg_with_stdin};
 
 const PRECISE: &[u8] = b"&title=Test\n&first=0.1235\n&inote_2=(120){4}1,2,E\n";
 
@@ -151,11 +151,10 @@ fn strict_conversion_checks_the_actual_encoding_before_publishing() -> std::io::
         assert!(String::from_utf8_lossy(&permissive.stderr).contains(code));
     }
     // The PEZ writer stores the sub-millisecond remainder in info.yml.
-    let package = urg_with_stdin(
+    let package = checked_with_stdin(
         &["convert", "-", "--to", "pez", "--strategy", "strict", "-o", "-"],
         PRECISE,
     );
-    assert!(package.status.success(), "{}", String::from_utf8_lossy(&package.stderr));
     assert!(package.stdout.starts_with(b"PK"));
     Ok(())
 }
