@@ -48,6 +48,17 @@ Re:PhiEdit 导出的 JSON 谱面。
 | `bpmfactor` | 不处理（源码中为 TODO） | 读写时保留，计算位置时同样忽略 |
 | 判定宽度 | 按触点到音符沿判定线方向的距离判定，阈值约为 159.5 × `judgeArea` 个 RPE 单位，与音符大小 `size` 无关 | 见[跨玩法转换](conversion.md#圆环式--判定线式) |
 
+## RPE-Next 的噪域写法
+
+[RPE-Next](https://github.com/Phira-Pro/rpe-next) 是在 RPE 基础上重写的第三方制谱器，按 PolyForm Noncommercial 1.0.0 授权。它把 Phigros 4.0 官谱的噪域写进 RPE 谱面。下面按 2026-11-10 的 `7b02a7b` 记录，URG 目前不读也不写这种写法，读到时按未知字段原样保留（D830）。
+
+- 谱面根对象的 `blockAreaList` 列出噪域，每项用 `bottomLeft`、`topRight` 两个角点给出初始矩形，坐标是 RPE 的画布单位（1350 × 900，原点在中心）。官方谱面用的是 `bottomLeftPercentage` 和 `topRightPercentage` 两个比例坐标，两种写法靠字段名区分。
+- `appearTime`、`disappearTime` 是噪域出现和消失的拍位三元组，按整张谱面的 BPM 计算，不跟随判定线。`activeIntervals` 列出生效区间，可以有多段，每段可用 `readyFlash` 设置生效前的预警时长。
+- `moveXEvents`、`moveYEvents`、`rotateEvents`、`scaleXEvents`、`scaleYEvents` 是 RPE 式的事件，带起止拍位、起止值、缓动编号（1 至 29）、可选的贝塞尔曲线和缓动截取范围；旋转和缩放事件还带锚点。
+- `isInvert` 为真时是反转噪域。`noiseAreaLayers` 把噪域分到不同的层，每层可指定 `shader/` 下的皮肤，噪域用 `layerId` 指向所在的层。`noiseAreaOptions.ignoreTripleInversion` 调整多层反转的合成规则。
+- 含噪域时 `META.RPEVersion` 至少写 220，有显式的层时至少写 230。Phira 0.8.3 对 170 以上的版本改用另一种流速算法，所以 URG 写出 RPE 时不采用这种写法。
+- 支持噪域的 Phira 改版 Phira Pro 读这种写法，也读 RPE 谱面里官方写法的 `blockAreaList`，以及谱面旁边的 `<谱面文件名>.blockAreaList.json` 或 `blockAreaList.json`。URG 写 Phira 谱面包时用最后一种，见 [Phira 谱面包](pez.md#写出)。
+
 ## 未知字段
 
 URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`extended`、事件和音符中不认识的字段。导出 RPE 时写回，不参与播放和跨玩法映射。
@@ -77,6 +88,7 @@ URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`exte
 | `rpe.invalid_utf8` / `rpe.invalid_utf16` | 警告 | 谱面既不是有效的 UTF-8，也不能按 GBK 或 Shift-JIS 读取（或以 BOM 开头却不是有效的 UTF-16）；无效字节被替换后照常读取 |
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
 | `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
+| `rpe.export.noise_areas` | 警告 | 谱面有噪域（D830），单独的 RPE 谱面不写；写成 Phira 谱面包时另存一个文件 |
 | `rpe.export.bpm_rounded` | 警告 | BPM 写成 JSON 数字后无法精确读回，列出拍位、原值、写出值和 `BPMList` 位置 |
 | `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，按 1/1920 拍或更精细的分数取整 |
 | `rpe.export.offset_rounded` | 警告 | 谱面偏移已取到最近的整数毫秒，附原值和写出值 |

@@ -50,7 +50,7 @@
 - 每条轨迹最多生成 256 个 Drag，起终点计入上限。同一星星的多条轨迹分别计数，扇形的三个分支共用一份限额。超出时报告 `convert.slide_thinned`，列出该轨迹生成的点。先保留折点，按原采样密度分配其余点。折点本身已超限时，保留每个分支的端点，按采样进度在整条折线上取点。间距可能变大，重合点和与星星头重合的起点仍会合并。
 - 绝赞的 Tap 或星星头上方加一个假 Drag 作为标记（`is_fake`，不影响连击和分数），绝赞本身的计分差异仍报告丢失（`convert.break_lost`）。加 `--breaks flick`（`Options::breaks` 为 `flick`，D106）时，绝赞的 Tap 和星星头改为 Flick，不加标记（近似，`convert.break_to_flick`）；绝赞保护的保护标记仍报告丢失。绝赞的 Hold、Touch 和星星路径不受影响。
 - 加 `--slide-flicks head`（`Options::slide_flicks` 为 `head`，D278）时，每条可见星星头的 Tap 改为 Flick；加 `--slide-flicks end` 时，每条轨迹的最后一个 Drag 改为 Flick（近似，`convert.slide_flick`）。对应 VISION 音符变换中的“Slide 起点或终点转 Flick”，默认 `none` 不改。隐藏星星头没有 Tap，不受 `head` 影响；已经因 `--breaks flick` 改为 Flick 的绝赞星星头不重复报告。
-- 保护（EX）标记丢失；地雷删除（`convert.mine_dropped`）；烟花丢失（`convert.firework_lost`）。`Options::mines` 为 `fake`（D828）时，地雷改为灰色（`MINE_TINT`）的假音符，不判定、不计分，报告 `convert.mine_shown`；播放器的预览用这个设置，导出和命令行仍去掉地雷。
+- 保护（EX）标记丢失；地雷删除（`convert.mine_dropped`）；烟花丢失（`convert.firework_lost`）。`Options::mines` 为 `fake`（D828）时，地雷改为灰色（`MINE_TINT`）的假音符，不判定、不计分，报告 `convert.mine_shown`；播放器的预览用这个设置，导出和命令行仍去掉地雷。为 `block`（D830）时，地雷所在的判定位置改放噪域，报告 `convert.mine_blocked`；噪域只写进官方谱面和含 RPE 谱面的 Phira 谱面包，官方 Phira 会忽略。
 - `<HS*x>` 转为判定线流速事件，基础流速为 10（`convert.note_speed_mapped`）；`<SV*x>` 丢失。
 - 无法识别的原文音符删除（`convert.raw_dropped`）。
 

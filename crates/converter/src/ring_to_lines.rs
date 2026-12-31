@@ -8,13 +8,15 @@
 
 mod drags;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use urg_core::{Location, Rational, TempoMap};
+use urg_urc::animation::Poser;
 use urg_urc::geometry::{self, Path, SlideTiming};
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
 };
+use urg_urc::noise::NoiseArea;
 use urg_urc::ring::{
     Key, RingNoteKind, RingPlayfield, SlideHead, SlideSegment, SlideShape, SlideTrack, SpeedTarget, TapStyle,
     TouchArea, TouchGroup,
@@ -41,6 +43,18 @@ pub(crate) const PHIRA_NOTE_WIDTH: f64 = 0.131_75 * 1350.0;
 pub const NOTE_SIZE: f64 = 0.95 * LANE_SPACING / PHIRA_NOTE_WIDTH;
 /// How far Phira judges a touch from a note with `judge_area` 1, along the line, in canvas units on each side.
 const PHIRA_JUDGE_REACH: f64 = 159.5;
+/// How long before and after its time, and after the end of a mine Hold, a mine on a key covers its spot (D830):
+/// MajdataPlay's 3 frames at 60 frames a second, the window in which a press sets off a Tap or Hold mine.
+const KEY_MINE_WINDOW: f64 = 3.0 / 60.0;
+/// How long before its time a Touch mine covers its spot (D830): MajdataPlay's 9 early frames for a Touch. A Touch
+/// mine is not set off after its time, and a Touch Hold mine is set off until its end.
+const TOUCH_MINE_EARLY: f64 = 9.0 / 60.0;
+/// How long after its time or end a Touch mine still covers its spot: one frame, since an area stops blocking at
+/// the start of its disable time and the mine's own time has to be covered (D830).
+const TOUCH_MINE_LATE: f64 = 1.0 / 60.0;
+/// How long a mine's noise area shows before it blocks: half a second fading in and half a second of the warning
+/// that Phigros shows before an area turns on (D830).
+const MINE_NOISE_LEAD: f64 = 1.0;
 /// The grid that the times of generated drags are rounded to, in steps per beat.
 const DRAG_TIME_STEPS: i128 = 1920;
 /// How far above the line a break's marker sits, per unit of note size.
@@ -315,7 +329,8 @@ impl Context<'_> {
 }
 
 /// Converts a ring playfield to judgment lines: one static line with every note, and with
-/// [`Options::touches`], [`Options::stars`] and [`Options::fireworks`] the helper lines of the chosen effects.
+/// [`Options::touches`], [`Options::stars`] and [`Options::fireworks`] the helper lines of the chosen effects. Also
+/// returns the noise areas that stand for the mines when [`Options::mines`] is [`MineLayout::Block`] (D830).
 ///
 /// # Errors
 ///
@@ -325,7 +340,7 @@ pub fn ring_to_lines(
     chart: &Chart,
     ring: &RingPlayfield,
     options: &Options,
-) -> Result<(LinePlayfield, Report), ConversionError> {
+) -> Result<(LinePlayfield, Report, Vec<NoiseArea>), ConversionError> {
     let last_source = ring.notes.iter().map(|note| note.id).max();
     let mut ids = IdAllocator::after(last_source.max(chart.max_object_id()));
     let line_id = ids.allocate()?;
@@ -360,7 +375,8 @@ pub fn ring_to_lines(
             continue;
         }
         if note.modifiers.is_mine {
-            // Made like any note, then turned into gray fakes once every note it becomes exists (D828).
+            // Made like any note, then turned into gray fakes once every note it becomes exists (D828), or
+            // replaced by noise areas where they are judged (D830).
             mines.push(note.id);
             exact = false;
         }
@@ -728,15 +744,25 @@ pub fn ring_to_lines(
             .filter(|origin| origin.source == id)
             .map(|origin| origin.note)
             .collect();
-        context.entry(
+        let entry = if options.mines == MineLayout::Block {
+            ReportEntry::new(
+                ChangeKind::Approximated,
+                "convert.mine_blocked",
+                "mines have no judgment line equivalent; a noise area covers the spot where it is judged instead, \
+                 which only some Phira builds read; touching it is not a miss, the finger just stops judging until \
+                 it lifts",
+                object(chart_id, id),
+            )
+        } else {
             ReportEntry::new(
                 ChangeKind::Lost,
                 "convert.mine_shown",
                 "mines have no judgment line equivalent; the note is shown in gray and never judged",
                 object(chart_id, id),
             )
-            .produced(produced),
-        )?;
+            .produced(produced)
+        };
+        context.entry(entry)?;
     }
     let mut notes = context.notes;
     notes.sort_by_key(|note| note.beat);
@@ -761,7 +787,7 @@ pub fn ring_to_lines(
     for note in notes
         .iter_mut()
         .chain(helpers.iter_mut().flat_map(|line| line.notes.iter_mut()))
-        .filter(|note| made.contains(&note.id))
+        .filter(|note| options.mines == MineLayout::Fake && made.contains(&note.id))
     {
         note.is_fake = true;
         note.tint = Some(MINE_TINT);
@@ -791,11 +817,100 @@ pub fn ring_to_lines(
         notes,
         extensions: Extensions::new(),
     };
-    Ok((
-        LinePlayfield {
-            lines: std::iter::once(line).chain(helpers).collect(),
-            ..LinePlayfield::default()
-        },
-        context.report,
-    ))
+    let mut field = LinePlayfield {
+        lines: std::iter::once(line).chain(helpers).collect(),
+        ..LinePlayfield::default()
+    };
+    let mut areas = Vec::new();
+    if options.mines == MineLayout::Block && !made.is_empty() {
+        areas = mine_areas(chart, ring, context.tempo, &field, &context.report.origins, &made)?;
+        for line in &mut field.lines {
+            line.notes.retain(|note| !made.contains(&note.id));
+        }
+        context.report.origins.retain(|origin| !made.contains(&origin.note));
+        // What the mines' notes went through no longer applies: only the noise area entries stay.
+        let summary = &mut context.report.summary;
+        context.report.entries.retain(|entry| {
+            let from_mine = matches!(
+                &entry.diagnostic.location,
+                Some(Location::Object { chart, object }) if chart == chart_id && mines.contains(&ObjectId(*object))
+            );
+            let stays = !from_mine || entry.diagnostic.code == "convert.mine_blocked";
+            if !stays {
+                match entry.kind {
+                    ChangeKind::Approximated => summary.approximated -= 1,
+                    ChangeKind::Lost => summary.lost -= 1,
+                    ChangeKind::Cosmetic => summary.cosmetic -= 1,
+                }
+            }
+            stays
+        });
+        context.report.summary.target_objects = context.report.summary.target_objects.saturating_sub(made.len());
+    }
+    Ok((field, context.report, areas))
+}
+
+/// The noise areas that stand for the mines (D830): one square, a lane wide, centered where each judged note made
+/// from a mine is judged, blocking over the window in which MajdataPlay sets the mine off.
+fn mine_areas(
+    chart: &Chart,
+    ring: &RingPlayfield,
+    tempo: &TempoMap,
+    field: &LinePlayfield,
+    origins: &[Origin],
+    made: &HashSet<ObjectId>,
+) -> Result<Vec<NoiseArea>, ConversionError> {
+    let overflow = || ConversionError::Overflow {
+        chart: chart.id.clone(),
+    };
+    let sources: HashMap<ObjectId, ObjectId> = origins
+        .iter()
+        .filter(|origin| origin.chart == chart.id)
+        .map(|origin| (origin.note, origin.source))
+        .collect();
+    let poser = Poser::new(field);
+    let seconds = |beat: Rational| -> Result<f64, ConversionError> {
+        let at = tempo.seconds_at(beat).map_err(|_| overflow())?;
+        Ok(chart.timing.offset.checked_add(at).map_err(|_| overflow())?.to_f64())
+    };
+    let mut areas = Vec::new();
+    for (index, line) in field.lines.iter().enumerate() {
+        for note in line
+            .notes
+            .iter()
+            .filter(|note| made.contains(&note.id) && !note.is_fake)
+        {
+            let Some(mine) = sources
+                .get(&note.id)
+                .and_then(|id| ring.notes.iter().find(|n| n.id == *id))
+            else {
+                continue;
+            };
+            let touch = matches!(mine.kind, RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. });
+            let pose = poser.judge_pose(index, note.beat);
+            let above = match note.side {
+                LineSide::Above => note.y_offset,
+                LineSide::Below => -note.y_offset,
+            };
+            let (x, y) = pose.point(note.position_x, above);
+            let (start, end) = (seconds(note.beat)?, seconds(note.end_beat.max(note.beat))?);
+            let (enable, disable) = if touch {
+                (start - TOUCH_MINE_EARLY, end + TOUCH_MINE_LATE)
+            } else {
+                (start - KEY_MINE_WINDOW, end + KEY_MINE_WINDOW)
+            };
+            areas.push(NoiseArea {
+                x,
+                y,
+                width: LANE_SPACING,
+                height: LANE_SPACING,
+                appear: enable - MINE_NOISE_LEAD,
+                enable,
+                disable,
+                disappear: disable,
+            });
+        }
+    }
+    areas.sort_by(|a, b| a.enable.total_cmp(&b.enable));
+    Ok(areas)
 }

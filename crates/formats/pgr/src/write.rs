@@ -830,12 +830,22 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         )));
     }
     let offset = offset(chart.timing.offset, &mut clock.losses);
-    let root = json!({
+    let mut root = json!({
         "formatVersion": 3,
         "offset": offset,
         "numOfNotes": total,
         "judgeLineList": lines,
     });
+    // Phigros 4.0 noise areas, such as those that stand for converted mines (D830).
+    let areas = urg_urc::noise::areas(chart);
+    if !areas.is_empty() {
+        root[urg_urc::noise::LIST_KEY] = Value::Array(urg_urc::noise::official_list(
+            &areas,
+            playfield.canvas_width,
+            playfield.canvas_height,
+            chart.timing.offset.to_f64(),
+        ));
+    }
     let mut bytes = serde_json::to_vec_pretty(&root).map_err(|error| FormatError::Overflow(error.to_string()))?;
     bytes.push(b'\n');
     let diagnostics = clock

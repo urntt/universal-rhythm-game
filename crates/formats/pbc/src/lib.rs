@@ -914,6 +914,7 @@ impl ChartFormat for Pbc {
             urg_urc::animation::line_intro(chart, FORMAT_ID, urg_urc::animation::IntroPolicy::NonnegativeEvents)?;
         let (chart, baked) = urg_urc::animation::bake_expressions(&prepared, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let (bytes, mut diagnostics) = write::write_chart(&chart)?;
+        diagnostics.extend(urg_urc::noise::left_out(&chart, "pbc", "PBC"));
         diagnostics.extend(intro);
         if baked > 0 {
             diagnostics.push(urg_urc::animation::expression_loss("pbc", "PBC", baked));

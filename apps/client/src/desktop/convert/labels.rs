@@ -1,8 +1,8 @@
 //! Labels for the currently applicable conversion controls.
 
 use urg_converter::{
-    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, SlideFlickLayout, StarLayout, Strategy, Target,
-    TouchLayout,
+    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, MineLayout, SlideFlickLayout, StarLayout,
+    Strategy, Target, TouchLayout,
 };
 use urg_wasm::Format;
 
@@ -154,6 +154,13 @@ pub fn describe_form(model: &Model, loaded: &Loaded, f: &Form, choice: Choice) -
                 SlideFlickLayout::None => t("关闭", "None"),
                 SlideFlickLayout::Head => t("起点", "Head"),
                 SlideFlickLayout::End => t("终点", "End"),
+            },
+        ),
+        Choice::Mines => (
+            t("地雷", "Mines"),
+            match o.mines {
+                MineLayout::Block => t("噪域", "Noise areas"),
+                MineLayout::Drop | MineLayout::Fake => t("省略", "Drop"),
             },
         ),
         Choice::Reader | Choice::Restore | Choice::Level | Choice::Width => ("", ""),

@@ -86,6 +86,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 | `pec.export.line_length` | 判定线长度不是 PhiEditor 的 5278.5 个单位（如来自 RPE 的 4000），PEC 无法记录，Phira 按 PEC 的长度画出 |
 | `pec.export.appearance` | 已用单独的判定线保留音符出现时间，含假音符。线数可能增加 |
 | `pec.export.note_looks` | 丢失音符的判定宽度、高度偏移、可见时间、不透明度、打击音效、染色或扩展字段 |
+| `pec.export.noise_areas` | 谱面有噪域（D830），PEC 没有对应写法，已去掉 |
 
 ## Phira 谱面包中的 PEC
 

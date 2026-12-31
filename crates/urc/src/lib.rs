@@ -48,6 +48,7 @@ pub mod line;
 pub mod matching;
 pub mod media;
 pub mod meter;
+pub mod noise;
 pub mod package;
 pub mod rights;
 pub mod ring;

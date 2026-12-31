@@ -643,6 +643,7 @@ impl ChartFormat for Pec {
         let judge_motion = urg_urc::animation::judge_motion_lines(chart);
         let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let (text, mut diagnostics) = write::write_chart(&chart)?;
+        diagnostics.extend(urg_urc::noise::left_out(&chart, "pec", "PEC"));
         if baked > 0 {
             diagnostics.push(urg_urc::animation::expression_loss("pec", "PEC", baked));
         }

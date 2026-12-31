@@ -223,6 +223,9 @@ pub struct Exported {
     pub chart: Vec<u8>,
     /// The ID of the chart that was written.
     pub chart_id: String,
+    /// Other files the package holds next to the chart, by path, such as the noise areas Phira Pro reads for an RPE
+    /// chart (D830).
+    pub files: Vec<(String, Vec<u8>)>,
     /// Problems found while writing.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -882,12 +885,60 @@ pub fn export_with_encoding(
             info.insert(key, value);
         }
     }
+    let files = noise_file(&projected, chart, encoding, &mut diagnostics)?;
     Ok(Exported {
         info: info::to_yaml(&info)?,
         chart: exported.bytes,
         chart_id: chart.id.clone(),
         diagnostics,
+        files,
     })
+}
+
+/// The file of noise areas that Phira Pro reads next to an RPE chart: the chart's file name with
+/// `.blockAreaList.json` in place of `.json` (D830). Official charts hold their noise areas themselves.
+pub fn noise_file_name(encoding: ChartEncoding) -> String {
+    let chart = encoding.chart_file();
+    let stem = chart.rsplit_once('.').map_or(chart, |(stem, _)| stem);
+    format!("{stem}.{}.json", urg_urc::noise::LIST_KEY)
+}
+
+/// Writes the noise areas of the chart as it is written to the package next to an RPE chart, where Phira Pro reads
+/// them, and drops the RPE writer's warning that left them out.
+fn noise_file(
+    projected: &Document,
+    chart: &urg_urc::Chart,
+    encoding: ChartEncoding,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<Vec<(String, Vec<u8>)>, FormatError> {
+    let written = projected
+        .chart(&chart.id)
+        .ok_or_else(|| FormatError::UnknownChart(chart.id.clone()))?;
+    let areas = urg_urc::noise::areas(written);
+    let (ChartEncoding::Rpe, Some(field)) = (encoding, &written.lines) else {
+        return Ok(Vec::new());
+    };
+    if areas.is_empty() {
+        return Ok(Vec::new());
+    }
+    diagnostics.retain(|diagnostic| diagnostic.code != "rpe.export.noise_areas");
+    let name = noise_file_name(encoding);
+    if projected.resources.iter().any(|resource| resource.path == name) {
+        diagnostics.push(Diagnostic::warning(
+            "pez.export.reserved_path",
+            format!("resource `{name}` has the name of a package file; it is replaced"),
+        ));
+    }
+    let list = urg_urc::noise::official_list(
+        &areas,
+        field.canvas_width,
+        field.canvas_height,
+        written.timing.offset.to_f64(),
+    );
+    let mut bytes = serde_json::to_vec_pretty(&serde_json::json!({ urg_urc::noise::LIST_KEY: list }))
+        .map_err(|error| FormatError::Overflow(error.to_string()))?;
+    bytes.push(b'\n');
+    Ok(vec![(name, bytes)])
 }
 
 #[cfg(test)]

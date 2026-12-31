@@ -2,8 +2,8 @@
 
 use urg_client::exchange::{Inspection, Request};
 use urg_converter::{
-    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, SlideFlickLayout, StarLayout,
-    Strategy, Target, TouchLayout,
+    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, MineLayout, Options, SlideFlickLayout,
+    StarLayout, Strategy, Target, TouchLayout,
 };
 use urg_wasm::Format;
 
@@ -30,6 +30,7 @@ pub enum Choice {
     Fireworks,
     Breaks,
     Slides,
+    Mines,
 }
 
 pub use urg_client::exchange::Destination;
@@ -141,7 +142,7 @@ impl Form {
             if self.advanced {
                 match field {
                     Target::Ring => controls.extend([Lanes, Width, Drags, Flicks]),
-                    Target::Lines => controls.extend([Touches, Stars, Fireworks, Breaks, Slides]),
+                    Target::Lines => controls.extend([Touches, Stars, Fireworks, Breaks, Slides, Mines]),
                 }
             }
         }
@@ -182,6 +183,7 @@ impl Form {
             Choice::Fireworks => at(&FIREWORKS, &o.fireworks),
             Choice::Breaks => at(&BREAKS, &o.breaks),
             Choice::Slides => at(&SLIDES, &o.slide_flicks),
+            Choice::Mines => at(&MINES, &o.mines),
             _ => return None,
         })
     }
@@ -217,6 +219,7 @@ impl Form {
             Choice::Fireworks => o.fireworks = pick(&FIREWORKS, o.fireworks, index),
             Choice::Breaks => o.breaks = pick(&BREAKS, o.breaks, index),
             Choice::Slides => o.slide_flicks = pick(&SLIDES, o.slide_flicks, index),
+            Choice::Mines => o.mines = pick(&MINES, o.mines, index),
             _ => {}
         }
     }
@@ -243,6 +246,8 @@ const STARS: [StarLayout; 2] = [StarLayout::Plain, StarLayout::Spin];
 const FIREWORKS: [FireworkLayout; 2] = [FireworkLayout::None, FireworkLayout::Lines];
 const BREAKS: [BreakLayout; 2] = [BreakLayout::Marker, BreakLayout::Flick];
 const SLIDES: [SlideFlickLayout; 3] = [SlideFlickLayout::None, SlideFlickLayout::Head, SlideFlickLayout::End];
+/// Gray fake mines are only for the player's preview (D828); an exported chart drops them or covers them (D830).
+const MINES: [MineLayout; 2] = [MineLayout::Drop, MineLayout::Block];
 
 fn pick<T: Copy>(items: &[T], current: T, index: usize) -> T {
     items.get(index).copied().unwrap_or(current)

@@ -246,6 +246,10 @@ pub enum MineLayout {
     Drop,
     /// Fake notes in [`MINE_TINT`], never judged, so that a preview still shows where the mines are.
     Fake,
+    /// Noise areas where the mines are judged (D830): a finger that touches one stops judging until it lifts. Only
+    /// official charts and the file Phira Pro reads next to an RPE chart in a package can hold them, and official
+    /// Phira ignores them, so there the mines are simply gone.
+    Block,
 }
 
 /// The gray that [`MineLayout::Fake`] tints a mine's notes with, as red, green and blue (D828).
@@ -633,8 +637,8 @@ pub fn convert_selected_in_place(
         }
         let changes = match (target, &chart.ring, &chart.lines) {
             (Target::Lines, Some(ring), None) => {
-                let (lines, changes) = ring_to_lines(chart, ring, options)?;
-                pending_lines.push((&mut chart.lines, lines));
+                let (lines, changes, areas) = ring_to_lines(chart, ring, options)?;
+                pending_lines.push((&mut chart.lines, lines, &mut chart.extensions, areas));
                 changes
             }
             (Target::Ring, None, Some(lines)) => {
@@ -646,8 +650,11 @@ pub fn convert_selected_in_place(
         };
         report.merge(changes);
     }
-    for (slot, lines) in pending_lines {
+    for (slot, lines, extensions, areas) in pending_lines {
         *slot = Some(lines);
+        if options.mines == MineLayout::Block {
+            urg_urc::noise::set_areas(extensions, &areas);
+        }
     }
     for (slot, ring) in pending_rings {
         *slot = Some(ring);

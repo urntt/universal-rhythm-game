@@ -1090,6 +1090,7 @@ pub fn save_pez(
         (encoding.chart_file().to_owned(), exported.chart),
         (urg_format_pez::INFO_FILE.to_owned(), exported.info),
     ];
+    generated.extend(exported.files);
     if let Some(source) = source {
         let stored = stored_source(
             source,

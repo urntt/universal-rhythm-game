@@ -38,6 +38,12 @@ enum Row {
     Actions(Vec<(&'static str, Command)>, bool),
 }
 
+/// What the converter page says under the mines choice when it is set to noise areas (D830).
+const NOISE_NOTE_ZH: &str = "噪域只写进官方谱面和含 RPE 谱面的 Phira 谱面包。官方 Phira 会忽略噪域，地雷就等于省略；\
+    支持噪域的版本里，碰到噪域不算 Miss，只是手指抬起前不再判定。";
+const NOISE_NOTE_EN: &str = "Noise areas are written only to official charts and to Phira packages with an RPE chart. \
+    Official Phira ignores them, so the mines are simply gone; in builds that read them, touching one is not a miss, \
+    but the finger stops judging until it lifts.";
 impl Row {
     fn height(&self) -> f32 {
         match self {
@@ -272,6 +278,9 @@ impl Pane {
             } else {
                 let (title, value) = choices::describe(model, loaded, key);
                 pane.set(title, value, key);
+                if key == Choice::Mines && form.rules.mines == urg_converter::MineLayout::Block {
+                    pane.message(model.t(NOISE_NOTE_ZH, NOISE_NOTE_EN), Tone::Muted);
+                }
             }
         }
         let run = if form.dest == crate::convert::Destination::Archive {

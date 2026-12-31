@@ -80,6 +80,7 @@ PBC 表达不了的内容每种只报告一次：
 | 代码 | 含义 |
 | --- | --- |
 | `pbc.export.time_rounded` | 有时间取整到毫秒，或 Hold 终点受单精度与写出的起点限制而调整 |
+| `pbc.export.noise_areas` | 谱面有噪域（D830），PBC 没有对应写法，已去掉 |
 | `pbc.export.time_range` | 有时刻超出无符号毫秒范围，音符起点、动画关键帧和高度采样限于边界，Hold 尾秒单独存储 |
 | `pbc.export.easing` | 跨过 BPM 变化的事件用了贝塞尔，或用了截取区间的贝塞尔，切成 16 段直线 |
 | `pbc.export.speed_curve` | 流速按曲线变化，切成 16 段直线 |

@@ -2677,13 +2677,15 @@ impl Chart {
             (encoding.chart_file().to_owned(), exported.chart.into()),
             (urg_format_pez::INFO_FILE.to_owned(), exported.info.into()),
         ];
+        let generated = 2 + exported.files.len();
+        entries.extend(exported.files.into_iter().map(|(name, bytes)| (name, bytes.into())));
         self.add_resources(&mut entries, "", |resource| resource.path.clone(), &mut diagnostics);
         if let Some(source) = source {
             let stored = self.stored_source(
                 source,
                 |resource| resource.path.clone(),
                 Some(&exported.chart_id),
-                &entries[..2],
+                &entries[..generated],
             )?;
             entries.push((urg_urc::source::SOURCE_FILE.to_owned(), stored.into()));
         }

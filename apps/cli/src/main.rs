@@ -155,6 +155,17 @@ enum FireworksArg {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+enum MinesArg {
+    /// Nothing: the mines are left out.
+    Drop,
+    /// A noise area where each mine is judged, written only into official charts and Phira packages with an RPE
+    /// chart. Official Phira ignores it; builds that read it stop a finger that touches it until it lifts, without
+    /// a miss.
+    Block,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum MirrorArg {
     /// Swap left and right.
     LeftRight,
@@ -353,6 +364,9 @@ struct ConversionArgs {
     /// Ring to lines: which part of each slide becomes a flick. Default: none.
     #[arg(long, value_enum)]
     slide_flicks: Option<SlideFlicksArg>,
+    /// Ring to lines: what mines become. Default: drop.
+    #[arg(long, value_enum)]
+    mines: Option<MinesArg>,
     /// A TOML file with default settings in `[convert]` and named presets in `[presets.<name>]`.
     #[arg(long, env = "URG_CONFIG")]
     config: Option<PathBuf>,
@@ -408,6 +422,7 @@ impl ConversionArgs {
             fireworks: self.fireworks,
             breaks: self.breaks,
             slide_flicks: self.slide_flicks,
+            mines: self.mines,
             existing,
             name,
             mirror: self.mirror,

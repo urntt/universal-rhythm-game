@@ -972,6 +972,7 @@ impl ChartFormat for Rpe {
             )));
         };
         let mut diagnostics = Vec::new();
+        diagnostics.extend(urg_urc::noise::left_out(chart, "rpe", "RPE"));
         if baked > 0 {
             diagnostics.push(urg_urc::animation::expression_loss("rpe", "RPE", baked));
         }

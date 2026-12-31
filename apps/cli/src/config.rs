@@ -9,15 +9,15 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use urg_converter::{
-    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, SlideFlickLayout, StarLayout,
-    Strategy, TouchLayout,
+    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, MineLayout, Options, SlideFlickLayout,
+    StarLayout, Strategy, TouchLayout,
 };
 
 use crate::batch::Existing;
 use crate::naming::NameTemplate;
 use crate::{
-    BreaksArg, DragsArg, FireworksArg, FlicksArg, LanesArg, MirrorArg, Mods, NotesArg, SlideFlicksArg, StarsArg,
-    StrategyArg, TouchesArg,
+    BreaksArg, DragsArg, FireworksArg, FlicksArg, LanesArg, MinesArg, MirrorArg, Mods, NotesArg, SlideFlicksArg,
+    StarsArg, StrategyArg, TouchesArg,
 };
 
 /// Conversion settings. A value that is not set falls back to the layer below.
@@ -34,6 +34,7 @@ pub struct Settings {
     pub fireworks: Option<FireworksArg>,
     pub breaks: Option<BreaksArg>,
     pub slide_flicks: Option<SlideFlicksArg>,
+    pub mines: Option<MinesArg>,
     /// Only used by `urg batch convert`.
     pub existing: Option<Existing>,
     /// The output name template. Only used by `urg batch convert`.
@@ -64,6 +65,7 @@ impl Settings {
             fireworks: self.fireworks.or(below.fireworks),
             breaks: self.breaks.or(below.breaks),
             slide_flicks: self.slide_flicks.or(below.slide_flicks),
+            mines: self.mines.or(below.mines),
             existing: self.existing.or(below.existing),
             name: self.name.or(below.name),
             mirror: self.mirror.or(below.mirror),
@@ -126,8 +128,12 @@ impl Settings {
                 SlideFlicksArg::Head => SlideFlickLayout::Head,
                 SlideFlicksArg::End => SlideFlickLayout::End,
             }),
-            // Gray fake mines are for the player's preview (D828); a written chart drops its mines.
-            mines: defaults.mines,
+            // Gray fake mines are for the player's preview (D828); a written chart drops its mines unless asked for
+            // noise areas (D830).
+            mines: self.mines.map_or(defaults.mines, |mines| match mines {
+                MinesArg::Drop => MineLayout::Drop,
+                MinesArg::Block => MineLayout::Block,
+            }),
         }
     }
 

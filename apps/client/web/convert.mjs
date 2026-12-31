@@ -200,6 +200,15 @@ function extra(field, updateHint) {
         add("breaks", "Break", ["marker", t("标记", "Marker")], ["flick", "Flick"]);
         add("slide_flicks", t("Slide 转 Flick", "Slide flicks"),
             ["none", t("省略", "None")], ["head", t("起点", "Head")], ["end", t("终点", "End")]);
+        // Gray fake mines are only for the preview (D828); an exported chart drops them or covers them (D830).
+        add("mines", t("地雷", "Mines"), ["drop", t("省略", "Drop")], ["block", t("噪域", "Noise areas")]);
+        box.append(el("p", t(
+            "选“噪域”时，噪域只写进官方谱面和含 RPE 谱面的 Phira 谱面包。官方 Phira 会忽略噪域，地雷就等于省略；"
+                + "支持噪域的版本里，碰到噪域不算 Miss，只是手指抬起前不再判定。",
+            "With noise areas, they are written only to official charts and to Phira packages with an RPE chart. "
+                + "Official Phira ignores them, so the mines are simply gone; in builds that read them, touching one "
+                + "is not a miss, but the finger stops judging until it lifts.",
+        ), "job-state"));
     }
     return box;
 }
