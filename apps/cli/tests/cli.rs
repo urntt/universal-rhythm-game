@@ -96,7 +96,7 @@ fn as_written_inspects_the_package_chart_without_restoring_the_original() -> std
     ] {
         let source = samples().join(sample);
         let archive = dir.path().join(format!("sample.{format}"));
-        let converted = urg(&[
+        checked(&[
             "convert",
             path(&source),
             "--to",
@@ -105,15 +105,9 @@ fn as_written_inspects_the_package_chart_without_restoring_the_original() -> std
             "-o",
             path(&archive),
         ]);
-        assert!(
-            converted.status.success(),
-            "{}",
-            String::from_utf8_lossy(&converted.stderr)
-        );
         let restored = urg(&["info", "--json", path(&archive)]);
         assert!(json(&restored)["charts"][0][original].is_object());
-        let shown = urg(&["info", "--json", "--as-written", path(&archive)]);
-        assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+        let shown = checked(&["info", "--json", "--as-written", path(&archive)]);
         let actual = json(&shown);
         assert!(actual["charts"][0][encoded].is_object());
         assert!(actual["charts"][0][original].is_null());
@@ -124,7 +118,7 @@ fn as_written_inspects_the_package_chart_without_restoring_the_original() -> std
         let diff = urg(&["diff", "--as-written", path(&source), path(&archive)]);
         assert_eq!(diff.status.code(), Some(1));
         let batch = dir.path().join(format!("batch-{format}"));
-        let output = urg(&[
+        checked(&[
             "batch",
             "convert",
             path(&archive),
@@ -134,7 +128,6 @@ fn as_written_inspects_the_package_chart_without_restoring_the_original() -> std
             "-o",
             path(&batch),
         ]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let reread = urg(&["info", "--json", path(&batch.join("sample.urc"))]);
         assert_eq!(json(&reread)["charts"], actual["charts"]);
         let batch = urg(&["batch", "validate", "--json", "--as-written", path(&archive)]);
@@ -157,17 +150,11 @@ fn piped_song_packages_keep_resources_with_explicit_and_detected_formats() -> st
         fs::copy(samples().join(sample).join(chart), source.join(chart))?;
         let media: Vec<u8> = (0..128 * 1024).map(|index| (index % 251) as u8).collect();
         fs::write(source.join(audio), &media)?;
-        let package = urg(&["convert", path(&source), "--to", to, "-o", "-"]);
-        assert!(package.status.success(), "{}", String::from_utf8_lossy(&package.stderr));
+        let package = checked(&["convert", path(&source), "--to", to, "-o", "-"]);
         assert!(package.stdout.starts_with(b"PK\x03\x04"));
         let renamed = source.join("unknown.zip");
         fs::write(&renamed, &package.stdout)?;
-        let from_file = urg(&["info", "--json", path(&renamed)]);
-        assert!(
-            from_file.status.success(),
-            "{}",
-            String::from_utf8_lossy(&from_file.stderr)
-        );
+        let from_file = checked(&["info", "--json", path(&renamed)]);
         let from_pipe = urg_with_stdin(&["info", "--json", "-"], &package.stdout);
         assert!(
             from_pipe.status.success(),
@@ -185,8 +172,7 @@ fn piped_song_packages_keep_resources_with_explicit_and_detected_formats() -> st
 
 #[test]
 fn info_counts_simai_notes() {
-    let output = urg(&["info", "--json", path(&samples().join("simai/features"))]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&samples().join("simai/features"))]);
     let info = json(&output);
     assert_eq!(info["source_format"], "simai");
     let chart = &info["charts"][0];
@@ -211,7 +197,7 @@ fn info_counts_rpe_lines() {
 fn stress_writes_a_chart_that_reads_back() {
     let dir = tempfile::tempdir().unwrap();
     let chart = dir.path().join("stress.json");
-    let output = urg(&[
+    checked(&[
         "stress",
         "--playfield",
         "lines",
@@ -226,7 +212,6 @@ fn stress_writes_a_chart_that_reads_back() {
         "-o",
         path(&chart),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let output = urg(&["info", "--json", path(&chart)]);
     assert!(output.status.success());
     assert_eq!(json(&output)["charts"][0]["lines"]["lines"], 8);
@@ -305,13 +290,10 @@ fn converting_and_repacking_a_newer_urc_keeps_the_unrecognized_fields() {
     );
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let folder = dir.path().join("song");
-    let result = urg(&["unpack", path(&archive), "-o", path(&folder)]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    checked(&["unpack", path(&archive), "-o", path(&folder)]);
     let again = dir.path().join("again.urc");
-    let result = urg(&["pack", path(&folder), "-o", path(&again)]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let result = urg(&["convert", path(&again), "--to", "urc", "-o", "-"]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    checked(&["pack", path(&folder), "-o", path(&again)]);
+    let result = checked(&["convert", path(&again), "--to", "urc", "-o", "-"]);
     let saved = json(&result);
     assert_eq!(saved["version"], "0.7");
     assert_eq!(saved["metadata"]["ruby"], "future");
@@ -345,16 +327,13 @@ fn a_simai_folder_is_read_whatever_the_case_of_its_chart_file() {
     fs::create_dir_all(&song).unwrap();
     fs::write(song.join("Maidata.TXT"), "&title=Case\n&inote_5=(120){4}1,E\n").unwrap();
     fs::write(song.join("Track.MP3"), "").unwrap();
-    let output = urg(&["info", "--json", path(&song)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&song)]);
     let value = json(&output);
     assert_eq!(value["title"], "Case");
     assert_eq!(value["resources"][0]["path"], "Track.MP3");
     // The packs folder reads as an unpacked AstroDX package, and a batch search finds the song.
-    let output = urg(&["info", "--json", path(&dir.path().join("packs"))]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let output = urg(&["--json", "batch", "validate", path(dir.path())]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["info", "--json", path(&dir.path().join("packs"))]);
+    let output = checked(&["--json", "batch", "validate", path(dir.path())]);
     assert_eq!(json(&output)["jobs"].as_array().map(Vec::len), Some(1));
 }
 
@@ -368,8 +347,7 @@ fn batch_validate_warns_about_stretches_that_need_more_fingers() {
         "&first=0\n&inote_5=(120){4}1h[1:1],2/3/4,,,,5/6,E\n",
     )
     .unwrap();
-    let output = urg(&["--json", "batch", "validate", "--fingers", "3", path(dir.path())]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["--json", "batch", "validate", "--fingers", "3", path(dir.path())]);
     let value = json(&output);
     let crowded = |value: &serde_json::Value| -> Vec<serde_json::Value> {
         value["jobs"][0]["diagnostics"]
@@ -412,7 +390,7 @@ fn simai_to_rpe_report_points_back_to_the_slides() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out.json");
     let report = dir.path().join("report.json");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&samples().join("simai/features")),
         "--to",
@@ -422,7 +400,6 @@ fn simai_to_rpe_report_points_back_to_the_slides() {
         "--report",
         path(&report),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     let slide = report["entries"]
         .as_array()
@@ -440,7 +417,7 @@ fn report_named_html_is_written_as_a_page() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out.json");
     let report = dir.path().join("Report.HTML");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&samples().join("simai/features")),
         "--to",
@@ -450,7 +427,6 @@ fn report_named_html_is_written_as_a_page() {
         "--report",
         path(&report),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let page = fs::read_to_string(report).unwrap();
     assert!(page.starts_with("<!DOCTYPE html>"));
     assert!(page.contains("<title>Conversion report: features</title>"));
@@ -1293,7 +1269,7 @@ fn reports_keep_read_and_write_warnings_without_counting_them_as_playfield_chang
     for extension in ["html", "json"] {
         let file = dir.path().join(format!("conversion.{extension}"));
         let output = dir.path().join("chart.pez");
-        let single = urg(&[
+        let single = checked(&[
             "--json",
             "convert",
             path(&source),
@@ -1306,10 +1282,9 @@ fn reports_keep_read_and_write_warnings_without_counting_them_as_playfield_chang
             "-o",
             path(&output),
         ]);
-        assert!(single.status.success(), "{}", String::from_utf8_lossy(&single.stderr));
         let outcome = json(&single);
         let folder = dir.path().join(extension);
-        let batch = urg(&[
+        checked(&[
             "--json",
             "batch",
             "convert",
@@ -1323,7 +1298,6 @@ fn reports_keep_read_and_write_warnings_without_counting_them_as_playfield_chang
             "-o",
             path(&folder),
         ]);
-        assert!(batch.status.success(), "{}", String::from_utf8_lossy(&batch.stderr));
         for report in [file, folder.join(format!("chart.report.{extension}"))] {
             let text = fs::read_to_string(report).unwrap();
             assert!(
@@ -1490,8 +1464,7 @@ fn resources_named_in_a_legacy_code_page_are_read_from_a_urc_archive() {
     fs::write(&urc, bytes).unwrap();
 
     let rpe = dir.path().join("rpe");
-    let output = urg(&["convert", "--json", path(&urc), "--to", "rpe", "-o", path(&rpe)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", "--json", path(&urc), "--to", "rpe", "-o", path(&rpe)]);
     let chart: Value = serde_json::from_slice(&fs::read(rpe.join("chart.json")).unwrap()).unwrap();
     let song = chart["META"]["song"].as_str().unwrap();
     assert_eq!(fs::read(rpe.join(song)).unwrap(), b"fake audio");
@@ -1555,8 +1528,7 @@ fn a_shared_reference_is_not_distributed_under_a_second_id() {
         "--reference",
         "music",
     ];
-    let result = urg(&args);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let result = checked(&args);
     assert!(json(&result).to_string().contains("urc.pack.shared_reference"));
     let bytes = fs::read(&archive).unwrap();
     let file = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
@@ -1585,7 +1557,7 @@ fn packing_can_keep_resources_out_of_the_archive() {
     // Imported resources have no rights yet, so `--keep-out` leaves them all for the receiver to provide, except
     // the one the charter embeds.
     let urc = dir.path().join("kept.urc");
-    let output = urg(&[
+    let output = checked(&[
         "pack",
         "--json",
         path(&folder),
@@ -1597,7 +1569,6 @@ fn packing_can_keep_resources_out_of_the_archive() {
         "--reference",
         "nothing",
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let codes = codes(&json(&output));
     assert!(codes.iter().any(|code| code == "urc.pack.kept_out"), "{codes:?}");
     assert!(
@@ -1641,7 +1612,7 @@ fn resources_outside_the_chart_folder_are_not_copied() {
 
     let out = dir.path().join("out");
     fs::create_dir(&out).unwrap();
-    let output = urg(&[
+    let output = checked(&[
         "convert",
         "--json",
         path(&unpacked),
@@ -1650,7 +1621,6 @@ fn resources_outside_the_chart_folder_are_not_copied() {
         "-o",
         path(&out.join("rpe")),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let codes = codes(&json(&output));
     assert!(codes.iter().any(|code| code == "cli.unsafe_resource"), "{codes:?}");
     assert!(!out.join("secret.mp3").exists());
@@ -1682,7 +1652,7 @@ fn urc_output_keeps_both_playfields() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("both.json");
     let input = samples().join("rpe/features");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&input),
         "--to",
@@ -1692,7 +1662,6 @@ fn urc_output_keeps_both_playfields() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let document: Value = serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
     let chart = &document["charts"][0];
     assert!(chart["ring"]["notes"].as_array().is_some_and(|notes| !notes.is_empty()));
@@ -1823,8 +1792,7 @@ const BATCH_SAMPLES: &[(&str, &str)] = &[
 
 #[test]
 fn batch_validate_finds_every_sample() {
-    let output = urg(&["--json", "batch", "validate", path(&samples())]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["--json", "batch", "validate", path(&samples())]);
     let value = json(&output);
     let inputs: Vec<&str> = value["jobs"]
         .as_array()
@@ -2208,7 +2176,7 @@ fn batch_convert_writes_one_file_per_judgment_line_chart() {
     .expect("the chart");
     for (to, extension) in [("rpe", "json"), ("pec", "pec"), ("pgr", "json")] {
         let out = temp.path().join(format!("out-{to}"));
-        let output = urg(&[
+        let output = checked(&[
             "batch",
             "convert",
             path(&temp.path().join("songs")),
@@ -2217,7 +2185,6 @@ fn batch_convert_writes_one_file_per_judgment_line_chart() {
             "-o",
             path(&out),
         ]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let mut files: Vec<String> = fs::read_dir(out.join("two"))
             .expect("the output folder")
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
@@ -2285,8 +2252,7 @@ fn a_urc_archive_on_standard_input_keeps_its_resources() {
     fs::copy(samples().join("rpe/features/chart.json"), source.join("chart.json")).unwrap();
     fs::write(source.join("music.ogg"), b"not really audio").unwrap();
     let archive = dir.path().join("features.urc");
-    let packed = urg(&["import", path(&source), "-o", path(&archive)]);
-    assert!(packed.status.success(), "{}", String::from_utf8_lossy(&packed.stderr));
+    checked(&["import", path(&source), "-o", path(&archive)]);
     let folder = dir.path().join("out");
     let output = urg_with_stdin(
         &["--json", "import", "-", "-o", path(&folder)],
@@ -2300,8 +2266,7 @@ fn a_urc_archive_on_standard_input_keeps_its_resources() {
 #[test]
 fn standard_output_warns_about_resources_and_refuses_json() {
     let dir = tempfile::tempdir().unwrap();
-    let output = urg(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
     let document: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(document["format"], "urc");
     assert!(String::from_utf8_lossy(&output.stderr).contains("cli.resources_not_written"));
@@ -2734,12 +2699,7 @@ fn batch_pack_and_unpack_mirror_the_folders() {
     let dir = tempfile::tempdir().unwrap();
     let songs = dir.path().join("songs");
     for (name, sample) in [("first", "simai/features"), ("more/second", "rpe/features")] {
-        let imported = urg(&["import", path(&samples().join(sample)), "-o", path(&songs.join(name))]);
-        assert!(
-            imported.status.success(),
-            "{}",
-            String::from_utf8_lossy(&imported.stderr)
-        );
+        checked(&["import", path(&samples().join(sample)), "-o", path(&songs.join(name))]);
     }
     // A Simai folder is a chart but not a URC folder, so packing leaves it out.
     fs::create_dir_all(songs.join("simai")).unwrap();
@@ -2750,7 +2710,7 @@ fn batch_pack_and_unpack_mirror_the_folders() {
     .unwrap();
 
     let archives = dir.path().join("archives");
-    let dry = urg(&[
+    let dry = checked(&[
         "--json",
         "batch",
         "pack",
@@ -2759,23 +2719,16 @@ fn batch_pack_and_unpack_mirror_the_folders() {
         path(&archives),
         "--dry-run",
     ]);
-    assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
     assert_eq!(json(&dry)["totals"]["checked"], 2);
     assert!(!archives.exists(), "a dry run writes nothing");
 
-    let packed = urg(&["--json", "batch", "pack", path(&songs), "-o", path(&archives)]);
-    assert!(packed.status.success(), "{}", String::from_utf8_lossy(&packed.stderr));
+    let packed = checked(&["--json", "batch", "pack", path(&songs), "-o", path(&archives)]);
     assert_eq!(json(&packed)["totals"]["written"], 2);
     assert!(archives.join("first.urc").is_file());
     assert!(archives.join("more/second.urc").is_file());
 
     let folders = dir.path().join("folders");
-    let unpacked = urg(&["--json", "batch", "unpack", path(&archives), "-o", path(&folders)]);
-    assert!(
-        unpacked.status.success(),
-        "{}",
-        String::from_utf8_lossy(&unpacked.stderr)
-    );
+    checked(&["--json", "batch", "unpack", path(&archives), "-o", path(&folders)]);
     assert!(folders.join("first/urc.json").is_file());
     assert!(folders.join("more/second/urc.json").is_file());
 
@@ -2784,7 +2737,7 @@ fn batch_pack_and_unpack_mirror_the_folders() {
     assert_eq!(again.status.code(), Some(1));
     assert_eq!(json(&again)["totals"]["failed"], 2);
     fs::write(folders.join("first/notes.txt"), b"mine").unwrap();
-    let overwrite = urg(&[
+    checked(&[
         "batch",
         "unpack",
         path(&archives),
@@ -2793,11 +2746,6 @@ fn batch_pack_and_unpack_mirror_the_folders() {
         "--existing",
         "overwrite",
     ]);
-    assert!(
-        overwrite.status.success(),
-        "{}",
-        String::from_utf8_lossy(&overwrite.stderr)
-    );
     assert_eq!(fs::read(folders.join("first/notes.txt")).unwrap(), b"mine");
 
     let file = urg(&["batch", "pack", path(&archives.join("first.urc")), "-o", path(&folders)]);
@@ -2808,22 +2756,16 @@ fn batch_pack_and_unpack_mirror_the_folders() {
 fn batch_inputs_can_be_patterns() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["a", "b"] {
-        let imported = urg(&[
+        checked(&[
             "import",
             path(&samples().join("rpe/features")),
             "-o",
             path(&dir.path().join(format!("{name}.urc"))),
         ]);
-        assert!(
-            imported.status.success(),
-            "{}",
-            String::from_utf8_lossy(&imported.stderr)
-        );
     }
     // Passed through Command, the pattern reaches urg unexpanded, as it does from the Windows command prompt.
     let pattern = dir.path().join("*.urc");
-    let output = urg(&["--json", "batch", "validate", path(&pattern)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["--json", "batch", "validate", path(&pattern)]);
     assert_eq!(json(&output)["totals"]["checked"], 2);
     let nothing = urg(&["batch", "validate", path(&dir.path().join("*.txt"))]);
     assert_eq!(nothing.status.code(), Some(1));
@@ -2838,8 +2780,7 @@ fn presentation_strategy_adds_effect_lines_and_flags_turn_them_off() {
         let source = samples().join("simai/features");
         let mut args = vec!["convert", path(&source), "--to", "rpe", "-o", path(&out)];
         args.extend_from_slice(extra);
-        let output = urg(&args);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        checked(&args);
         let chart: Value = serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
         chart["judgeLineList"].as_array().unwrap().len()
     };
@@ -2870,8 +2811,7 @@ fn convert_turns_slide_heads_or_ends_into_flicks() {
     let flicks = |extra: &[&str]| {
         let mut args = vec!["convert", path(&simai), "--to", "rpe", "-o", "-"];
         args.extend_from_slice(extra);
-        let output = urg(&args);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&args);
         let chart: Value = serde_json::from_slice(&output.stdout).unwrap();
         chart["judgeLineList"]
             .as_array()
@@ -2900,12 +2840,7 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
     let dir = tempfile::tempdir().unwrap();
     let input = samples().join("rpe/features/chart.json");
     let native = dir.path().join("native.json");
-    let imported = urg(&["import", path(&input), "-o", path(&native)]);
-    assert!(
-        imported.status.success(),
-        "{}",
-        String::from_utf8_lossy(&imported.stderr)
-    );
+    checked(&["import", path(&input), "-o", path(&native)]);
     for (format, filename) in [
         ("rpe", "chart.json"),
         ("pgr", "chart.json"),
@@ -2913,7 +2848,7 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
         ("pbc", "chart.pbc"),
     ] {
         let folder = dir.path().join(format);
-        let output = urg(&[
+        checked(&[
             "export",
             path(&native),
             "--to",
@@ -2923,12 +2858,11 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
             "-o",
             path(&folder),
         ]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let info = fs::read_to_string(folder.join("info.yml")).unwrap();
         assert!(info.contains(&format!("chart: {filename}\n")), "{info}");
         assert!(info.contains(&format!("format: {format}\n")), "{info}");
         assert!(folder.join(filename).is_file());
-        let output = urg(&[
+        let output = checked(&[
             "convert",
             path(&input),
             "--to",
@@ -2938,7 +2872,6 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
             "-o",
             "-",
         ]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let back = urg_with_stdin(&["info", "--json", "-"], &output.stdout);
         assert!(back.status.success(), "{}", String::from_utf8_lossy(&back.stderr));
         assert_eq!(json(&back)["source_format"], "pez");
@@ -2957,8 +2890,7 @@ fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previe
                 path(&out),
             ];
             args.extend_from_slice(extra);
-            let output = urg(&args);
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let output = checked(&args);
             json(&output)
         };
         let checked = run(&["--dry-run"]);
@@ -2977,7 +2909,7 @@ fn phira_embedded_source_tracks_the_selected_binary_instead_of_a_fixed_json_name
     let dir = tempfile::tempdir().unwrap();
     let input = samples().join("simai/features");
     let folder = dir.path().join("pez");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&input),
         "--to",
@@ -2988,7 +2920,6 @@ fn phira_embedded_source_tracks_the_selected_binary_instead_of_a_fixed_json_name
         "-o",
         path(&folder),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(!folder.join("chart.json").exists());
     let checked = || json(&urg(&["--json", "validate", path(&folder)]));
     assert!(codes(&checked()).contains(&"urc.source.restored".to_owned()));
@@ -3036,20 +2967,17 @@ fn phira_packages_convert_in_and_out() {
     .unwrap();
 
     // An unpacked folder reads as a package, and its offset adds to the chart's.
-    let output = urg(&["info", "--json", path(&source)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&source)]);
     let info = json(&output);
     assert_eq!(info["source_format"], "pez");
     assert_eq!(info["charts"][0]["offset_seconds"], "0.62");
 
     let archive = dir.path().join("packed.pez");
-    let output = urg(&["convert", path(&source), "--to", "pez", "-o", path(&archive)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&source), "--to", "pez", "-o", path(&archive)]);
     assert_eq!(zip_names(&archive), ["chart.json", "info.yml", "song.ogg"]);
 
     // The archive reads back by its extension and from standard input.
-    let output = urg(&["info", "--json", path(&archive)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&archive)]);
     assert_eq!(json(&output)["charts"][0]["offset_seconds"], "0.62");
     let output = urg_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -3057,8 +2985,7 @@ fn phira_packages_convert_in_and_out() {
 
     // Writing to a folder unpacks the package, keeping fields URC has no place for.
     let unpacked = dir.path().join("unpacked");
-    let output = urg(&["convert", path(&archive), "--to", "pez", "-o", path(&unpacked)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&archive), "--to", "pez", "-o", path(&unpacked)]);
     let info = fs::read_to_string(unpacked.join("info.yml")).unwrap();
     assert!(
         info.contains("name: Packaged") && info.contains("previewStart: 12"),
@@ -3069,13 +2996,12 @@ fn phira_packages_convert_in_and_out() {
 
     // A URC archive made from the package keeps the audio.
     let urc = dir.path().join("song.urc");
-    let output = urg(&["convert", path(&archive), "--to", "urc", "-o", path(&urc)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&archive), "--to", "urc", "-o", path(&urc)]);
     assert!(zip_names(&urc).contains(&"song.ogg".to_owned()));
 
     // Batch conversion finds packages and names its outputs `.pez`.
     let out = dir.path().join("batch");
-    let output = urg(&[
+    checked(&[
         "batch",
         "convert",
         path(&source),
@@ -3085,7 +3011,6 @@ fn phira_packages_convert_in_and_out() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(out.join("Song.pez").is_file() && out.join("packed.pez").is_file());
 }
 
@@ -3097,15 +3022,12 @@ fn extensions_are_read_in_any_letter_case() {
     fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
     for (to, name) in [("adx", "PACKED.ADX"), ("pez", "Packed.Pez")] {
         let archive = dir.path().join(name);
-        let output = urg(&["convert", path(&source), "--to", to, "-o", path(&archive)]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        checked(&["convert", path(&source), "--to", to, "-o", path(&archive)]);
         assert!(archive.is_file(), "{name} is written as an archive, not a folder");
-        let output = urg(&["info", "--json", path(&archive)]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["info", "--json", path(&archive)]);
         assert_eq!(json(&output)["source_format"], to);
     }
-    let output = urg(&["--json", "batch", "validate", path(dir.path())]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["--json", "batch", "validate", path(dir.path())]);
     assert_eq!(json(&output)["jobs"].as_array().map(Vec::len), Some(3));
 }
 
@@ -3120,8 +3042,7 @@ fn astrodx_packages_convert_in_and_out() {
 
     // A Simai folder writes as an archive that holds one level folder named after the title.
     let archive = dir.path().join("packed.adx");
-    let output = urg(&["convert", path(&source), "--to", "adx", "-o", path(&archive)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&source), "--to", "adx", "-o", path(&archive)]);
     let names = zip_names(&archive);
     assert_eq!(names.len(), 3, "{names:?}");
     let level = names[0].split_once('/').expect("a level folder").0.to_owned();
@@ -3135,8 +3056,7 @@ fn astrodx_packages_convert_in_and_out() {
     );
 
     // The archive reads back by its extension, by its contents and from standard input.
-    let output = urg(&["info", "--json", path(&archive)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&archive)]);
     let info = json(&output);
     assert_eq!(info["source_format"], "adx");
     assert!(codes(&info).is_empty(), "{info}");
@@ -3150,14 +3070,13 @@ fn astrodx_packages_convert_in_and_out() {
 
     // Writing to a folder unpacks the level with its files.
     let unpacked = dir.path().join("unpacked");
-    let output = urg(&["convert", path(&archive), "--to", "adx", "-o", path(&unpacked)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&archive), "--to", "adx", "-o", path(&unpacked)]);
     assert_eq!(fs::read(unpacked.join(&level).join("track.mp3")).unwrap(), b"audio");
     assert!(unpacked.join(&level).join("maidata.txt").is_file());
 
     // An RPE chart converts to a level. Its audio file is missing, so the level holds only the chart.
     let from_rpe = dir.path().join("from_rpe.adx");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&samples().join("rpe/features/chart.json")),
         "--to",
@@ -3165,14 +3084,12 @@ fn astrodx_packages_convert_in_and_out() {
         "-o",
         path(&from_rpe),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let names = zip_names(&from_rpe);
     assert!(names.len() == 1 && names[0].ends_with("/maidata.txt"), "{names:?}");
 
     // Batch conversion finds packages and names its outputs `.adx`.
     let out = dir.path().join("batch");
-    let output = urg(&["batch", "convert", path(&archive), "--to", "adx", "-o", path(&out)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["batch", "convert", path(&archive), "--to", "adx", "-o", path(&out)]);
     assert!(out.join("packed.adx").is_file());
 }
 
@@ -3217,13 +3134,11 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
         let result = urg(&[base.as_slice(), options.as_slice()].concat());
         assert!(String::from_utf8_lossy(&result.stderr).contains(needed));
     }
-    let result = urg(&[base.as_slice(), &["--before-level", "Second", "--after-level", "First"]].concat());
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    checked(&[base.as_slice(), &["--before-level", "Second", "--after-level", "First"]].concat());
 
     // Both the archive and the unpacked folder read the first level and name the others.
     for package in [&archive, &unpacked] {
-        let output = urg(&["info", path(package)]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["info", path(package)]);
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("Title:  URG Sample Features"), "{text}");
         assert!(
@@ -3242,7 +3157,7 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
     let output = urg(&["--json", "validate", "--level", "Second/", path(&archive)]);
     assert!(!codes(&json(&output)).contains(&"adx.more_levels".to_owned()));
     let out = dir.path().join("second.adx");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&archive),
         "--level",
@@ -3252,11 +3167,9 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(zip_names(&out), ["Second/maidata.txt"]);
     let imported = dir.path().join("second.urc");
-    let output = urg(&["import", "--level", "Second", path(&archive), "-o", path(&imported)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["import", "--level", "Second", path(&archive), "-o", path(&imported)]);
     assert_eq!(json(&urg(&["--json", "info", path(&imported)]))["title"], "Second");
 
     // A package with one level prints no level line, and the JSON leaves the list out for other formats.
@@ -3267,7 +3180,7 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
 
     // Batch jobs take each level of an archive on its own, named after its folder.
     let out = dir.path().join("batch");
-    let output = urg(&[
+    let output = checked(&[
         "--json",
         "batch",
         "convert",
@@ -3277,7 +3190,6 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let result = json(&output);
     let levels: Vec<&str> = result["jobs"]
         .as_array()
@@ -3312,7 +3224,7 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
     }
     zip.finish().unwrap();
     let out = dir.path().join("mixed-out");
-    let output = urg(&[
+    let output = checked(&[
         "--json",
         "batch",
         "convert",
@@ -3322,7 +3234,6 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let result = json(&output);
     let levels: Vec<&str> = result["jobs"]
         .as_array()
@@ -3379,12 +3290,7 @@ fn exporting_an_incomplete_pec_adds_stationary_tracks_without_moving_notes() {
     let source = dir.path().join("incomplete.pec");
     let out = dir.path().join("fixed.pec");
     fs::write(&source, "150\nbp 0 120\nn1 0 1 0 1 0\n").unwrap();
-    let converted = urg(&["convert", path(&source), "--to", "pec", "-o", path(&out)]);
-    assert!(
-        converted.status.success(),
-        "{}",
-        String::from_utf8_lossy(&converted.stderr)
-    );
+    checked(&["convert", path(&source), "--to", "pec", "-o", path(&out)]);
     let text = fs::read_to_string(&out).unwrap();
     for command in ["cp 0 0 1024 700", "cd 0 0 0", "ca 0 0 0", "cv 0 0 0"] {
         assert!(text.lines().any(|line| line == command), "{text}");
@@ -3406,21 +3312,18 @@ fn pec_charts_read_and_convert() {
     let dir = tempfile::tempdir().unwrap();
     let chart = dir.path().join("chart.pec");
     fs::write(&chart, PEC_CHART).unwrap();
-    let output = urg(&["info", "--json", path(&chart)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&chart)]);
     let info = json(&output);
     assert_eq!(info["source_format"], "pec");
     assert_eq!(info["charts"][0]["offset_seconds"], "0");
 
     // A folder with only a PEC chart reads it, and the chart converts to RPE and to a Phira package.
     let rpe = dir.path().join("rpe");
-    let output = urg(&["convert", path(dir.path()), "--to", "rpe", "-o", path(&rpe)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(dir.path()), "--to", "rpe", "-o", path(&rpe)]);
     let written: Value = serde_json::from_slice(&fs::read(rpe.join("chart.json")).unwrap()).unwrap();
     assert_eq!(written["judgeLineList"][0]["notes"].as_array().unwrap().len(), 2);
     let archive = dir.path().join("packed.pez");
-    let output = urg(&["convert", path(&chart), "--to", "pez", "-o", path(&archive)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "pez", "-o", path(&archive)]);
 
     // A Phira package that holds a PEC chart reads too.
     let package = dir.path().join("Package");
@@ -3431,14 +3334,12 @@ fn pec_charts_read_and_convert() {
     )
     .unwrap();
     fs::write(package.join("chart.pec"), PEC_CHART).unwrap();
-    let output = urg(&["info", "--json", path(&package)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&package)]);
     assert_eq!(json(&output)["title"], "PEC song");
 
     // Writing PEC keeps every note and event.
     let again = dir.path().join("out.pec");
-    let output = urg(&["convert", path(&chart), "--to", "pec", "-o", path(&again)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "pec", "-o", path(&again)]);
     let output = urg(&["diff", path(&chart), path(&again)]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 }
@@ -3476,8 +3377,7 @@ fn phira_binary_charts_read_and_convert() {
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("level.pbc"), &bytes).unwrap();
     for input in [&chart, &renamed, &folder] {
-        let output = urg(&["info", "--json", path(input)]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["info", "--json", path(input)]);
         let info = json(&output);
         assert_eq!(info["source_format"], "pbc");
         assert_eq!(info["charts"][0]["offset_seconds"], "0.25");
@@ -3487,18 +3387,15 @@ fn phira_binary_charts_read_and_convert() {
     assert_eq!(json(&output)["source_format"], "pbc");
 
     let rpe = dir.path().join("chart.json");
-    let output = urg(&["convert", path(&chart), "--to", "rpe", "-o", path(&rpe)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "rpe", "-o", path(&rpe)]);
     let written: Value = serde_json::from_slice(&fs::read(&rpe).unwrap()).unwrap();
     assert_eq!(written["judgeLineList"].as_array().unwrap().len(), 3);
     assert_eq!(written["judgeLineList"][0]["notes"].as_array().unwrap().len(), 2);
 
     // Writing PBC again keeps the notes and the motion.
     let again = dir.path().join("out.pbc");
-    let output = urg(&["convert", path(&chart), "--to", "pbc", "-o", path(&again)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let output = urg(&["info", "--json", path(&again)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "pbc", "-o", path(&again)]);
+    let output = checked(&["info", "--json", path(&again)]);
     assert_eq!(json(&output)["source_format"], "pbc");
     let output = urg(&["diff", path(&chart), path(&again)]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
@@ -3506,8 +3403,7 @@ fn phira_binary_charts_read_and_convert() {
     // An RPE chart writes as PBC into a folder too.
     let folder = dir.path().join("written");
     let rpe = samples().join("rpe/features/chart.json");
-    let output = urg(&["convert", path(&rpe), "--to", "pbc", "-o", path(&folder)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&rpe), "--to", "pbc", "-o", path(&folder)]);
     assert!(folder.join("chart.pbc").is_file());
 }
 
@@ -3524,8 +3420,7 @@ fn ma2_charts_read_convert_and_write() {
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("level.ma2"), &bytes).unwrap();
     for input in [&chart, &renamed, &folder] {
-        let output = urg(&["info", "--json", path(input)]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["info", "--json", path(input)]);
         assert_eq!(json(&output)["source_format"], "ma2");
     }
     let output = urg_with_stdin(&["info", "--json", "-"], &bytes);
@@ -3533,15 +3428,13 @@ fn ma2_charts_read_convert_and_write() {
     assert_eq!(json(&output)["source_format"], "ma2");
 
     let again = dir.path().join("again.ma2");
-    let output = urg(&["convert", path(&chart), "--to", "ma2", "-o", path(&again)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "ma2", "-o", path(&again)]);
     assert_eq!(fs::read(&again).unwrap(), bytes);
 
     let simai = dir.path().join("simai");
-    let output = urg(&["convert", path(&chart), "--to", "simai", "-o", path(&simai)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "simai", "-o", path(&simai)]);
     let back = dir.path().join("back");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&simai.join("maidata.txt")),
         "--to",
@@ -3549,7 +3442,6 @@ fn ma2_charts_read_convert_and_write() {
         "-o",
         path(&back),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let text = fs::read_to_string(back.join("chart.ma2")).unwrap();
     assert!(
         text.starts_with("VERSION\t") && text.contains("NMSTR\t3\t0\t0\n"),
@@ -3568,7 +3460,7 @@ fn batch_convert_writes_one_ma2_file_per_chart() {
     )
     .expect("the chart");
     let out = temp.path().join("out");
-    let output = urg(&[
+    checked(&[
         "batch",
         "convert",
         path(&temp.path().join("songs")),
@@ -3577,7 +3469,6 @@ fn batch_convert_writes_one_ma2_file_per_chart() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mut files: Vec<String> = fs::read_dir(out.join("two"))
         .expect("the output folder")
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
@@ -3593,8 +3484,7 @@ fn pec_charts_write_back_as_a_file_or_a_folder() {
     let dir = tempfile::tempdir().unwrap();
     let chart = samples().join("pec/features/chart.pec");
     let file = dir.path().join("again.pec");
-    let output = urg(&["convert", path(&chart), "--to", "pec", "-o", path(&file)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "pec", "-o", path(&file)]);
     let output = urg(&["diff", path(&chart), path(&file)]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
     assert!(String::from_utf8_lossy(&output.stdout).contains("No differences."));
@@ -3602,8 +3492,7 @@ fn pec_charts_write_back_as_a_file_or_a_folder() {
     // RPE has features PEC lacks: the chart is still written, with a warning for each kind of loss.
     let folder = dir.path().join("folder");
     let rpe = samples().join("rpe/features/chart.json");
-    let output = urg(&["convert", path(&rpe), "--to", "pec", "-o", path(&folder)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["convert", path(&rpe), "--to", "pec", "-o", path(&folder)]);
     let text = fs::read_to_string(folder.join("chart.pec")).unwrap();
     assert!(text.lines().any(|line| line.starts_with("bp ")), "{text}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("pec.export."));
@@ -3618,24 +3507,20 @@ fn official_phigros_charts_read_and_convert() {
         "notesAbove": [{"type": 1, "time": 32, "positionX": 1, "holdTime": 0, "speed": 1, "floorPosition": 0}],
         "notesBelow": [{"type": 3, "time": 64, "positionX": -1, "holdTime": 32, "speed": 1, "floorPosition": 0}]}]}"#;
     fs::write(&chart, text).unwrap();
-    let output = urg(&["info", "--json", path(&chart)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["info", "--json", path(&chart)]);
     let info = json(&output);
     assert_eq!(info["source_format"], "pgr");
     assert_eq!(info["charts"][0]["offset_seconds"], "0.5");
 
     let rpe = dir.path().join("chart.rpe.json");
-    let output = urg(&["convert", path(&chart), "--to", "rpe", "-o", path(&rpe)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "rpe", "-o", path(&rpe)]);
     let written: Value = serde_json::from_slice(&fs::read(&rpe).unwrap()).unwrap();
     assert_eq!(written["judgeLineList"][0]["notes"].as_array().unwrap().len(), 2);
 
     // Writing an official chart keeps the notes.
     let again = dir.path().join("out.json");
-    let output = urg(&["convert", path(&chart), "--to", "pgr", "-o", path(&again)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let output = urg(&["info", "--json", path(&again)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&chart), "--to", "pgr", "-o", path(&again)]);
+    let output = checked(&["info", "--json", path(&again)]);
     let info = json(&output);
     assert_eq!(info["source_format"], "pgr");
     assert_eq!(info["charts"][0]["offset_seconds"], "0.5");
@@ -3679,7 +3564,7 @@ fn packages_can_carry_the_original_chart() {
 
     // A Simai song converted to a Phira package keeps its ring charts next to the converted chart.
     let archive = dir.path().join("song.pez");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&source),
         "--to",
@@ -3690,7 +3575,6 @@ fn packages_can_carry_the_original_chart() {
         "-o",
         path(&archive),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(zip_names(&archive).contains(&"urg-source.json".to_owned()));
     let output = urg(&["--json", "validate", path(&archive)]);
     let result = json(&output);
@@ -3707,7 +3591,7 @@ fn packages_can_carry_the_original_chart() {
     // Once another tool edits the chart, the package reads as it is.
     // Not `song`: on case-insensitive file systems that is the source folder `Song`.
     let folder = dir.path().join("edited");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&source),
         "--to",
@@ -3716,7 +3600,6 @@ fn packages_can_carry_the_original_chart() {
         "-o",
         path(&folder),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mut chart = fs::read(folder.join("chart.json")).unwrap();
     chart.push(b'\n');
     fs::write(folder.join("chart.json"), chart).unwrap();
@@ -3731,7 +3614,7 @@ fn packages_can_carry_the_original_chart() {
 
     // AstroDX levels carry it too, and batch conversion writes it on request.
     let level = dir.path().join("song.adx");
-    let output = urg(&[
+    checked(&[
         "convert",
         path(&samples().join("rpe/features/chart.json")),
         "--to",
@@ -3740,7 +3623,6 @@ fn packages_can_carry_the_original_chart() {
         "-o",
         path(&level),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     // The RPE sample names audio and a cover that it does not ship, so the package has neither.
     let output = urg(&["--json", "validate", path(&level)]);
     assert_eq!(
@@ -3759,7 +3641,7 @@ fn packages_can_carry_the_original_chart() {
         "{differences}"
     );
     let out = dir.path().join("batch");
-    let output = urg(&[
+    checked(&[
         "batch",
         "convert",
         path(&source),
@@ -3769,7 +3651,6 @@ fn packages_can_carry_the_original_chart() {
         "-o",
         path(&out),
     ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(zip_names(&out.join("Song.pez")).contains(&"urg-source.json".to_owned()));
 
     // Other formats cannot hold it.
@@ -3800,8 +3681,7 @@ fn folders_are_searched_by_kind_and_refused_when_they_hold_no_chart() {
     fs::create_dir(&official).unwrap();
     fs::copy(samples().join("pgr/features/chart.json"), official.join("level.json")).unwrap();
     for (folder, format) in [(&mixed, "pec"), (&official, "pgr")] {
-        let output = urg(&["info", "--json", path(folder)]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["info", "--json", path(folder)]);
         assert_eq!(json(&output)["source_format"], format);
     }
     let empty = dir.path().join("empty");
@@ -3815,19 +3695,13 @@ fn folders_are_searched_by_kind_and_refused_when_they_hold_no_chart() {
 #[test]
 fn urc_documents_and_packages_pass_through_standard_streams_and_archives() {
     let dir = tempfile::tempdir().unwrap();
-    let document = urg(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
-    assert!(
-        document.status.success(),
-        "{}",
-        String::from_utf8_lossy(&document.stderr)
-    );
+    let document = checked(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
     let output = urg_with_stdin(&["info", "--json", "-"], &document.stdout);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(json(&output)["source_format"], "urc");
 
     let chart = samples().join("rpe/features/chart.json");
-    let package = urg(&["convert", path(&chart), "--to", "pez", "-o", "-"]);
-    assert!(package.status.success(), "{}", String::from_utf8_lossy(&package.stderr));
+    let package = checked(&["convert", path(&chart), "--to", "pez", "-o", "-"]);
     assert!(package.stdout.starts_with(b"PK\x03\x04"));
 
     // A URC archive written again as an archive keeps its resources.
@@ -3836,14 +3710,11 @@ fn urc_documents_and_packages_pass_through_standard_streams_and_archives() {
     fs::copy(&chart, source.join("chart.json")).unwrap();
     fs::write(source.join("music.ogg"), b"not really audio").unwrap();
     let first = dir.path().join("first.urc");
-    let output = urg(&["import", path(&source), "-o", path(&first)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["import", path(&source), "-o", path(&first)]);
     let second = dir.path().join("second.urc");
-    let output = urg(&["convert", path(&first), "--to", "urc", "-o", path(&second)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["convert", path(&first), "--to", "urc", "-o", path(&second)]);
     let unpacked = dir.path().join("unpacked");
-    let output = urg(&["unpack", path(&second), "-o", path(&unpacked)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["unpack", path(&second), "-o", path(&unpacked)]);
     assert_eq!(fs::read(unpacked.join("music.ogg")).unwrap(), b"not really audio");
 }
 
@@ -3927,9 +3798,8 @@ fn batch_paths_must_exist_and_patterns_must_be_valid() {
 #[test]
 fn convert_mirrors_rotates_and_changes_notes() {
     let simai = samples().join("simai/features/maidata.txt");
-    let plain = urg(&["convert", path(&simai), "--to", "simai", "-o", "-"]);
-    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
-    let mirrored = urg(&[
+    let plain = checked(&["convert", path(&simai), "--to", "simai", "-o", "-"]);
+    let mirrored = checked(&[
         "convert",
         path(&simai),
         "--to",
@@ -3939,11 +3809,6 @@ fn convert_mirrors_rotates_and_changes_notes() {
         "--mirror",
         "left-right",
     ]);
-    assert!(
-        mirrored.status.success(),
-        "{}",
-        String::from_utf8_lossy(&mirrored.stderr)
-    );
     assert_ne!(mirrored.stdout, plain.stdout);
     let back = urg_with_stdin(
         &["convert", "-", "--to", "simai", "-o", "-", "--mirror", "left-right"],
@@ -4013,8 +3878,7 @@ fn convert_mirrors_rotates_and_changes_notes() {
 
     let rpe = samples().join("rpe/features/chart.json");
     for seed in ["1", "2", "3"] {
-        let turned = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--random", seed]);
-        assert!(turned.status.success(), "{}", String::from_utf8_lossy(&turned.stderr));
+        checked(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--random", seed]);
     }
     let refused = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--rotate", "2"]);
     assert!(!refused.status.success());
@@ -4060,7 +3924,7 @@ fn convert_mirrors_rotates_and_changes_notes() {
     assert!(tapped.contains(&"cli.mods.removed_notes".to_owned()));
     assert!(tapped.contains(&"cli.mods.skipped_notes".to_owned()));
     let lines = dir.path().join("lines.json");
-    let none = urg(&[
+    let none = checked(&[
         "--json",
         "convert",
         path(&simai),
@@ -4071,7 +3935,6 @@ fn convert_mirrors_rotates_and_changes_notes() {
         "--notes",
         "no-slide-heads",
     ]);
-    assert!(none.status.success(), "{}", String::from_utf8_lossy(&none.stderr));
     assert!(codes(&json(&none)).contains(&"cli.mods.no_ring_notes".to_owned()));
     let simple = dir.path().join("simple.txt");
     let simplified = urg_with_stdin(
@@ -4101,8 +3964,7 @@ fn convert_mirrors_rotates_and_changes_notes() {
 #[test]
 fn convert_sways_judgment_lines_by_a_seed() {
     let rpe = samples().join("rpe/features/chart.json");
-    let plain = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-"]);
-    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+    let plain = checked(&["convert", path(&rpe), "--to", "rpe", "-o", "-"]);
     let swayed = || urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--line-sway", "5"]);
     let (first, second) = (swayed(), swayed());
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
@@ -4111,7 +3973,7 @@ fn convert_sways_judgment_lines_by_a_seed() {
     let simai = samples().join("simai/features/maidata.txt");
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("maidata.txt");
-    let ring = urg(&[
+    let ring = checked(&[
         "--json",
         "convert",
         path(&simai),
@@ -4122,7 +3984,6 @@ fn convert_sways_judgment_lines_by_a_seed() {
         "--line-sway",
         "5",
     ]);
-    assert!(ring.status.success(), "{}", String::from_utf8_lossy(&ring.stderr));
     assert!(codes(&json(&ring)).contains(&"cli.mods.no_lines".to_owned()));
 }
 
@@ -4133,8 +3994,7 @@ fn convert_changes_the_note_speed_by_a_seed() {
         ("simai/features/maidata.txt", "urc"),
     ] {
         let input = samples().join(input);
-        let plain = urg(&["convert", path(&input), "--to", to, "-o", "-"]);
-        assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+        let plain = checked(&["convert", path(&input), "--to", to, "-o", "-"]);
         let changed = || urg(&["convert", path(&input), "--to", to, "-o", "-", "--dynamic-speed", "5"]);
         let (first, second) = (changed(), changed());
         assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
@@ -4145,8 +4005,7 @@ fn convert_changes_the_note_speed_by_a_seed() {
 
 #[test]
 fn analyze_measures_each_chart() {
-    let output = urg(&["analyze", "--json", path(&samples().join("simai/features"))]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = checked(&["analyze", "--json", path(&samples().join("simai/features"))]);
     let charts = json(&output);
     assert_eq!(charts[0]["chart"], "expert");
     assert_eq!(charts[0]["analysis"]["notes"], 32);
@@ -4166,8 +4025,7 @@ fn frame_draws_a_moment_of_a_chart_as_svg() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let picture = dir.path().join("frame.svg");
     let rpe = samples().join("rpe/features/chart.json");
-    let output = urg(&["frame", path(&rpe), "--at", "1.5", "-o", path(&picture)]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    checked(&["frame", path(&rpe), "--at", "1.5", "-o", path(&picture)]);
     let svg = fs::read_to_string(&picture).expect("the picture is written");
     assert!(svg.starts_with("<svg ") && svg.trim_end().ends_with("</svg>"), "{svg}");
     assert_eq!(
@@ -4179,8 +4037,7 @@ fn frame_draws_a_moment_of_a_chart_as_svg() {
     let stdout = urg(&["frame", path(&rpe), "--at", "-1", "-o", "-"]);
     assert!(stdout.status.success());
     assert!(String::from_utf8_lossy(&stdout.stdout).starts_with("<svg "));
-    let ring = urg(&["frame", path(&samples().join("simai/features")), "--at", "1", "-o", "-"]);
-    assert!(ring.status.success(), "{}", String::from_utf8_lossy(&ring.stderr));
+    let ring = checked(&["frame", path(&samples().join("simai/features")), "--at", "1", "-o", "-"]);
     let ring = String::from_utf8_lossy(&ring.stdout);
     assert!(ring.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-540 -540 1080 1080""#));
     let nan = urg(&["frame", path(&rpe), "--at", "NaN", "-o", "-"]);
@@ -4193,8 +4050,7 @@ fn frame_draws_with_visual_mods_and_ring_speeds() {
     let draw = |extra: &[&str]| {
         let mut arguments = vec!["frame", path(&rpe), "--at", "1.5", "-o", "-"];
         arguments.extend_from_slice(extra);
-        let output = urg(&arguments);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&arguments);
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     assert!(draw(&[]).contains(r#"width="4000""#));
@@ -4216,8 +4072,7 @@ fn frame_draws_with_visual_mods_and_ring_speeds() {
     assert!(!zero.status.success());
     let simai = samples().join("simai/features");
     let ring = |speed: &str| {
-        let output = urg(&["frame", path(&simai), "--at", "0.9", "-o", "-", "--tap-speed", speed]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["frame", path(&simai), "--at", "0.9", "-o", "-", "--tap-speed", speed]);
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     assert_ne!(ring("2"), ring("9"), "the tap speed moves the notes");
@@ -4230,7 +4085,7 @@ fn frame_draws_an_animation_from_one_moment_to_another() {
     let rpe = samples().join("rpe/features/chart.json");
     let simai = samples().join("simai/features");
     for chart in [&rpe, &simai] {
-        let output = urg(&[
+        let output = checked(&[
             "frame",
             path(chart),
             "--at",
@@ -4242,7 +4097,6 @@ fn frame_draws_an_animation_from_one_moment_to_another() {
             "-o",
             "-",
         ]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let svg = String::from_utf8_lossy(&output.stdout);
         assert_eq!(
             svg.matches("<animate ").count(),
@@ -4277,8 +4131,7 @@ fn frame_draws_line_textures_from_the_chart_folder() {
     png.extend_from_slice(&8u32.to_be_bytes());
     png.extend_from_slice(&[8, 6, 0, 0, 0]);
     let draw = || {
-        let output = urg(&["frame", path(&chart), "--at", "1.5", "-o", "-"]);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&["frame", path(&chart), "--at", "1.5", "-o", "-"]);
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     let missing = draw();
@@ -4301,8 +4154,7 @@ fn judge_scores_auto_play_and_recorded_runs() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let rpe = samples().join("rpe/features/chart.json");
     let simai = samples().join("simai/features");
-    let auto = urg(&["judge", path(&rpe)]);
-    assert!(auto.status.success(), "{}", String::from_utf8_lossy(&auto.stderr));
+    let auto = checked(&["judge", path(&rpe)]);
     let text = String::from_utf8_lossy(&auto.stdout);
     assert!(
         text.contains("1000000 points") && text.contains("All Perfect"),
@@ -4311,8 +4163,7 @@ fn judge_scores_auto_play_and_recorded_runs() {
     let json = |arguments: &[&str]| {
         let mut all = vec!["--json", "judge"];
         all.extend_from_slice(arguments);
-        let output = urg(&all);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&all);
         serde_json::from_slice::<Value>(&output.stdout).expect("JSON")
     };
     let lines = json(&[path(&rpe)]);
@@ -4404,17 +4255,12 @@ fn judge_takes_every_scheme_and_rule_for_ring_charts() {
         );
     }
     // A ring chart has no judgment lines to judge at given times.
-    let lines_only = urg(&[
+    checked(&[
         "judge",
         path(&samples().join("rpe/features/chart.json")),
         "--playfield",
         "ring",
     ]);
-    assert!(
-        lines_only.status.success(),
-        "{}",
-        String::from_utf8_lossy(&lines_only.stderr)
-    );
 }
 
 #[test]
@@ -4424,8 +4270,7 @@ fn judge_scores_a_converted_run_by_the_source_notes() {
     let json = |arguments: &[&str]| {
         let mut all = vec!["--json", "judge"];
         all.extend_from_slice(arguments);
-        let output = urg(&all);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&all);
         serde_json::from_slice::<Value>(&output.stdout).expect("JSON")
     };
     let on_lines = json(&[path(&simai), "--playfield", "lines"]);
@@ -4472,8 +4317,7 @@ fn frame_draws_a_recorded_run() {
     let draw = |chart: &Path, extra: &[&str]| {
         let mut arguments = vec!["frame", path(chart), "-o", "-"];
         arguments.extend_from_slice(extra);
-        let output = urg(&arguments);
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = checked(&arguments);
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     assert!(
@@ -4537,8 +4381,7 @@ fn frame_draws_a_recorded_run() {
 #[test]
 fn frame_draws_a_chart_in_the_other_playfield() {
     let simai = samples().join("simai/features");
-    let falling = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);
-    assert!(falling.status.success(), "{}", String::from_utf8_lossy(&falling.stderr));
+    let falling = checked(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);
     assert!(
         String::from_utf8_lossy(&falling.stdout).contains(r#"width="4000""#),
         "the ring chart is drawn on judgment lines"
@@ -4548,10 +4391,9 @@ fn frame_draws_a_chart_in_the_other_playfield() {
         "the report is shown"
     );
     let rpe = samples().join("rpe/features/chart.json");
-    let ring = urg(&["frame", path(&rpe), "--at", "1", "-o", "-", "--playfield", "ring"]);
-    assert!(ring.status.success(), "{}", String::from_utf8_lossy(&ring.stderr));
+    let ring = checked(&["frame", path(&rpe), "--at", "1", "-o", "-", "--playfield", "ring"]);
     assert!(String::from_utf8_lossy(&ring.stdout).contains(r#"viewBox="-540 -540 1080 1080""#));
-    let mirrored = urg(&[
+    let mirrored = checked(&[
         "frame",
         path(&rpe),
         "--at",
@@ -4563,11 +4405,6 @@ fn frame_draws_a_chart_in_the_other_playfield() {
         "--mirror",
         "left-right",
     ]);
-    assert!(
-        mirrored.status.success(),
-        "{}",
-        String::from_utf8_lossy(&mirrored.stderr)
-    );
     assert_ne!(mirrored.stdout, ring.stdout, "the mirror is drawn");
 }
 
@@ -4593,8 +4430,7 @@ fn credits_list_licences_and_concerns() {
     let file = dir.path().join("song.json");
     fs::write(&file, urg_urc::package::document_to_json(&document).unwrap()).unwrap();
 
-    let text = urg(&["credits", "--redistribute", path(&file)]);
-    assert!(text.status.success(), "{}", String::from_utf8_lossy(&text.stderr));
+    let text = checked(&["credits", "--redistribute", path(&file)]);
     let stdout = String::from_utf8_lossy(&text.stdout);
     assert!(
         stdout.contains("Charts\n  Authors: Mapper\n  License: CC BY https://creativecommons.org/licenses/by/4.0/")
@@ -4714,8 +4550,7 @@ fn the_images_a_chart_folder_draws_its_lines_with_travel_with_every_conversion()
     fs::write(input.join("art/glow.png"), b"\x89PNG\r\n\x1a\n")?;
     for (to, name) in [("pez", "out.pez"), ("urc", "out.urc")] {
         let out = temp.path().join(name);
-        let result = urg(&["convert", path(&input), "--to", to, "-o", path(&out)]);
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        checked(&["convert", path(&input), "--to", to, "-o", path(&out)]);
         assert!(
             zip_names(&out).iter().any(|entry| entry == "art/glow.png"),
             "{to}: {:?}",
@@ -4723,8 +4558,7 @@ fn the_images_a_chart_folder_draws_its_lines_with_travel_with_every_conversion()
         );
     }
     let out = temp.path().join("rpe");
-    let result = urg(&["convert", path(&input), "--to", "rpe", "-o", path(&out)]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    checked(&["convert", path(&input), "--to", "rpe", "-o", path(&out)]);
     assert!(out.join("art/glow.png").is_file());
 
     fs::remove_file(input.join("art/glow.png"))?;

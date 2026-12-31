@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use super::{json, path, samples, urg, urg_with_stdin};
+use super::{checked, json, path, samples, urg, urg_with_stdin};
 
 #[test]
 fn timing_diff_ranks_holds_separately_and_accepts_an_inclusive_tolerance() -> std::io::Result<()> {
@@ -103,12 +103,13 @@ fn timing_diff_checks_the_pbc_bytes_even_when_the_package_has_a_restorable_sourc
     let converted = dir.path().join("before.json");
     let package = dir.path().join("after.pez");
     let mut args = vec!["convert", path(&source), "--strategy", "presentation"];
-    let result = urg(&[
-        args.as_slice(),
-        &["--to", "urc", "--playfield", "lines", "-o", path(&converted)],
-    ]
-    .concat());
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    checked(
+        &[
+            args.as_slice(),
+            &["--to", "urc", "--playfield", "lines", "-o", path(&converted)],
+        ]
+        .concat(),
+    );
     args.extend([
         "--to",
         "pez",
@@ -118,8 +119,7 @@ fn timing_diff_checks_the_pbc_bytes_even_when_the_package_has_a_restorable_sourc
         "-o",
         path(&package),
     ]);
-    let result = urg(&args);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    checked(&args);
 
     let restored = urg(&["diff", "--timing", "ring", "--json", path(&source), path(&package)]);
     assert_eq!(json(&restored)["after_restored"], true);
