@@ -109,8 +109,10 @@ impl Preferences {
         if bytes.len() as u64 > LIMIT {
             return Err(Issue::Invalid);
         }
-        let parsed: Self = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
+        let mut parsed: Self = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
         parsed.validate()?;
+        // Drop the HUD placements off the panel, as the web player does when it reads its preferences (D819).
+        parsed.settings.hud_layout = parsed.settings.hud_layout.checked();
         Ok(parsed)
     }
 }

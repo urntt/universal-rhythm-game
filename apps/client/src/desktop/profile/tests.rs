@@ -633,3 +633,19 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
     assert_eq!(profile.set_tuning(key(MAX_RECORDS), valid, now), Ok(true));
     assert!(profile.wake().is_none());
 }
+
+#[test]
+fn hud_placements_off_the_panel_are_dropped_when_the_settings_are_read() -> Result<()> {
+    use urg_client::hud::Part;
+    let bytes = encode(Settings::default()).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let mut json: serde_json::Value = serde_json::from_slice(&bytes)?;
+    json["settings"]["hud_layout"] = serde_json::json!({"score": [5.0, 0.5], "combo": [0.25, 0.75]});
+    let settings = decode(&serde_json::to_vec(&json)?).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
+    let layout = settings.hud_layout;
+    assert!(
+        !layout.is_moved(Part::Score),
+        "a hand-edited score at 5 times the width is left in place"
+    );
+    assert!(layout.is_moved(Part::Combo));
+    Ok(())
+}
