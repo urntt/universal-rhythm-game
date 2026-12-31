@@ -215,6 +215,8 @@ fn percent_decoded(text: &str) -> String {
     while index < bytes.len() {
         if bytes[index] == b'%'
             && let Some(hex) = text.get(index + 1..index + 3)
+            // `from_str_radix` also takes a sign, as in `%+F`, which is no escape.
+            && hex.bytes().all(|digit| digit.is_ascii_hexdigit())
             && let Ok(byte) = u8::from_str_radix(hex, 16)
         {
             out.push(byte);
@@ -291,6 +293,12 @@ fn documents_name_code_languages_and_link_to_what_exists() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+#[test]
+fn only_two_hex_digits_make_an_escape() {
+    assert_eq!(percent_decoded("a%20b%e4%b8%ad"), "a b中");
+    assert_eq!(percent_decoded("%+F%2"), "%+F%2");
 }
 
 #[test]
