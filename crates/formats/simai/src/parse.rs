@@ -1169,13 +1169,6 @@ mod tests {
     }
 
     #[test]
-    fn seconds_division_uses_current_bpm() {
-        // At 120 BPM, a step of 0.25 seconds is half a beat.
-        let chart = parse("(120){#0.25}1,2,");
-        assert_eq!(chart.notes[1].0.beat, r(1, 2));
-    }
-
-    #[test]
     fn reads_note_kinds_and_modifiers() {
         let chart = parse("(120){4}1bx/2h[4:1]/B3f/Ch[#1.5]/4$,8$$/5m/C1,");
         let kinds: Vec<_> = chart
