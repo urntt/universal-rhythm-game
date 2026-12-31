@@ -493,6 +493,20 @@ export function screenEffects(gl) {
         // over `scene`, the background, when given. Returns false, having drawn nothing, when the effects cannot
         // run, so the caller draws as usual.
         run(drawStage, width, height, screen, restore, scene, overlay) {
+            // Make room for the frame's package shaders before compiling any, as the desktop player does, so a
+            // later pass can't delete the program of an earlier one in the same frame.
+            const wanted = new Set((screen?.passes ?? [])
+                .filter(([kind]) => kind === "custom")
+                .map(([, index]) => shown[index]?.web)
+                .filter((web) => typeof web === "string"));
+            const missing = [...wanted].filter((web) => !custom.has(web)).length;
+            if (custom.size + missing > MAX_PROGRAMS) {
+                for (const [web, entry] of custom) {
+                    if (wanted.has(web)) continue;
+                    if (entry) gl.deleteProgram(entry.program);
+                    custom.delete(web);
+                }
+            }
             const passes = (screen?.passes ?? []).filter(([kind, index]) => {
                 if (kind !== "custom") return true;
                 const web = shown[index]?.web;

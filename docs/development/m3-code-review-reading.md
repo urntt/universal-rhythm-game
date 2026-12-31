@@ -17,7 +17,7 @@
 | 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
-| 第二轮的 245 个文件 | 245 | 115 | 9 | 9 | 0 |
+| 第二轮的 245 个文件 | 245 | 127 | 10 | 10 | 0 |
 | 其余代码 | 未统计 | 7 | 1 | 1 | 0 |
 
 ## D828 到 D833
@@ -94,4 +94,7 @@
 | `apps/client/src/performance/sync.rs`、`web/sync-readings.mjs` | D814 起倍速可以手动输入列表之外的值，同步检查两端仍只接受列表中的档位，输入 0.83× 这类倍速时一直没有读数 | 已修：按倍速范围和两位小数判断，两端都补了测试，D814 同步更新 |
 | `apps/client/src/backup.rs`、`backup/*`（4 个）、`diagnostics.rs`、`diagnostics/events.rs`、`diagnostics/reports.rs` | 备份链按基准逐个接上，每个文件按清单核对大小和哈希；合并书签按位置线性归并；诊断报告的描述和步骤先脱敏 | 无需修改 |
 | `apps/client/src/diagnostics/crash.rs` | 崩溃堆栈只保留列表里的源文件，列表停在早先的版本，之后新增的 56 个 Rust 模块和 16 个网页脚本的堆栈帧都会被丢掉，崩溃报告看不出出错位置 | 已修：补全两份列表，补了测试，以后新增文件没列进去时测试会失败 |
+| `apps/client/src/web.rs`、`web/*`（3 个） | 网页接口按块读写本地文件，偏移不超过 2⁵³；备份和合并只转发给共用代码 | 无需修改 |
+| `apps/client/src/desktop/movie.rs`、`movie/cache.rs`、`movie/decoder.rs`、`movie/ffmpeg.rs`、`desktop/song.rs`、`song/artwork.rs`、`desktop/scene.rs` | FFmpeg 中途失败时从同一位置改用系统解码；只在 PATH 的绝对路径里找 FFmpeg；循环缓存按图片共享计数内存 | 无需修改 |
+| `apps/client/src/desktop/screen.rs`、`web/screen-effects.mjs` | 谱面着色器的缓存满 32 个后，编译下一个时清空全部，同一帧里前面的特效在桌面端改用内置效果的程序、读到错误的参数，网页端要重新编译 | 已修：先清掉这一帧用不到的再编译，两端一致，补了测试，D802 同步更新 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

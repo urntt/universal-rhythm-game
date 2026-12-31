@@ -3,7 +3,7 @@
 //! (D802) is checked with naga before it becomes a pipeline, and a pipeline wgpu refuses is left out.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use urg_client::screen::custom::{FIRST_PARAM, SLOTS};
 use urg_client::screen::{PARAMS, Pass, Preset};
@@ -187,6 +187,17 @@ impl ScreenPainter {
         }
         let srgb = if self.format.is_srgb() { 1.0 } else { 0.0 };
         let scale = h / PHIRA_HEIGHT;
+        // Make room for the frame's package shaders before compiling any, so a later pass can't evict the
+        // pipeline of an earlier one in the same frame.
+        let wanted: HashSet<&str> = request
+            .passes
+            .iter()
+            .filter_map(|pass| match pass {
+                Pass::Custom { program, .. } => request.programs.get(*program)?.as_deref(),
+                Pass::Preset { .. } => None,
+            })
+            .collect();
+        make_room(&mut self.custom.pipelines, &wanted);
         let mut blocks = Vec::new();
         for pass in request.passes {
             if blocks.len() == MAX_PASSES {
@@ -418,9 +429,6 @@ impl Custom {
     // Whether the shader with this desktop text has a pipeline, compiling it on first use.
     fn ready(&mut self, device: &Device, format: TextureFormat, text: &str) -> bool {
         if !self.pipelines.contains_key(text) {
-            if self.pipelines.len() >= MAX_PROGRAMS {
-                self.pipelines.clear();
-            }
             let pipeline = self.compile(device, format, text);
             self.pipelines.insert(text.to_owned(), pipeline);
         }
@@ -467,5 +475,32 @@ impl Custom {
         pollster::block_on(device.pop_error_scope())
             .is_none()
             .then_some(pipeline)
+    }
+}
+
+/// Leaves room for the shaders in `wanted` within [`MAX_PROGRAMS`]. When they don't fit beside the others, only those
+/// in `wanted` stay, so every pass of a frame finds its pipeline.
+fn make_room<T>(pipelines: &mut HashMap<String, T>, wanted: &HashSet<&str>) {
+    let missing = wanted.iter().filter(|text| !pipelines.contains_key(**text)).count();
+    if pipelines.len() + missing > MAX_PROGRAMS {
+        pipelines.retain(|text, _| wanted.contains(text.as_str()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_shader_cache_keeps_every_shader_the_frame_draws() {
+        let mut pipelines: HashMap<String, ()> = (0..MAX_PROGRAMS).map(|index| (format!("old {index}"), ())).collect();
+        let wanted = HashSet::from(["old 3", "new"]);
+        make_room(&mut pipelines, &wanted);
+        assert_eq!(pipelines.len(), 1);
+        assert!(pipelines.contains_key("old 3"));
+        let wanted = HashSet::from(["old 3"]);
+        pipelines.insert("other".to_owned(), ());
+        make_room(&mut pipelines, &wanted);
+        assert_eq!(pipelines.len(), 2);
     }
 }
