@@ -606,14 +606,15 @@ def touch(page: Page, chromium: bool):
     if chromium:
         drag("Start", 0.25)
         drag("Start", 0.25, 0.9)
-        drag("Move", 0.375, 0.8)
+        drag("Move", 0.38, 0.8)
         drag("End")
-        current = 0.375
+        current = 0.38
         position(current)
     else:
-        current = tap(0.375)
+        current = tap(0.38)
     # The slider and decoder can reach the target before the next animation frame.
-    # On this sample 37.5% is in bar 26. The bar and score update in the same frame.
+    # On this sample bar 26 spans about 37.45% to 38.9%. 38% stays inside it when Firefox and WebKit round the tap
+    # to a whole pixel; 37.5% lay only 15 ms after the bar line. The bar and score update in the same frame.
     location = page.locator("#location")
     expect(location).to_contain_text("Bar 26 ·")
     score = page.locator("#score")
