@@ -64,7 +64,7 @@ pub(super) fn offer(check: &StartCheck, language: Language) -> Option<bool> {
         eprintln!(
             "{}",
             if language == Language::Chinese {
-                "URG：上次启动没有完成，又无法弹出询问窗口（缺少 zenity），这次以安全模式启动。"
+                "URG: 上次启动没有完成，也无法显示询问窗口（缺少 zenity），这次以安全模式启动。"
             } else {
                 "URG: the last launch did not finish and no dialog can be shown (zenity is missing), \
                  so this launch uses safe mode."
