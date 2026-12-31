@@ -110,10 +110,7 @@ fn the_panel_rows_are_the_settings_rows_and_change_the_same_values() -> Result<(
     tap(&mut app, 4, Action::Popup(Popup::View))?;
     tap(&mut app, 5, Action::EditSpeed(Speed::Ring))?;
     assert_eq!(app.ui.focus, Some(Action::EditSpeed(Speed::Ring)));
-    for c in "8.5".chars() {
-        let value = c.to_string();
-        app.keyboard(KeyCode::KeyA, Some(&value), false);
-    }
+    type_in(&mut app, "8.5");
     app.keyboard(KeyCode::Enter, None, false);
     assert_eq!(app.model.settings.ring_speed, 8.5);
     assert_eq!(app.model.popup, Some(Popup::View));
@@ -196,21 +193,15 @@ fn a_short_window_scrolls_the_panel_and_keeps_hidden_rows_from_taking_clicks() -
 #[test]
 fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<()> {
     let mut app = player()?;
-    let stage = |app: &App| {
-        app.ui.scene.layers.iter().find_map(|layer| match layer {
-            crate::scene::Layer::Stage(rect, _) => Some(*rect),
-            _ => None,
-        })
-    };
     let words = |app: &App| -> Vec<_> { app.ui.scene.words.iter().map(|w| (w.value.clone(), w.bounds)).collect() };
     app.ui.render(&mut app.model, SIZE)?;
-    let before = stage(&app).context("the stage")?;
+    let before = stage(&app)?;
     let title = words(&app)
         .into_iter()
         .find(|(value, _)| value == "Unary")
         .context("the title")?;
     tap(&mut app, 1, Action::Popup(Popup::View))?;
-    let beside = stage(&app).context("the stage")?;
+    let beside = stage(&app)?;
     let card = control(&app, Action::CloseMenu)?.area;
     assert!(beside.right() <= card.x, "{beside:?} {card:?}");
     assert_eq!((beside.x, beside.y, beside.h), (before.x, before.y, before.h));
@@ -223,6 +214,6 @@ fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<(
     assert_eq!(still.1, title.1, "the HUD does not move");
     app.key(KeyCode::Escape, false);
     app.ui.render(&mut app.model, SIZE)?;
-    assert_eq!(stage(&app), Some(before));
+    assert_eq!(stage(&app)?, before);
     Ok(())
 }

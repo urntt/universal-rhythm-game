@@ -19,7 +19,6 @@ fn song(app: &App) -> Result<&Song> {
 
 #[test]
 fn a_music_warning_shares_the_track_slot_and_leaves_the_view_switch_reachable() -> Result<()> {
-    use crate::scene::Layer;
     let mut app = preview()?;
     let target = Action::Switch(Field::Lines);
     app.dispatch(target, false, None);
@@ -44,16 +43,7 @@ fn a_music_warning_shares_the_track_slot_and_leaves_the_view_switch_reachable() 
                 let overlap = card.intersection(other.area);
                 assert_eq!(overlap.w * overlap.h, 0.0, "{:?} at {size:?}", other.action);
             }
-            let game = app
-                .ui
-                .scene
-                .layers
-                .iter()
-                .find_map(|layer| match layer {
-                    Layer::Stage(rect, _) => Some(*rect),
-                    _ => None,
-                })
-                .context("game")?;
+            let game = stage(&app)?;
             if size == [940.0, 500.0] {
                 assert!(card.right() < game.cx() - game.h / 2.0);
             } else {

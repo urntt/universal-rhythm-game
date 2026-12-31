@@ -108,13 +108,6 @@ fn the_note_speed_opens_a_slider_and_takes_a_typed_value_for_each_view_on_its_ow
     ])?)?;
     let mut app = App::new(model, [960, 640]);
     let size = [960.0, 640.0];
-    app.ui.render(&mut app.model, size)?;
-    let type_in = |app: &mut App, text: &str| {
-        for c in text.chars() {
-            let value = c.to_string();
-            app.keyboard(KeyCode::KeyA, Some(&value), false);
-        }
-    };
     // The ring's speed opens with its slider, and the whole value is selected, so typing replaces it.
     app.ui.render(&mut app.model, size)?;
     tap(&mut app, 1, Action::SpeedPopup)?;
@@ -181,12 +174,6 @@ fn the_music_speed_list_also_takes_a_typed_rate_and_marks_no_listed_one_for_it()
     ])?)?;
     let mut app = App::new(model, [960, 640]);
     let size = [960.0, 640.0];
-    let type_in = |app: &mut App, text: &str| {
-        for c in text.chars() {
-            let value = c.to_string();
-            app.keyboard(KeyCode::KeyA, Some(&value), false);
-        }
-    };
     let rate = |app: &App| -> Result<f64> { Ok(app.model.song.as_ref().context("song")?.player.transport().rate()) };
     // The list opens with the rate selected in its field, so typing replaces it (D814).
     app.ui.render(&mut app.model, size)?;

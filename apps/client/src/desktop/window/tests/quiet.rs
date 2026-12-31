@@ -26,18 +26,6 @@ fn idle(app: &mut App) -> Result<()> {
     app.ui.render(&mut app.model, SIZE)
 }
 
-fn stage(app: &App) -> Result<crate::scene::Rect> {
-    app.ui
-        .scene
-        .layers
-        .iter()
-        .find_map(|layer| match layer {
-            crate::scene::Layer::Stage(rect, _) => Some(*rect),
-            _ => None,
-        })
-        .context("stage")
-}
-
 fn shown(app: &App, action: Action) -> bool {
     control(app, action).is_ok()
 }

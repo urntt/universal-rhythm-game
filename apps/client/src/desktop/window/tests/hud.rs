@@ -130,18 +130,6 @@ fn a_second_finger_or_a_cancelled_touch_never_moves_a_part() -> Result<()> {
     Ok(())
 }
 
-fn stage(app: &App) -> Result<Rect> {
-    app.ui
-        .scene
-        .layers
-        .iter()
-        .find_map(|layer| match layer {
-            crate::scene::Layer::Stage(rect, _) => Some(*rect),
-            _ => None,
-        })
-        .context("stage")
-}
-
 #[test]
 fn a_part_pulled_to_an_edge_docks_there_and_the_chart_moves_out_of_its_way() -> Result<()> {
     use urg_client::hud::Side;

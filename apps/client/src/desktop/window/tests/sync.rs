@@ -151,12 +151,12 @@ fn muting_music_ends_a_segment_but_changing_gain_keeps_it() -> Result<()> {
     app.model.sync_history.observe(100.0, 1.0, 0, Some(1.0));
     app.model.apply(change, false, Some(0.5))?;
     app.model.sync_history.observe(600.0, 1.0, 0, Some(1.0));
-    assert_eq!(app.model.sync_history.report().unwrap().count, 2);
+    assert_eq!(app.model.sync_history.report().context("segment")?.count, 2);
     app.model.apply(change, false, Some(0.0))?;
     app.model.sync_history.observe(1_100.0, 1.0, 0, None);
     assert!(app.model.sync_history.report().is_none());
     app.model.apply(change, false, Some(1.0))?;
     app.model.sync_history.observe(1_600.0, 1.0, 0, Some(2.0));
-    assert_eq!(app.model.sync_history.report().unwrap().count, 1);
+    assert_eq!(app.model.sync_history.report().context("new segment")?.count, 1);
     Ok(())
 }

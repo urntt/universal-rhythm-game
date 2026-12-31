@@ -55,6 +55,27 @@ fn center(app: &App, key: Setting) -> Result<[f32; 2]> {
     Ok([rect.cx(), rect.cy()])
 }
 
+/// Where the chart was drawn in the last frame.
+fn stage(app: &App) -> Result<crate::scene::Rect> {
+    app.ui
+        .scene
+        .layers
+        .iter()
+        .find_map(|layer| match layer {
+            crate::scene::Layer::Stage(rect, _) => Some(*rect),
+            _ => None,
+        })
+        .context("stage")
+}
+
+/// Types `text` one character at a time, as a keyboard sends it.
+fn type_in(app: &mut App, text: &str) {
+    for c in text.chars() {
+        let value = c.to_string();
+        app.keyboard(KeyCode::KeyA, Some(&value), false);
+    }
+}
+
 #[test]
 fn a_combined_media_notice_fits_above_the_smallest_transport() -> Result<()> {
     let model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;

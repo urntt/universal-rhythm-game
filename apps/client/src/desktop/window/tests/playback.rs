@@ -283,14 +283,7 @@ fn exercise(
         stats.frames += 1;
         if let Some(stamp) = app.ui.scene.stage_time {
             let scene = &app.ui.scene;
-            let area = scene
-                .layers
-                .iter()
-                .find_map(|layer| match layer {
-                    crate::scene::Layer::Stage(r, _) => Some(r),
-                    _ => None,
-                })
-                .context("missing playfield")?;
+            let area = stage(app)?;
             let field = player.view().field();
             if paused.view().field() != field {
                 paused.switch(field)?;
