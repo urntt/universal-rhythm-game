@@ -6,9 +6,9 @@
 
 **让玩家用自己喜欢的玩法，打自己喜欢的谱。**
 
-Universal Rhythm Game（URG）是一个开源音游项目。我们的目标是让你打开本地谱面，就能在圆环式和下落式玩法之间切换。
+Universal Rhythm Game（URG）是本地优先的开源音游。圆环式和下落式同等重要。你可以用两种视图看同一张谱，也可以把它转换成另一种格式，核对每个音符的变化。
 
-目前可以从源码构建命令行工具 `urg`、[M3 桌面播放器](docs/user-guide.md#m3-桌面播放器原型)、[网页播放器](docs/user-guide.md#m3-网页播放器原型)和[网页转换示例](docs/user-guide.md#在浏览器中转换谱面)。播放器可自动演示谱面，尚未发布可游玩的客户端。
+**现在可以看谱和转换。** `feat/player` 提供[桌面](docs/user-guide.md#m3-桌面播放器原型)和[网页](docs/user-guide.md#m3-网页播放器原型)试玩构建，支持本地曲库、自动演示和图形化转换。命令行工具 `urg` 和[网页转换示例](docs/user-guide.md#在浏览器中转换谱面)可以单独使用。手动游玩、练习和制谱工作台在[开发路线](VISION.md#开发路线)中。
 
 <p align="center">
     <img src="docs/images/simai.svg" width="38%" alt="Simai 原谱，星星沿圆环内的两条黄色轨迹移动">
@@ -18,6 +18,13 @@ Universal Rhythm Game（URG）是一个开源音游项目。我们的目标是�
 这是同一张[样谱](tests/samples/simai/features/maidata.txt#L11)的第 6.65 秒。左边是 Simai 原谱，右边是转换后的 RPE。滑星的起点变成 Tap，沿途的判定点变成一串 Drag。
 
 ### 快速上手
+
+1. **获取播放器。** 登录 GitHub，在 [Try-out builds](https://github.com/urntt/universal-rhythm-game/actions/workflows/tryout.yml?query=branch%3Afeat%2Fplayer) 选 `feat/player` 最近一次成功的构建。按[试玩说明](docs/development/m3-tryout.md#拿到最新版本)下载 Windows、macOS、Linux 或网页版。测试包未签名，保留 14 天。
+2. **打开《Unary》。** 在曲库中选择 AstroDX 的 Re:Master 14 或 Phira 的 IN Lv.14。普通打开停在开头。按空格播放或暂停，有进度时也可以点“续播”直接播放。
+3. **切换视图。** 按 `V` 在圆环式与下落式之间切换。音乐和进度保持不变，切回原视图就能对照原谱。拖动波形可反复看同一段。
+4. **试试转换。** 打开“转换”，选择样例和目标格式，查看转换报告，再打开成品对照。两端都能校验、打包和解包，详见[转换操作](docs/user-guide.md#在应用中转换谱面)。
+
+### 命令行转换
 
 安装 [Rust](https://rustup.rs/) 1.88 或更高版本和 Git，然后从源码构建并安装 `urg`。
 
@@ -41,11 +48,15 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 ### 预览播放器
 
-桌面端按[构建说明](docs/development/README.md#m3-桌面播放器)生成 `urg-player`，启动后在《Unary》的卡片上选择难度。按 `Ctrl+F` 搜索[桌面曲库](docs/user-guide.md#桌面曲库)，在播放器里点爱心保留原件。在设置的[输出设备](docs/user-guide.md#播放控制与设置)里调整各设备的采样率和缓冲帧数，点齿轮页的“试音”可先听两声。在设置中按 `K` 打开[音画校准](docs/user-guide.md#桌面音画校准)，可查看开启性能监视器后的播放同步估计。按 `L` 查看[日志](docs/user-guide.md#桌面日志和诊断)。打开[离线备份](docs/user-guide.md#桌面离线备份)，可将曲库迁到另一台设备，也可用备份原件修复损坏的本机副本。也可以按[网页构建说明](docs/development/README.md#m3-网页播放器)在浏览器中打开。在“音量和同步 → 音画校准”中也可导出同步自检摘要。在“设置 → 离线使用”查看安装方式、下载应用和样例，或在“站点存储”查看浏览器估计的用量。安装后从新入口打开，再核对下载状态。可分别移除可选模块和样例，保留个人曲库。网页端的[离线备份](docs/user-guide.md#网页离线备份)和桌面端共用 ZIP 格式。若浏览器显示“临时曲库”，请在关闭标签页前导出本页记录。空格播放，`V` 切换圆环式和下落式。两端均可在“转换”里校验、转换、打包、解包并打开成品。
+也可以从源码构建[桌面播放器](docs/development/README.md#m3-桌面播放器)或[网页播放器](docs/development/README.md#m3-网页播放器)。
+
+- **桌面。** 启动 `urg-player`，按 `Ctrl+F` 搜索[曲库](docs/user-guide.md#桌面曲库)。在播放器里点爱心保留原件。在设置的[输出设备](docs/user-guide.md#播放控制与设置)中按设备调整采样率和缓冲帧数，点齿轮页的“试音”听两声。设置中按 `K` 打开[音画校准](docs/user-guide.md#桌面音画校准)，可查看性能监视器的播放同步估计。按 `L` 查看[日志](docs/user-guide.md#桌面日志和诊断)。
+- **网页。** “音量和同步 → 音画校准”可导出同步自检摘要。“设置 → 离线使用”可安装应用和下载样例。“站点存储”显示估计用量。安装后从新入口核对下载状态。可单独移除可选模块和样例，保留个人曲库。
+- **迁移与修复。** [桌面备份](docs/user-guide.md#桌面离线备份)和[网页备份](docs/user-guide.md#网页离线备份)共用 ZIP 格式。可以将曲库迁到另一台设备，也可用备份原件修复损坏的副本。若浏览器显示“临时曲库”，请在关闭标签页前导出本页记录。
 
 要在本机制作含《Unary》和许可文件的独立测试包，见[桌面离线包](docs/development/README.md#桌面离线包)。
 
-桌面端可选配 FFmpeg 预览 MP4、MOV 和 WebM 背景视频。未安装时仍可用曲绘看谱。网页端使用浏览器的媒体支持。
+桌面端可用 FFmpeg 播放 MP4、MOV 和 WebM 背景视频。未安装时，Windows 和 macOS 会尝试系统解码，支持的编码因系统而异。网页端使用浏览器的媒体支持。视频不可用时仍可用曲绘看谱。
 
 ### 官方谱面
 
@@ -59,9 +70,11 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 | 类型 | 可读写的格式 |
 | --- | --- |
-| 圆环式 | Simai（`maidata.txt`）、MA2、AstroDX 谱面包（`.adx`） |
-| 判定线式 | RPE、PEC、Phigros 官方谱面、Phira 二进制谱面（`.pbc`）和谱面包（`.pez`） |
+| 圆环式 | Simai（`maidata.txt`，含 MajSimai 的 Slide Code 扩展）、MA2、AstroDX 谱面包（`.adx`） |
+| 下落式 | RPE、PEC、Phigros 官方谱面、Phira 二进制谱面（`.pbc`）和谱面包（`.pez`） |
 | 跨玩法 | [URC](docs/specifications/urc/README.md) 可以把原谱和转换结果保存在同一份文件里 |
+
+MajSimai 的 Slide Code 可读写并在圆环式中预览。转为下落式时用 Drag 近似路径。[路径对照](docs/decisions/801-900.md#d822)已核对几何形状，滑星速度和判定区仍待实机验证。
 
 不同玩法的音符和演出并不总能一一对应。转换报告会标出近似处理和丢失的内容。如果只接受精确转换，加上 `--strategy strict`。详见[兼容性清单](docs/compatibility/README.md)和[转换规则](docs/compatibility/conversion.md)。
 
@@ -79,9 +92,9 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 **Play the charts you love in the style you prefer.**
 
-Universal Rhythm Game (URG) is an open-source rhythm game project. Our goal is to let you open a local chart and switch between Ring and Falling modes.
+Universal Rhythm Game (URG) is an open-source, local-first rhythm game project. Ring and Falling are equal ways to explore the same chart. You can also convert charts between formats and check how each note changes.
 
-Build the `urg` CLI, [M3 desktop player](docs/user-guide.md#m3-desktop-player-prototype), [browser player](docs/user-guide.md#m3-browser-player-prototype) and [web converter example](docs/user-guide.md#convert-charts-in-the-browser) from source. The players support automatic previews. A playable game has yet to be released.
+**Preview and convert today.** Try the [desktop](docs/user-guide.md#m3-desktop-player-prototype) and [web](docs/user-guide.md#m3-browser-player-prototype) builds on `feat/player` for a local library, auto play and a visual converter. The `urg` CLI and [web converter example](docs/user-guide.md#convert-charts-in-the-browser) work independently. Manual play, practice and chart creation are on the [roadmap](VISION.md#开发路线).
 
 <p align="center">
     <img src="docs/images/simai.svg" width="38%" alt="Original Simai chart with stars tracing two yellow paths inside the ring">
@@ -91,6 +104,13 @@ Build the `urg` CLI, [M3 desktop player](docs/user-guide.md#m3-desktop-player-pr
 The same [sample chart](tests/samples/simai/features/maidata.txt#L11) at 6.65 seconds. The original Simai chart is on the left and the RPE conversion is on the right. The slide head becomes a Tap, and the checkpoints along its paths become a sequence of Drags.
 
 ### Quick start
+
+1. **Get the player.** Sign in to GitHub and open the latest successful `feat/player` run under [Try-out builds](https://github.com/urntt/universal-rhythm-game/actions/workflows/tryout.yml?query=branch%3Afeat%2Fplayer). Follow the [download instructions](docs/development/m3-tryout.md#拿到最新版本) for Windows, macOS, Linux or the web. These unsigned test builds expire after 14 days.
+2. **Open Unary.** In the library, choose Re:Master 14 in the AstroDX package or IN Lv.14 in the Phira package. The chart opens paused at the beginning. Press Space to play or pause, or choose Resume to play from a saved position.
+3. **Switch views.** Press `V` to switch between Ring and Falling without interrupting the music or changing position. Switch back to compare the original. Drag the waveform to revisit a passage.
+4. **Try a conversion.** Open Convert, choose a sample and a target format, read the conversion report and open the result to compare. Both players can also validate, pack and unpack charts. See [in-app conversion](docs/user-guide.md#convert-a-chart-in-the-app).
+
+### Command-line conversion
 
 Install [Rust](https://rustup.rs/) 1.88 or later and Git, then build and install `urg` from source.
 
@@ -114,11 +134,15 @@ The sample has no audio, so expect a `simai.missing_music` warning. Choose fresh
 
 ### Preview the player
 
-Follow the [desktop build instructions](docs/development/README.md#m3-桌面播放器), launch `urg-player` and choose a difficulty on a Unary card. Search the [desktop library](docs/user-guide.md#desktop-library) with `Ctrl+F` and use the heart in the player to keep the original files. In Settings, use [Output device](docs/user-guide.md#playback-controls-and-settings) to adjust sample rate and buffer frames per device. Choose Test sound on the device page to hear two clicks. In Settings, press `K` for [AV calibration](docs/user-guide.md#desktop-av-calibration) and playback sync estimates from the performance monitor. Press `L` for [logs](docs/user-guide.md#desktop-logs-and-diagnostics). Open [Backups](docs/user-guide.md#desktop-offline-backups) in Settings to move your library to another device or repair damaged files from a backup. You can also [start the browser player](docs/development/README.md#m3-网页播放器). Open Mixer & sync → Timing calibration to export the same playback sync summary. Open Settings → Offline use for installation options and app and sample downloads. Choose Site storage to check the browser’s usage estimate. After installation, open URG from its new icon and check your downloads. You can remove optional modules and samples separately while keeping your library. [Browser backups](docs/user-guide.md#browser-offline-backups) use the same ZIP format. If you see Temporary library, export your edits before closing the tab. Press Space to play and `V` to switch between ring and falling views. In either player, use Convert to validate, convert, pack, unpack and reopen a chart.
+You can also build the [desktop player](docs/development/README.md#m3-桌面播放器) or [web player](docs/development/README.md#m3-网页播放器) from source.
+
+- **Desktop.** Start `urg-player`, search the [library](docs/user-guide.md#desktop-library) with `Ctrl+F` and use the heart in the player to keep the originals. In Settings, adjust sample rate and buffer frames per [output device](docs/user-guide.md#playback-controls-and-settings). Select Test sound on the device page to hear two clicks. In Settings, press `K` for [AV calibration](docs/user-guide.md#desktop-av-calibration) and sync estimates from the performance monitor. Press `L` for [logs](docs/user-guide.md#desktop-logs-and-diagnostics).
+- **Web.** Export a sync summary from Mixer & sync → Timing calibration. In Settings, use Offline use to install the app and download samples, or Site storage to see estimated usage. Check downloads after opening the installed app. You can remove modules and samples separately and keep your library.
+- **Move or repair a library.** [Desktop backups](docs/user-guide.md#desktop-offline-backups) and [browser backups](docs/user-guide.md#browser-offline-backups) share a ZIP format. Transfer a library to another device or repair damaged copies from the original files in a backup. If you see Temporary library, export your edits before closing the tab.
 
 To make a local test build with Unary and the license files, see [offline desktop archives](docs/development/README.md#桌面离线包).
 
-The desktop player can use an optional FFmpeg installation for MP4, MOV and WebM backgrounds. Without it, previews keep the cover art. The web player uses the browser’s media support.
+Desktop builds can use FFmpeg for MP4, MOV and WebM backgrounds. Without FFmpeg, Windows and macOS try their system decoders. Codec support varies. The web player uses the browser’s media support. Previews can still show the cover art if video is unavailable.
 
 ### Official charts
 
@@ -132,9 +156,11 @@ The chart data uses CC0 1.0. The music and cover art use CC BY-SA 4.0. See [cred
 
 | Chart type | Formats you can read and write |
 | --- | --- |
-| Ring | Simai (`maidata.txt`), MA2 and AstroDX packages (`.adx`) |
-| Judgment lines | RPE, PEC, official Phigros charts, Phira binary charts (`.pbc`) and Phira packages (`.pez`) |
+| Ring | Simai (`maidata.txt`, including MajSimai Slide Code), MA2 and AstroDX packages (`.adx`) |
+| Falling | RPE, PEC, official Phigros charts, Phira binary charts (`.pbc`) and Phira packages (`.pez`) |
 | Multiple playfields | [URC](docs/specifications/urc/README.md) can store the original chart and its conversion in one file |
+
+URG reads and writes MajSimai Slide Code and previews its paths in Ring. Conversion to Falling approximates paths with Drags. The [path comparison](docs/decisions/801-900.md#d822) checked geometry. Star speed and judgment areas still need testing on a device.
 
 Some notes and effects have no exact equivalent in another play style. The conversion report lists approximations and losses. Add `--strategy strict` to require an exact conversion. See the [compatibility matrix](docs/compatibility/README.md) and [conversion rules](docs/compatibility/conversion.md) (Chinese).
 
