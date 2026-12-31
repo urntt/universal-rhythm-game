@@ -101,6 +101,8 @@ async function run() {
     await waitFor(() => movie.readyState >= 2 && !movie.seeking && still.naturalWidth, "No audio-only metadata");
     check(!movie.videoWidth && !movie.videoHeight && movie.paused && movie.hidden && !still.hidden,
         "A playable file without pictures leaves the cover visible");
+    // `readyState` can change before the queued `loadeddata` or `canplay` event that reports the missing picture.
+    await waitFor(() => mixer.mediaStatus.includes("Video unavailable"), "The missing video is reported");
     check(mixer.mediaStatus.includes("Video unavailable"), "The missing video is reported");
     const info = { media: { video: "numbered.webm", illustration: "cover.png" } };
     await mixer.load(info, { video: bytes, illustration });
