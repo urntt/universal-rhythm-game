@@ -3764,6 +3764,11 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 
 ## 分支检查记录
 
+在 [`3c04a20e` 的网页备份检查](https://github.com/urntt/universal-rhythm-game/actions/runs/53056167899/job/164289973906)中，
+从桌面 ZIP 恢复《Unary》后，向前步进一次并未越过 68.25 秒，等待超时。旧测试依赖内置谱的启动特例。
+现在先核对普通打开停在 0，再按 `Shift+B` 跳到从 ZIP 读取的“副歌”书签，核对位置后才步进并写第二个书签。
+本机 Chromium、Firefox 已核对完整与增量下载、重启、无持久存储的会话备份。该次 CI 中原有的 WebKit 导入和 macOS 解码检查通过，仍单独跟踪间歇故障。
+
 2026-12-31 复查 [WebKit 选谱超时](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378509)。
 交接提交 `dc4868f6` 的网页任务通过，Windows 上的 Playwright WebKit 1.62.0 连续 8 次跑完
 `chart_selection`，含从已有转换文件打开不同预览文件、读取中切页和选谱竞争。尚未复现原超时。

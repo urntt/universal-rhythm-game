@@ -4020,6 +4020,10 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         page.set_viewport_size(size)
         page.locator("#close").tap()
         open_song(page, 1)
+        # A restored bookmark is a destination, never the starting position of this difficulty.
+        expect(page.locator("#seek")).to_have_value("0")
+        page.keyboard.press("Shift+B")
+        expect(page.locator("#seek")).to_have_value(str(first["position"]))
         page.locator("#next").tap()
         page.wait_for_function("t => document.getElementById('seek').valueAsNumber > t", arg=first["position"])
         second = float(page.locator("#seek").input_value())
