@@ -19,12 +19,12 @@
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
 | 其余代码中的 Rust 源文件 | 175 | 175 | 13 | 13 | 0 |
-| 其余代码中的 Rust 测试文件 | 164 | 132 | 16 | 16 | 0 |
-| 其余代码中写在源文件里的测试模块 | 142 | 142 | 4 | 4 | 0 |
+| 其余代码中的 Rust 测试文件 | 164 | 164 | 19 | 19 | 0 |
+| 其余代码中写在源文件里的测试模块 | 142 | 142 | 5 | 5 | 0 |
 | 其余代码中的 Python 构建和发布工具 | 16 | 16 | 0 | 0 | 0 |
 | 其余代码中的网页端和 Python 测试 | 82 | 0 | 0 | 0 | 0 |
 
-截至提交 `399bcf19`，还没读的是 `apps/client` 下 32 个 Rust 测试文件（`src/` 中除桌面窗口测试和 `desktop/movie/tests.rs` 以外的测试，以及 `apps/client/tests/*.rs`）、55 个网页端测试脚本（`apps/client/tests/*.mjs`、`crates/wasm/tests`、`tests/player-checks`）和 27 个 Python 测试文件。
+截至提交 `58874d39`，全部 Rust 测试代码已读完，还没读的是 55 个网页端测试脚本（`apps/client/tests/*.mjs`、`crates/wasm/tests`、`tests/player-checks`）和 27 个 Python 测试文件。
 
 ## D828 到 D833
 
@@ -151,4 +151,7 @@
 | `apps/cli/tests/cli.rs` 与 `cli/` 下的 5 个文件（测试代码） | 全文；查出三处：已有 `checked` 辅助函数，却有一百多处各自写一遍“运行 `urg` 再断言成功并打印错误输出”，另有二十多处只断言成功、失败时看不到错误；`convert_mirrors_rotates_and_changes_notes` 等测试比较两次运行的输出前没有检查运行成功，两次都失败时输出同为空，断言照样通过（`--rotate -4` 对比两次镜像、`--phrase-shuffle` 找变化的种子都是这样）；`judge` 测试自己拼了一段管道输入代码，没有清掉 `URG_CONFIG`，开发者本机的配置会混进测试。另外两处局部变量名和 `checked` 重名，MA2 与判定线格式的“每谱一个文件”测试重复 | 已修：成功检查统一改用 `checked`，管道输入新增 `checked_with_stdin`；被比较的运行全部先检查成功；`judge` 改用共用的管道函数；两个变量改名；MA2 并入另一个测试 |
 | `apps/client/src/desktop/window/tests.rs` 与 `tests/` 下的 21 个文件（测试代码） | 全文；查出一处：找出画面中谱面区域的代码在 `hud.rs`、`quiet.rs`、`popup.rs`、`layout.rs` 和 `playback.rs` 各写了一遍，逐字输入一段文字的代码在 `menu.rs` 的两个测试和 `popup.rs` 里各写了一遍，`menu.rs` 还连着画了两次同一帧；`sync.rs` 在返回 `Result` 的测试里用 `unwrap()` | 已修：`stage` 和 `type_in` 移到 `tests.rs` 共用，去掉重复的一帧，`unwrap()` 改为带说明的 `?` |
 | `apps/client/src/desktop/movie/tests.rs`（测试代码） | 全文；查出一处：不带后台线程的视频会话在 11 个测试里各写一遍，经 FFmpeg 读片的解码器在 7 个测试里各写一遍 | 已修：改用 `idle_session` 和 `ffmpeg_decoder` 两个辅助函数；本机装有 FFmpeg，连同默认忽略的 29 个测试全部重跑通过 |
+| `apps/client/tests/` 下的 `audio.rs`、`exchange.rs`、`preview.rs` 与 `audio/` 下的 4 个文件（测试代码） | 全文；查出一处：16 位 PCM 的 WAV 文件头在 `tests/audio.rs`、`src/audio/device/tests/levels.rs`（两处）、`src/audio/track/recording.rs` 和 `src/desktop/outputs/tests/levels.rs` 各手写一遍 | 已修：改用 `tests/support/wav.rs` 的 `pcm16`；`preview.rs` 顺手去掉一处多余的 `PlayfieldKind` 引入；默认忽略的 ALSA 输出测试也重跑通过 |
+| `apps/client/src/` 下其余 25 个测试文件：输出设备、预编辑、校准、编辑器、视频、转换与下载、同步读数、启动、音频格式、音轨、设备混音、曲库界面、曲库、诊断、歌曲、备份与恢复、档案、桌面诊断、桌面窗口外的界面测试和视频会话的系统与交互测试（测试代码） | 全文；查出两处：找出画面中谱面区域的代码在 `desktop/tests.rs` 和窗口测试里各写一遍，拆开示例谱包的代码在两个背景视频测试里各写一遍；等曲库后台工作结束的循环在 `library/tests.rs` 和 `convert/tests.rs` 各写一遍。另看过而保留：几处在画面文字里查找某句话的短写法，各处判断方式不同；`profile` 的错误类型不实现标准错误接口，所以测试里对它用 `unwrap` | 已修：改用 `Scene::stage_area`、`unpacked_demo` 和 `Model::wait_for_library`；桌面端测试连同默认忽略的视频测试全部重跑通过 |
+| `apps/client/src/desktop/backups/settings.rs` 的测试模块（重读，计入写在源文件里的测试模块） | 两端共用的偏好样例只检查桌面端备份恢复后每项还在，没有检查样例和恢复前的值不同；桌面端默认语言跟随系统，样例的语言正好等于起点时，即使桌面端丢掉这一项测试也能通过 | 已修：起点固定为中文，先断言样例每一项都和起点不同；样例的说明同步改写 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
