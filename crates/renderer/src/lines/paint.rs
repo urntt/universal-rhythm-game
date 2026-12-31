@@ -20,6 +20,14 @@ pub const PAINT_SCREEN_WIDTH: f64 = 1920.0;
 /// The longest stretch of song that the strokes are kept for, in seconds. Later moments repeat the last sample.
 const LONGEST: f64 = 20.0 * 60.0;
 
+/// The widest gap between two dots of a stroke, as a part of the brush's radius. A line that moves farther between
+/// two samples gets dots in between, so a fast stroke reads as a line and not as beads, whatever the frame rate.
+const GAP: f64 = 0.5;
+
+/// The most dots put between two samples, and in all of one line's strokes.
+const MAX_FILL: usize = 32;
+const MAX_FILL_DOTS: usize = 200_000;
+
 /// A filled dot that a line's brush left, in canvas units from the middle of the canvas with `y` up.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PaintDot {
@@ -44,6 +52,8 @@ struct Run {
     first: i64,
     last: i64,
     dot: Option<PaintDot>,
+    /// The dots between the sample before `first` and this run's dot, shown with it.
+    fill: Vec<PaintDot>,
 }
 
 /// The strokes of one line, ready to be shown at any moment.
@@ -92,6 +102,32 @@ fn dot(playfield: &LinePlayfield, poser: &Poser, index: usize, beat: Rational) -
     (finite && opacity > 0.0).then_some(dot)
 }
 
+/// The dots that the brush leaves between `from` and `to` seconds, both left out, when it moved `before` to `after`
+/// farther apart than [`GAP`] of its radius.
+fn fill(
+    (playfield, poser, timeline, index): (&LinePlayfield, &Poser, &Timeline, usize),
+    (from, before): (f64, &PaintDot),
+    (to, after): (f64, &PaintDot),
+) -> Vec<PaintDot> {
+    let reach = before.radius[0]
+        .min(before.radius[1])
+        .min(after.radius[0])
+        .min(after.radius[1])
+        * GAP;
+    let distance = (after.x - before.x).hypot(after.y - before.y);
+    if !(reach > 0.0 && distance > reach) {
+        return Vec::new();
+    }
+    let count = ((distance / reach).ceil() as usize).min(MAX_FILL + 1);
+    (1..count)
+        .filter_map(|k| {
+            let seconds = from + (to - from) * k as f64 / count as f64;
+            let beat = Rational::from_f64_decimal(timeline.beat_at(seconds)).ok()?;
+            dot(playfield, poser, index, beat)
+        })
+        .collect()
+}
+
 impl Painting {
     /// The strokes of the line at `index`, or `None` for a line that does not paint: one with a texture, as in
     /// Phira, or without paint events.
@@ -111,16 +147,29 @@ impl Painting {
         let end = horizon(playfield, timeline).min(timeline.seconds_at(start).max(0.0) + LONGEST);
         let last = (end * PAINT_RATE).ceil() as i64 + 1;
         let mut runs: Vec<Run> = Vec::new();
+        let mut filled = 0;
         for step in first..=last.max(first) {
-            let beat = Rational::from_f64_decimal(timeline.beat_at(step as f64 / PAINT_RATE)).unwrap_or(Rational::ZERO);
+            let at = step as f64 / PAINT_RATE;
+            let beat = Rational::from_f64_decimal(timeline.beat_at(at)).unwrap_or(Rational::ZERO);
             let dot = dot(playfield, poser, index, beat);
             match runs.last_mut() {
                 Some(run) if run.dot == dot => run.last = step,
-                _ => runs.push(Run {
-                    first: step,
-                    last: step,
-                    dot,
-                }),
+                previous => {
+                    let mut between = Vec::new();
+                    if let (Some(before), Some(after)) = (previous.and_then(|run| run.dot.as_ref()), dot.as_ref())
+                        && filled < MAX_FILL_DOTS
+                    {
+                        let line = (playfield, poser, timeline, index);
+                        between = fill(line, (at - 1.0 / PAINT_RATE, before), (at, after));
+                        filled += between.len();
+                    }
+                    runs.push(Run {
+                        first: step,
+                        last: step,
+                        dot,
+                        fill: between,
+                    });
+                }
             }
         }
         let mut wiped = Vec::with_capacity(runs.len());
@@ -138,9 +187,7 @@ impl Painting {
     /// strokes. The last run carries on past the end.
     pub(super) fn dots(
         &self,
-        playfield: &LinePlayfield,
-        poser: &Poser,
-        index: usize,
+        (playfield, poser, timeline, index): (&LinePlayfield, &Poser, &Timeline, usize),
         at: f64,
         beat: Rational,
     ) -> Vec<PaintDot> {
@@ -155,17 +202,24 @@ impl Painting {
             return vec![live];
         };
         let from = self.wiped[current].map_or(0, |wipe| wipe + 1);
-        let mut dots: Vec<PaintDot> = self.runs[from..=current]
-            .iter()
-            .filter_map(|run| {
-                let mut dot = run.dot?;
+        let mut dots = Vec::new();
+        for (offset, run) in self.runs[from..=current].iter().enumerate() {
+            // The dots leading up to the first run after a wipe come from before it.
+            if offset > 0 {
+                dots.extend_from_slice(&run.fill);
+            }
+            if let Some(mut dot) = run.dot {
                 let count = (run.last.min(now) - run.first + 1).max(1);
                 // Dots laid over one another at the same place: 1 − (1 − a)^n.
                 dot.opacity = 1.0 - (1.0 - dot.opacity).powi(count.min(i64::from(i32::MAX)) as i32);
-                Some(dot)
-            })
-            .collect();
+                dots.push(dot);
+            }
+        }
         if !on_step {
+            if let Some(last) = self.runs[current].dot.as_ref() {
+                let line = (playfield, poser, timeline, index);
+                dots.extend(fill(line, (now as f64 / PAINT_RATE, last), (at, &live)));
+            }
             dots.push(live);
         }
         dots

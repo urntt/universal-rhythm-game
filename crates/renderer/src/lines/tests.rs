@@ -738,19 +738,30 @@ fn a_painting_line_keeps_its_strokes_from_the_last_wipe_the_same_at_any_moment()
     let chart = chart(&[(&painting, &[]), (&faint, &[]), (&textured, &[]), (&line(""), &[])]);
     let scene = LineScene::new(&chart).unwrap();
     let dots = |at: f64, line: usize| scene.auto_frame(at).lines[line].paint.clone();
-    // One dot each sixtieth of a second from the start, and the brush's dot now between two of them.
+    // One dot each sixtieth of a second from the start, one more between each two, since the line moves 5 units
+    // a sample and the brush's radius is 7.0, and the brush's dot now after them.
     let shown = dots(1.0, 0).unwrap();
-    assert_eq!(shown.len(), 61);
-    assert!(close(shown[0].x, -300.0) && close(shown[60].x, 0.0));
-    assert!(close(shown[30].radius[0], 10.0 * 1350.0 / PAINT_SCREEN_WIDTH));
+    let radius = 10.0 * 1350.0 / PAINT_SCREEN_WIDTH;
+    assert_eq!(shown.len(), 121);
+    assert!(close(shown[0].x, -300.0) && close(shown[1].x, -297.5) && close(shown[120].x, 0.0));
+    assert!(
+        shown
+            .windows(2)
+            .all(|pair| pair[1].x - pair[0].x <= radius * 0.5 + 1e-9)
+    );
+    assert!(close(shown[30].radius[0], radius));
     assert_eq!((shown[0].color, shown[0].opacity), ([255; 3], 1.0));
     let between = dots(1.005, 0).unwrap();
-    assert_eq!(between.len(), 62);
-    assert!(close(between[61].x, 1.5));
+    assert_eq!(
+        between.len(),
+        122,
+        "the dot now is 1.5 units on, close enough to need none between"
+    );
+    assert!(close(between[121].x, 1.5));
     // The same moment shows the same strokes however it was reached.
     assert_eq!(dots(1.0, 0), Some(shown.clone()));
     // A brush that stays still adds no dots, and a size of 0 wipes the picture until it paints again.
-    assert_eq!(dots(2.9, 0).unwrap().len(), 121);
+    assert_eq!(dots(2.9, 0).unwrap().len(), 241);
     assert_eq!(dots(3.0, 0), Some(Vec::new()));
     assert_eq!(dots(3.9, 0), Some(Vec::new()));
     let again = dots(4.5, 0).unwrap();

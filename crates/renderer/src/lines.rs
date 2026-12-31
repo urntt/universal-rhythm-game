@@ -800,7 +800,7 @@ impl LineScene {
                 paint: self.lines[index]
                     .paint
                     .as_ref()
-                    .map(|painting| painting.dots(&self.playfield, &self.poser, index, at, rational)),
+                    .map(|painting| painting.dots((&self.playfield, &self.poser, &self.timeline, index), at, rational)),
             });
         }
         // A stable sort keeps line order, then note order, within each kind.
