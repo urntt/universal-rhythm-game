@@ -126,6 +126,8 @@ impl Settings {
                 SlideFlicksArg::Head => SlideFlickLayout::Head,
                 SlideFlicksArg::End => SlideFlickLayout::End,
             }),
+            // Gray fake mines are for the player's preview (D828); a written chart drops its mines.
+            mines: defaults.mines,
         }
     }
 

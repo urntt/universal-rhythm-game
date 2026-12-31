@@ -53,7 +53,7 @@ impl Stage {
         self.batch.rect(center, [w, h], turn, h * 0.25, paint);
     }
 
-    pub(super) fn falling_note(&mut self, space: Space, note: &DrawnNote, is_each: bool) {
+    pub(super) fn falling_note(&mut self, space: Space, note: &DrawnNote, is_each: bool, is_ex: bool) {
         let point = space.place(note.x, note.y);
         let w = note.width.abs() * space.scale;
         let h = space.scale * 22.0 * note.height_scale.abs();
@@ -77,22 +77,33 @@ impl Stage {
             let middle = Point((tail.0 + point.0) * 0.5, (tail.1 + point.1) * 0.5);
             let height = (tail.0 - point.0).hypot(tail.1 - point.1);
             // A filled body with a light core reads as one long note, as in Phira, rather than an empty frame (D798).
-            batch.rect(middle, [w * 0.88, height], turn, 0.0, color.fade(0.5));
-            batch.rect(middle, [w * 0.34, height], turn, 0.0, white.fade(0.28));
+            // Its corners are as round as the body of the other notes, at whichever end of the line it falls from
+            // (D828).
             let rim = w * 0.046;
-            for side in [-1.0, 1.0] {
-                let edge = middle.turned(turn, side * w * 0.43, 0.0);
-                batch.rect(edge, [rim, height], turn, 0.0, color);
-            }
+            let round = h * 0.25;
+            batch.rect(middle, [w * 0.86 + rim, height], turn, round, color.fade(0.5));
+            batch.rect(middle, [w * 0.34, height], turn, h * 0.06, white.fade(0.28));
             // No chart format judges the end of a Hold, so its end is closed by an edge as thin as its sides rather
             // than a bar like its head, as the user chose (D825).
-            batch.rect(tail, [w * 0.86 + rim, rim], turn, 0.0, color);
+            batch.rect(middle, [w * 0.86 + rim, height], turn, round, color.stroke(rim));
+            if is_ex {
+                batch.rect(middle, [w * 0.86 + rim, height], turn, round, halo(note.opacity, w).0);
+            }
             if !hold.has_head {
                 batch.rect(point, [w * 1.25, h * 3.0], turn, h, color.glow());
                 return;
             }
         }
         let height = if note.kind == LineNoteKind::Drag { h * 0.64 } else { h };
+        if is_ex {
+            // A protected note glows as it does in the ring (D818, D828): bands of white light outside it.
+            for (grow, opacity) in [(0.22, 0.62), (0.42, 0.34), (0.62, 0.14)] {
+                let reach = h * grow;
+                let size = [w * 1.04 + 2.0 * reach, height * 1.32 + 2.0 * reach];
+                let band = WHITE.fade(opacity * note.opacity).stroke(h * 0.16);
+                batch.rect(point, size, turn, h * 0.25 + reach, band);
+            }
+        }
         let edge = if is_each { GOLD.fade(note.opacity) } else { dark };
         batch.rect(point, [w * 1.04, height * 1.32], turn, h * 0.25, edge);
         batch.rect(point, [w, height], turn, h * 0.18, color);
@@ -128,10 +139,13 @@ impl Stage {
             TouchSide::Bottom => 180.0,
             TouchSide::Left => 270.0,
         };
-        let color = if piece.is_each { GOLD } else { MINT }.fade(note.opacity);
+        let color = piece
+            .tint
+            .map_or(if piece.is_each { GOLD } else { MINT }, Paint::rgb)
+            .fade(note.opacity);
         let edge = if piece.is_each { GOLD } else { DARK }.fade(note.opacity);
         let corner = |side: usize| {
-            if is_hold {
+            if is_hold && piece.tint.is_none() {
                 HOLD_CORNERS[side].fade(note.opacity)
             } else {
                 color
@@ -145,6 +159,9 @@ impl Stage {
                 let progress = (at - piece.start) / (piece.end - piece.start);
                 let colors = [0, 1, 2, 3].map(corner);
                 self.touch(center, 0.0, size, 0.0, colors, edge, Some(progress), note.opacity);
+                if piece.firework {
+                    self.firework_mark(center, size, note.opacity);
+                }
             }
             return;
         }
@@ -156,7 +173,16 @@ impl Stage {
         };
         let apex = space.place(note.x, note.y);
         self.touch_corner(apex, angle, size, [corner(side), edge], note.opacity);
-        if piece.is_judged {
+        if piece.is_ex && side == 0 {
+            // A protected Touch keeps the ring's halo around its middle (D818, D828), drawn once, by its top piece.
+            for (radius, opacity) in [(1.42, 0.62), (1.62, 0.34), (1.82, 0.14)] {
+                let band = WHITE.fade(opacity * note.opacity).stroke(size * 0.18);
+                self.batch.circle(center, size * radius, band);
+            }
+        }
+        if piece.is_judged && piece.firework {
+            self.firework_mark(center, size, note.opacity);
+        } else if piece.is_judged {
             self.batch.circle(center, size * 0.2, edge);
             self.batch.circle(center, size * 0.14, WHITE.fade(note.opacity));
             if is_hold {
@@ -205,4 +231,9 @@ impl Stage {
             }
         }
     }
+}
+
+/// The light along a protected Hold's body (D828), and how far it reaches past the body.
+fn halo(opacity: f64, width: f64) -> (Paint, f64) {
+    (WHITE.fade(0.55 * opacity).stroke(width * 0.05), width * 0.05)
 }

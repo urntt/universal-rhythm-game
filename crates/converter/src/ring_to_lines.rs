@@ -8,6 +8,8 @@
 
 mod drags;
 
+use std::collections::HashSet;
+
 use urg_core::{Location, Rational, TempoMap};
 use urg_urc::geometry::{self, Path, SlideTiming};
 use urg_urc::line::{
@@ -21,8 +23,8 @@ use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::presentation::{self, Burst, Star, Touch};
 use crate::{
-    BreakLayout, ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, SlideFlickLayout,
-    SlidePoints, StarLayout, Strategy, TouchLayout, object,
+    BreakLayout, ChangeKind, ConversionError, FireworkLayout, MINE_TINT, MineLayout, Options, Origin, Report,
+    ReportEntry, SlideFlickLayout, SlidePoints, StarLayout, Strategy, TouchLayout, object,
 };
 
 /// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
@@ -340,6 +342,7 @@ pub fn ring_to_lines(
     };
     context.report.summary.source_objects = ring.notes.len();
     let chart_id = chart.id.as_str();
+    let mut mines = Vec::new();
 
     for note in &ring.notes {
         let source = object(chart_id, note.id);
@@ -347,7 +350,7 @@ pub fn ring_to_lines(
         let mut produced = Vec::new();
         // The head tap or the last drags of a slide that `Options::slide_flicks` turns into flicks.
         let mut slide_flicks = Vec::new();
-        if note.modifiers.is_mine {
+        if note.modifiers.is_mine && options.mines == MineLayout::Drop {
             context.entry(ReportEntry::new(
                 ChangeKind::Lost,
                 "convert.mine_dropped",
@@ -355,6 +358,11 @@ pub fn ring_to_lines(
                 source,
             ))?;
             continue;
+        }
+        if note.modifiers.is_mine {
+            // Made like any note, then turned into gray fakes once every note it becomes exists (D828).
+            mines.push(note.id);
+            exact = false;
         }
         match &note.kind {
             RingNoteKind::Tap { key, style } if *style != TapStyle::Ring && options.stars == StarLayout::Spin => {
@@ -704,6 +712,32 @@ pub fn ring_to_lines(
         ))?;
     }
 
+    // Every note a shown mine became, before the deferred notes are moved out of the context (D828).
+    let made: HashSet<ObjectId> = context
+        .report
+        .origins
+        .iter()
+        .filter(|origin| origin.chart == chart_id && mines.contains(&origin.source))
+        .map(|origin| origin.note)
+        .collect();
+    for &id in &mines {
+        let produced: Vec<_> = context
+            .report
+            .origins
+            .iter()
+            .filter(|origin| origin.source == id)
+            .map(|origin| origin.note)
+            .collect();
+        context.entry(
+            ReportEntry::new(
+                ChangeKind::Lost,
+                "convert.mine_shown",
+                "mines have no judgment line equivalent; the note is shown in gray and never judged",
+                object(chart_id, id),
+            )
+            .produced(produced),
+        )?;
+    }
     let mut notes = context.notes;
     notes.sort_by_key(|note| note.beat);
     let overflow = ConversionError::Overflow {
@@ -723,6 +757,14 @@ pub fn ring_to_lines(
     for helper in &mut helpers {
         helper.id = context.ids.allocate()?;
         helper.notes.sort_by_key(|note| note.beat);
+    }
+    for note in notes
+        .iter_mut()
+        .chain(helpers.iter_mut().flat_map(|line| line.notes.iter_mut()))
+        .filter(|note| made.contains(&note.id))
+    {
+        note.is_fake = true;
+        note.tint = Some(MINE_TINT);
     }
     context.report.summary.target_objects = notes.len() + helpers.iter().map(|line| line.notes.len()).sum::<usize>();
     let line = JudgeLine {

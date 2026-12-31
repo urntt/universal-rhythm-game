@@ -237,6 +237,20 @@ pub enum FireworkLayout {
     Lines,
 }
 
+/// What ring mines become on the judgment line, which has no mines (D828).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MineLayout {
+    /// Nothing: the mine is reported as dropped. What an exported chart gets.
+    #[default]
+    Drop,
+    /// Fake notes in [`MINE_TINT`], never judged, so that a preview still shows where the mines are.
+    Fake,
+}
+
+/// The gray that [`MineLayout::Fake`] tints a mine's notes with, as red, green and blue (D828).
+pub const MINE_TINT: [u8; 3] = [112, 117, 130];
+
 /// How a conversion handles inexact content and the rules that have more than one reasonable answer.
 ///
 /// Each [`Strategy`] comes with its own defaults for the other fields, given by `Options::from(strategy)`. It
@@ -264,6 +278,8 @@ pub struct Options {
     pub breaks: BreakLayout,
     /// Ring to judgment lines: which part of each slide becomes a flick.
     pub slide_flicks: SlideFlickLayout,
+    /// Ring to judgment lines: what mines become.
+    pub mines: MineLayout,
 }
 
 impl From<Strategy> for Options {
@@ -284,6 +300,7 @@ impl From<Strategy> for Options {
             fireworks,
             breaks: BreakLayout::default(),
             slide_flicks: SlideFlickLayout::default(),
+            mines: MineLayout::default(),
         }
     }
 }
@@ -305,6 +322,7 @@ impl<'de> Deserialize<'de> for Options {
             fireworks: Option<FireworkLayout>,
             breaks: Option<BreakLayout>,
             slide_flicks: Option<SlideFlickLayout>,
+            mines: Option<MineLayout>,
         }
         let partial = Partial::deserialize(deserializer)?;
         let defaults = Self::from(partial.strategy);
@@ -319,6 +337,7 @@ impl<'de> Deserialize<'de> for Options {
             fireworks: partial.fireworks.unwrap_or(defaults.fireworks),
             breaks: partial.breaks.unwrap_or(defaults.breaks),
             slide_flicks: partial.slide_flicks.unwrap_or(defaults.slide_flicks),
+            mines: partial.mines.unwrap_or(defaults.mines),
         })
     }
 }

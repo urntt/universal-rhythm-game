@@ -1,6 +1,6 @@
 //! Prepared layouts and deterministic frames for the two hosts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use urg_converter::{Options, Report, TouchSide};
 use urg_gameplay::demo::{Demo, State, Target};
@@ -9,6 +9,7 @@ use urg_playback::{AutoFingers, Finger, NoteIndex};
 use urg_renderer::Preview;
 use urg_renderer::lines::{DrawnEffect, LineScene};
 use urg_renderer::ring::{RingFrame, RingScene};
+use urg_urc::ring::RingNoteKind;
 use urg_urc::{ObjectId, PlayfieldKind};
 use urg_wasm::Chart;
 
@@ -127,6 +128,12 @@ pub struct TouchPiece {
     /// Whether the Touch is EACH in the ring it came from. The four pieces share their time with each other, so
     /// the falling layout's own EACH mark cannot tell.
     pub is_each: bool,
+    /// Whether the Touch is a protected (EX) one in the ring it came from (D828).
+    pub is_ex: bool,
+    /// Whether the Touch sets off a firework in the ring it came from, which marks its middle (D828).
+    pub firework: bool,
+    /// The color its notes are drawn in in place of their own: a mine's gray (D828).
+    pub tint: Option<[u8; 3]>,
 }
 
 /// One native or derived layout for the selected difficulty.
@@ -139,6 +146,8 @@ pub struct View {
     videos: Option<Videos>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
     eaches: HashMap<ObjectId, bool>,
+    /// The notes of an approximated falling layout made from a protected (EX) ring note (D828).
+    exes: HashSet<ObjectId>,
     hitsounds: Vec<String>,
     sounds: HashMap<ObjectId, (Sound, Option<usize>)>,
     #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
@@ -179,7 +188,7 @@ impl View {
             .flatten();
         // A falling layout approximated from a ring chart marks EACH where the ring does (D806). Its own marks
         // would count the four pieces of a Touch, and Break markers, as notes at the same time.
-        let (touch_pieces, eaches) = match (&mapping, field) {
+        let (touch_pieces, eaches, exes) = match (&mapping, field) {
             (Some((_, report)), PlayfieldKind::Lines) => {
                 let ring = source.ring_scene(Some(id), None, None)?.eaches();
                 let heads = heads(chart);
@@ -190,9 +199,32 @@ impl View {
                     .filter(|origin| origin.chart == id && heads.contains(&origin.note))
                     .map(|origin| (origin.note, ring.contains(&origin.source)))
                     .collect();
-                (touch_pieces(chart, &eaches), eaches)
+                // A protected note keeps its halo, and a Touch with a firework its mark, in the falling view, which
+                // has neither (D828).
+                let ring_notes = source.chart(Some(id))?.ring.iter().flat_map(|ring| &ring.notes);
+                let made_from = |pick: &dyn Fn(&urg_urc::ring::RingNote) -> bool| -> HashSet<ObjectId> {
+                    let sources: HashSet<_> = ring_notes
+                        .clone()
+                        .filter(|note| pick(note))
+                        .map(|note| note.id)
+                        .collect();
+                    report
+                        .origins
+                        .iter()
+                        .filter(|origin| origin.chart == id && sources.contains(&origin.source))
+                        .map(|origin| origin.note)
+                        .collect()
+                };
+                let exes = made_from(&|note| note.modifiers.is_ex && !note.modifiers.is_mine);
+                let fireworks = made_from(&|note| {
+                    matches!(
+                        note.kind,
+                        RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. }
+                    )
+                });
+                (touch_pieces(chart, &eaches, &exes, &fireworks), eaches, exes)
             }
-            _ => (HashMap::new(), HashMap::new()),
+            _ => (HashMap::new(), HashMap::new(), HashSet::new()),
         };
         let hitsounds = hitsounds(source, source.chart(Some(id))?);
         // Only a chart shown as written has the notes that name the sounds.
@@ -210,6 +242,7 @@ impl View {
             videos,
             touch_pieces,
             eaches,
+            exes,
             #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
             clips: if sounds.is_empty() {
                 std::sync::Arc::new([])
@@ -263,6 +296,11 @@ impl View {
     /// The piece of a converging Touch that note `id` of an approximated falling layout is, if it is one (D806).
     pub fn touch_piece(&self, id: ObjectId) -> Option<&TouchPiece> {
         self.touch_pieces.get(&id)
+    }
+
+    /// Whether note `id` of an approximated falling layout was made from a protected (EX) ring note (D828).
+    pub fn is_ex(&self, id: ObjectId) -> bool {
+        self.exes.contains(&id)
     }
 
     /// Whether note `id` of an approximated falling layout is EACH, as the ring it came from marks its head (D806),
@@ -377,7 +415,12 @@ impl View {
 // The pieces of every Touch the conversion made converge (D806). The helper lines are reused by later Touches,
 // so each piece is found by its note. Only the judged piece of a Touch Hold lasts, so the four pieces of one Touch,
 // on lines of the same set at the same beat, share its end.
-fn touch_pieces(chart: &urg_urc::Chart, eaches: &HashMap<ObjectId, bool>) -> HashMap<ObjectId, TouchPiece> {
+fn touch_pieces(
+    chart: &urg_urc::Chart,
+    eaches: &HashMap<ObjectId, bool>,
+    exes: &HashSet<ObjectId>,
+    fireworks: &HashSet<ObjectId>,
+) -> HashMap<ObjectId, TouchPiece> {
     let mut pieces = HashMap::new();
     let Some(playfield) = &chart.lines else {
         return pieces;
@@ -413,6 +456,9 @@ fn touch_pieces(chart: &urg_urc::Chart, eaches: &HashMap<ObjectId, bool>) -> Has
                 end: end.max(start),
                 is_judged: !note.is_fake,
                 is_each,
+                is_ex: exes.contains(&note.id),
+                firework: fireworks.contains(&note.id),
+                tint: note.tint,
             };
             pieces.insert(note.id, piece);
         }

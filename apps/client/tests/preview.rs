@@ -920,3 +920,42 @@ fn only_a_chart_shown_as_written_carries_parts_of_the_hud_on_its_lines() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn a_falling_preview_keeps_the_marks_of_protected_firework_and_mine_notes() -> Result {
+    use urg_urc::PlayfieldKind;
+    let mut player = Player::read(b"&first=0\n&inote_1=(60){1}1x,Cf,2m,Cx,E\n", None, None)?;
+    let options = Options {
+        touches: urg_converter::TouchLayout::Converge,
+        fireworks: urg_converter::FireworkLayout::Lines,
+        mines: urg_converter::MineLayout::Fake,
+        ..Options::default()
+    };
+    player.switch_with(PlayfieldKind::Lines, &options)?;
+    let report = player.view().report().ok_or("an approximated layout")?;
+    // The ring notes in the order they were written, by the notes each became.
+    let mut by_source = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for origin in &report.origins {
+        by_source.entry(origin.source).or_default().push(origin.note);
+    }
+    let sources: Vec<_> = by_source.values().cloned().collect();
+    assert_eq!(sources.len(), 4, "{sources:?}");
+    let made = |index: usize| sources[index].clone();
+    let view = player.view();
+    // The protected Tap and Touch keep their halo; the firework Touch marks its middle; the mine is a gray fake.
+    assert!(made(0).iter().any(|&id| view.is_ex(id)));
+    assert!(
+        made(3)
+            .iter()
+            .any(|&id| view.touch_piece(id).is_some_and(|piece| piece.is_ex))
+    );
+    assert!(
+        made(1)
+            .iter()
+            .all(|&id| view.touch_piece(id).is_some_and(|piece| piece.firework && !piece.is_ex))
+    );
+    assert!(!made(2).is_empty());
+    assert!(made(2).iter().all(|&id| !view.is_ex(id)));
+    assert_eq!(player.view().demo().at(20.0).combo, 3, "the mine is never judged");
+    Ok(())
+}

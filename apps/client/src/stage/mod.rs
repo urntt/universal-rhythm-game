@@ -18,6 +18,8 @@ const SKY: Paint = Paint::hex(0x66d8ff);
 const GOLD: Paint = Paint::hex(0xffdc63);
 const ORANGE: Paint = Paint::hex(0xff754e);
 const VIOLET: Paint = Paint::hex(0xb298ff);
+/// A mine, in both views: gray, with nothing else to tell it apart, as the user chose (D828).
+const MINE: Paint = Paint::rgb(urg_converter::MINE_TINT);
 /// The corners of a Touch Hold, clockwise from the top, so its four sides tell it from a Touch (D806).
 const HOLD_CORNERS: [Paint; 4] = [PINK, GOLD, MINT, VIOLET];
 const TRACE_SAMPLES: usize = 9;
@@ -186,7 +188,8 @@ impl Stage {
                         continue;
                     }
                     let first = self.batch.instances();
-                    self.falling_note(space, note, view.is_each(note.id).unwrap_or(note.is_each));
+                    let is_each = view.is_each(note.id).unwrap_or(note.is_each);
+                    self.falling_note(space, note, is_each, view.is_ex(note.id));
                     if let Some(counter) = &mut counter {
                         counter.observe(note.id, &self.batch, first, size);
                     }

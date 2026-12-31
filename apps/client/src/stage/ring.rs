@@ -162,7 +162,7 @@ impl Stage {
         // A Break flashes as a whole, as MajdataPlay's Break material does; the rest of the notes keep their colors.
         let shine = if note.modifiers.is_break { shine } else { 0.0 };
         let color = if note.modifiers.is_mine {
-            Paint::hex(0xff444c)
+            MINE
         } else if note.modifiers.is_break {
             ORANGE
         } else if note.is_each {
@@ -222,6 +222,9 @@ impl Stage {
                 let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
                 // Upright in every area, as the user chose (D806).
                 self.touch(point, 0.0, r * 1.3, spread * 1.3, colors, edge, hold, note.opacity);
+                if let RingPart::Touch { firework: true, .. } = note.part {
+                    self.firework_mark(point, r * 1.3, note.opacity);
+                }
             }
             RingPart::SlideStar { .. }
             | RingPart::Tap {
@@ -233,6 +236,13 @@ impl Stage {
                 batch.star(point, r * 1.36, turn, dark);
                 batch.star(point, r * 1.2, turn, color);
                 batch.star(point, r * 1.2, turn, white.stroke(r * 0.16));
+                if let RingPart::Tap {
+                    style: TapStyle::RotatingStar,
+                    ..
+                } = note.part
+                {
+                    spin_mark(batch, point, r, turn, white, dark);
+                }
             }
             RingPart::Tap { .. } | RingPart::Hold { .. } => {
                 if let RingPart::Hold { tail_x, tail_y, .. } = note.part {
@@ -249,15 +259,22 @@ impl Stage {
                 batch.circle(point, r * 0.16, color);
             }
         }
-        if note.modifiers.is_mine {
-            for a in [45.0, -45.0] {
-                self.batch
-                    .line(point.turned(a, -r, 0.0), point.turned(a, r, 0.0), r * 0.25, white);
-            }
-        }
         if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. } | RingPart::Touch { .. }) {
             self.batch.circle(point, r * 1.24, white.stroke(r * 0.08));
         }
+    }
+
+    /// The middle of a Touch that sets off a firework (D828): a ring of the firework's own colors in place of the
+    /// white dot, so it can be told from a plain Touch before it is hit.
+    pub(super) fn firework_mark(&mut self, center: Point, size: f64, opacity: f64) {
+        self.batch.circle(center, size * 0.42, DARK.fade(opacity));
+        let sweep = 360.0 / RAINBOW.len() as f64;
+        for (index, color) in RAINBOW.into_iter().enumerate() {
+            let start = index as f64 * sweep;
+            let paint = Paint::rgb(color).fade(opacity);
+            self.batch.arc(center, size * 0.27, [start, sweep], size * 0.2, paint);
+        }
+        self.batch.circle(center, size * 0.1, WHITE.fade(opacity));
     }
 
     pub(super) fn ring_contacts(
@@ -399,5 +416,24 @@ mod tests {
         let reverse = corner(ChartPoint::CENTER);
         assert_eq!(reverse.instances(), 12);
         assert!(reverse.data().iter().all(|n| n.is_finite()));
+    }
+}
+
+/// Two curved arrows around a star that turns as it falls (D828), turning with it, so that a rotating star Tap is
+/// told from a plain one even before it starts to turn.
+fn spin_mark(batch: &mut Batch, center: Point, r: f64, turn: f64, white: Paint, dark: Paint) {
+    let radius = r * 1.62;
+    for half in [0.0, 180.0] {
+        let start = turn + half + 20.0;
+        let sweep = 110.0;
+        for (paint, width) in [(dark, r * 0.3), (white, r * 0.15)] {
+            batch.arc(center, radius, [start, sweep], width, paint);
+            // The head points the way the star turns, clockwise.
+            let tip = center.turned(start + sweep + 14.0, radius, 0.0);
+            for side in [-1.0, 1.0] {
+                let back = center.turned(start + sweep - 4.0, radius + side * r * 0.36, 0.0);
+                batch.line(back, tip, width, paint);
+            }
+        }
     }
 }

@@ -353,6 +353,8 @@ pub enum RingPart {
         has_border: bool,
         /// For a Touch Hold, how much of its border is filled, from 0 at its time to 1 at its end.
         hold: Option<f64>,
+        /// Whether a firework plays when it is hit, or when a Touch Hold ends (D795), so it can be told apart before.
+        firework: bool,
     },
     /// A slide's path, with its arrows.
     SlidePath {
@@ -796,7 +798,12 @@ impl RingScene {
                         note.is_each,
                     );
                 }
-                SceneShape::Touch { area, speed, end, .. } => {
+                SceneShape::Touch {
+                    area,
+                    speed,
+                    end,
+                    firework,
+                } => {
                     match end {
                         Some(end) if at >= *end => continue,
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
@@ -825,6 +832,7 @@ impl RingScene {
                         spread,
                         has_border: timing >= 0.0,
                         hold: hold.filter(|_| timing >= 0.0),
+                        firework: *firework,
                     };
                     let opacity = if end.is_some() && played == Played::Missed {
                         opacity * 0.5

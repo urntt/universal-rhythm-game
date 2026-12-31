@@ -20,6 +20,7 @@
     "convert.line_speed_mapped": "判定线速度已换算为圆环布局下的音符流速。",
     "convert.lines_merged": "多条判定线上的音符已合并到同一圆环。",
     "convert.mine_dropped": "目标玩法没有对应的地雷音符，转换时已跳过。",
+    "convert.mine_shown": "目标玩法没有对应的地雷音符，预览中显示为不判定的灰色音符。",
     "convert.no_free_key": "八个按键同时被占用，无法放下的音符已省略。",
     "convert.note_looks_lost": "部分音符的外观无法在目标布局中保留。",
     "convert.note_speed_mapped": "音符流速已换算为目标布局的速度。",

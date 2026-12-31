@@ -177,3 +177,57 @@ fn ring_to_lines_reports_mines_and_slide_speeds() {
     let error = convert(&document, Target::Lines, Strategy::Strict).expect_err("a lost mine stops strict conversion");
     assert!(error.to_string().contains("mine"), "{error}");
 }
+
+#[test]
+fn a_preview_shows_mines_as_gray_fakes_that_are_never_judged() {
+    let mut document = ring();
+    let ring = document.charts[0].ring.as_mut().expect("ring");
+    ring.notes[0].modifiers.is_mine = true;
+    let mine = ring.notes[0].id;
+    let options = urg_converter::Options {
+        mines: urg_converter::MineLayout::Fake,
+        ..urg_converter::Options::default()
+    };
+    let (converted, report) = urg_converter::convert_with(&document, Target::Lines, &options).expect("converts");
+    let codes: Vec<&str> = report
+        .entries
+        .iter()
+        .map(|entry| entry.diagnostic.code.as_str())
+        .collect();
+    assert!(codes.contains(&"convert.mine_shown"), "{codes:?}");
+    assert!(!codes.contains(&"convert.mine_dropped"), "{codes:?}");
+    let made: Vec<_> = report
+        .origins
+        .iter()
+        .filter(|origin| origin.source == mine)
+        .map(|origin| origin.note)
+        .collect();
+    assert!(!made.is_empty());
+    let notes: Vec<_> = converted.charts[0]
+        .lines
+        .iter()
+        .flat_map(|field| &field.lines)
+        .flat_map(|line| &line.notes)
+        .collect();
+    for note in &notes {
+        if made.contains(&note.id) {
+            assert!(note.is_fake, "{note:?}");
+            assert_eq!(note.tint, Some(urg_converter::MINE_TINT), "{note:?}");
+        } else {
+            assert_ne!(note.tint, Some(urg_converter::MINE_TINT), "{note:?}");
+        }
+    }
+    // An export still drops it, and the JSON settings that the web player sends turn it on.
+    let (exported, _) = convert(&document, Target::Lines, Strategy::BestEffort).expect("converts");
+    let count = |document: &Document| {
+        document.charts[0]
+            .lines
+            .iter()
+            .flat_map(|f| &f.lines)
+            .flat_map(|l| &l.notes)
+            .count()
+    };
+    assert_eq!(count(&exported) + made.len(), notes.len());
+    let parsed: urg_converter::Options = serde_json::from_str(r#"{"mines": "fake"}"#).expect("parses");
+    assert_eq!(parsed.mines, urg_converter::MineLayout::Fake);
+}

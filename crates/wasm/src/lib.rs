@@ -5024,6 +5024,7 @@ pub fn ring_frame(
                     spread,
                     has_border,
                     hold,
+                    ..
                 } => RingPartView::Touch {
                     area,
                     spread,

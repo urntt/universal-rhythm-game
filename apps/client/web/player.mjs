@@ -289,9 +289,9 @@ export class Player {
         const revision = ++this.#revision;
         try {
             // A Touch stays where it is while its corners close in, or lands on the line when asked (D800, D806).
-            // Fireworks always show.
+            // Fireworks always show, and mines show as gray notes that are never judged (D828).
             const touches = this.prefs.touchLine ? "line" : "converge";
-            const settings = { strategy, touches, fireworks: "lines" };
+            const settings = { strategy, touches, fireworks: "lines", mines: "fake" };
             this.#switchingViews = this.#client.call("layout", { field, settings });
             const { info } = await this.#switchingViews;
             // A longer track may already have supplied an updated grid for this same chart.
