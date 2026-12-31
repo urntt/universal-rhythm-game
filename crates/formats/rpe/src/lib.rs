@@ -1312,7 +1312,8 @@ fn track_json(events: &[Event], triples: &mut Triples) -> Value {
             .map(|later| later.start)
             .filter(|start| *start > event.start)
             .min()
-            .or_else(|| event.start.checked_add(Rational::ONE).ok());
+            // A beat later is made from the beat as written, so that it fits Phira's fractions as that one does.
+            .or_else(|| triples.encoded(event.start).checked_add(Rational::ONE).ok());
         match end {
             Some(end) => written.push(Event {
                 end,
@@ -1334,7 +1335,7 @@ fn track_json(events: &[Event], triples: &mut Triples) -> Value {
         let before = if first.start > Rational::ZERO {
             Some(Rational::ZERO)
         } else {
-            first.start.checked_sub(Rational::ONE).ok()
+            triples.encoded(first.start).checked_sub(Rational::ONE).ok()
         };
         if let Some(before) = before {
             written.insert(
@@ -2028,6 +2029,44 @@ mod tests {
         assert_eq!(fit_beat(Rational::from_integer(i64::from(i32::MAX) + 1)), None);
         let almost_one = Rational::new(i128::MAX - 1, i128::MAX).unwrap();
         assert_eq!(fit_beat(almost_one), Some((Rational::ONE, true)));
+    }
+
+    #[test]
+    fn an_instant_event_at_a_rounded_beat_is_held_on_the_rounded_grid() {
+        let mut document = Rpe.import(SAMPLE.as_bytes()).unwrap().document;
+        let ugly = Rational::new(144_592_839_599, 4_294_967_311).unwrap();
+        let lines = document.charts[0].lines.as_mut().unwrap();
+        let layer = &mut lines.lines[0].layers[0];
+        // One jump that opens the track and one that ends it, both between Phira's fractions.
+        let jump = |beat: Rational, from: f64, to: f64| Event {
+            start: beat,
+            end: beat,
+            from: EventValue::Number(from),
+            to: EventValue::Number(to),
+            easing: Easing::LINEAR,
+            extensions: Extensions::new(),
+        };
+        layer.rotate = vec![jump(ugly, 10.0, 20.0)];
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let root: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        let fits = |triple: &Value| {
+            triple.as_array().is_some_and(|parts| {
+                parts[1..]
+                    .iter()
+                    .all(|part| part.as_u64().is_some_and(|n| n <= u32::MAX.into()))
+            })
+        };
+        let events = root["judgeLineList"][0]["eventLayers"][0]["rotateEvents"]
+            .as_array()
+            .unwrap();
+        assert!(events.len() >= 2, "{events:?}");
+        for event in events {
+            assert!(fits(&event["startTime"]) && fits(&event["endTime"]), "{event}");
+        }
+        let back = Rpe.import(&exported.bytes).unwrap().document;
+        let rotate = &back.charts[0].lines.as_ref().unwrap().lines[0].layers[0].rotate;
+        let rounded = ugly.round_to(ROUNDING_STEPS).unwrap();
+        assert!(rotate.iter().any(|event| event.start == rounded), "{rotate:?}");
     }
 
     #[test]

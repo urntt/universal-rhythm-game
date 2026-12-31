@@ -219,6 +219,12 @@ impl Triples {
         Ok(())
     }
 
+    /// The beat that `write` writes for `beat`, so that a time made from it, such as a beat later, lands on the
+    /// same grid.
+    pub(super) fn encoded(&self, beat: Rational) -> Rational {
+        self.replacements.get(&beat).copied().unwrap_or(beat)
+    }
+
     pub(super) fn write(&mut self, beat: Rational) -> Value {
         if let Some(&encoded) = self.replacements.get(&beat) {
             self.rounded += 1;
