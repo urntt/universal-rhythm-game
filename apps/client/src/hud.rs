@@ -460,6 +460,17 @@ mod tests {
                 .all(|d| d.abs() < 1e-6)
         };
         let (panel, canvas) = (boxed(&cases["panel"]), boxed(&cases["canvas"]));
+        let guides = |value: &Value| -> Vec<Guide> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|guide| match (guide[0].as_str().unwrap(), guide[1].as_f64().unwrap()) {
+                    ("vertical", x) => Guide::Vertical(x),
+                    (_, y) => Guide::Horizontal(y),
+                })
+                .collect()
+        };
         for case in cases["snap"].as_array().unwrap() {
             let others: Vec<Box> = case["others"].as_array().unwrap().iter().map(boxed).collect();
             let snapped = snap(boxed(&case["area"]), &others, panel, canvas);
@@ -469,16 +480,7 @@ mod tests {
                 case["name"],
                 snapped.area
             );
-            let guides: Vec<Guide> = case["guides"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|guide| match (guide[0].as_str().unwrap(), guide[1].as_f64().unwrap()) {
-                    ("vertical", x) => Guide::Vertical(x),
-                    (_, y) => Guide::Horizontal(y),
-                })
-                .collect();
-            assert_eq!(snapped.guides, guides, "{}", case["name"]);
+            assert_eq!(snapped.guides, guides(&case["guides"]), "{}", case["name"]);
         }
         for case in cases["place"].as_array().unwrap() {
             let part: Part = serde_json::from_value(case["part"].clone()).unwrap();
@@ -494,17 +496,6 @@ mod tests {
             assert!(close(placed, boxed(&case["placed"])), "{}: {placed:?}", case["name"]);
         }
         let side = |value: &Value| serde_json::from_value::<Option<Side>>(value.clone()).unwrap();
-        let guides = |value: &Value| -> Vec<Guide> {
-            value
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|guide| match (guide[0].as_str().unwrap(), guide[1].as_f64().unwrap()) {
-                    ("vertical", x) => Guide::Vertical(x),
-                    (_, y) => Guide::Horizontal(y),
-                })
-                .collect()
-        };
         for case in cases["dock_side"].as_array().unwrap() {
             let pointer = [
                 case["pointer"][0].as_f64().unwrap(),
