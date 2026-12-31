@@ -289,3 +289,16 @@
 | `crates/video/src/webm.rs` | 251 | 不可信输入 | 没有 `expect`、`panic!` 或 `unreachable!` |
 | `crates/wasm/src/bindings.rs` | 94 | 逻辑 | 1 处 `expect` 或 `unreachable!`，前提已在调用前检查或由类型保证 |
 | `crates/wasm/src/lib.rs` | 179 | 逻辑 | 2 处 `expect` 或 `unreachable!`，前提已在调用前检查或由类型保证；1 处有意忽略的结果（有意转成 `Option` 的结果） |
+
+## 之后的改动
+
+`21a56c17` 之后到 `cc53447d` 的改动（[D825](../decisions/801-900.md#d825) 至 [D827](../decisions/801-900.md#d827)）按同样的项目检查，并在桌面窗口和浏览器里实际操作过。新增的 `expect` 都在测试里。
+
+| 文件 | 类别 | 检查结果 |
+| --- | --- | --- |
+| `apps/client/src/desktop/ui/popup.rs` | 界面 | 新文件。窗口最矮 280 像素时，“预览选项”的行被压到约 12 像素，开关互相重叠；已改为行高最低压到 80%，再放不下就在面板里滚动，滚出面板的行不响应点击（`0630c621`） |
+| `apps/client/src/desktop/startup/prompt.rs` | 逻辑 | Linux 上缺少 `zenity` 时询问框被当成“取消”，程序直接退出；已改为说明原因并以安全模式启动。终端提示原来用了界面字体子集没有的三个字，网页构建测试因此失败，已换掉（`cc53447d`） |
+| `apps/client/src/desktop/ui.rs`、`ui/controls.rs`、`model.rs`、`model/menu.rs`、`keys.rs`、`window.rs` | 界面 | 没有 `expect`、`panic!` 或 `unreachable!`；临时提示改为避开打开的面板 |
+| `crates/renderer/src/batch.rs`、`apps/client/src/desktop/draw.wgsl`、`apps/client/web/draw.mjs` | 绘制 | 星形只增加一种形状编码，不新增 GPU 资源；naga 25 代入覆盖值后的检查另有测试 |
+| `apps/client/src/stage/ring.rs`、`stage/lines.rs` | 绘制 | 没有 `expect`、`panic!` 或 `unreachable!` |
+| `apps/client/web/style.css` | 网页端脚本 | 只改了面板遮罩的颜色 |
