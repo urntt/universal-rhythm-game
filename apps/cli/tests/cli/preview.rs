@@ -19,8 +19,7 @@ fn rpe_bpm_precision_loss_is_located_and_stops_strict_conversion() -> std::io::R
     let warning = &json(&stopped)["diagnostics"][0];
     assert_eq!(warning["code"], "rpe.export.bpm_rounded");
     assert_eq!(warning["location"]["path"], "BPMList[1].bpm");
-    let result = urg_with_stdin(&args[..args.len() - 2], source);
-    assert!(result.status.success());
+    let result = checked_with_stdin(&args[..args.len() - 2], source);
     assert!(output.is_file());
     assert_eq!(json(&result)["diagnostics"][0]["code"], "rpe.export.bpm_rounded");
     Ok(())
@@ -146,8 +145,7 @@ fn strict_conversion_checks_the_actual_encoding_before_publishing() -> std::io::
             assert_eq!(fs::read(&report)?, b"previous report");
             assert!(!folder.exists());
         }
-        let permissive = urg_with_stdin(&["convert", "-", "--to", format, "-o", "-"], PRECISE);
-        assert!(permissive.status.success());
+        let permissive = checked_with_stdin(&["convert", "-", "--to", format, "-o", "-"], PRECISE);
         assert!(String::from_utf8_lossy(&permissive.stderr).contains(code));
     }
     // The PEZ writer stores the sub-millisecond remainder in info.yml.
