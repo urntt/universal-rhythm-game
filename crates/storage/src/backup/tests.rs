@@ -144,7 +144,7 @@ fn manifests_round_trip_through_json() {
 }
 
 fn files() -> impl Strategy<Value = Vec<Entry>> {
-    proptest::collection::btree_map(0u8..12, (0usize..7, 0u8..3), 0..12).prop_map(|map| {
+    proptest::collection::btree_map(0u8..12, (0..Category::ALL.len(), 0u8..3), 0..12).prop_map(|map| {
         map.into_iter()
             .map(|(path, (category, hash))| entry(&format!("f{path}"), Category::ALL[category], &format!("h{hash}")))
             .collect()
