@@ -1,0 +1,23 @@
+Universal Rhythm Game · 网页播放器
+试玩构建，只作 CI 产物，没有公开部署
+
+网页播放器要通过网址打开，直接双击 index.html 不能运行。完整解压后，在 player 文件夹里运行：
+
+    python3 -m http.server 8000
+
+再用 Chrome、Edge、Firefox 或 Safari 打开 http://localhost:8000/ 。第一次打开后可以离线使用。
+手机可以连到同一网络，打开 http://电脑的局域网地址:8000/ 试玩。浏览器把这种地址当作不安全的连接，
+不能离线使用，也不能安装到主屏幕。用完在终端按 Ctrl+C 停止。
+
+Universal Rhythm Game · Web player
+Try-out build, kept only as a CI artifact and not deployed
+
+Open the web player from a web address; double-clicking index.html does not work. Extract the whole
+archive and run this in the player folder:
+
+    python3 -m http.server 8000
+
+Then open http://localhost:8000/ in Chrome, Edge, Firefox or Safari. After the first visit it works
+offline. A phone on the same network can open http://<the computer's LAN address>:8000/ to try it.
+Browsers treat such an address as insecure, so the player does not work offline from it and cannot be
+installed to the home screen. Press Ctrl+C in the terminal to stop.

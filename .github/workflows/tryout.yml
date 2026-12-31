@@ -1,0 +1,95 @@
+name: Try-out builds
+
+# Builds the desktop player for Windows, macOS and Linux and the offline web player from feat/player, and keeps
+# them only as workflow artifacts for trying out by hand. This workflow never creates a release, a tag or a
+# deployment, and nothing it builds is signed for distribution.
+on:
+  push:
+    branches: [feat/player]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tryout-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Artifacts expire on their own; the latest push replaces them.
+  RETENTION_DAYS: 14
+
+jobs:
+  desktop:
+    name: Desktop player (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tryout
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Install desktop audio headers and software graphics
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev mesa-vulkan-drivers xvfb xauth libxkbcommon-x11-0
+      - name: Build, unpack and self-check the archive
+        shell: bash
+        run: |
+          cargo fetch --locked
+          if test "$RUNNER_OS" = Linux; then
+            # Linux also opens a chart and the converter offscreen with the software renderer.
+            xvfb-run -a python3 -B apps/client/build_desktop.py --output "$RUNNER_TEMP/urg-player" --render
+          else
+            python -B apps/client/build_desktop.py --output "$RUNNER_TEMP/urg-player"
+          fi
+          ls -l "$RUNNER_TEMP/urg-player"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urg-player-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/urg-player
+          retention-days: ${{ env.RETENTION_DAYS }}
+          if-no-files-found: error
+
+  web:
+    name: Offline web player
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tryout-web
+      - name: Find the wasm-bindgen version
+        id: bindgen
+        # The CLI must match the version of the wasm-bindgen crate in Cargo.lock.
+        run: >-
+          echo "version=$(cargo metadata --format-version 1 --locked
+          | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: Build the web player
+        run: |
+          python3 -B apps/client/build_web.py
+          for module in dist/player/*.mjs dist/player/sw.js; do node --check "$module"; done
+          mkdir "$RUNNER_TEMP/urg-web"
+          cp -R dist/player "$RUNNER_TEMP/urg-web/player"
+          cp apps/client/release/TRYOUT-WEB.txt "$RUNNER_TEMP/urg-web/README.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urg-web-player
+          path: ${{ runner.temp }}/urg-web
+          retention-days: ${{ env.RETENTION_DAYS }}
+          if-no-files-found: error

@@ -122,6 +122,10 @@ python -B apps/client/build_desktop.py --render
 
 这些命令只用于本机测试，不上传产物。macOS 在临时副本中为应用包制作不含证书的 ad hoc 签名，并复核归档中的完整应用。公开发行前仍需核对对应源码、平台签名、公证和运行要求。Linux 包动态链接系统库，构建环境会影响可用的发行版范围。跨平台实测见[安装自检](m3-review.md#安装自检)。
 
+### 试玩构建
+
+每次推送到 `feat/player`，[试玩构建工作流](../../.github/workflows/tryout.yml)用上面的打包器在 Windows、macOS 和 Linux 上各打一个桌面包，再构建一份离线网页，作为工作流产物保留 14 天（[D832](../decisions/801-900.md#d832)）。桌面包和本机打包的内容相同，并在对应系统上运行从归档读回的程序做自检；Linux 还在 Xvfb 和软件渲染下截取圆环和转换页。网页产物里有 [README.txt](../../apps/client/release/TRYOUT-WEB.txt)，说明怎样在本机或局域网里打开。这个工作流不创建发布、标签或部署，产物没有发行签名。也可以在 Actions 页手动运行。
+
 ## M3 桌面音频
 
 已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。启用 `desktop` 可编译原生音频后端，测试使用合成信号、实际谱包及模拟设备回调，无须连接声卡。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）。默认 CLI 和网页构建不依赖 CPAL 或 Symphonia。

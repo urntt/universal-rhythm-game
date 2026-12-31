@@ -3,10 +3,13 @@
 import * as db from "./database.mjs";
 import options from "./options.mjs";
 import { t } from "./ui.mjs";
+import { sha256 } from "./sha256.mjs";
 
 const hex = (bytes) => Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
 
 export async function digest(bytes) {
+    // A page the browser does not treat as secure, such as a LAN address over HTTP, has no `crypto.subtle`.
+    if (!globalThis.crypto?.subtle) return hex(sha256(bytes));
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     return hex(new Uint8Array(hash));
 }

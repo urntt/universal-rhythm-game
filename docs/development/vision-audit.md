@@ -59,8 +59,8 @@
 | --- | --- | --- | --- | --- |
 | 3-01 | M3·直接打开 Simai、MA2、MajSimai、官方 JSON、PEC、RPE、PBC、URC 和 `.adx`、`.pez` | 做完 | 本次桌面端用 `--snapshot` 打开 10 份全部出图，网页端打开 8 份全部显示 | 无 |
 | 3-02 | M3·复杂特性按还原标准列出差异 | 做完 | `docs/compatibility/` 各页、[M3 状态页的已知限制](m3-status.md#已知限制) | 无 |
-| 3-03 | 平台与离线·发布 Windows、Linux、macOS 版本 | 部分 | CI 在三种系统上构建并测试客户端；`apps/client/build_desktop.py` 可在本机生成离线测试包 | CI 不产出播放器附件，没有发布过安装包；macOS 未签名和公证；Windows、macOS 上窗口实际运行我没法核实 |
-| 3-04 | 平台与离线·发布网页版本 | 部分 | `apps/client/build_web.py` 生成 `dist/player` | 没有公开部署 |
+| 3-03 | 平台与离线·发布 Windows、Linux、macOS 版本 | 部分 | CI 在三种系统上构建并测试客户端；`apps/client/build_desktop.py` 可在本机生成离线测试包；对照后加了试玩构建，CI 把三个系统的桌面包作为产物保留（[D832](../decisions/801-900.md#d832)） | 没有发布过安装包；macOS 未签名和公证；Windows、macOS 上窗口实际运行我没法核实 |
+| 3-04 | 平台与离线·发布网页版本 | 部分 | `apps/client/build_web.py` 生成 `dist/player`；试玩构建把网页也作为 CI 产物保留 | 没有公开部署 |
 | 3-05 | 平台与离线·验证手机浏览器与 WebGL 2 | 部分 | `browser_check.py` 在 Chrome 中检查 WebGL 2 和 Canvas 2D 后备，并模拟手机视口 | iOS Safari、Android Chrome 真机没测过 |
 | 3-06 | 平台与离线·PWA、按需下载、一次下载完整应用、离线使用 | 做完 | `service-worker.js`、`manifest.webmanifest`、`offline.mjs`（播放器、播放器与转换工具、完整应用、样例四组）；CI 的离线播放检查 | 安装到主屏幕和断网打开要在手机上确认 |
 | 3-07 | 视图与演出·实时切换圆环式和下落式，标明近似映射 | 做完 | 两端视图切换按钮和 `V`；近似视图显示“近似映射” | 无 |
