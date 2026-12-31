@@ -124,10 +124,9 @@ fn fuzz(format: &dyn ChartFormat, path: &str, rounds: u64) {
         .unwrap_or(rounds);
     let mut failures = Vec::new();
     let only: Option<u64> = std::env::var("URG_FUZZ_SEED").ok().and_then(|seed| seed.parse().ok());
-    for seed in 1..=rounds {
-        if only.is_some_and(|only| only != seed) {
-            continue;
-        }
+    // One seed runs on its own, even past the number of rounds.
+    let seeds = only.map_or(1..=rounds, |only| only..=only);
+    for seed in seeds {
         if std::env::var_os("URG_FUZZ_TRACE").is_some() {
             eprintln!("seed {seed}");
         }
