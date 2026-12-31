@@ -195,6 +195,7 @@
 - 按 [D801](decisions/801-900.md#d801) 在视频循环快到 B 点时提前打开下一圈的解码，满载 4 倍速回到 A 点不再无图。
 - 按 [D802](decisions/801-900.md#d802) 绘制 Phira 谱面包自带的着色器，两端的特效都覆盖背景。`global` 和 `extra.json` 视频仍未实现。
 - 按 [D803](decisions/801-900.md#d803) 两端逐页截图后统一圆环连击、开关样式、样例按钮、曲库难度按钮宽度和 BPM 写法。
+- 按 [D825](decisions/801-900.md#d825) 把星星头改为实心五角星、下落视图的 Hold 尾部改为细边封口，并做了每种音符的样式总表。判定线音符没有尾判字段，加入判定尾部的格式时再补。
 - 按 [D804](decisions/801-900.md#d804) 让两端都能打开解包后的 Phira 文件夹。参考谱面的试播结果记在 [M3 目标对照](development/m3-status.md#参考谱面试播)。
 - 按 [D805](decisions/801-900.md#d805) 修好代码审查发现的问题，审查范围、结论和缺口记在 [M3 代码审查](development/m3-code-review.md)。
 - 按 [D806](decisions/801-900.md#d806) 至 [D812](decisions/801-900.md#d812) 重画 Touch，补上 Phira 的 `global` 特效、`attachUI`、`extra.json` 视频和连击层次，以及 MajdataPlay 的双押连线和 Touch 叠加边框。

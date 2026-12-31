@@ -228,14 +228,11 @@ impl Stage {
                 style: TapStyle::Star | TapStyle::RotatingStar,
                 ..
             } => {
+                // A solid five-pointed star with a white edge inside a dark outline, as the user chose (D825).
                 batch.circle(point, r * 1.9, color.glow());
-                for (size, paint) in [(0.76, dark), (0.57, color), (0.26, white)] {
-                    for arm in 0..5 {
-                        let end = point.turned(turn + f64::from(arm) * 72.0, 0.0, -0.99 * r);
-                        batch.line(point, end, size * r, paint);
-                    }
-                }
-                batch.circle(point, r * 0.32, white);
+                batch.star(point, r * 1.36, turn, dark);
+                batch.star(point, r * 1.2, turn, color);
+                batch.star(point, r * 1.2, turn, white.stroke(r * 0.16));
             }
             RingPart::Tap { .. } | RingPart::Hold { .. } => {
                 if let RingPart::Hold { tail_x, tail_y, .. } = note.part {

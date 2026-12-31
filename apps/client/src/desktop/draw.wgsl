@@ -47,6 +47,33 @@ fn box_distance(local: vec2f, style: vec4f) -> f32 {
     return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - style.z;
 }
 
+// A five-pointed star pointing up with its points `r` from the center (D825), as Inigo Quilez's star distance
+// with `sharpness` for its m. Local y grows downwards, so up is negative y.
+// Half the angle between two points, a tenth of a turn, and its cosine and sine. Module constants, because naga 25
+// rejects a constant vector bound with `let` inside a function once it applies the pipeline's overrides.
+const STAR_AN: f32 = 0.6283185;
+const STAR_ACS: vec2f = vec2f(0.809017, 0.5877853);
+
+fn star_distance(local: vec2f, r: f32, sharpness: f32) -> f32 {
+    let acs = STAR_ACS;
+    let an = STAR_AN;
+    let en = 3.14159265 / sharpness;
+    let ecs = vec2f(cos(en), sin(en));
+    let angle = atan2(local.x, -local.y);
+    let bn = angle - 2.0 * an * floor(angle / (2.0 * an)) - an;
+    var p = length(local) * vec2f(cos(bn), abs(sin(bn)));
+    p -= r * acs;
+    p += ecs * clamp(-dot(p, ecs), 0.0, r * acs.y / ecs.y);
+    return length(p) * sign(p.x);
+}
+
+fn shape_distance(local: vec2f, style: vec4f) -> f32 {
+    if style.z < 0.0 {
+        return star_distance(local, style.x, -style.z);
+    }
+    return box_distance(local, style);
+}
+
 fn output(rgb: vec3f, alpha: f32) -> vec4f {
     if viewport.w > 0.5 {
         let linear = select(pow((rgb + 0.055) / 1.055, vec3f(2.4)), rgb / 12.92, rgb <= vec3f(0.04045));
@@ -57,7 +84,7 @@ fn output(rgb: vec3f, alpha: f32) -> vec4f {
 
 @fragment
 fn shape(v: Vertex) -> @location(0) vec4f {
-    var d = box_distance(v.local, v.style);
+    var d = shape_distance(v.local, v.style);
     if v.style.w > 0.0 {
         d = max(d, -d - v.style.w);
     }

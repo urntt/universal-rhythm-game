@@ -38,9 +38,24 @@ in vec4 shape;
 in vec4 color;
 out vec4 outputColor;
 
+// A five-pointed star pointing up (D825), as the desktop's star_distance.
+float star(vec2 p, float r, float sharpness) {
+    float an = 3.14159265 / 5.0;
+    float en = 3.14159265 / sharpness;
+    vec2 acs = vec2(cos(an), sin(an));
+    vec2 ecs = vec2(cos(en), sin(en));
+    float angle = atan(p.x, -p.y);
+    float bn = angle - 2.0 * an * floor(angle / (2.0 * an)) - an;
+    p = length(p) * vec2(cos(bn), abs(sin(bn)));
+    p -= r * acs;
+    p += ecs * clamp(-dot(p, ecs), 0.0, r * acs.y / ecs.y);
+    return length(p) * sign(p.x);
+}
+
 void main() {
     vec2 q = abs(local) - shape.xy + shape.z;
-    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - shape.z;
+    float d = shape.z < 0.0 ? star(local, shape.x, -shape.z)
+        : length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - shape.z;
     if (shape.w > 0.0) d = max(d, -d - shape.w);
     float alpha = 1.0 - smoothstep(-0.75, 0.75, d);
     if (shape.w < 0.0) {
@@ -235,6 +250,23 @@ function boxGlow(ctx, w, h, radius, rgb, alpha) {
     return i;
 }
 
+// The star that a negative corner radius marks (D825): points `reach` from the center, the inner corners at
+// STAR_INNER of that, pointing up. A band of `band` pixels is cut by a smaller star inside it. Its edges lie
+// STAR_EDGE of the reach from the center, so the smaller star is band / STAR_EDGE closer to its points.
+const STAR_INNER = 0.45;
+const STAR_EDGE = 0.384;
+function starPath(ctx, reach, band) {
+    ctx.beginPath();
+    for (const r of band ? [reach, Math.max(0, reach - band / STAR_EDGE)] : [reach]) {
+        for (let corner = 0; corner < 10; corner++) {
+            const radius = corner % 2 ? r * STAR_INNER : r;
+            const angle = Math.PI / 5 * corner;
+            ctx[corner ? "lineTo" : "moveTo"](radius * Math.sin(angle), -radius * Math.cos(angle));
+        }
+        ctx.closePath();
+    }
+}
+
 function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
     return {
@@ -262,6 +294,12 @@ function fallback(ctx) {
                     continue;
                 }
                 paths++;
+                if (radius < 0) {
+                    starPath(ctx, w, stroke > 0 && stroke < w ? stroke : 0);
+                    ctx.fillStyle = `rgba(${rgb},${a})`;
+                    ctx.fill("evenodd");
+                    continue;
+                }
                 const line = stroke > 0 && stroke < Math.min(w, h);
                 const gap = line ? stroke / 2 : 0;
                 ctx.beginPath();

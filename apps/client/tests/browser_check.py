@@ -302,6 +302,59 @@ def stage_glow(page: Page, chromium: bool):
         assert error < limit, (key, error)
 
 
+def stage_star(page: Page, chromium: bool):
+    # A negative corner radius draws a five-pointed star (D825). Canvas 2D must match the shader's star, both as a
+    # solid and as the band inside its edge that draws the white rim of a star head.
+    errors = page.evaluate("""async chromium => {
+        const { createPainter } = await import("./draw.mjs");
+        const size = 201, mid = 100;
+        const masks = {};
+        for (const fallback of chromium ? [true, false] : [true]) {
+            const box = document.createElement("div");
+            const painter = createPainter(box, fallback, () => { throw Error("Lost graphics context"); });
+            const ctx = box.firstChild.getContext(fallback ? "2d" : "webgl2");
+            try {
+                for (const [label, band] of [["solid", 0], ["edge", 12]]) {
+                    const data = new Float32Array([mid + 0.5, mid + 0.5, 1, 0, 80, 80, -3.0725, band, 1, 1, 1, 1]);
+                    painter.draw(data, size, size, 0, true);
+                    let bytes;
+                    if (fallback) {
+                        bytes = ctx.getImageData(0, 0, size, size).data;
+                    } else {
+                        bytes = new Uint8Array(size * size * 4);
+                        ctx.readPixels(0, 0, size, size, ctx.RGBA, ctx.UNSIGNED_BYTE, bytes);
+                    }
+                    const alpha = (x, y) => bytes[((fallback ? y : size - y - 1) * size + x) * 4 + 3] / 255;
+                    // The star points up: its top point is covered, the bottom between two points is not.
+                    if (alpha(mid, mid - 75) < 0.5 || alpha(mid, mid + 75) > 0.1) throw Error("Star turned: " + label);
+                    if (label === "edge" && alpha(mid, mid) > 0.1) throw Error("Star band filled its middle");
+                    const mask = [];
+                    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) mask.push(alpha(x, y));
+                    masks[painter.name + " " + label] = mask;
+                }
+            } finally {
+                painter.dispose();
+            }
+        }
+        const errors = {};
+        for (const label of ["solid", "edge"]) {
+            const canvas = masks["Canvas 2D " + label];
+            const shader = Object.entries(masks).find(([key]) => key !== "Canvas 2D " + label && key.endsWith(label));
+            if (!shader) continue;
+            let difference = 0, cover = 0;
+            for (let i = 0; i < canvas.length; i++) {
+                difference += Math.abs(canvas[i] - shader[1][i]);
+                cover += shader[1][i];
+            }
+            errors[label] = difference / cover;
+        }
+        return errors;
+    }""", chromium)
+    print("Star area differences between Canvas 2D and WebGL", errors)
+    for key, error in errors.items():
+        assert error < 0.05, (key, error)
+
+
 def fixed_stage(page: Page):
     # Use a detached canvas in the offline app. Compare complete, transparent
     # buffers before presentation. The second frame moves just the last note.
@@ -544,6 +597,7 @@ def touch(page: Page, chromium: bool):
         assert page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))")
         fixed_stage(page)
     stage_glow(page, chromium)
+    stage_star(page, chromium)
     seek = page.locator("#seek")
     page.wait_for_function("() => Number(document.getElementById('seek').max) > 120")
     box = seek.bounding_box()

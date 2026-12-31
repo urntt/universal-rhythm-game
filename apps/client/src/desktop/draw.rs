@@ -648,6 +648,17 @@ mod tests {
     use urg_renderer::batch::{Batch, Paint, Point};
 
     #[test]
+    fn the_shader_survives_the_pipeline_overrides_that_the_device_applies() {
+        // wgpu applies RING_SIDES only when it builds the pipeline, so a shader can parse and validate and still be
+        // refused there, as naga 25 refused a constant vector bound with `let` in the star distance (D825).
+        let module = naga::front::wgsl::parse_str(include_str!("draw.wgsl")).expect("the shader parses");
+        let mut validator = naga::valid::Validator::new(Default::default(), Default::default());
+        let info = validator.validate(&module).expect("the shader is valid");
+        let constants = [("RING_SIDES".to_owned(), f64::from(RING_SIDES))].into_iter().collect();
+        naga::back::pipeline_constants::process_overrides(&module, &info, &constants).expect("the overrides apply");
+    }
+
+    #[test]
     fn ring_strip_keeps_surrounding_shapes_in_order_and_stops_at_the_fixed_boundary() {
         let mut batch = Batch::default();
         let white = Paint::hex(0xffffff);

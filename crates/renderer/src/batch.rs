@@ -1,10 +1,19 @@
 //! Ordered, device-independent 2D instances. Positions are in pixels, with y increasing downwards.
 //!
 //! A solid, a stroke or a soft glow uses one rounded box. Circles, rings and capsules are special cases,
-//! so a GPU backend can draw a whole layer in a single instanced draw without a tessellation pass.
+//! so a GPU backend can draw a whole layer in a single instanced draw without a tessellation pass. A five-pointed
+//! star is the one other shape, marked by a negative corner radius (D825).
 
 /// Number of consecutive floats for one instance. See [`Batch::data`] for the layout.
 pub const STRIDE: usize = 12;
+
+/// How sharp a [`Batch::star`] is, as the backends' star distance takes it: with this value the inner corners lie
+/// 0.45 of the way from the center to the points, as in the SVG pictures. A backend reads the negated corner
+/// radius as this number.
+pub const STAR_SHARPNESS: f64 = 3.0725;
+
+/// How far from the center a star's inner corners are, as a share of its points' distance.
+pub const STAR_INNER: f64 = 0.45;
 
 /// Hard bound on transient instance data per batch, including for malformed or very dense charts.
 pub const MAX_INSTANCES: usize = 65_536;
@@ -104,7 +113,9 @@ impl Batch {
     /// Three four-float attributes per instance, in this order.
     ///
     /// 1. Center x and y, cosine and sine of the clockwise angle.
-    /// 2. Half width and half height, corner radius, stroke thickness (0 for fill, -1 for glow).
+    /// 2. Half width and half height, corner radius, stroke thickness (0 for fill, -1 for glow). A negative corner
+    ///    radius marks a five-pointed star pointing up, whose half width is the distance to its points and whose
+    ///    negated radius is [`STAR_SHARPNESS`].
     /// 3. Red, green, blue and alpha in the range 0 to 1.
     pub fn data(&self) -> &[f32] {
         &self.data
@@ -123,6 +134,16 @@ impl Batch {
     /// A box with the given outer dimensions, rotated clockwise in degrees about its center.
     pub fn rect(&mut self, center: Point, size: [f64; 2], degrees: f64, radius: f64, paint: Paint) {
         let [w, h] = size.map(|n| n * 0.5);
+        self.push(center, [w, h], degrees, radius.clamp(0.0, w.min(h).max(0.0)), paint);
+    }
+
+    /// A five-pointed star with its points `radius` from `center`, turned clockwise in degrees from pointing up.
+    /// With stroked paint the band lies inside its edge, at the same width all the way round.
+    pub fn star(&mut self, center: Point, radius: f64, degrees: f64, paint: Paint) {
+        self.push(center, [radius; 2], degrees, -STAR_SHARPNESS, paint);
+    }
+
+    fn push(&mut self, center: Point, [w, h]: [f64; 2], degrees: f64, radius: f64, paint: Paint) {
         if w <= 0.0 || h <= 0.0 || paint.opacity <= 0.0 {
             return;
         }
@@ -139,7 +160,7 @@ impl Batch {
             sin,
             w,
             h,
-            radius.clamp(0.0, w.min(h).max(0.0)),
+            radius,
             paint.stroke,
             r,
             g,

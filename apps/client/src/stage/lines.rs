@@ -79,12 +79,14 @@ impl Stage {
             // A filled body with a light core reads as one long note, as in Phira, rather than an empty frame (D798).
             batch.rect(middle, [w * 0.88, height], turn, 0.0, color.fade(0.5));
             batch.rect(middle, [w * 0.34, height], turn, 0.0, white.fade(0.28));
+            let rim = w * 0.046;
             for side in [-1.0, 1.0] {
                 let edge = middle.turned(turn, side * w * 0.43, 0.0);
-                batch.rect(edge, [w * 0.046, height], turn, 0.0, color);
+                batch.rect(edge, [rim, height], turn, 0.0, color);
             }
-            batch.rect(tail, [w, h * 0.6], turn, 0.14 * h, color);
-            batch.rect(tail, [w * 0.84, h * 0.22], turn, 0.1 * h, white);
+            // No chart format judges the end of a Hold, so its end is closed by an edge as thin as its sides rather
+            // than a bar like its head, as the user chose (D825).
+            batch.rect(tail, [w * 0.86 + rim, rim], turn, 0.0, color);
             if !hold.has_head {
                 batch.rect(point, [w * 1.25, h * 3.0], turn, h, color.glow());
                 return;
