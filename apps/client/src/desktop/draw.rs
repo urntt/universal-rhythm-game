@@ -441,6 +441,25 @@ impl Painter {
                     });
                 }
                 Layer::Picture(picture) => self.photo(device, queue, picture),
+                Layer::Caption(label, weight) => {
+                    let image = fonts.caption(label, dpi, *weight);
+                    let index = self.upload(device, queue, &image, false);
+                    let instance = [
+                        label.center.0 as f32,
+                        label.center.1 as f32,
+                        1.0,
+                        0.0,
+                        image.width() as f32 * 0.5 / dpi,
+                        image.height() as f32 * 0.5 / dpi,
+                        0.0,
+                        0.0,
+                        1.0,
+                        label.opacity as f32,
+                        1.0,
+                        1.0,
+                    ];
+                    self.art(index, instance, None);
+                }
                 Layer::Stage(area, notes) => {
                     let begin = self.data.len();
                     self.data.extend_from_slice(scene.stage.batch.data());
@@ -464,7 +483,7 @@ impl Painter {
                         }
                     }
                     for label in scene.stage.labels.iter().take(64) {
-                        let image = fonts.caption(label, dpi);
+                        let image = fonts.caption(label, dpi, 500);
                         let index = self.upload(device, queue, &image, false);
                         let (sin, cos) = label.angle.to_radians().sin_cos();
                         let [sx, sy] = label.scale;

@@ -492,7 +492,8 @@ impl WebPlayer {
                 crate::screen::Pass::Custom { program, values } => json!(["custom", program, values]),
             })
             .collect();
-        json!({ "time": time, "passes": passes })
+        // A global effect also covers the song's title, score and combo (D807).
+        json!({ "time": time, "passes": passes, "global": screen.covers_interface(visual) })
     }
 
     fn grid(&self) -> (Vec<[f64; 2]>, Vec<f64>) {

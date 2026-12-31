@@ -60,6 +60,12 @@ fn score_text(model: &Model, score: Value) -> (&'static str, String) {
     }
 }
 
+/// A frame's screen effects: chart time, the passes and the desktop text of each package shader (D796, D802).
+pub(super) type Effects = (f32, Vec<Pass>, Vec<Option<String>>);
+
+/// How opaque the combo under the notes is (D807): faded enough to read the notes over it, and readable alone.
+const COMBO_OPACITY: f32 = 0.62;
+
 impl Ui {
     pub(super) fn player(&mut self, model: &mut Model, area: Rect, footer: Rect) {
         let Some(song) = model.song.as_ref() else { return };
@@ -116,10 +122,16 @@ impl Ui {
             settings.active_layers(),
             model.sample_draw.then_some(&mut self.scene.notes),
         );
-        self.scene.game(game, image);
-        if settings.active_layers().effects
-            && let Some(screen) = player.view().screen()
+        if compact.is_none()
+            && let Some(state) = result.filter(|state| settings.hud && state.combo > 0)
         {
+            self.combo(state, ring, game, sampled.visual, settings.rate);
+        }
+        self.scene.game(game, image);
+        // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
+        let screen = player.view().screen().filter(|_| settings.active_layers().effects);
+        let covers_interface = screen.is_some_and(|screen| screen.covers_interface(sampled.visual));
+        let mut effects = screen.map(|screen| {
             let (time, passes) = screen.passes(sampled.visual);
             let programs = if passes.iter().any(|pass| matches!(pass, Pass::Custom { .. })) {
                 let text =
@@ -128,11 +140,22 @@ impl Ui {
             } else {
                 Vec::new()
             };
-            self.scene.screen_effects(r, time, passes, programs);
+            (time, passes, programs)
+        });
+        if !covers_interface && let Some((time, passes, programs)) = effects.take() {
+            self.scene.screen_effects(r, time, passes, programs, false);
         }
 
         if let Some(layout) = compact {
-            self.compact_preview(model, song, sampled, result, layout, playing);
+            self.compact_preview(
+                model,
+                song,
+                sampled,
+                result,
+                layout,
+                playing,
+                effects.map(|effects| (r, effects)),
+            );
             return;
         }
 
@@ -163,19 +186,6 @@ impl Ui {
                 Align::Left,
             );
         }
-        let level = Self::level_label(model, song);
-        let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
-        let badge = Rect::new(x, top + cover_size + 16.0, width, 34.0);
-        self.level_badge(song, level, badge, false);
-        let fields = Rect::new(x, badge.bottom() + 10.0, 196.0, FIELD_HEIGHT);
-        if settings.monitor && model.monitor.is_some() && r.w >= 900.0 {
-            let y = fields.bottom() + FIELD_PADDING + 14.0;
-            let room = Rect::new(x, y, 222.0, r.bottom() - 51.0 - y);
-            let line = (!ring).then_some(r.bottom() - r.h / 6.0);
-            self.frame_details(model, room, line);
-        }
-        self.field_buttons(model, ring, fields);
-
         if let Some(state) = result.filter(|_| settings.hud) {
             let score_width = (r.w * 0.45).min(265.0);
             let side = r.right() - pad - score_width;
@@ -190,61 +200,24 @@ impl Ui {
             );
             let points = Rect::new(side, top + 12.0, score_width, 46.0);
             self.scene.label(points, score, 34.0, WHITE, 800, Align::Right);
-            if state.combo > 0 {
-                // The combo sits where each game shows it: in the middle of the ring, as MajdataPlay does, and
-                // above the falling view, as Phira does (D798). The web player uses the same places.
-                let font = if ring {
-                    (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
-                } else {
-                    (game.h * 0.05).clamp(17.0, 30.0)
-                };
-                let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
-                let mid = game.cx() - 100.0;
-                let align = Align::Center;
-                // Above the falling view, a soft shade keeps the text readable where Drags pass, like the web
-                // player's text shadow (D799). In the ring it would hide the Touches that gather in the middle,
-                // which the ring's own dark center already keeps the text readable over (D803).
-                if !ring {
-                    let digits = state.combo.to_string().len() as f32;
-                    self.scene.panel(
-                        Rect::new(
-                            game.cx() - font * (0.45 * digits + 0.9),
-                            center - font * 0.85,
-                            font * (0.9 * digits + 1.8),
-                            font * 2.3,
-                        ),
-                        font,
-                        Paint::hex(0x0e0c32).fade(0.5).glow(),
-                    );
-                }
-                self.scene.label(
-                    Rect::new(mid, center - font * 0.73, 200.0, font * 1.32),
-                    state.combo.to_string(),
-                    font,
-                    WHITE,
-                    800,
-                    align,
-                );
-                self.scene.label(
-                    Rect::new(mid, center + font * 0.48, 200.0, 17.0),
-                    "C O M B O",
-                    12.0,
-                    MUTED,
-                    700,
-                    align,
-                );
-                if let Some(grade) = recent_grade(state, ring, sampled.visual, settings.rate) {
-                    self.scene.label(
-                        Rect::new(mid, center + font * 0.48 + 18.0, 200.0, 20.0),
-                        grade,
-                        12.0,
-                        0xffdd84,
-                        800,
-                        align,
-                    );
-                }
-            }
         }
+
+        if let Some((time, passes, programs)) = effects.take() {
+            self.scene.screen_effects(r, time, passes, programs, true);
+        }
+
+        let level = Self::level_label(model, song);
+        let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
+        let badge = Rect::new(x, top + cover_size + 16.0, width, 34.0);
+        self.level_badge(song, level, badge, false);
+        let fields = Rect::new(x, badge.bottom() + 10.0, 196.0, FIELD_HEIGHT);
+        if settings.monitor && model.monitor.is_some() && r.w >= 900.0 {
+            let y = fields.bottom() + FIELD_PADDING + 14.0;
+            let room = Rect::new(x, y, 222.0, r.bottom() - 51.0 - y);
+            let line = (!ring).then_some(r.bottom() - r.h / 6.0);
+            self.frame_details(model, room, line);
+        }
+        self.field_buttons(model, ring, fields);
 
         // Leave room below the falling view's default line.
         let inset = (r.h * 0.08).clamp(14.0, 34.0);
@@ -354,6 +327,45 @@ impl Ui {
         } else {
             self.scene.panel(art, 9.0, Paint::hex(INK));
             self.scene.icon(Icon::Pulse, art.cx(), art.cy(), art.w * 0.56, MUTED);
+        }
+    }
+
+    /// The demo's combo where each game shows it, in the middle of the ring as MajdataPlay does and above the
+    /// falling view as Phira does (D798), under the notes and faded, so the Touches that gather in the middle of
+    /// the ring stay readable over it (D807). The web player uses the same places.
+    fn combo(&mut self, state: State, ring: bool, game: Rect, visual: f64, rate: f64) {
+        let font = if ring {
+            (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
+        } else {
+            (game.h * 0.05).clamp(17.0, 30.0)
+        };
+        let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
+        let x = game.cx();
+        self.scene.caption(
+            (x, center - font * 0.07),
+            state.combo.to_string(),
+            font,
+            WHITE,
+            800,
+            COMBO_OPACITY,
+        );
+        self.scene.caption(
+            (x, center + font * 0.48 + 8.5),
+            "C O M B O",
+            12.0,
+            MUTED,
+            700,
+            COMBO_OPACITY,
+        );
+        if let Some(grade) = recent_grade(state, ring, visual, rate) {
+            self.scene.caption(
+                (x, center + font * 0.48 + 28.0),
+                grade,
+                12.0,
+                0xffdd84,
+                800,
+                COMBO_OPACITY,
+            );
         }
     }
 

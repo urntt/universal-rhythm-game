@@ -43,6 +43,12 @@
                 <img id="illustration" alt="" hidden>
                 <video id="movie" muted playsinline hidden></video>
             </div>
+            <!-- Under the notes, faded, so the Touches in the middle of the ring stay readable (D807). -->
+            <div id="streak" class="hud">
+                <b id="combo"></b>
+                <span id="comboLabel">COMBO</span>
+                <em id="grade"></em>
+            </div>
             <div id="playfield">
                 <div id="graphics" aria-hidden="true"></div>
                 <div id="labels" aria-hidden="true"></div>
@@ -89,11 +95,6 @@
                 <small id="scoreLabel" data-en="Achievement">达成率</small>
                 <output id="score" aria-live="off"
                         aria-labelledby="scoreLabel"><span id="scoreValue"></span><span id="scoreUnit"></span></output>
-            </div>
-            <div id="streak" class="hud">
-                <b id="combo"></b>
-                <span id="comboLabel">COMBO</span>
-                <em id="grade"></em>
             </div>
             <div class="stage-foot">
                 <div class="row stats">

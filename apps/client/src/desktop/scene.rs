@@ -98,6 +98,8 @@ pub enum Layer {
     Shapes(Range<usize>, Option<Rect>),
     Picture(Picture),
     Stage(Rect, Option<usize>),
+    /// Text drawn as a picture among the layers, such as the combo under the notes (D807), with its weight.
+    Caption(urg_client::stage::Label, u16),
 }
 
 /// Screen effects drawn over the first `layers` layers, inside `area`.
@@ -108,6 +110,9 @@ pub struct ScreenLayer {
     /// The desktop text of each package shader, or `None` where it was refused (D802).
     pub programs: Vec<Option<String>>,
     pub layers: usize,
+    /// How many of the scene's words are drawn under the effects, for a `global` effect over the song's title,
+    /// score and combo (D807); 0 otherwise.
+    pub words: usize,
 }
 
 #[derive(Default)]
@@ -159,13 +164,15 @@ impl Scene {
         self.layers.push(Layer::Stage(area, sample.map(|_| self.notes.count())));
     }
 
-    /// Draw `passes` over everything drawn so far inside `area`, at chart time `time` (D796).
+    /// Draw `passes` over everything drawn so far inside `area`, at chart time `time` (D796), and over the words
+    /// so far when `covers_words` (D807).
     pub fn screen_effects(
         &mut self,
         area: Rect,
         time: f32,
         passes: Vec<urg_client::screen::Pass>,
         programs: Vec<Option<String>>,
+        covers_words: bool,
     ) {
         self.flush();
         if !passes.is_empty() {
@@ -175,8 +182,37 @@ impl Scene {
                 passes,
                 programs,
                 layers: self.layers.len(),
+                words: if covers_words { self.words.len() } else { 0 },
             });
         }
+    }
+
+    /// Draw `text` centered on `center` at this point among the layers, so what is drawn later covers it, unlike
+    /// [`Scene::label`], which is drawn over the whole frame.
+    #[allow(clippy::too_many_arguments)]
+    pub fn caption(
+        &mut self,
+        center: (f32, f32),
+        text: impl Into<String>,
+        size: f32,
+        color: u32,
+        weight: u16,
+        opacity: f32,
+    ) {
+        self.flush();
+        let [_, red, green, blue] = color.to_be_bytes();
+        self.layers.push(Layer::Caption(
+            urg_client::stage::Label {
+                text: text.into(),
+                center: point(center.0, center.1),
+                angle: 0.0,
+                scale: [1.0, 1.0],
+                size: size.into(),
+                color: [red, green, blue],
+                opacity: opacity.into(),
+            },
+            weight,
+        ));
     }
 
     /// Draw a video frame separately from persistent artwork of the same size.

@@ -39,6 +39,7 @@ export class Player {
     #loopNotice;
     #hasTruncated = false;
     #lastDraw;
+    #words;
     #song = {};
     openingChart = false;
     info;
@@ -665,9 +666,18 @@ export class Player {
             if (revision !== this.#revision || this.#holdExpiredLoop()) return;
             const { data, hud, size } = msg;
             const measure = msg.timing && hud.playing && this.#monitor.current(session);
+            // The page's text over the stage is current before the screen effects copy it (D807).
+            const scale = hud.labels.length ? $("labels").clientWidth / size[0] : 1;
+            this.#hud(hud, size, scale);
+            let covered = [];
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen,
-                () => this.#backdropScene(size));
+                () => this.#backdropScene(size), () => {
+                    const words = this.#stageText(hud, size);
+                    covered = words?.covered ?? [];
+                    return words;
+                });
             this.#screenFilter(hud.screen);
+            this.#coverText(hud.screen?.drawn ? covered : []);
             if (hud.playing) {
                 const readAudio = measure ? (submitted) => {
                     const audio = this.mixer.frameAudio(hud, sample);
@@ -685,9 +695,7 @@ export class Player {
                 this.#watchClock(hud, now);
             }
             this.mixer.cues(hud, this.info.sounds, this.mixer.elapsed);
-            const scale = hud.labels.length ? $("labels").clientWidth / size[0] : 1;
             this.timeline.render(hud, !$("player").classList.contains("quiet"));
-            this.#hud(hud, size, scale);
         } catch (error) {
             if (revision !== this.#revision) return;
             this.#cancelPendingSync();
@@ -701,6 +709,100 @@ export class Player {
                 this.#tick = requestAnimationFrame((next) => this.#update(next));
             }
         }
+    }
+
+    // The text that the page draws with the stage, in 2D canvases of the stage's pixels, for screen effects that
+    // cover it (D807). `under` holds the combo, drawn under the notes; `over` the chart's own text, and for a
+    // global effect the song's title, cover and score. The effects make the canvas opaque, so the combo goes in
+    // whatever the effect. Returns the elements it copied, which the page then hides, or nothing.
+    #stageText(hud, [width, height]) {
+        const graphics = $("graphics")?.getBoundingClientRect();
+        if (!graphics?.width || !graphics.height) return undefined;
+        const shown = (ids) => ids.map((id) => $(id)).filter((element) => element && !element.closest("[hidden]"));
+        const beneath = shown(["combo", "comboLabel", "grade"]);
+        const above = hud.screen?.global ? shown(["cover", "song", "artist", "scoreLabel", "scoreValue", "scoreUnit"])
+            : [];
+        this.#words ??= [document.createElement("canvas"), document.createElement("canvas")];
+        const scale = width / graphics.width;
+        const covered = [];
+        const paint = (canvas, elements, labels) => {
+            if (!elements.length && !labels.length) return undefined;
+            if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+            const context = canvas.getContext("2d");
+            context.clearRect(0, 0, width, height);
+            if (labels.length) {
+                const family = getComputedStyle($("labels")).fontFamily;
+                context.textAlign = "center";
+                context.textBaseline = "middle";
+                for (const label of labels) {
+                    context.save();
+                    context.translate(label.x, label.y);
+                    context.rotate(label.angle * Math.PI / 180);
+                    context.scale(...label.scale);
+                    context.globalAlpha = Math.max(0, Math.min(1, label.opacity));
+                    context.font = `${label.size}px ${family}`;
+                    context.fillStyle = "rgb(" + label.color.join(",") + ")";
+                    context.fillText(label.text, 0, 0);
+                    context.restore();
+                }
+                covered.push($("labels"));
+            }
+            let drawn = labels.length > 0;
+            for (const element of elements) {
+                if (!this.#paintElement(context, element, graphics, scale)) continue;
+                covered.push(element);
+                drawn = true;
+            }
+            return drawn ? canvas : undefined;
+        };
+        const under = paint(this.#words[0], beneath, []);
+        const over = paint(this.#words[1], above, hud.labels);
+        return { under, over, covered };
+    }
+
+    // Copy one element of the page into `context`, in the stage's pixels, if it lies inside the stage's canvas.
+    #paintElement(context, element, graphics, scale) {
+        const box = element.getBoundingClientRect();
+        // Only what lies inside the stage's canvas can go under its effects. The rest stays on the page.
+        if (!box.width || box.left < graphics.left || box.top < graphics.top || box.right > graphics.right ||
+            box.bottom > graphics.bottom) return false;
+        const x = (box.left - graphics.left) * scale;
+        const y = (box.top - graphics.top) * scale;
+        const style = getComputedStyle(element);
+        let opacity = 1;
+        for (let node = element; node && node.id !== "stage"; node = node.parentElement) {
+            opacity *= Number(getComputedStyle(node).opacity) || 0;
+        }
+        context.save();
+        context.globalAlpha = opacity;
+        if (element instanceof HTMLImageElement) {
+            if (element.complete && element.naturalWidth) {
+                context.drawImage(element, x, y, box.width * scale, box.height * scale);
+            }
+        } else {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const text = range.getBoundingClientRect();
+            const size = parseFloat(style.fontSize) * scale;
+            context.font = `${style.fontStyle} ${style.fontWeight} ${size}px ${style.fontFamily}`;
+            const spacing = (parseFloat(style.letterSpacing) || 0) * scale;
+            if ("letterSpacing" in context) context.letterSpacing = spacing + "px";
+            context.fillStyle = style.color;
+            context.textAlign = "left";
+            context.textBaseline = "middle";
+            context.fillText(element.textContent, (text.left - graphics.left) * scale,
+                (text.top + text.height / 2 - graphics.top) * scale);
+        }
+        context.restore();
+        return true;
+    }
+
+    // Hide the page's copy of the text that the screen effects drew this frame (D807), and show the rest again.
+    #coverText(covered) {
+        for (const element of document.querySelectorAll("#stage .in-canvas")) {
+            if (!covered.includes(element)) element.classList.remove("in-canvas");
+        }
+        for (const element of covered) element.classList.add("in-canvas");
     }
 
     #shade() {

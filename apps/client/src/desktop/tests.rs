@@ -611,7 +611,15 @@ fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame(
     ui.render(&mut model, size)?;
     let stage = ui.scene.stage.batch.data().to_vec();
     assert!(ui.scene.words.iter().any(|t| t.value == "38.5466%"));
-    assert!(ui.scene.words.iter().any(|t| t.value == "441"));
+    // The combo is drawn under the notes (D807).
+    let caption = |text: &str| {
+        ui.scene
+            .layers
+            .iter()
+            .any(|layer| matches!(layer, crate::scene::Layer::Caption(label, _) if label.text == text))
+    };
+    assert!(caption("441"));
+    assert!(!ui.scene.words.iter().any(|t| t.value == "441"));
     let say = |m: &mut Model, a| m.apply(a, false, None);
     say(&mut model, Action::Mark)?;
     say(&mut model, Action::Loop)?;

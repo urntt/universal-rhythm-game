@@ -148,7 +148,9 @@ impl Renderer {
         let dpi = size[0] as f32 / scene.size[0];
         self.painter
             .prepare(&self.device, &self.queue, scene, &mut self.fonts, dpi)?;
-        self.fonts.prepare(&self.device, &self.queue, size, dpi, &scene.words)?;
+        let under_words = scene.screen.as_ref().map_or(0, |screen| screen.words);
+        self.fonts
+            .prepare(&self.device, &self.queue, size, dpi, &scene.words, under_words)?;
         let request = scene.screen.as_ref().map(|screen| Request {
             area: [
                 screen.area.x * dpi,
@@ -180,8 +182,11 @@ impl Renderer {
             });
             if under.is_some() {
                 self.painter.render(&mut pass, size, dpi, Part::Under);
+                // A global effect covers the song's title, score and combo too (D807).
+                self.fonts.render_under(&mut pass)?;
             } else {
                 self.painter.render(&mut pass, size, dpi, Part::All);
+                self.fonts.render_under(&mut pass)?;
                 self.fonts.render(&mut pass)?;
             }
         }
@@ -592,6 +597,51 @@ mod tests {
 
     #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn a_global_effect_also_covers_the_words_drawn_before_it() -> Result<()> {
+        use crate::scene::{Align, Rect};
+        use urg_client::screen::{Pass, Preset};
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let gray = Pass::Preset {
+            preset: Preset::Grayscale,
+            params: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+        // The most saturated pixel of red words on the left, inside the effect's area.
+        let mut redness = |global: bool| -> Result<u8> {
+            let mut scene = Scene::default();
+            scene.begin([160.0, 60.0], 0);
+            scene.label(
+                Rect::new(4.0, 10.0, 90.0, 40.0),
+                "0123456",
+                30.0,
+                0xff2020,
+                800,
+                Align::Left,
+            );
+            scene.screen_effects(
+                Rect::new(0.0, 0.0, 100.0, 60.0),
+                0.0,
+                vec![gray.clone()],
+                Vec::new(),
+                global,
+            );
+            let image = renderer.readback(&scene, 160, 60)?;
+            Ok(image
+                .enumerate_pixels()
+                .filter(|(x, ..)| *x < 100)
+                .map(|(.., pixel)| pixel.0[0].saturating_sub(pixel.0[1]))
+                .max()
+                .unwrap_or(0))
+        };
+        assert!(redness(false)? > 100, "words over a chart-only effect keep their color");
+        assert!(redness(true)? <= 2, "a global effect grays them too");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn screen_effects_change_only_their_area_and_what_is_drawn_before_them() -> Result<()> {
         use crate::scene::Rect;
         use image::Rgba;
@@ -613,6 +663,7 @@ mod tests {
             0.0,
             vec![gray.clone(), gray],
             Vec::new(),
+            false,
         );
         scene.picture(&red, Rect::new(20.0, 10.0, 20.0, 20.0), 0.0, 1.0);
         let image = renderer.readback(&scene, 120, 40)?;
@@ -623,7 +674,7 @@ mod tests {
         assert!(renderer.screen.retained_bytes() >= 2 * 120 * 40 * 4);
         scene.begin([120.0, 40.0], 0);
         scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
-        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, Vec::new(), Vec::new());
+        scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, Vec::new(), Vec::new(), false);
         assert_eq!(
             renderer.readback(&scene, 120, 40)?.get_pixel(5, 5).0,
             [200, 40, 40, 255]
@@ -661,7 +712,13 @@ mod tests {
             values: Vec::new(),
         };
         let programs = vec![Some("not glsl".to_owned()), Some(program.desktop)];
-        scene.screen_effects(Rect::new(20.0, 0.0, 60.0, 40.0), 0.0, vec![broken, pass], programs);
+        scene.screen_effects(
+            Rect::new(20.0, 0.0, 60.0, 40.0),
+            0.0,
+            vec![broken, pass],
+            programs,
+            false,
+        );
         let image = renderer.readback(&scene, 120, 40)?;
         let [r, g, b, a] = image.get_pixel(50, 35).0;
         assert!(

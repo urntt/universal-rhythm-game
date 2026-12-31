@@ -116,6 +116,15 @@ impl Screen {
         &self.programs
     }
 
+    /// Whether an effect at song time `seconds` is `global`: it covers the song's title, score and combo too, not
+    /// only the chart (D807). The passes then all apply over those.
+    pub fn covers_interface(&self, seconds: f64) -> bool {
+        self.extra
+            .active(seconds - self.offset)
+            .iter()
+            .any(|active| active.effect.global)
+    }
+
     /// The passes at song time `seconds`, with chart time, the shaders' `time`.
     pub fn passes(&self, seconds: f64) -> (f32, Vec<Pass>) {
         let time = seconds - self.offset;

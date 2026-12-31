@@ -148,6 +148,8 @@ nav a[aria-current] svg { color: var(--action); }
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
+/* The screen effects drew this text into the stage, under them (D807). */
+#stage .in-canvas { visibility: hidden; }
 #stage.awaiting-frame :is(#playfield, .hud, #tempo, #location) { visibility: hidden; }
 .now, .difficulty, .fields, .stage-foot, #result, #streak { position: absolute; }
 .now {
@@ -253,6 +255,9 @@ option { color: CanvasText; background: Canvas; }
     line-height: 1;
     pointer-events: none;
     text-shadow: 0 1px 10px #0e0c32;
+    opacity: .62;
+    /* Between the background and the notes, which come after it at the same level (D807). */
+    z-index: -1;
 }
 /* As large as the desktop's ring combo, so Touches gathering in the middle stay visible around it (D803). */
 #combo { display: block; font-size: clamp(22px, min(4.5vw, 6vh), 56px); letter-spacing: -.05em; font-weight: 800; }

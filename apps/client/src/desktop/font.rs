@@ -128,6 +128,7 @@ struct Caption {
     text: String,
     color: [u8; 3],
     pixels: f32,
+    weight: u16,
     image: Arc<RgbaImage>,
 }
 
@@ -137,6 +138,8 @@ pub struct Fonts {
     atlas: TextAtlas,
     viewport: Viewport,
     renderer: TextRenderer,
+    /// The words under a `global` screen effect, drawn before it (D807).
+    under: TextRenderer,
     runs: Vec<Run>,
     captions: Vec<Caption>,
 }
@@ -189,18 +192,30 @@ impl Fonts {
         };
         let mut atlas = TextAtlas::with_color_mode(device, queue, &cache, format, color_mode);
         let renderer = TextRenderer::new(&mut atlas, device, Default::default(), None);
+        let under = TextRenderer::new(&mut atlas, device, Default::default(), None);
         Self {
             system,
             swash: SwashCache::new(),
             atlas,
             viewport,
             renderer,
+            under,
             runs: Vec::new(),
             captions: Vec::new(),
         }
     }
 
-    pub fn prepare(&mut self, device: &Device, queue: &Queue, size: [u32; 2], dpi: f32, words: &[Text]) -> Result<()> {
+    /// Shape and place `words` for the frame. The first `under` of them are drawn by [`Fonts::render_under`], the
+    /// rest by [`Fonts::render`].
+    pub fn prepare(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        size: [u32; 2],
+        dpi: f32,
+        words: &[Text],
+        under: usize,
+    ) -> Result<()> {
         self.viewport.update(
             queue,
             Resolution {
@@ -227,34 +242,32 @@ impl Fonts {
                 self.runs.push(run);
             }
         }
-        let areas = self.runs.iter().zip(words).map(|(run, word)| {
-            let rect = word.area;
-            let line = run.pixels * 1.35;
-            let [_, red, green, blue] = word.color.to_be_bytes();
-            TextArea {
-                buffer: &run.buffer,
-                left: run.left(word, dpi),
-                top: (rect.cy() * dpi - line * 0.5).round(),
-                scale: 1.0,
-                bounds: TextBounds {
-                    left: (word.bounds.x * dpi).floor() as i32,
-                    top: (word.bounds.y * dpi).floor() as i32,
-                    right: (word.bounds.right() * dpi).ceil() as i32,
-                    bottom: (word.bounds.bottom() * dpi).ceil() as i32,
-                },
-                default_color: Color::rgb(red, green, blue),
-                custom_glyphs: &[],
-            }
-        });
+        let under = under.min(words.len());
+        let pairs = || self.runs.iter().zip(words);
+        self.under.prepare(
+            device,
+            queue,
+            &mut self.system,
+            &mut self.atlas,
+            &self.viewport,
+            pairs().take(under).map(|(run, word)| text_area(run, word, dpi)),
+            &mut self.swash,
+        )?;
         self.renderer.prepare(
             device,
             queue,
             &mut self.system,
             &mut self.atlas,
             &self.viewport,
-            areas,
+            pairs().skip(under).map(|(run, word)| text_area(run, word, dpi)),
             &mut self.swash,
         )?;
+        Ok(())
+    }
+
+    /// Draw the words under a `global` screen effect, prepared by [`Fonts::prepare`].
+    pub fn render_under(&self, pass: &mut RenderPass<'_>) -> Result<()> {
+        self.under.render(&self.atlas, &self.viewport, pass)?;
         Ok(())
     }
 
@@ -284,17 +297,18 @@ impl Fonts {
         self.atlas.trim();
     }
 
-    pub fn caption(&mut self, label: &Label, dpi: f32) -> Arc<RgbaImage> {
+    /// `label`'s text as a picture, for text drawn among the stage's shapes rather than over the frame.
+    pub fn caption(&mut self, label: &Label, dpi: f32, weight: u16) -> Arc<RgbaImage> {
         let pixels = (label.size as f32 * dpi).clamp(1.0, 128.0);
         let text: String = label.text.chars().take(512).collect();
         if let Some(found) = self
             .captions
             .iter()
-            .find(|c| c.text == text && c.pixels == pixels && c.color == label.color)
+            .find(|c| c.text == text && c.pixels == pixels && c.color == label.color && c.weight == weight)
         {
             return found.image.clone();
         }
-        let run = Run::new(&mut self.system, &text, pixels, 500);
+        let run = Run::new(&mut self.system, &text, pixels, weight);
         let w = (run.width.ceil() as u32).clamp(1, 2048);
         let h = ((pixels * 1.35).ceil() as u32).clamp(1, 256);
         let mut image = RgbaImage::new(w, h);
@@ -316,6 +330,7 @@ impl Fonts {
         self.captions.push(Caption {
             text,
             pixels,
+            weight,
             color: label.color,
             image: image.clone(),
         });
@@ -330,6 +345,27 @@ pub(super) fn bundled_width(word: &Text) -> f32 {
         fontdb::Database::new(),
     ));
     Run::new(&mut system, &word.value, word.size, word.weight).width
+}
+
+/// Where `run`, shaped for `word`, is drawn on the frame.
+fn text_area<'a>(run: &'a Run, word: &Text, dpi: f32) -> TextArea<'a> {
+    let rect = word.area;
+    let line = run.pixels * 1.35;
+    let [_, red, green, blue] = word.color.to_be_bytes();
+    TextArea {
+        buffer: &run.buffer,
+        left: run.left(word, dpi),
+        top: (rect.cy() * dpi - line * 0.5).round(),
+        scale: 1.0,
+        bounds: TextBounds {
+            left: (word.bounds.x * dpi).floor() as i32,
+            top: (word.bounds.y * dpi).floor() as i32,
+            right: (word.bounds.right() * dpi).ceil() as i32,
+            bottom: (word.bounds.bottom() * dpi).ceil() as i32,
+        },
+        default_color: Color::rgb(red, green, blue),
+        custom_glyphs: &[],
+    }
 }
 
 #[cfg(test)]

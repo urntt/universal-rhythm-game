@@ -86,6 +86,8 @@ impl Layout {
 }
 
 impl Ui {
+    // The pending global effect is drawn in the middle of this layout, after its title, score and combo.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn compact_preview(
         &mut self,
         model: &Model,
@@ -94,6 +96,7 @@ impl Ui {
         result: Option<State>,
         layout: Layout,
         playing: bool,
+        global: Option<(Rect, super::Effects)>,
     ) {
         let Layout {
             track,
@@ -168,6 +171,10 @@ impl Ui {
             }
         }
 
+        // A global effect covers the title, score and combo drawn so far (D807).
+        if let Some((area, (time, passes, programs))) = global {
+            self.scene.screen_effects(area, time, passes, programs, true);
+        }
         self.level_badge(song, Self::level_label(model, song), difficulty, true);
         self.field_buttons(model, ring, fields);
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);

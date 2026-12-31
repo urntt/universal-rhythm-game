@@ -196,6 +196,17 @@ void main() {
     outputColor = color;
 }`;
 
+// A premultiplied 2D canvas of the stage's size, top row first, for the text over the stage (D807).
+const OVERLAY = `#version 300 es
+precision highp float;
+uniform sampler2D source;
+out vec4 outputColor;
+
+void main() {
+    vec2 size = vec2(textureSize(source, 0));
+    outputColor = texture(source, vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / size);
+}`;
+
 // One direction of a Gaussian blur of sigma `step.z` texels, for the cover.
 const BLUR = `#version 300 es
 precision highp float;
@@ -267,6 +278,7 @@ export function screenEffects(gl) {
     const custom = new Map();
     let shown = [];
     let backdrop;
+    let overlay;
 
     function setup() {
         program = compile(gl);
@@ -400,6 +412,26 @@ export function screenEffects(gl) {
         gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
+    // Blend the 2D canvas `words`, already in the stage's pixels, over the first picture.
+    function drawOverlay(words, width, height, framebuffer) {
+        overlay ??= { program: compile(gl, VERTEX, OVERLAY), texture: texture(gl) };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.viewport(0, 0, width, height);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, overlay.texture);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, words);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(overlay.program);
+        gl.uniform1i(gl.getUniformLocation(overlay.program, "source"), 0);
+        gl.bindVertexArray(vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+
     function release() {
         for (const target of targets?.list ?? []) {
             gl.deleteFramebuffer(target.framebuffer);
@@ -448,7 +480,7 @@ export function screenEffects(gl) {
         // Draw the stage with drawStage() under the effects of `screen`, in a canvas of width × height pixels,
         // over `scene`, the background, when given. Returns false, having drawn nothing, when the effects cannot
         // run, so the caller draws as usual.
-        run(drawStage, width, height, screen, restore, scene) {
+        run(drawStage, width, height, screen, restore, scene, overlay) {
             const passes = (screen?.passes ?? []).filter(([kind, index]) => {
                 if (kind !== "custom") return true;
                 const web = shown[index]?.web;
@@ -481,7 +513,22 @@ export function screenEffects(gl) {
                 restore();
                 gl.viewport(0, 0, width, height);
             }
+            // Text the page draws with the stage goes under the effects too (D807): the combo under the notes, and
+            // over them the chart's own text and, for a global effect, the song's title and score.
+            const words = overlay?.();
+            const layer = (canvas) => {
+                if (!canvas) return;
+                try {
+                    drawOverlay(canvas, width, height, pictures[0].framebuffer);
+                } catch (error) {
+                    console.warn(error.message);
+                }
+                restore();
+                gl.viewport(0, 0, width, height);
+            };
+            layer(words?.under);
             drawStage();
+            layer(words?.over);
             gl.disable(gl.BLEND);
             gl.useProgram(program);
             gl.bindVertexArray(vao);
@@ -530,7 +577,10 @@ export function screenEffects(gl) {
             releaseBackdrop();
             for (const entry of custom.values()) if (entry) gl.deleteProgram(entry.program);
             custom.clear();
-            for (const made of [program, backdrop?.program, backdrop?.blur]) if (made) gl.deleteProgram(made);
+            for (const made of [program, backdrop?.program, backdrop?.blur, overlay?.program]) {
+                if (made) gl.deleteProgram(made);
+            }
+            if (overlay?.texture) gl.deleteTexture(overlay.texture);
             if (vao) gl.deleteVertexArray(vao);
             if (quad) gl.deleteVertexArray(quad);
             if (corners) gl.deleteBuffer(corners);
