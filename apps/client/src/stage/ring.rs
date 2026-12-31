@@ -160,7 +160,8 @@ impl Stage {
                     [color; 4]
                 };
                 let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
-                self.touch(point, turn, r * 1.05, spread * 1.7, colors, edge, hold, note.opacity);
+                // Upright in every area, as the user chose (D806).
+                self.touch(point, 0.0, r * 1.3, spread * 1.3, colors, edge, hold, note.opacity);
             }
             RingPart::SlideStar { .. }
             | RingPart::Tap {

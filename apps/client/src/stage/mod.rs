@@ -168,7 +168,7 @@ impl Stage {
                         continue;
                     }
                     let first = self.batch.instances();
-                    self.falling_note(space, note);
+                    self.falling_note(space, note, view.is_each(note.id).unwrap_or(note.is_each));
                     if let Some(counter) = &mut counter {
                         counter.observe(note.id, &self.batch, first, size);
                     }
@@ -241,8 +241,8 @@ impl Stage {
     /// direction `angle` it faces, clockwise from up. Four of them meet as a diamond at the Touch's time.
     /// An EACH Touch passes a gold `edge` in place of the dark outline.
     fn touch_corner(&mut self, apex: Point, angle: f64, size: f64, [color, edge]: [Paint; 2], opacity: f64) {
-        let reach = size * 0.62 * std::f64::consts::FRAC_1_SQRT_2;
-        let width = size * 0.24;
+        let reach = size * 0.72 * std::f64::consts::FRAC_1_SQRT_2;
+        let width = size * 0.34;
         let ends = [-1.0, 1.0].map(|side| apex.turned(angle, side * reach, reach));
         for (scale, paint) in [
             (1.9, DARK.fade(opacity)),

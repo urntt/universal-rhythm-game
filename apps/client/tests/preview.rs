@@ -843,3 +843,53 @@ fn the_files_of_an_unpacked_phira_package_open_as_the_package() -> Result {
     assert!(pack_loose([("a.json", &b""[..]), ("a.json", &b""[..])]).is_err());
     Ok(())
 }
+
+/// The player's falling view of Unary marks EACH where its ring does, Touches included: the four pieces of a
+/// converging Touch, and the markers beside Breaks, are not other notes at the same time (D806).
+#[test]
+fn unary_marks_the_same_notes_each_in_the_ring_and_in_the_falling_view() -> Result {
+    use std::collections::BTreeMap;
+    use urg_client::Scene;
+    let options = Options {
+        touches: urg_converter::TouchLayout::Converge,
+        fireworks: urg_converter::FireworkLayout::Lines,
+        ..Options::default()
+    };
+    for chart in ["basic", "master", "remaster"] {
+        let mut player = Player::read(&unary("Unary.adx")?, None, None)?;
+        player.select(chart)?;
+        let Scene::Ring { scene, .. } = player.view().scene() else {
+            panic!("Unary is a ring chart");
+        };
+        let ring = scene.eaches();
+        player.switch_with(Lines, &options)?;
+        let view = player.view();
+        let report = view.report().ok_or("an approximated view")?;
+        // Each ring note that became a head on the line, with its mark there.
+        let mut marks = BTreeMap::new();
+        for origin in &report.origins {
+            if view.is_each(origin.note) == Some(true) || ring.contains(&origin.source) {
+                marks.entry(origin.source).or_insert(false);
+            }
+            if view.is_each(origin.note) == Some(true) {
+                marks.insert(origin.source, true);
+            }
+        }
+        assert!(!marks.is_empty(), "{chart} has EACH notes");
+        for (source, each) in &marks {
+            assert_eq!(*each, ring.contains(source), "{chart}: note {source}");
+        }
+        // Single Touches stay single, and some Touch is EACH in Re:Master.
+        let touch_marks: Vec<_> = report
+            .origins
+            .iter()
+            .filter_map(|origin| view.touch_piece(origin.note))
+            .map(|piece| piece.is_each)
+            .collect();
+        assert!(touch_marks.iter().any(|each| !each), "{chart}: some Touch is single");
+        if chart == "remaster" {
+            assert!(touch_marks.iter().any(|each| *each), "a Touch is EACH");
+        }
+    }
+    Ok(())
+}

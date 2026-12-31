@@ -80,6 +80,9 @@ pub struct TouchPiece {
     pub end: f64,
     /// Whether this is the piece that is judged; the other three only show.
     pub is_judged: bool,
+    /// Whether the Touch is EACH in the ring it came from. The four pieces share their time with each other, so
+    /// the falling layout's own EACH mark cannot tell.
+    pub is_each: bool,
 }
 
 /// One native or derived layout for the selected difficulty.
@@ -90,6 +93,7 @@ pub struct View {
     mapping: Option<(Options, Report)>,
     screen: Option<Screen>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
+    eaches: HashMap<ObjectId, bool>,
 }
 
 impl View {
@@ -116,16 +120,26 @@ impl View {
                 scene: Box::new(file.ring_scene(Some(id), None, None)?),
                 fingers: AutoFingers::new(chart),
             },
-            // A layout approximated from a ring chart marks where its hovering Touches are judged (D793).
-            PlayfieldKind::Lines => Scene::Lines(Box::new(
-                file.line_scene(Some(id), None)?.with_offset_targets(mapping.is_some()),
-            )),
+            // An approximated layout leaves no Touch hovering (D806), so it marks no judgment places (D793).
+            PlayfieldKind::Lines => Scene::Lines(Box::new(file.line_scene(Some(id), None)?)),
         };
         let screen = Screen::of(source, source.document(), chart.timing.offset.to_f64());
-        let touch_pieces = if mapping.is_some() {
-            touch_pieces(chart)
-        } else {
-            HashMap::new()
+        // A falling layout approximated from a ring chart marks EACH where the ring does (D806). Its own marks
+        // would count the four pieces of a Touch, and Break markers, as notes at the same time.
+        let (touch_pieces, eaches) = match (&mapping, field) {
+            (Some((_, report)), PlayfieldKind::Lines) => {
+                let ring = source.ring_scene(Some(id), None, None)?.eaches();
+                let heads = heads(chart);
+                // Only a head is EACH in the ring: a slide's Drags and Flicks are not.
+                let eaches: HashMap<_, _> = report
+                    .origins
+                    .iter()
+                    .filter(|origin| origin.chart == id && heads.contains(&origin.note))
+                    .map(|origin| (origin.note, ring.contains(&origin.source)))
+                    .collect();
+                (touch_pieces(chart, &eaches), eaches)
+            }
+            _ => (HashMap::new(), HashMap::new()),
         };
         Ok(Self {
             scene,
@@ -134,6 +148,7 @@ impl View {
             mapping,
             screen,
             touch_pieces,
+            eaches,
         })
     }
 
@@ -144,6 +159,14 @@ impl View {
     /// The piece of a converging Touch that note `id` of an approximated falling layout is, if it is one (D806).
     pub fn touch_piece(&self, id: ObjectId) -> Option<&TouchPiece> {
         self.touch_pieces.get(&id)
+    }
+
+    /// Whether note `id` of an approximated falling layout is EACH, as the ring it came from marks its head (D806),
+    /// or `None` for a native layout, which keeps the renderer's own marks. A note that stands for no head, as a
+    /// slide's Drag or a decoration, is not EACH.
+    pub fn is_each(&self, id: ObjectId) -> Option<bool> {
+        let approximated = self.mapping.is_some() && matches!(self.scene, Scene::Lines(_));
+        approximated.then(|| self.eaches.get(&id).copied().unwrap_or(false))
     }
 
     /// The package's screen effects, if it has any (D796).
@@ -231,21 +254,25 @@ impl View {
 // The pieces of every Touch the conversion made converge (D806). The helper lines are reused by later Touches,
 // so each piece is found by its note. Only the judged piece of a Touch Hold lasts, so the four pieces of one Touch,
 // on lines of the same set at the same beat, share its end.
-fn touch_pieces(chart: &urg_urc::Chart) -> HashMap<ObjectId, TouchPiece> {
+fn touch_pieces(chart: &urg_urc::Chart, eaches: &HashMap<ObjectId, bool>) -> HashMap<ObjectId, TouchPiece> {
     let mut pieces = HashMap::new();
     let Some(playfield) = &chart.lines else {
         return pieces;
     };
     let seconds = |beat| chart.timing.audio_seconds_at(beat).map(|time| time.to_f64());
     let set = |name: &str| name.rsplit_once(' ').map(|(set, _)| set.to_owned());
-    let mut ends = HashMap::new();
+    // The end and the EACH mark of each Touch, which only its judged piece carries.
+    let mut touches = HashMap::new();
     for line in &playfield.lines {
         if TouchSide::of_line(&line.name).is_none() {
             continue;
         }
         for note in &line.notes {
-            let end = ends.entry((set(&line.name), note.beat)).or_insert(note.end_beat);
+            let (end, each) = touches
+                .entry((set(&line.name), note.beat))
+                .or_insert((note.end_beat, false));
             *end = (*end).max(note.end_beat);
+            *each |= eaches.get(&note.id).copied().unwrap_or(false);
         }
     }
     for line in &playfield.lines {
@@ -253,7 +280,7 @@ fn touch_pieces(chart: &urg_urc::Chart) -> HashMap<ObjectId, TouchPiece> {
             continue;
         };
         for note in &line.notes {
-            let end = ends[&(set(&line.name), note.beat)];
+            let (end, is_each) = touches[&(set(&line.name), note.beat)];
             let (Ok(start), Ok(end)) = (seconds(note.beat), seconds(end)) else {
                 continue;
             };
@@ -262,9 +289,30 @@ fn touch_pieces(chart: &urg_urc::Chart) -> HashMap<ObjectId, TouchPiece> {
                 start,
                 end: end.max(start),
                 is_judged: !note.is_fake,
+                is_each,
             };
             pieces.insert(note.id, piece);
         }
     }
     pieces
+}
+
+// The notes of a falling layout approximated from a ring chart that stand for a head in the ring: its Taps and
+// Holds, and the judged piece of each converging Touch.
+fn heads(chart: &urg_urc::Chart) -> std::collections::HashSet<ObjectId> {
+    use urg_urc::line::LineNoteKind;
+    let Some(playfield) = &chart.lines else {
+        return Default::default();
+    };
+    playfield
+        .lines
+        .iter()
+        .flat_map(|line| {
+            let is_touch = TouchSide::of_line(&line.name).is_some();
+            line.notes.iter().filter(move |note| {
+                !note.is_fake && (is_touch || matches!(note.kind, LineNoteKind::Tap | LineNoteKind::Hold))
+            })
+        })
+        .map(|note| note.id)
+        .collect()
 }

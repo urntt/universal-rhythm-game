@@ -495,6 +495,17 @@ impl RingScene {
         self.settings
     }
 
+    /// The notes whose Tap, Hold, slide head, Touch or Touch Hold shares its beat with another such part
+    /// ([`DrawnRingNote::is_each`]). A player that draws the chart as judgment lines can mark the same notes (D806).
+    #[must_use]
+    pub fn eaches(&self) -> std::collections::HashSet<ObjectId> {
+        self.notes
+            .iter()
+            .filter(|note| note.is_each && !matches!(note.shape, SceneShape::Path { .. }))
+            .map(|note| note.id)
+            .collect()
+    }
+
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
