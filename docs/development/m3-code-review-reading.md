@@ -18,7 +18,7 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
 | 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
-| 其余代码 | 未统计 | 30 | 3 | 3 | 0 |
+| 其余代码 | 未统计 | 32 | 4 | 4 | 0 |
 
 ## D828 到 D833
 
@@ -119,4 +119,5 @@
 | `crates/core/src/tempo.rs`、`time.rs`（不在 245 个之列，计入其余代码） | 全文；节拍和秒互换在中间某段溢出时截断变速表，之后的时间统一报溢出 | 无需修改 |
 | `crates/core/src/diagnostics.rs`、`lib.rs`，`crates/gameplay/src/` 下的 `calibration`、`challenge`、`compound`、`cross`、`history`、`migrate`、`mods`、`practice`、`presets`、`progress`、`reactions`、`results`、`retention`、`ring/mod`、`simulate`、`updates`（不在 245 个之列，计入其余代码） | 全文；重点核对了判定窗口按帧的边界、检查点按比例和按位置取较差者、分数与 DX 分的扣分、成绩迁移的日期换算和重复判断、保留策略的按大小清理 | 无需修改 |
 | `crates/formats/simai/src/lib.rs`、`write.rs`（不在 245 个之列，计入其余代码），连带 `crates/core/src/rational.rs` 的 `round_to` | 写出 Simai 时把拍的分母乘 4 求分割数，分母大于 i128 最大值的四分之一时溢出（调试构建崩溃，发行构建得出错的分割数）；本该改为按 1/384 拍取整，但 `round_to` 先把整个数乘上步数，同样溢出后原样返回，于是写出一个超出 MajSimai 范围的巨大分割数 | 已修：乘 4 改为检查溢出、溢出时走取整；`round_to` 只放大小数部分，仍溢出时用浮点商决定落在哪一步；两处都补了测试 |
+| `crates/formats/ma2/src/read.rs`、`lib.rs`（不在 245 个之列，计入其余代码） | 给每组 Slide 找星星头、给每条接续线找它接的 Slide 时，都把全部音符或全部 Slide 从头找一遍，读取时间随音符数平方增长：4 万条 Slide 加 4 万个 Tap 的文件在发行构建里要 6 秒 | 已修：按时间、按键和样式先建索引，结果和原来一样（补了锁定先后顺序的测试），同样的文件降到 0.13 秒 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

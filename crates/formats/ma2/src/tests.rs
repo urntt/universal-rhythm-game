@@ -292,6 +292,26 @@ fn slide_without_a_head_fades_in() {
 }
 
 #[test]
+fn connections_continue_the_slides_that_end_there_in_file_order() {
+    // Two slides end on the same key at the same time; each connection there continues the next one in the file,
+    // and a connection can continue one that continued nothing.
+    let (document, codes) = import(&file(
+        "NMSI_\t1\t0\t0\t96\t96\t4\nNMSI_\t1\t0\t2\t96\t96\t4\nCNSI_\t1\t192\t4\t0\t96\t6\n\
+         CNSI_\t1\t192\t4\t0\t96\t0\nCNSI_\t2\t0\t7\t0\t96\t3\nCNSI_\t2\t96\t3\t0\t96\t5\n",
+    ));
+    assert_eq!(codes, ["ma2.unattached_connection"]);
+    let ends: Vec<Vec<Key>> = notes(&document)
+        .iter()
+        .flat_map(|note| match &note.kind {
+            RingNoteKind::Slide { tracks, .. } => tracks.clone(),
+            _ => panic!("not a slide"),
+        })
+        .map(|track| track.segments.iter().map(|segment| segment.end).collect())
+        .collect();
+    assert_eq!(ends, [vec![key(5), key(7)], vec![key(5), key(1)], vec![key(4), key(6)]]);
+}
+
+#[test]
 fn connection_that_continues_nothing_is_a_separate_slide() {
     let (document, codes) = import(&file(
         "NMSTR\t1\t0\t0\nNMSI_\t1\t0\t0\t96\t96\t4\nCNSI_\t1\t100\t4\t0\t96\t0\n",

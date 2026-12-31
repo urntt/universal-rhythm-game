@@ -515,14 +515,23 @@ fn notes(reader: &mut Reader, mut placed: Vec<Placed>, chart: &str) -> Result<(V
             item => others.push(Placed { item, ..placed }),
         }
     }
+    // Where each track ends, first track first, so a connection finds the slide it continues without a scan.
+    let mut ends: BTreeMap<(i128, Key), std::collections::BTreeSet<usize>> = BTreeMap::new();
+    for (index, track) in tracks.iter().enumerate() {
+        ends.entry((track.end_tick(), track.end_key()))
+            .or_default()
+            .insert(index);
+    }
     for (tick, line, start, segment, wait, length) in connections {
-        let continued = tracks
-            .iter_mut()
-            .find(|track| wait == 0 && track.end_tick() == tick && track.end_key() == start);
+        let continued = (wait == 0).then(|| ends.get_mut(&(tick, start))?.pop_first()).flatten();
         match continued {
-            Some(track) => {
+            Some(index) => {
+                let track = &mut tracks[index];
                 track.segments.push(segment);
                 track.lengths.push(length);
+                ends.entry((track.end_tick(), track.end_key()))
+                    .or_default()
+                    .insert(index);
             }
             None => {
                 reader.diagnostics.push(
@@ -535,7 +544,7 @@ fn notes(reader: &mut Reader, mut placed: Vec<Placed>, chart: &str) -> Result<(V
                         position: TextPosition { line, column: 1 },
                     }),
                 );
-                tracks.push(Track {
+                let track = Track {
                     tick,
                     line,
                     start,
@@ -543,7 +552,11 @@ fn notes(reader: &mut Reader, mut placed: Vec<Placed>, chart: &str) -> Result<(V
                     wait,
                     lengths: vec![length],
                     modifiers: NoteModifiers::default(),
-                });
+                };
+                ends.entry((track.end_tick(), track.end_key()))
+                    .or_default()
+                    .insert(tracks.len());
+                tracks.push(track);
             }
         }
     }
@@ -556,15 +569,18 @@ fn notes(reader: &mut Reader, mut placed: Vec<Placed>, chart: &str) -> Result<(V
     let mut built: Vec<(i128, u32, RingNote)> = Vec::new();
     let mut heads: BTreeMap<(i128, Key), (u32, NoteModifiers, SlideHead)> = BTreeMap::new();
     let mut taken = vec![false; others.len()];
+    // The taps at each time, key and look, first in the file first, so a head is found without scanning every note.
+    let mut taps: BTreeMap<(i128, Key, bool), std::collections::VecDeque<usize>> = BTreeMap::new();
+    for (index, placed) in others.iter().enumerate() {
+        if let Item::Tap { key, star } = placed.item {
+            taps.entry((placed.tick, key, star)).or_default().push_back(index);
+        }
+    }
     for (tick, key) in groups.keys() {
         // A star is the usual head; a plain tap there is a tap-shaped head.
-        let candidate = [true, false].into_iter().find_map(|star| {
-            others.iter().enumerate().position(|(index, placed)| {
-                !taken[index]
-                    && placed.tick == *tick
-                    && matches!(placed.item, Item::Tap { key: k, star: s } if k == *key && s == star)
-            })
-        });
+        let candidate = [true, false]
+            .into_iter()
+            .find_map(|star| taps.get_mut(&(*tick, *key, star))?.pop_front());
         let head = match candidate {
             Some(index) => {
                 taken[index] = true;
