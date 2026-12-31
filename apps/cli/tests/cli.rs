@@ -2136,7 +2136,7 @@ fn batch_chart_output_paths_cannot_replace_resources() -> std::io::Result<()> {
 }
 
 #[test]
-fn batch_convert_writes_one_file_per_judgment_line_chart() {
+fn batch_convert_writes_one_file_per_chart_in_formats_that_hold_one() {
     let temp = tempfile::tempdir().expect("a temp folder");
     let song = temp.path().join("songs/two");
     fs::create_dir_all(&song).expect("folders");
@@ -2145,7 +2145,7 @@ fn batch_convert_writes_one_file_per_judgment_line_chart() {
         "&title=Two\n&first=0\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(120){4}5,6,7,8,E\n",
     )
     .expect("the chart");
-    for (to, extension) in [("rpe", "json"), ("pec", "pec"), ("pgr", "json")] {
+    for (to, extension) in [("rpe", "json"), ("pec", "pec"), ("pgr", "json"), ("ma2", "ma2")] {
         let out = temp.path().join(format!("out-{to}"));
         let output = checked(&[
             "batch",
@@ -2167,6 +2167,10 @@ fn batch_convert_writes_one_file_per_judgment_line_chart() {
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("[1/1]") && stderr.contains("1 written."), "{stderr}");
+        if to == "ma2" {
+            let master = fs::read_to_string(out.join("two/master.ma2")).unwrap();
+            assert!(master.contains("NMTAP\t0\t0\t4\n"), "{master}");
+        }
     }
 }
 
@@ -3409,36 +3413,6 @@ fn ma2_charts_read_convert_and_write() {
         text.starts_with("VERSION\t") && text.contains("NMSTR\t3\t0\t0\n"),
         "{text}"
     );
-}
-
-#[test]
-fn batch_convert_writes_one_ma2_file_per_chart() {
-    let temp = tempfile::tempdir().expect("a temp folder");
-    let song = temp.path().join("songs/two");
-    fs::create_dir_all(&song).expect("folders");
-    fs::write(
-        song.join("maidata.txt"),
-        "&title=Two\n&first=0\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(120){4}5,6,7,8,E\n",
-    )
-    .expect("the chart");
-    let out = temp.path().join("out");
-    checked(&[
-        "batch",
-        "convert",
-        path(&temp.path().join("songs")),
-        "--to",
-        "ma2",
-        "-o",
-        path(&out),
-    ]);
-    let mut files: Vec<String> = fs::read_dir(out.join("two"))
-        .expect("the output folder")
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .collect();
-    files.sort();
-    assert_eq!(files, vec!["expert.ma2", "master.ma2"]);
-    let master = fs::read_to_string(out.join("two/master.ma2")).unwrap();
-    assert!(master.contains("NMTAP\t0\t0\t4\n"), "{master}");
 }
 
 #[test]
