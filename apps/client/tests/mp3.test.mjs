@@ -103,7 +103,6 @@ test("an already gapless MP3 stream leaves the browser cursor alone but trims ra
     assert.equal(copy.getInt16(copy.byteLength - 2, true), -8192);
 });
 
-
 test("Xing after ID3 can describe MPEG-2 and MPEG-2.5 stereo with optional fields", () => {
     // Skip 130 bytes of ID3v2.4 metadata and its ten-byte footer.
     const metadata = 150;
