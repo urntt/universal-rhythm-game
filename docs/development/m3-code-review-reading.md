@@ -17,7 +17,7 @@
 | 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
-| 第二轮的 245 个文件 | 245 | 237 | 14 | 14 | 0 |
+| 第二轮的 245 个文件 | 245 | 245 | 15 | 15 | 0 |
 | 其余代码 | 未统计 | 7 | 1 | 1 | 0 |
 
 ## D828 到 D833
@@ -114,4 +114,5 @@
 | `apps/client/web/draw.mjs` | 圆环视图的连击画在固定图形之后、音符之前；Canvas 2D 后备渲染只在循环走到第一个音符时贴连击图片，画面上只有固定图形（如长间奏）时连击不见，WebGL 照常显示 | 已修：循环结束时若还没贴过就补贴，补了测试，D809 一段同步更新 |
 | `apps/client/web/player.mjs` | 判定线带着分数走时（D808），网页端用 `translate` 移动分数，覆盖了布局编辑放置分数用的同一个 `translate`：附着期间分数从默认位置出发，附着结束后清空 `translate`，用户放好的位置也没了，要等窗口变化才恢复；桌面端从放置后的位置出发 | 已修：附着的位移改放进 `transform`，结束时只清它；把样式抽成可测的函数并补了测试，D819 同步更新 |
 | `apps/client/web/` 下的 `ring-layout`、`fixed-layer`、`install`、`faults`、`aac`、`mp3`、`vorbis`、`pcm`、`loop-audio`、`loop-pictures`、`site-storage`、`transfer`、`originals`、`database`、`journal`、`archives`、`client`、`catalog`、`song-grid`、`timeline`、`monitor`、`results`、`sync-view`、`ui`、`speed`、`app`、`extra-videos`、`video-sync`、`hud-layout`、`backups`、`calibration`、`convert`、`diagnostics`（均为 `.mjs`） | 全文；重点核对了时间轴拖动与缩放、流速步进与倍速列表的取整、视频跟随的纠偏、布局编辑的吸附与停靠、备份的确认流程和日志筛选 | 无需修改 |
+| `apps/client/web/` 下的 `worker`、`screen-effects`、`offline`、`library`、`settings`、`media`（均为 `.mjs`）和 `apps/client/service-worker.js` | 全文；重点核对了工作线程里文档对象的释放、屏幕特效的程序缓存上限和帧缓冲切换、离线下载与移除的并发、曲库的编辑队列与旧记录迁移、倍速和流速输入的提交与撤销、音乐启动等待、循环音频和提示音排程 | 无需修改 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |
