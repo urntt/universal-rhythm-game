@@ -382,7 +382,7 @@ test("a pitch worker can own its input without losing or changing the original s
     assert.equal(events.decodes, 2);
 });
 
-test("a short loop at a typed rate between the listed ones is stretched or resampled to that rate (D814)", async (test) => {
+test("a short loop at a typed rate between the listed ones is stretched or resampled (D814)", async (test) => {
     const { mixer, sources, options } = await mixerTest(test);
     const rates = [];
     test.mock.method(Client.prototype, "call", async (_, { left, rate }) => {

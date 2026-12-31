@@ -481,7 +481,7 @@ test("correction follows visual time at the selected rate and gives a decoder ti
     assert.equal(music.currentTime, 3.1);
 });
 
-test("a typed rate between the listed ones plays the video at that rate and corrects around it (D814)", async (test) => {
+test("a typed rate between the listed ones plays and corrects the video around it (D814)", async (test) => {
     for (const rate of [0.83, 1.37]) {
         const { mixer, play, state } = await preview(test, rate);
         // In step: the video plays at the music's rate.
