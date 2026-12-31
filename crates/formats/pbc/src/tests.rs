@@ -1124,3 +1124,23 @@ fn speeds_are_rounded_to_what_the_heights_can_tell_apart() {
     assert_eq!(speed_rounded(0.0, 1.0), 0.0);
     assert_eq!(f32_error(f32::INFINITY), 0.0);
 }
+
+#[test]
+fn empty_layers_between_animated_ones_are_left_out() {
+    // A line that moves on its first layer and on one far behind a long run of empty segments.
+    let mut x: Frames = vec![Some(vec![(0, 0.5, HOLD)])];
+    x.extend(std::iter::repeat_n(None, 100_000));
+    x.push(Some(vec![(0, 0.25, HOLD)]));
+    let [alpha, scale_x, scale_y, rotation, _, y] = plain_object();
+    let output = imported(&one_line([alpha, scale_x, scale_y, rotation, x, y], &fixed(1.0), |_| 0));
+    let line = &lines(&output)[0];
+    assert_eq!(line.layers.len(), 2);
+    assert_eq!(
+        line.layers[0].move_x,
+        [event(0, 0, number(337.5), number(337.5), Easing::LINEAR)]
+    );
+    assert_eq!(
+        line.layers[1].move_x,
+        [event(0, 0, number(168.75), number(168.75), Easing::LINEAR)]
+    );
+}

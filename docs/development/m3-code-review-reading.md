@@ -17,7 +17,7 @@
 | 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
-| 第二轮的 245 个文件 | 245 | 41 | 3 | 3 | 0 |
+| 第二轮的 245 个文件 | 245 | 62 | 4 | 4 | 0 |
 | 其余代码 | 未统计 | 1 | 1 | 1 | 0 |
 
 ## D828 到 D833
@@ -73,4 +73,9 @@
 | `crates/editor/src/clipboard.rs`、`retime.rs` | 粘贴时检查最早的拍不早于 0，所有动画层都随偏移移动 | 无需修改 |
 | `crates/renderer/src/batch.rs`、`lib.rs`、`lines.rs`、`ring.rs`、`svg.rs` | 圆环的出现时间、Touch 收拢和多押连线按 D811 到 D813 算，画图只读场景、不改状态 | 无需修改 |
 | `crates/renderer/src/lines/paint.rs` | 画笔事件从歌曲开头之前很远处开始时，场景从那一刻起逐点取样，谱面可以让构建一直算下去 | 已修：最多从开头前 20 分钟算起，补了测试，D815 同步更新 |
+| `crates/urc/src/adapter.rs`、`animation.rs`、`animation/appearance.rs`、`animation/intro.rs`、`document.rs`、`geometry.rs`、`geometry/timing.rs`、`line.rs`、`package.rs`、`source.rs` | 开头前移时音符、所有事件层和噪域的时间一起换算；解包先查条目数和大小再解压，按声明大小限制实际读出的字节 | 无需修改 |
+| `crates/converter/src/lib.rs`、`presentation.rs`、`presentation/pool.rs`、`ring_to_lines.rs`、`ring_to_lines/drags.rs` | 辅助线池的最小堆在扩容时正确重建；滑条取样的配额单调不减，不会出现除以零 | 无需修改 |
+| `crates/formats/adx/src/lib.rs`、`crates/formats/ma2/src/write.rs` | 越界的小节和分辨率都先检查，舍入在乘积溢出时改用逐位比较 | 无需修改 |
+| `crates/formats/pbc/src/decode.rs`、`encode.rs`、`write.rs` | 计数不超过剩余字节，时间增量检查溢出，读写两端对称 | 无需修改 |
+| `crates/formats/pbc/src/lib.rs` | 每个动画段的序号都建成一个事件层，中间的空段也算；文件里一长串空段会变成同样多的空层，播放时每帧逐层计算 | 已修：只保留有关键帧的层，按原顺序排列，补了测试，D48 同步更新 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

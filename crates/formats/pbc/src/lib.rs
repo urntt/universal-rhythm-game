@@ -27,7 +27,7 @@ mod encode;
 mod tests;
 mod write;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap};
@@ -628,14 +628,18 @@ impl Converter {
 
     fn line(&mut self, line: &decode::Line, path: &str, ids: &[ObjectId]) -> Result<JudgeLine, FormatError> {
         let object = &line.object;
-        let layer_count = [&object.alpha, &object.rotation, &object.x, &object.y, &line.height]
+        // A layer with no keyframes in any animation adds nothing, so only the layers that have some are kept, in
+        // their order. A file can hold many empty segments, and each layer is looked at every frame.
+        let used: BTreeSet<usize> = [&object.alpha, &object.rotation, &object.x, &object.y, &line.height]
             .iter()
-            .filter_map(|anim| active(anim).last().map(|(index, _)| index + 1))
-            .max()
-            .unwrap_or(1);
-        let mut layers = vec![EventLayer::default(); layer_count];
+            .flat_map(|anim| active(anim).into_iter().map(|(index, _)| index))
+            .chain([0])
+            .collect();
+        let slots: BTreeMap<usize, usize> = used.iter().enumerate().map(|(slot, &index)| (index, slot)).collect();
+        let slot = |index: usize| slots[&index];
+        let mut layers = vec![EventLayer::default(); used.len()];
         for (index, keyframes) in active(&object.alpha) {
-            layers[index].alpha = self.numbers(keyframes, 0.0, ALPHA, path)?;
+            layers[slot(index)].alpha = self.numbers(keyframes, 0.0, ALPHA, path)?;
         }
         if active(&object.alpha).is_empty() {
             // Phira draws a line without opacity keyframes fully opaque; RPE and URC would hide it.
@@ -651,16 +655,16 @@ impl Converter {
             )?;
         }
         for (index, keyframes) in active(&object.rotation) {
-            layers[index].rotate = self.numbers(keyframes, 0.0, -1.0, path)?;
+            layers[slot(index)].rotate = self.numbers(keyframes, 0.0, -1.0, path)?;
         }
         for (index, keyframes) in active(&object.x) {
-            layers[index].move_x = self.numbers(keyframes, 0.0, HALF_WIDTH, path)?;
+            layers[slot(index)].move_x = self.numbers(keyframes, 0.0, HALF_WIDTH, path)?;
         }
         for (index, keyframes) in active(&object.y) {
-            layers[index].move_y = self.numbers(keyframes, 0.0, HALF_HEIGHT, path)?;
+            layers[slot(index)].move_y = self.numbers(keyframes, 0.0, HALF_HEIGHT, path)?;
         }
         for (index, keyframes) in active(&line.height) {
-            layers[index].speed = self.speeds(keyframes, path)?;
+            layers[slot(index)].speed = self.speeds(keyframes, path)?;
         }
 
         let mut extended = urg_urc::line::ExtendedEvents::default();
