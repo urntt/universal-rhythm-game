@@ -718,6 +718,21 @@ fn a_scene_asked_to_marks_where_a_note_away_from_its_line_is_judged_and_leaves_i
 }
 
 #[test]
+fn a_brush_that_starts_long_before_the_song_is_sampled_over_a_bounded_stretch() {
+    // Beat -2 000 000 000 is about 1.9 million years before the song at 120 BPM.
+    let brush = r#", "eventLayers": [{"alphaEvents": [{"start": 255, "end": 255, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}], "extended": {"paintEvents": [
+        {"start": 10, "end": 10, "startTime": [-2000000000, 0, 1], "endTime": [4, 0, 1]}]}"#;
+    let started = std::time::Instant::now();
+    let scene = LineScene::new(&chart(&[(brush, &[])])).unwrap();
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+    let dots = scene.auto_frame(1.0).lines[0].paint.clone().unwrap();
+    // The brush stands still, so its strokes since the bounded start build up into one solid dot.
+    assert_eq!(dots.len(), 1);
+    assert!(close(dots[0].opacity, 1.0));
+}
+
+#[test]
 fn a_painting_line_keeps_its_strokes_from_the_last_wipe_the_same_at_any_moment() {
     let brush = r#""extended": {"paintEvents": [
         {"start": 10, "end": 10, "startTime": [0, 0, 1], "endTime": [4, 0, 1]},

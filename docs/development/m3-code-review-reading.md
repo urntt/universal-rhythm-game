@@ -17,8 +17,8 @@
 | 部分 | 文件 | 已读 | 查出 | 已修 | 记为已知限制 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | D828 到 D833 | 45 | 45 | 12 | 10 | 2 |
-| 第二轮的 245 个文件 | 245 | 0 | | | |
-| 其余代码 | 未统计 | 0 | | | |
+| 第二轮的 245 个文件 | 245 | 41 | 3 | 3 | 0 |
+| 其余代码 | 未统计 | 1 | 1 | 1 | 0 |
 
 ## D828 到 D833
 
@@ -71,3 +71,6 @@
 | `crates/gameplay/src/lib.rs`、`demo.rs`、`replay.rs`、`ring/keys.rs`、`ring/touch.rs`、`falling.rs`、`falling/touch.rs` | 遍历等待列表时，判定不会改动正在遍历的列表；自动演示里地雷按避开记完美，与实际判定一致 | 无需修改 |
 | `crates/editor/src/keyframes.rs` | 两端文字相同的文字事件（一段时间里显示同一句话）不能在中途加关键帧，报“文字在变化” | 已修：两端相同时允许拆开，补了测试，D264 同步更新 |
 | `crates/editor/src/clipboard.rs`、`retime.rs` | 粘贴时检查最早的拍不早于 0，所有动画层都随偏移移动 | 无需修改 |
+| `crates/renderer/src/batch.rs`、`lib.rs`、`lines.rs`、`ring.rs`、`svg.rs` | 圆环的出现时间、Touch 收拢和多押连线按 D811 到 D813 算，画图只读场景、不改状态 | 无需修改 |
+| `crates/renderer/src/lines/paint.rs` | 画笔事件从歌曲开头之前很远处开始时，场景从那一刻起逐点取样，谱面可以让构建一直算下去 | 已修：最多从开头前 20 分钟算起，补了测试，D815 同步更新 |
+| `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

@@ -143,7 +143,9 @@ impl Painting {
                 wiped: Vec::new(),
             });
         };
-        let first = (timeline.seconds_at(start).min(0.0) * PAINT_RATE).floor() as i64;
+        // A brush that starts long before the song paints no more than the longest stretch before it, so that a
+        // chart can't make the scene sample without end.
+        let first = (timeline.seconds_at(start).clamp(-LONGEST, 0.0) * PAINT_RATE).floor() as i64;
         let end = horizon(playfield, timeline).min(timeline.seconds_at(start).max(0.0) + LONGEST);
         let last = (end * PAINT_RATE).ceil() as i64 + 1;
         let mut runs: Vec<Run> = Vec::new();

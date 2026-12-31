@@ -3,6 +3,9 @@
 //! The frames are put together as Phira's image decoder does: each frame is drawn over what the ones before left on
 //! a canvas of the image's size, which starts clear, and then cleared or restored as its disposal says. A frame's
 //! time is its delay in milliseconds.
+//!
+//! An image with no pixels, or whose frames hold more than [`MAX_PIXELS`] pixels in all, is not split, so that a
+//! chart's texture can't make a picture without end; the picture then holds the GIF itself.
 
 use gif::{ColorOutput, DecodeOptions, DisposalMethod};
 
@@ -14,15 +17,26 @@ pub(super) struct DecodedFrame {
     pub png: Vec<u8>,
 }
 
-/// The frames of the GIF image `bytes`, or `None` when it can't be read.
+/// The most pixels the frames of one GIF hold in all when they are split: 32 frames of 1024 × 1024.
+pub(super) const MAX_PIXELS: usize = 1 << 25;
+
+/// The frames of the GIF image `bytes`, or `None` when it can't be read, has no pixels or its frames hold more than
+/// [`MAX_PIXELS`] pixels in all.
 pub(super) fn frames(bytes: &[u8]) -> Option<Vec<DecodedFrame>> {
     let mut options = DecodeOptions::new();
     options.set_color_output(ColorOutput::RGBA);
     let mut decoder = options.read_info(bytes).ok()?;
     let (width, height) = (usize::from(decoder.width()), usize::from(decoder.height()));
-    let mut canvas = vec![0u8; width * height * 4];
+    let size = width * height;
+    if size == 0 || size > MAX_PIXELS {
+        return None;
+    }
+    let mut canvas = vec![0u8; size * 4];
     let mut frames = Vec::new();
     while let Some(frame) = decoder.read_next_frame().ok()? {
+        if (frames.len() + 1) * size > MAX_PIXELS {
+            return None;
+        }
         let before = (frame.dispose == DisposalMethod::Previous).then(|| canvas.clone());
         let (left, top) = (usize::from(frame.left), usize::from(frame.top));
         let (frame_width, frame_height) = (usize::from(frame.width), usize::from(frame.height));
@@ -168,5 +182,35 @@ pub(super) mod tests {
         // The green frame was cleared before the blue one was drawn.
         assert_eq!(pixels(&frames[2].png), [0, 0, 0, 255, 255, 0, 0, 0, 0]);
         assert!(super::frames(b"GIF89a").is_none());
+    }
+
+    #[test]
+    fn a_gif_with_no_pixels_or_too_many_is_not_split() {
+        let mut empty = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut empty, 0, 0, &[0, 0, 0]).expect("a GIF");
+            let frame = gif::Frame::default();
+            encoder.write_frame(&frame).expect("a frame");
+            encoder.write_frame(&frame).expect("a frame");
+        }
+        assert!(frames(&empty).is_none());
+        let mut long = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut long, 1024, 1024, &[0, 0, 0, 255, 255, 255]).expect("a GIF");
+            let mut frame = gif::Frame {
+                width: 1,
+                height: 1,
+                buffer: std::borrow::Cow::Owned(vec![1]),
+                ..gif::Frame::default()
+            };
+            for delay in 1..=33 {
+                frame.delay = delay;
+                encoder.write_frame(&frame).expect("a frame");
+            }
+        }
+        assert!(frames(&long).is_none());
+        let texture = crate::svg::Texture::embedded(&long).expect("the GIF itself");
+        assert!(texture.frames.is_empty());
+        assert!(texture.href.starts_with("data:image/gif;base64,"));
     }
 }
