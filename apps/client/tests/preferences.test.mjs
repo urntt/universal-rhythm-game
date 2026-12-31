@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import options from "../web/options.mjs";
 import { offsetKey, outputOffset } from "../web/offsets.mjs";
@@ -81,4 +82,12 @@ test("output-specific corrections override the global value, including zero, but
     for (const name of ["unknown", "constructor", "__proto__", null]) {
         assert.equal(read({ calibrationTarget: name }).calibrationTarget, "global");
     }
+});
+
+test("the shared sample survives a web backup except the desktop's vertical sync", () => {
+    // The same sample goes through the desktop's export and import, so a setting either host leaves out fails.
+    const sample = JSON.parse(readFileSync(new URL("./preferences-sample.json", import.meta.url))).preferences;
+    const { vsync, ...expected } = sample;
+    assert.equal(vsync, "fast");
+    assert.deepEqual(portablePreferences(sample), expected);
 });

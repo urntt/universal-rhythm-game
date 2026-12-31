@@ -1,0 +1,35 @@
+{
+    "about": "Every portable preference, unlike both hosts' defaults. Both hosts back it up and restore it.",
+    "preferences": {
+        "lang": "en",
+        "theme": "light",
+        "strategy": "gameplay",
+        "rate": 0.75,
+        "scroll": 1.5,
+        "ringSpeed": 8.25,
+        "touchSpeed": 6.5,
+        "unit": "beats",
+        "music": 60,
+        "hits": 40,
+        "guide": 20,
+        "pitch": false,
+        "offset": -31,
+        "brightness": 40,
+        "auto": false,
+        "effects": false,
+        "contacts": false,
+        "hud": false,
+        "wave": false,
+        "density": false,
+        "fps": 60,
+        "monitor": true,
+        "vsync": "fast",
+        "compatibility": true,
+        "hide": false,
+        "touchLine": true,
+        "hudLayout": {
+            "title": [0.25, 0.75],
+            "combo": { "side": "right", "at": 0.5 }
+        }
+    }
+}

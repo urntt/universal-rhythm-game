@@ -477,3 +477,51 @@ fn note_speeds_travel_in_preferences_typed_values_finer_than_a_step_included() {
     assert_eq!((older.ring_speed, older.touch_speed), (None, None));
     assert!(older.valid());
 }
+
+/// The shared sample that both hosts export and import, with every portable preference set.
+fn full_preferences() -> Preferences {
+    let sample: serde_json::Value = serde_json::from_str(include_str!("../../tests/preferences-sample.json")).unwrap();
+    serde_json::from_value(sample["preferences"].clone()).unwrap()
+}
+
+#[test]
+fn the_shared_preferences_sample_sets_every_portable_preference() {
+    let sample = full_preferences();
+    assert!(sample.valid());
+    // Naming every field makes a new preference fail to compile here until the sample, and with it both hosts'
+    // backup tests, cover it.
+    let Preferences {
+        lang: _,
+        theme: _,
+        strategy,
+        rate: _,
+        scroll: _,
+        ring_speed,
+        touch_speed,
+        unit: _,
+        music: _,
+        hits: _,
+        guide: _,
+        pitch: _,
+        offset: _,
+        brightness,
+        auto: _,
+        effects: _,
+        contacts: _,
+        hud: _,
+        wave: _,
+        density: _,
+        fps: _,
+        monitor: _,
+        vsync,
+        compatibility,
+        hide,
+        touch_line,
+        hud_layout,
+    } = sample.clone();
+    assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
+    assert!(vsync.is_some() && compatibility.is_some() && hide.is_some() && touch_line.is_some());
+    assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
+    let data = write(Export::plan(12, Selection::ALL, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
+    assert_eq!(open(&data).snapshot(Selection::ALL).unwrap().preferences, Some(sample));
+}

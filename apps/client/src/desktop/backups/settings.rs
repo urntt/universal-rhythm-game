@@ -19,6 +19,12 @@ fn unit_name(unit: Unit) -> &'static str {
     }
 }
 
+/// A volume stored as an `f32` fraction, as the percentage the backup holds. The `f32` cannot hold most fractions
+/// exactly, so 60 % would come back as 60.0000024 %; rounding to a ten-thousandth of a percent keeps what was set.
+fn percent(fraction: f32) -> f64 {
+    (f64::from(fraction) * 1e6).round() / 1e4
+}
+
 impl Settings {
     pub(super) fn portable(self) -> Result<Preferences> {
         ensure!(self.valid(), "invalid local settings");
@@ -34,9 +40,9 @@ impl Settings {
             ring_speed: Some(self.ring_speed),
             touch_speed: Some(self.touch_speed),
             unit: unit_name(UNITS[self.unit]).to_owned(),
-            music: f64::from(self.controls.music) * 100.0,
-            hits: f64::from(self.controls.hits) * 100.0,
-            guide: f64::from(self.controls.guide) * 100.0,
+            music: percent(self.controls.music),
+            hits: percent(self.controls.hits),
+            guide: percent(self.controls.guide),
             pitch: self.controls.pitch == Pitch::Keep,
             offset: self.offset_ms,
             auto: self.auto,
@@ -213,6 +219,23 @@ mod tests {
         );
         portable.brightness = None;
         assert_eq!(current.importing(&portable)?, current);
+        Ok(())
+    }
+
+    #[test]
+    fn the_shared_preferences_sample_survives_a_desktop_backup_except_the_web_only_choices() -> Result<()> {
+        let sample: serde_json::Value = serde_json::from_str(include_str!("../../../tests/preferences-sample.json"))?;
+        let sample: Preferences = serde_json::from_value(sample["preferences"].clone())?;
+        let restored = Settings::default().importing(&sample)?;
+        assert!(restored.valid());
+        // The conversion strategy, the compatibility mode and hiding the cursor are set on the web only.
+        let expected = Preferences {
+            strategy: None,
+            compatibility: None,
+            hide: None,
+            ..sample
+        };
+        assert_eq!(restored.portable()?, expected);
         Ok(())
     }
 }
