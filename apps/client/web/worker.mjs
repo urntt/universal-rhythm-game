@@ -106,7 +106,7 @@ function run(request, memory) {
         case "syncReport": {
             const { samples, rate, offsetMs } = request;
             if (!(samples instanceof Float64Array) || samples.length > options.syncSamples * 2 ||
-                !options.rates.includes(rate) || (offsetMs | 0) !== offsetMs) throw Error("Invalid sync history");
+                !Number.isFinite(rate) || (offsetMs | 0) !== offsetMs) throw Error("Invalid sync history");
             return [JSON.parse(summarizeSync(samples, rate, offsetMs))];
         }
         case "calibrate":

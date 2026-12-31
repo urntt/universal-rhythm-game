@@ -132,7 +132,7 @@ pub fn assess_calibration(sound: &str, sight: &str) -> Result<String, JsError> {
 ///
 /// # Errors
 ///
-/// Reports empty, incomplete, unordered, non-finite or oversized input and unknown rates.
+/// Reports empty, incomplete, unordered, non-finite or oversized input and rates outside the playback speed range.
 #[wasm_bindgen(js_name = summarizeSync)]
 pub fn summarize_sync(samples: &[f64], rate: f64, offset_ms: i32) -> Result<String, JsError> {
     let (pairs, extra) = samples.as_chunks::<2>();

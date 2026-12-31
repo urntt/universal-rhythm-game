@@ -1,5 +1,6 @@
 // Bounded pairs from monitored submissions. Only the calibration worker computes statistics.
 import options from "./options.mjs";
+import { containsSpeed } from "./speed.mjs";
 
 export class SyncReadings {
     #active = false;
@@ -43,7 +44,7 @@ export class SyncReadings {
 
     observe(at, hud, offset, audio) {
         const offsetMs = Math.round(offset * 1000);
-        if (!(at >= 0 && Number.isFinite(at)) || !options.rates.includes(hud.rate) ||
+        if (!(at >= 0 && Number.isFinite(at)) || !containsSpeed(options.rate, hud.rate) ||
             !Number.isSafeInteger(offsetMs)) return;
         const last = this.#length ? this.#data.at(this.#next - 2) : undefined;
         // A prepared loop may replace the media element at a boundary without any user command.

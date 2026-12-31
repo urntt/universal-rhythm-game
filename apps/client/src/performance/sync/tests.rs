@@ -154,3 +154,16 @@ fn rolling_delivery_span_retires_exactly_the_same_samples_as_the_summary() {
     assert_eq!(history.delivery_span(), None);
     assert!(history.report().is_none());
 }
+
+#[test]
+fn a_typed_speed_between_the_listed_ones_is_measured() {
+    let mut history = SyncHistory::default();
+    assert!(!CHOICES.rates.contains(&0.83));
+    assert!(history.observe(10.0, 0.83, 0, Some(4.0)));
+    assert!(history.observe(20.0, 0.83, 0, Some(6.0)));
+    let report = history.report().unwrap();
+    assert_eq!((report.count, report.rate), (2, 0.83));
+    for rate in [0.835, 0.24, 4.01] {
+        assert!(!history.observe(30.0, rate, 0, Some(5.0)));
+    }
+}

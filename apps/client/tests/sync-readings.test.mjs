@@ -201,3 +201,13 @@ test("missing and reset browser counters leave the timing pairs usable until the
     observe(1, { events: 120, seconds: 23 });
     assert.equal(series.snapshot().audio.underruns, undefined);
 });
+
+test("a typed speed between the listed ones is measured, and one outside the range is not", () => {
+    const series = new SyncReadings();
+    series.observe(10, { rate: 0.83 }, 0, sample(4));
+    series.observe(20, { rate: 0.83 }, 0, sample(6));
+    assert.deepEqual(series.snapshot().samples, new Float64Array([10, 4, 20, 6]));
+    for (const rate of [0.835, 0.24, 4.01]) series.observe(30, { rate }, 0, sample(5));
+    assert.deepEqual(series.snapshot().samples, new Float64Array([10, 4, 20, 6]));
+    assert.equal(series.snapshot().rate, 0.83);
+});

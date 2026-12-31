@@ -66,7 +66,7 @@ impl SyncHistory {
         delivered_seconds: Option<f64>,
     ) -> bool {
         let valid = |ms: f64| Duration::try_from_secs_f64(ms.abs() / 1_000.0).is_ok();
-        if at_ms < 0.0 || !valid(at_ms) || !CHOICES.rates.contains(&rate) {
+        if at_ms < 0.0 || !valid(at_ms) || !CHOICES.rate.contains(rate) {
             return false;
         }
         if !self.active
