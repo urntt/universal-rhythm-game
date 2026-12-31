@@ -23,6 +23,12 @@ const HOLD_CORNERS: [Paint; 4] = [PINK, GOLD, MINT, VIOLET];
 const TRACE_SAMPLES: usize = 9;
 const TRAIL_SECONDS: f64 = 0.12;
 
+/// How far through its flash a Break is at `seconds`, from 0 to 1: the positive half of a wave of 12.5 radians a
+/// second, so it flashes for a quarter second in every half, as MajdataPlay's Break material does (D818).
+pub fn break_shine(seconds: f64) -> f64 {
+    (seconds * 12.5).sin().max(0.0)
+}
+
 /// Optional layers in the chart area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -140,9 +146,11 @@ impl Stage {
                 for line in &notes.each_lines {
                     self.each_line(space, line);
                 }
+                // Every Break flashes together, about twice a second of real time, as in MajdataPlay (D818).
+                let shine = break_shine(seconds / player.transport().rate().max(f64::MIN_POSITIVE));
                 for note in &notes.notes {
                     let first = self.batch.instances();
-                    self.ring_note(space, scene, note);
+                    self.ring_note(space, scene, note, shine);
                     if let Some(counter) = &mut counter {
                         counter.observe(note.id, &self.batch, first, size);
                     }

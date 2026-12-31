@@ -72,6 +72,19 @@ impl Paint {
         self.stroke = -1.0;
         self
     }
+
+    /// Brighten and wash out toward middle gray by `amount` from 0 to 1, as MajdataPlay makes a Break shine: each
+    /// channel is multiplied by 1 + 0.65 × `amount`, then drawn toward 0.5 by 0.55 × `amount`.
+    #[must_use]
+    pub fn shine(mut self, amount: f64) -> Self {
+        let amount = amount.clamp(0.0, 1.0);
+        let (gain, contrast) = (1.0 + 0.65 * amount, 1.0 - 0.55 * amount);
+        self.rgb = self.rgb.map(|channel| {
+            let lit = f64::from(channel) / 255.0 * gain;
+            ((0.5 + (lit - 0.5) * contrast).clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+        self
+    }
 }
 
 /// A reusable draw list, in back-to-front order.
@@ -173,6 +186,21 @@ impl Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shining_paint_brightens_then_washes_toward_gray_as_majdataplay_flashes_a_break() {
+        let orange = Paint::hex(0xff754e);
+        assert_eq!(orange.shine(0.0), orange);
+        // At the peak each channel is multiplied by 1.65, then drawn 55 % of the way to middle gray.
+        let peak = orange.shine(1.0);
+        let expected = [255.0, 117.0, 78.0].map(|c: f64| {
+            ((0.5 + ((c / 255.0 * 1.65) - 0.5) * 0.45).clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+        assert_eq!(peak.rgb, expected);
+        assert_eq!(Paint::hex(0xffffff).shine(1.0).rgb, [255; 3], "white stays white");
+        assert!(Paint::hex(0x121326).shine(1.0).rgb.iter().all(|&c| c > 0x48), "dark lifts toward gray");
+        assert_eq!(orange.shine(2.0), peak, "past the peak is the peak");
+    }
 
     #[test]
     fn packed_layout_and_clockwise_rotation_are_stable() {

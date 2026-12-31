@@ -154,10 +154,13 @@ impl Stage {
         }
     }
 
-    pub(super) fn ring_note(&mut self, space: Space, scene: &RingScene, note: &DrawnRingNote) {
+    /// Draw one note of the ring. `shine` is how far through its flash a Break is, from 0 to 1 (D818).
+    pub(super) fn ring_note(&mut self, space: Space, scene: &RingScene, note: &DrawnRingNote, shine: f64) {
         let turn = note.rotation;
         let point = space.place(note.x, note.y);
         let r = space.scale * 0.084 * note.scale;
+        // A Break flashes as a whole, as MajdataPlay's Break material does; the rest of the notes keep their colors.
+        let shine = if note.modifiers.is_break { shine } else { 0.0 };
         let color = if note.modifiers.is_mine {
             Paint::hex(0xff444c)
         } else if note.modifiers.is_break {
@@ -175,10 +178,16 @@ impl Stage {
                 _ => PINK,
             }
         }
+        .shine(shine)
         .fade(note.opacity);
         let batch = &mut self.batch;
-        let white = WHITE.fade(note.opacity);
-        let dark = DARK.fade(note.opacity);
+        let white = WHITE.shine(shine).fade(note.opacity);
+        let dark = DARK.shine(shine).fade(note.opacity);
+        // A protected (EX) note glows behind its body, as MajdataPlay's EX effect does (D818).
+        if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. }) {
+            let reach = if matches!(note.part, RingPart::Touch { .. }) { 2.2 } else { 1.75 };
+            batch.circle(point, r * reach, WHITE.fade(0.55 * note.opacity).glow());
+        }
         match note.part {
             RingPart::Tap { guide, .. } | RingPart::Hold { guide, .. } => {
                 if let Some(radius) = guide.filter(|n| *n < 1.3) {
@@ -241,7 +250,7 @@ impl Stage {
                     .line(point.turned(a, -r, 0.0), point.turned(a, r, 0.0), r * 0.25, white);
             }
         }
-        if note.modifiers.is_ex {
+        if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. } | RingPart::Touch { .. }) {
             self.batch.circle(point, r * 1.24, white.stroke(r * 0.08));
         }
     }
