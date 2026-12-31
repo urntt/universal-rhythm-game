@@ -195,6 +195,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "desktop")]
     fn sample(body: &str) -> String {
         format!(
             "precision mediump float;\nvarying vec2 uv;\nuniform sampler2D screenTexture;\nvoid main() {{\n{body}\n}}\n"

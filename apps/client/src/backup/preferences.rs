@@ -50,8 +50,14 @@ pub struct Preferences {
     pub strategy: Option<String>,
     /// Independent playback speed.
     pub rate: f64,
-    /// Independent note speed.
+    /// The judgment-line view's note speed multiplier (D813).
     pub scroll: f64,
+    /// The ring's tap speed, as MajdataPlay's setting (D813). Older backups leave it out.
+    #[serde(default, rename = "ringSpeed", skip_serializing_if = "Option::is_none")]
+    pub ring_speed: Option<f64>,
+    /// The ring's touch speed, as MajdataPlay's setting (D813). Older backups leave it out.
+    #[serde(default, rename = "touchSpeed", skip_serializing_if = "Option::is_none")]
+    pub touch_speed: Option<f64>,
     /// Timeline step unit.
     pub unit: String,
     /// Music gain.
@@ -109,7 +115,10 @@ impl Preferences {
                 None | Some("best_effort" | "gameplay" | "presentation")
             )
             && CHOICES.rates.contains(&self.rate)
-            && CHOICES.rates.contains(&self.scroll)
+            && CHOICES.scroll.contains(self.scroll)
+            && [self.ring_speed, self.touch_speed]
+                .into_iter()
+                .all(|speed| speed.is_none_or(|speed| CHOICES.ring_speed.contains(speed)))
             && CHOICES.fps.contains(&self.fps)
             && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset)
             && [self.music, self.hits, self.guide].into_iter().all(percent)

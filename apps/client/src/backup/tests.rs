@@ -421,3 +421,30 @@ fn the_touch_line_setting_travels_in_preferences_and_older_backups_leave_it_unse
     assert!(newer.valid());
     assert_eq!(serde_json::to_value(&newer).unwrap()["touchLine"], true);
 }
+
+#[test]
+fn note_speeds_travel_in_preferences_typed_values_finer_than_a_step_included() {
+    let shared = preferences();
+    assert_eq!(
+        (shared.ring_speed, shared.touch_speed, shared.scroll),
+        (Some(8.25), Some(6.5), 1.5)
+    );
+    assert!(shared.valid());
+    let mut typed = shared.clone();
+    typed.ring_speed = Some(8.3);
+    typed.scroll = 1.37;
+    assert!(typed.valid());
+    for (ring, touch, scroll) in [(10.25, 7.5, 1.0), (7.5, 0.5, 1.0), (7.5, 7.5, 4.05), (7.333, 7.5, 1.0)] {
+        let mut bad = shared.clone();
+        (bad.ring_speed, bad.touch_speed, bad.scroll) = (Some(ring), Some(touch), scroll);
+        assert!(!bad.valid(), "{ring} {touch} {scroll}");
+    }
+    let mut older = serde_json::to_value(&shared).unwrap();
+    older
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key != "ringSpeed" && key != "touchSpeed");
+    let older: Preferences = serde_json::from_value(older).unwrap();
+    assert_eq!((older.ring_speed, older.touch_speed), (None, None));
+    assert!(older.valid());
+}

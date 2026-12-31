@@ -15,7 +15,7 @@ import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./u
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
 const MIN_LOOP_INTERVAL_MS = 16;
-const PLAYBACK_OPTIONS = ["rate", "scroll", "auto", "effects", "contacts"];
+const PLAYBACK_OPTIONS = ["rate", "scroll", "ringSpeeds", "auto", "effects", "contacts"];
 
 export class Player {
     #client = new Client();
@@ -236,7 +236,8 @@ export class Player {
             this.invalidate();
         }, retained);
         for (const key of PLAYBACK_OPTIONS) {
-            await this.control(key, Number(this.prefs[key]));
+            if (key === "ringSpeeds") await this.control(key, this.prefs.ringSpeed, this.prefs.touchSpeed);
+            else await this.control(key, Number(this.prefs[key]));
         }
         if (Number.isFinite(at)) await this.#control("seek", at);
         this.timeline.render(this.state, false);
@@ -346,6 +347,7 @@ export class Player {
         this.#placeGrade();
         $("mapped").hidden = !info.mapping;
         $("scoreLabel").textContent = info.field === "ring" ? t("达成率", "Achievement") : t("分数", "Score");
+        this.onspeeds?.();
         this.invalidate();
     }
 
@@ -619,7 +621,6 @@ export class Player {
         $("autoFlag").hidden = !state.auto;
         $("loop").setAttribute("aria-pressed", String(Boolean(state.loop) || this.timeline.pending != null));
         $("rate").value = state.rate;
-        $("scroll").value = state.scroll;
         if (!state.playing) this.reveal();
     }
 

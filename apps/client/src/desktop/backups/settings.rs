@@ -31,6 +31,8 @@ impl Settings {
             theme: if self.light { "light" } else { "dark" }.to_owned(),
             rate: self.rate,
             scroll: self.scroll,
+            ring_speed: Some(self.ring_speed),
+            touch_speed: Some(self.touch_speed),
             unit: unit_name(UNITS[self.unit]).to_owned(),
             music: f64::from(self.controls.music) * 100.0,
             hits: f64::from(self.controls.hits) * 100.0,
@@ -69,6 +71,8 @@ impl Settings {
             light: source.theme == "light",
             rate: source.rate,
             scroll: source.scroll,
+            ring_speed: source.ring_speed.unwrap_or(self.ring_speed),
+            touch_speed: source.touch_speed.unwrap_or(self.touch_speed),
             unit,
             controls: Controls {
                 music: (source.music / 100.0) as f32,

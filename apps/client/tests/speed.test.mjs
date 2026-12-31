@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import options from "../web/options.mjs";
+import { clampSpeed, containsSpeed, movedSpeed, readSpeed, speedLabel, stepper } from "../web/speed.mjs";
+
+test("a typed speed is kept within its limits in hundredths and an unreadable one is not a number", () => {
+    const ring = stepper("ringSpeed");
+    assert.equal(clampSpeed(ring, readSpeed("8.3")), 8.3);
+    assert.equal(clampSpeed(ring, readSpeed("99")), 10);
+    assert.equal(clampSpeed(ring, readSpeed("0,5")), 1);
+    assert.equal(clampSpeed(ring, readSpeed("7.333")), 7.33);
+    for (const text of [".", "", "1.2.3", "abc", "1e3", "-2"]) assert.equal(readSpeed(text), undefined, text);
+    assert.equal(readSpeed(".5"), 0.5);
+    assert.equal(readSpeed(" 2, "), 2);
+    assert.equal(readSpeed(" 2,5 "), 2.5);
+});
+
+test("arrow keys and the slider move by steps, a value between steps going to the next one that way", () => {
+    const ring = stepper("ringSpeed");
+    assert.equal(movedSpeed(ring, 7.33, 1), 7.5);
+    assert.equal(movedSpeed(ring, 7.33, -1), 7.25);
+    assert.equal(movedSpeed(ring, 7.5, -1), 7.25);
+    assert.equal(movedSpeed(ring, 10, 1), 10);
+    const scroll = stepper("scroll");
+    assert.equal(movedSpeed(scroll, 1.1, 1), 1.15);
+    assert.equal(movedSpeed(scroll, 3.99, 0), 4);
+    assert.equal(movedSpeed(scroll, 0.25, -3), 0.25);
+    assert.equal(speedLabel("scroll", 1), "×1.00");
+    assert.equal(speedLabel("ringSpeed", 7.5), "7.50");
+});
+
+test("saved speeds are accepted only within the limits and in hundredths", () => {
+    assert.ok(containsSpeed(options.ringSpeed, 8.3));
+    assert.ok(!containsSpeed(options.ringSpeed, 8.333));
+    assert.ok(!containsSpeed(options.scroll, 4.05));
+    assert.ok(!containsSpeed(options.scroll, "1"));
+});
+
+test("both hosts read the same limits, defaults and steps", () => {
+    const shared = JSON.parse(readFileSync(new URL("../web/options.json", import.meta.url)));
+    assert.deepEqual(shared.ringSpeed, { min: 1, max: 10, step: 0.25, default: 7.5 });
+    assert.deepEqual(shared.scroll, { min: 0.25, max: 4, step: 0.05, default: 1 });
+});

@@ -155,14 +155,15 @@ fn tab_reveals_offscreen_settings_in_both_directions() -> Result<()> {
 #[test]
 fn vertical_motion_over_a_slider_does_not_change_the_volume() -> Result<()> {
     let mut app = settings()?;
-    app.model.settings_scroll = 180.0;
+    // Two rows of note speeds sit above the music volume (D813).
+    app.model.settings_scroll = 268.0;
     app.ui.render(&mut app.model, SMALL)?;
     let [x, y] = center(&app, Setting::Music)?;
     let volume = app.model.settings.controls.music;
     app.touch(1, Started, [x, y]);
     app.touch(1, Moved, [x - 2.0, y - 20.0]);
     app.touch(1, Ended, [x + 8.0, y - 35.0]);
-    assert_eq!(app.model.settings_scroll, 215.0);
+    assert_eq!(app.model.settings_scroll, 303.0);
     assert_eq!(app.model.settings.controls.music, volume);
     Ok(())
 }
@@ -170,7 +171,7 @@ fn vertical_motion_over_a_slider_does_not_change_the_volume() -> Result<()> {
 #[test]
 fn a_horizontal_drag_captures_the_slider_until_release() -> Result<()> {
     let mut app = settings()?;
-    app.model.settings_scroll = 180.0;
+    app.model.settings_scroll = 268.0;
     app.ui.render(&mut app.model, SMALL)?;
     let hit = control(&app, Action::Adjust(Setting::Music))?;
     let [x, y] = center(&app, Setting::Music)?;
@@ -179,7 +180,7 @@ fn a_horizontal_drag_captures_the_slider_until_release() -> Result<()> {
     assert_eq!(app.model.settings.controls.music, 0.0);
     app.touch(1, Ended, [hit.area.right() + 20.0, y + 90.0]);
     assert_eq!(app.model.settings.controls.music, 1.0);
-    assert_eq!(app.model.settings_scroll, 180.0);
+    assert_eq!(app.model.settings_scroll, 268.0);
     app.touch(2, Started, [x, y]);
     app.touch(2, Ended, [x, y]);
     assert_eq!(app.model.settings.controls.music, 0.5);

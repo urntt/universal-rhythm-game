@@ -22,7 +22,9 @@ impl App {
     fn active_input(&self) -> Option<(&Editor, &str)> {
         let fields = &self.model.logs.fields;
         let browser = &self.model.library.browser;
-        if let Some(field) = fields.active {
+        if let Some(speed) = &self.model.speed_edit {
+            Some((&speed.editor, &speed.text))
+        } else if let Some(field) = fields.active {
             Some((&fields.editor, fields.value(field)))
         } else if browser.editing {
             Some((&browser.editor, &browser.text))
@@ -33,7 +35,9 @@ impl App {
     }
 
     pub(super) fn input_action(&self) -> Option<Action> {
-        if let Some(field) = self.model.logs.fields.active {
+        if let Some(speed) = &self.model.speed_edit {
+            Some(Action::EditSpeed(speed.which))
+        } else if let Some(field) = self.model.logs.fields.active {
             Some(Action::Log(Log::Edit(field)))
         } else if self.model.studio.width_editor.is_some() {
             Some(Action::Convert(Command::EditWidth))
@@ -91,6 +95,10 @@ impl App {
     }
 
     fn edit_text(&mut self, edit: Edit<'_>) {
+        if self.model.speed_edit.is_some() {
+            self.model.edit_speed_text(edit);
+            return;
+        }
         let fields = &mut self.model.logs.fields;
         let library = &mut self.model.library;
         let change = if fields.active.is_some() {
@@ -139,7 +147,9 @@ impl App {
         }
         let fields = &mut self.model.logs.fields;
         let browser = &mut self.model.library.browser;
-        let editor = if fields.active.is_some() {
+        let editor = if let Some(speed) = &mut self.model.speed_edit {
+            &mut speed.editor
+        } else if fields.active.is_some() {
             &mut fields.editor
         } else if browser.editing {
             &mut browser.editor
@@ -192,15 +202,29 @@ impl App {
                 self.key(code, repeat);
             }
             KeyCode::Escape => {
+                // Esc puts a note speed back as it was (D813).
+                if self.model.speed_edit.is_some()
+                    && let Err(error) = self.model.cancel_speed()
+                {
+                    self.model.tell(format!("{error:#}"));
+                }
                 self.blur_input();
                 self.ui.focus = None;
+            }
+            KeyCode::ArrowUp | KeyCode::ArrowDown if self.model.speed_edit.is_some() => {
+                let steps = if code == KeyCode::ArrowUp { 1 } else { -1 };
+                if let Err(error) = self.model.step_speed(steps) {
+                    self.model.tell(format!("{error:#}"));
+                }
             }
             KeyCode::Enter | KeyCode::NumpadEnter if repeat => return,
             KeyCode::Enter | KeyCode::NumpadEnter => match field {
                 Some(field) if !field.multiline() => self.dispatch(Action::Log(Log::Apply), false, None),
                 Some(_) if extend => self.edit_text(Edit::Insert("\n")),
                 Some(_) => self.blur_input(),
-                None if self.model.studio.width_editor.is_some() => self.blur_input(),
+                None if self.model.studio.width_editor.is_some() || self.model.speed_edit.is_some() => {
+                    self.blur_input();
+                }
                 None => {
                     let library = &self.model.library;
                     if let Some(hit) = library.browser.hits.first() {

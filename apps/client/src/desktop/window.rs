@@ -71,7 +71,10 @@ pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
 fn is_field(action: Action) -> bool {
     matches!(
         action,
-        Action::Browse(Browse::Search) | Action::Log(Log::Edit(_)) | Action::Convert(Command::EditWidth)
+        Action::Browse(Browse::Search)
+            | Action::Log(Log::Edit(_))
+            | Action::Convert(Command::EditWidth)
+            | Action::EditSpeed(_)
     )
 }
 
@@ -441,7 +444,11 @@ impl App {
         }
         let page = self.model.page;
         let mode = self.model.logs.mode;
-        if !matches!(action, Action::Browse(Browse::Confirm)) {
+        // Sliding a note speed keeps its typed value open (D813).
+        if !matches!(
+            action,
+            Action::Browse(Browse::Confirm) | Action::SlideSpeed(_) | Action::EditSpeed(_)
+        ) {
             self.blur_input();
         }
         let clearing = self.model.library.browser.confirming;
@@ -746,6 +753,10 @@ impl App {
         self.model.logs.fields.blur();
         self.model.studio.width_editor = None;
         self.model.clear_width_error();
+        // Leaving a note speed keeps what was typed, within its limits (D813).
+        if let Err(error) = self.model.commit_speed() {
+            self.model.tell(format!("{error:#}"));
+        }
     }
 
     fn key(&mut self, code: KeyCode, repeat: bool) {

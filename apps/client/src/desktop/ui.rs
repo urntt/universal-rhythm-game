@@ -76,7 +76,11 @@ impl Hit {
                         | Setting::Offset
                         | Setting::ChartOffset
                         | Setting::Brightness
+                        | Setting::NoteSpeed
+                        | Setting::RingSpeed
+                        | Setting::TouchSpeed
                 )
+                | Action::SlideSpeed(_)
         );
         slider.then(|| f64::from(((x - self.area.x) / self.area.w).clamp(0.0, 1.0)))
     }

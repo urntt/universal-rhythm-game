@@ -82,7 +82,13 @@ pub enum PlayerError {
     /// Note approach speed must be positive and finite.
     #[error("invalid note scroll rate {0}")]
     InvalidScrollRate(f64),
+    /// A ring speed must be positive and finite.
+    #[error("invalid ring note speed {0}")]
+    InvalidRingSpeed(f64),
 }
+
+/// MajdataPlay's default tap and touch speed (D813).
+pub const DEFAULT_RING_SPEED: f64 = 7.5;
 
 /// Phira's `backgroundDim` when a package leaves it out.
 pub const DEFAULT_BACKGROUND_DIM: f64 = 0.6;
@@ -594,9 +600,31 @@ impl Player {
         self.preview.is_auto = enabled;
     }
 
-    /// Approach multiplier for both layouts, independent of music speed.
+    /// Approach multiplier of the judgment-line layout, independent of music speed (D813).
     pub fn scroll_rate(&self) -> f64 {
         self.preview.scroll_rate
+    }
+
+    /// The ring's tap and touch speeds, as MajdataPlay's settings (D813): 7.5 each by default.
+    pub fn ring_speeds(&self) -> [f64; 2] {
+        [self.preview.tap_speed, self.preview.touch_speed].map(|speed| speed.unwrap_or(DEFAULT_RING_SPEED))
+    }
+
+    /// Change how fast ring notes approach, as MajdataPlay's tap and touch speeds, without rebuilding the scene or
+    /// moving the clock (D813).
+    ///
+    /// # Errors
+    ///
+    /// Rejects speeds that are not finite or not above zero.
+    pub fn set_ring_speeds(&mut self, [tap, touch]: [f64; 2]) -> Result<(), PlayerError> {
+        for speed in [tap, touch] {
+            if !speed.is_finite() || speed <= 0.0 {
+                return Err(PlayerError::InvalidRingSpeed(speed));
+            }
+        }
+        self.preview.tap_speed = Some(tap);
+        self.preview.touch_speed = Some(touch);
+        Ok(())
     }
 
     /// Change how fast notes approach without rebuilding the scene or moving the clock.

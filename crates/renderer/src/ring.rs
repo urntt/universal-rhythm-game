@@ -558,7 +558,7 @@ impl RingScene {
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
-        self.frame_with(at, 1.0, |note| played(note.id), |_, _| None)
+        self.frame_with(at, [1.0; 2], |note| played(note.id), |_, _| None)
     }
 
     /// What is drawn at song time `at`, as [`RingScene::frame`] gives it, with the arrows of each slide path hidden
@@ -571,7 +571,7 @@ impl RingScene {
         played: impl Fn(ObjectId) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
-        self.frame_with(at, 1.0, |note| played(note.id), passed)
+        self.frame_with(at, [1.0; 2], |note| played(note.id), passed)
     }
 
     /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
@@ -585,7 +585,7 @@ impl RingScene {
     pub fn preview_frame(&self, at: f64, settings: crate::Preview) -> RingFrame {
         self.frame_with(
             at,
-            settings.speed(),
+            self.scrolls(settings),
             |note| {
                 if !settings.is_auto || note.time > at {
                     Played::Waiting
@@ -597,6 +597,23 @@ impl RingScene {
             },
             |_, _| None,
         )
+    }
+
+    /// How much faster than this scene's settings a preview moves the Taps, Holds and slides, and the Touches: by
+    /// its own tap and touch speeds when it has them (D813), and by its scroll rate otherwise.
+    fn scrolls(&self, preview: crate::Preview) -> [f64; 2] {
+        let rate = preview.speed();
+        let usable = |speed: Option<f64>| speed.filter(|speed| speed.is_finite() && *speed > 0.0);
+        let taps = usable(preview.tap_speed).map_or(rate, |tap| {
+            let wanted = RingSettings {
+                tap_speed: tap,
+                ..self.settings
+            }
+            .note_speed();
+            (wanted / self.settings.note_speed()).abs()
+        });
+        let touches = usable(preview.touch_speed).map_or(rate, |touch| touch / self.settings.touch_speed);
+        [taps, touches]
     }
 
     /// The fireworks shown at song time `at` in auto play at `rate` times the song's speed (D795): a Touch with a
@@ -656,7 +673,7 @@ impl RingScene {
     fn frame_with(
         &self,
         at: f64,
-        scroll: f64,
+        scroll: [f64; 2],
         played: impl Fn(&SceneNote) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
@@ -670,9 +687,9 @@ impl RingScene {
             } else {
                 let appear = match &note.shape {
                     SceneShape::Tap { speed, .. } | SceneShape::Hold { speed, .. } => {
-                        Some(appears(speed * scroll, rate))
+                        Some(appears(speed * scroll[0], rate))
                     }
-                    SceneShape::Touch { speed, .. } => Some(-touch_time(speed * scroll)),
+                    SceneShape::Touch { speed, .. } => Some(-touch_time(speed * scroll[1])),
                     SceneShape::Path { .. } => None,
                 };
                 appear.map_or(1.0, |appear| {
@@ -718,7 +735,7 @@ impl RingScene {
                     if matches!(played, Played::Hit | Played::Missed | Played::Holding) {
                         continue;
                     }
-                    let Some(approach) = approach(at - note.time, speed * scroll, rate) else {
+                    let Some(approach) = approach(at - note.time, speed * scroll[0], rate) else {
                         continue;
                     };
                     let angle = key_angle(*key);
@@ -746,7 +763,7 @@ impl RingScene {
                         continue;
                     }
                     let timing = at - note.time;
-                    let speed = speed * scroll;
+                    let speed = speed * scroll[0];
                     let Some(approach) = approach(timing, speed, rate) else {
                         continue;
                     };
@@ -785,7 +802,7 @@ impl RingScene {
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
                         _ => {}
                     }
-                    let Some((spread, opacity)) = touch_approach(at - note.time, speed * scroll) else {
+                    let Some((spread, opacity)) = touch_approach(at - note.time, speed * scroll[1]) else {
                         continue;
                     };
                     let timing = at - note.time;
@@ -831,7 +848,7 @@ impl RingScene {
                     let Some(progress) = timing.progress(at) else {
                         continue;
                     };
-                    let fade_in = note.time - 3.926_913 / (speed * scroll) + self.settings.slide_fade_in_offset;
+                    let fade_in = note.time - 3.926_913 / (speed * scroll[0]) + self.settings.slide_fade_in_offset;
                     let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
                         continue;
                     };

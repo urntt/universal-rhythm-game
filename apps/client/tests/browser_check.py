@@ -3797,8 +3797,12 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         def restored_preferences(page):
             expect(page.locator("html")).to_have_attribute("lang", prefs["lang"])
             expect(page.locator("html")).to_have_class(prefs["theme"])
-            for key in ("rate", "scroll", "unit"):
+            for key in ("rate", "unit"):
                 expect(page.locator("#" + key)).to_have_value(str(prefs[key]))
+            # The speed button sets the ring's tap speed on a ring preview and the multiplier otherwise (D813).
+            ring = page.locator("#scroll").get_attribute("aria-label") in ("圆环流速", "Ring speed")
+            speed = prefs["ringSpeed" if ring else "scroll"]
+            expect(page.locator("#scroll")).to_have_value(f"{speed:.2f}")
             revision, settings = backup_state(page)
             assert revision == before, "Preferences should leave the library untouched"
             for key, value in prefs.items():

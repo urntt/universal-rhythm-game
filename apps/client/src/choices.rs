@@ -37,10 +37,14 @@ pub struct CalibrationTarget {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Choices {
-    /// Selectable music and note speed multipliers.
+    /// Selectable music speed multipliers.
     pub rates: Vec<f64>,
     /// Selectable display frame limits. Zero follows the display.
     pub fps: Vec<u32>,
+    /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
+    pub ring_speed: Stepper,
+    /// The judgment-line view's note speed multiplier (D813).
+    pub scroll: Stepper,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.
@@ -54,6 +58,70 @@ pub struct Choices {
     pub max_open_mib: u64,
     /// File extensions identifying the chart when several files are selected.
     pub extensions: Vec<String>,
+}
+
+/// A value picked in even steps between two limits (D813).
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Stepper {
+    /// The lowest value.
+    pub min: f64,
+    /// The highest value.
+    pub max: f64,
+    /// The distance between two values.
+    pub step: f64,
+    /// The value to start from.
+    pub default: f64,
+}
+
+impl Stepper {
+    /// Whether `value` can be set: within the limits and in hundredths, as a typed value may be finer than a step.
+    pub fn contains(&self, value: f64) -> bool {
+        value.is_finite()
+            && (self.min..=self.max).contains(&value)
+            && (value * 100.0 - (value * 100.0).round()).abs() < 1e-6
+    }
+
+    /// `value` kept within the limits and rounded to hundredths, or `None` when it is not a number.
+    pub fn clamp(&self, value: f64) -> Option<f64> {
+        value
+            .is_finite()
+            .then(|| ((value.clamp(self.min, self.max) * 100.0).round() / 100.0).clamp(self.min, self.max))
+    }
+
+    /// The value `steps` steps from `value`, on a step and within the limits. A value between two steps moves to
+    /// the next one that way first, so a typed 7.33 goes up to 7.5 and down to 7.25.
+    pub fn moved(&self, value: f64, steps: i32) -> f64 {
+        let at = if value.is_finite() {
+            (value - self.min) / self.step
+        } else {
+            0.0
+        };
+        let last = ((self.max - self.min) / self.step).round();
+        let near = at.round();
+        let start = if (at - near).abs() < 1e-6 {
+            near
+        } else if steps > 0 {
+            at.floor()
+        } else if steps < 0 {
+            at.ceil()
+        } else {
+            near
+        };
+        let index = (start + f64::from(steps)).clamp(0.0, last);
+        // Round to hundredths, so 0.05 steps read back as 1.15 and not 1.1500000000000001.
+        ((self.min + index * self.step) * 100.0).round() / 100.0
+    }
+
+    /// Where `value` is between the limits, from 0 to 1, as a slider shows it.
+    pub fn share(&self, value: f64) -> f64 {
+        ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+    }
+
+    /// The value at `share` of the way between the limits, on a step, as a slider sets it.
+    pub fn at_share(&self, share: f64) -> f64 {
+        self.moved(self.min + share.clamp(0.0, 1.0) * (self.max - self.min), 0)
+    }
 }
 
 impl Choices {
@@ -77,6 +145,24 @@ mod tests {
         assert!(CHOICES.rates.contains(&1.0));
         assert!(CHOICES.rates.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.fps.contains(&0));
+        for stepper in [CHOICES.ring_speed, CHOICES.scroll] {
+            assert!(
+                stepper.contains(stepper.default) && stepper.contains(stepper.min) && stepper.contains(stepper.max)
+            );
+            assert_eq!(stepper.moved(stepper.max, 1), stepper.max);
+            assert_eq!(stepper.moved(stepper.min, -3), stepper.min);
+        }
+        assert_eq!(CHOICES.ring_speed.moved(7.5, 1), 7.75);
+        assert_eq!(CHOICES.scroll.moved(1.1, 1), 1.15);
+        assert_eq!(CHOICES.scroll.moved(1.12, 0), 1.1);
+        // A typed value between two steps moves to the next step either way.
+        assert_eq!(CHOICES.ring_speed.moved(7.33, 1), 7.5);
+        assert_eq!(CHOICES.ring_speed.moved(7.33, -1), 7.25);
+        assert!(CHOICES.scroll.contains(1.12) && !CHOICES.scroll.contains(1.125) && !CHOICES.scroll.contains(f64::NAN));
+        assert_eq!(CHOICES.ring_speed.clamp(12.0), Some(10.0));
+        assert_eq!(CHOICES.ring_speed.clamp(7.333), Some(7.33));
+        assert_eq!(CHOICES.ring_speed.clamp(f64::NAN), None);
+        assert_eq!(CHOICES.scroll.at_share(CHOICES.scroll.share(1.0)), 1.0);
         assert!(CHOICES.sync_samples > 0);
         assert!(CHOICES.fps.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.max_open_bytes() > 0);

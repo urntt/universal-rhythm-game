@@ -64,6 +64,11 @@ pub struct Preview {
     pub is_auto: bool,
     /// Positive approach multiplier. Invalid values fall back to normal speed.
     pub scroll_rate: f64,
+    /// For a ring, the tap speed as MajdataPlay's setting, in place of the scroll rate for Taps, Holds and slides
+    /// (D813). Invalid values fall back to the scroll rate.
+    pub tap_speed: Option<f64>,
+    /// For a ring, the touch speed as MajdataPlay's setting, in place of the scroll rate for Touches (D813).
+    pub touch_speed: Option<f64>,
 }
 
 impl Default for Preview {
@@ -71,6 +76,8 @@ impl Default for Preview {
         Self {
             is_auto: true,
             scroll_rate: 1.0,
+            tap_speed: None,
+            touch_speed: None,
         }
     }
 }

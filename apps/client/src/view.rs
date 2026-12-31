@@ -204,6 +204,11 @@ impl View {
         &self.scene
     }
 
+    /// Whether the notes are drawn on the ring, where MajdataPlay's tap speed sets how fast they come (D813).
+    pub fn is_ring(&self) -> bool {
+        matches!(self.scene, Scene::Ring { .. })
+    }
+
     /// The current layout's note index, for density and time navigation.
     pub fn notes(&self) -> &NoteIndex {
         &self.notes

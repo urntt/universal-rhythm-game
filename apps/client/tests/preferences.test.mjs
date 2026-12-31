@@ -10,10 +10,15 @@ function read(input) {
 }
 
 test("values not offered by the controls cannot survive a reload", () => {
-    const result = read({ fps: -1, rate: 2.123, scroll: 0.63, offset: 501, music: 130, lang: "invalid" });
+    const result = read({
+        fps: -1, rate: 2.123, scroll: 0.633, ringSpeed: 10.25, touchSpeed: "7", offset: 501, music: 130,
+        lang: "invalid",
+    });
     assert.equal(result.fps, 0);
     assert.equal(result.rate, 1);
     assert.equal(result.scroll, 1);
+    assert.equal(result.ringSpeed, options.ringSpeed.default);
+    assert.equal(result.touchSpeed, options.ringSpeed.default);
     assert.equal(result.offset, 0);
     assert.equal(result.music, 100);
     assert.ok(["en", "zh-CN"].includes(result.lang));
@@ -26,6 +31,9 @@ test("all shared frame limits, speed choices and calibration endpoints can be re
         assert.equal(prefs.rate, rate);
         assert.equal(prefs.scroll, rate);
     }
+    // A typed speed may be finer than a step, and each of the three is kept on its own (D813).
+    const speeds = read({ scroll: 1.37, ringSpeed: 8.3, touchSpeed: 1 });
+    assert.deepEqual([speeds.scroll, speeds.ringSpeed, speeds.touchSpeed], [1.37, 8.3, 1]);
     for (const offset of [options.offsetLimitMs, -options.offsetLimitMs]) {
         assert.equal(read({ offset }).offset, offset);
     }

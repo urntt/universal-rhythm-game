@@ -38,7 +38,6 @@ impl Model {
                 Some((charts.iter().map(Song::level_name).collect(), index))
             }
             Action::Speed => Some(rates(self.settings.rate)),
-            Action::Scroll | Action::Adjust(Setting::NoteSpeed) => Some(rates(self.settings.scroll)),
             Action::Unit => Some((
                 self.unit_names().iter().map(|name| (*name).to_owned()).collect(),
                 self.settings.unit,

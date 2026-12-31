@@ -1,6 +1,6 @@
 import { logEvent } from "./journal.mjs";
 import {
-    $, act, button, choice, el, format, notice, onPanelClose, panel, report, row, slider, t, toggle, translate,
+    $, act, button, choice, el, format, icon, notice, onPanelClose, panel, report, row, slider, t, toggle, translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
 import * as db from "./database.mjs";
@@ -8,11 +8,13 @@ import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
 import { diagnostics } from "./diagnostics.mjs";
 import { ZOOM_LEVELS } from "./timeline.mjs";
+import { SPEED_KEYS, containsSpeed, speedEditor, speedLabel, speedTitle, stepper } from "./speed.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
     lang: navigator.language.startsWith("zh") ? "zh-CN" : "en",
-    theme: "dark", strategy: "best_effort", rate: 1, scroll: 1, unit: "seconds",
+    theme: "dark", strategy: "best_effort", rate: 1, unit: "seconds",
+    ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
     music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: true, video: true, touchLine: false,
@@ -31,8 +33,9 @@ export function preferences(saved) {
         if (!["dark", "light"].includes(result.theme)) result.theme = defaults.theme;
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
-        for (const key of ["rate", "scroll"]) {
-            if (!options.rates.includes(result[key])) result[key] = defaults[key];
+        if (!options.rates.includes(result.rate)) result.rate = defaults.rate;
+        for (const key of SPEED_KEYS) {
+            if (!containsSpeed(stepper(key), result[key])) result[key] = defaults[key];
         }
         if (!options.fps.includes(result.fps)) result.fps = defaults.fps;
         Object.assign(result, readOffsets(saved));
@@ -117,11 +120,14 @@ export async function applySettings(player, next) {
     baseline = preferences(next);
     Object.assign(player.prefs, baseline);
     appearance(player.prefs);
-    for (const key of ["rate", "scroll"]) $(key).value = baseline[key];
+    player.onlanguage?.();
+    $("rate").value = baseline.rate;
     if (previous.compatibility !== baseline.compatibility) player.createPainter();
     for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
         await player.control(key, Number(baseline[key]));
     }
+    await player.control("ringSpeeds", baseline.ringSpeed, baseline.touchSpeed);
+    player.onspeeds?.();
     player.appearance();
     player.details();
 }
@@ -229,6 +235,13 @@ export function panels(player, library, refresh, offline, backups) {
         set(key, yes);
     });
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
+    // The same slider and typed value as the player's speed button (D813).
+    const speed = (key) => {
+        const editor = speedEditor(key, prefs[key], (value) => setSpeed(player, key, value).catch(report));
+        const line = el("div", undefined, "row speed-row");
+        line.append(el("span", speedTitle(key)), editor.root);
+        return line;
+    };
     const audio = () => chartPanel(player, t("音量和同步", "Mixer & sync"), showAudio);
     const showAudio = (title) => {
         const { info, chartSession } = player;
@@ -300,6 +313,7 @@ export function panels(player, library, refresh, offline, backups) {
     const display = () => panel(t("预览选项", "View options"), [
         ...(player.info && !$("player").hidden ? [zoom()] : []),
         check(t("自动演示", "Auto play"), "auto"),
+        ...SPEED_KEYS.map(speed),
         check(t("判定和分数", "Judgment and score"), "hud"),
         check(t("触摸轨迹", "Touch trails"), "contacts"),
         check(t("打击与画面特效", "Hit and screen effects"), "effects"),
@@ -340,6 +354,7 @@ export function panels(player, library, refresh, offline, backups) {
         choice(t("语言", "Language"), [["zh-CN", "简体中文"], ["en", "English"]], prefs.lang, (value) => {
             set("lang", value);
             appearance(prefs);
+            player.onlanguage?.();
             refresh();
             settings();
         }),
@@ -394,6 +409,112 @@ export function panels(player, library, refresh, offline, backups) {
             ].map(([label, count]) => row(label, el("strong", String(count)))),
         ]);
     };
+}
+
+// Give a note speed to the player and keep it, then show it on every control that sets it (D813).
+async function setSpeed(player, key, value) {
+    const prefs = player.prefs;
+    prefs[key] = value;
+    save(prefs);
+    if (key === "scroll") await player.control("scroll", value);
+    else await player.control("ringSpeeds", prefs.ringSpeed, prefs.touchSpeed);
+    player.onspeeds?.();
+}
+
+// The speed that the player's button sets: the ring's tap speed on the ring, the multiplier otherwise.
+const viewSpeed = (player) => player.info?.field === "ring" ? "ringSpeed" : "scroll";
+
+// The player's speed button shows the value and becomes a typed field when pressed, with the slider above it.
+// Enter or leaving it sets the value, and Esc takes it back. The slider stays inside the window.
+function noteSpeedButton(player) {
+    const chip = $("speedChip");
+    const pop = $("speedPop");
+    let key;
+    let editor;
+    const place = () => {
+        if (pop.hidden) return;
+        const view = window.visualViewport;
+        const width = view?.width ?? innerWidth;
+        const height = view?.height ?? innerHeight;
+        const left = view?.offsetLeft ?? 0;
+        const top = view?.offsetTop ?? 0;
+        const button = chip.getBoundingClientRect();
+        const size = Math.min(260, width - 16);
+        pop.style.width = size + "px";
+        const x = Math.min(Math.max(button.left, left + 8), left + width - size - 8);
+        let y = button.top - pop.offsetHeight - 8;
+        if (y < top + 8) y = Math.min(button.bottom + 8, top + height - pop.offsetHeight - 8);
+        pop.style.left = x + "px";
+        pop.style.top = Math.max(top + 8, y) + "px";
+    };
+    const open = () => {
+        if (!pop.hidden) return;
+        pop.hidden = false;
+        chip.classList.add("editing");
+        place();
+    };
+    const close = () => {
+        pop.hidden = true;
+        chip.classList.remove("editing");
+    };
+    const build = () => {
+        key = viewSpeed(player);
+        const value = player.prefs[key];
+        editor = speedEditor(key, value, (next) => setSpeed(player, key, next).catch(report));
+        editor.input.id = "scroll";
+        editor.input.disabled = Boolean(player.openingChart);
+        const field = editor.root.querySelector(".speed-field");
+        chip.replaceChildren(field);
+        icon(chip, key === "scroll" ? "fall" : "disc");
+        pop.querySelector(".speed-track").replaceChildren(editor.range);
+        $("speedTitle").textContent = speedTitle(key);
+        $("speedNow").textContent = speedLabel(key, value);
+        $("speedMin").textContent = speedLabel(key, stepper(key).min);
+        $("speedMax").textContent = speedLabel(key, stepper(key).max);
+        editor.input.addEventListener("focus", open);
+        editor.range.addEventListener("input", () => { $("speedNow").textContent = speedLabel(key, editor.value); });
+        editor.input.addEventListener("input", () => {
+            $("speedNow").textContent = speedLabel(key, editor.range.valueAsNumber);
+        });
+    };
+    chip.onclick = (event) => {
+        if (event.target !== editor.input && !editor.input.disabled) editor.input.focus();
+    };
+    // Close once the focus leaves both the button and the slider, which commits a typed value first.
+    const leave = (event) => {
+        if (chip.contains(event.relatedTarget) || pop.contains(event.relatedTarget)) return;
+        close();
+    };
+    chip.addEventListener("focusout", leave);
+    pop.addEventListener("focusout", leave);
+    for (const name of ["speedcancel", "speeddone"]) {
+        const done = () => {
+            close();
+            editor.input.blur();
+        };
+        chip.addEventListener(name, done);
+        pop.addEventListener(name, done);
+    }
+    pop.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && event.target === pop) {
+            event.preventDefault();
+            close();
+        }
+    });
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
+    player.onspeeds = () => {
+        if (viewSpeed(player) !== key) {
+            close();
+            build();
+        } else {
+            editor.update(player.prefs[key]);
+            $("speedNow").textContent = speedLabel(key, player.prefs[key]);
+        }
+    };
+    player.onlanguage = build;
+    build();
 }
 
 function bookmarkControls(player, library) {
@@ -473,16 +594,15 @@ export function playbackControls(player, library) {
     const prefs = player.prefs;
     const timeline = player.timeline;
     const unit = $("unit");
-    for (const key of ["rate", "scroll"]) {
-        for (const speed of options.rates) $(key).add(new Option(speed + "×", speed));
-        $(key).value = prefs[key];
-        $(key).onchange = act(async () => {
-            const value = Number($(key).value);
-            await player.control(key, value);
-            prefs[key] = value;
-            save(prefs);
-        });
-    }
+    for (const speed of options.rates) $("rate").add(new Option(speed + "×", speed));
+    $("rate").value = prefs.rate;
+    $("rate").onchange = act(async () => {
+        const value = Number($("rate").value);
+        await player.control("rate", value);
+        prefs.rate = value;
+        save(prefs);
+    });
+    noteSpeedButton(player);
     unit.onchange = () => { prefs.unit = unit.value; save(prefs); };
     const step = (direction, which = unit.value) => player.control(which, direction, 60);
     const fromStart = () => player.control("seek", player.info.start);
@@ -491,7 +611,7 @@ export function playbackControls(player, library) {
     player.onloading = (loading) => {
         timeline.setSeekEnabled(!loading);
         for (const id of ["start", "back", "play", "next", "loop", "zoom", "rate", "scroll", "favorite"]) {
-            $(id).disabled = loading;
+            if ($(id)) $(id).disabled = loading;
         }
     };
     $("play").onclick = act(() => player.toggle());

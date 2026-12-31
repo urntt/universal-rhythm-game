@@ -1,6 +1,7 @@
 //! Timeline and playback controls.
 
 use super::*;
+use crate::model::Speed;
 
 // A column can span many density buckets, or only part of one when
 // zoomed in. Take the busiest bucket touching the half-open time range.
@@ -110,29 +111,73 @@ impl Ui {
         if !short || area.w >= 480.0 {
             let x = if small && !short { mid - 152.0 } else { inset };
             let w = if small { 74.0 } else { 92.0 };
-            for (i, (value, icon, action)) in [
-                (model.settings.rate, Icon::Speed, Action::Speed),
-                (model.settings.scroll, Icon::Lines, Action::Scroll),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let r = Rect::new(x + i as f32 * (w + 7.0), row - 17.0, w, 34.0);
-                self.scene.panel(r, 9.0, Paint::hex(c.surface));
-                self.scene.panel(r, 9.0, Paint::hex(c.muted).fade(0.22).stroke(1.0));
-                self.scene.icon(icon, r.x + 16.0, r.cy(), 17.0, c.muted);
-                // A chevron shows that the button opens a list (D794).
-                self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
-                let text = Rect::new(r.x + 26.0, r.y, w - 46.0, r.h);
-                self.scene
-                    .label(text, crate::model::rate_label(value), 14.0, c.text, 600, Align::Center);
-                self.bind(r, action);
-                if small && short {
-                    break;
-                }
-            }
+            let r = Rect::new(x, row - 17.0, w, 34.0);
+            self.scene.panel(r, 9.0, Paint::hex(c.surface));
+            self.scene.panel(r, 9.0, Paint::hex(c.muted).fade(0.22).stroke(1.0));
+            self.scene.icon(Icon::Speed, r.x + 16.0, r.cy(), 17.0, c.muted);
+            // A chevron shows that the button opens a list (D794).
+            self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
+            let text = Rect::new(r.x + 26.0, r.y, w - 46.0, r.h);
+            self.scene.label(
+                text,
+                crate::model::rate_label(model.settings.rate),
+                14.0,
+                c.text,
+                600,
+                Align::Center,
+            );
+            self.bind(r, Action::Speed);
             if !small || !short {
-                let x = x + 2.0 * (w + 7.0);
+                // The note speed opens a slider above its button, and its value can be typed (D813): the ring's
+                // tap speed on the ring, the falling view's multiplier otherwise, each kept on its own.
+                let which = model.view_speed();
+                let (sw, gap) = if small { (80.0, 5.0) } else { (96.0, 7.0) };
+                let r = Rect::new(x + w + gap, row - 17.0, sw, 34.0);
+                let editing = model
+                    .speed_edit
+                    .as_ref()
+                    .filter(|edit| edit.which == which && edit.popup);
+                self.scene.panel(r, 9.0, Paint::hex(c.surface));
+                let outline = if editing.is_some() { c.accent } else { c.muted };
+                let fade = if editing.is_some() { 0.9 } else { 0.22 };
+                self.scene.panel(r, 9.0, Paint::hex(outline).fade(fade).stroke(1.0));
+                let icon = if which == Speed::Ring { Icon::Ring } else { Icon::Lines };
+                let lead = if small { 13.0 } else { 16.0 };
+                // A small button gives its icon's room to the typed value.
+                if !(small && editing.is_some()) {
+                    self.scene.icon(icon, r.x + lead, r.cy(), 15.0, c.muted);
+                }
+                let text = Rect::new(r.x + lead * 2.0 - 2.0, r.y, sw - lead * 2.0 - 6.0, r.h);
+                match editing {
+                    Some(edit) => {
+                        let field = if small {
+                            r.inset(5.0, 5.0)
+                        } else {
+                            Rect::new(r.x + lead * 2.0 - 4.0, r.y + 5.0, sw - lead * 2.0 - 2.0, r.h - 10.0)
+                        };
+                        self.scene.panel(field, 6.0, Paint::hex(c.raised));
+                        let line = edit.editor.display(&edit.text, 8);
+                        let action = Action::EditSpeed(which);
+                        // The multiplier keeps its times sign in front of the typed digits.
+                        let left = if which == Speed::Lines {
+                            let mark = Rect::new(field.x + 5.0, field.y, 10.0, field.h);
+                            self.scene.label(mark, "×", 13.0, c.muted, 600, Align::Left);
+                            16.0
+                        } else {
+                            6.0
+                        };
+                        let typed = Rect::new(field.x + left, field.y, field.w - left - 4.0, field.h);
+                        self.input(action, typed, line, "", 13.0, 600);
+                        self.bind(field, action);
+                        self.speed_popup(model, which, r, area);
+                    }
+                    None => {
+                        let value = which.label(model.speed(which));
+                        self.scene.label(text, value, 13.0, c.text, 600, Align::Center);
+                        self.bind(r, Action::SpeedPopup);
+                    }
+                }
+                let x = r.right() + gap;
                 for (i, (icon, active, action)) in [
                     (Icon::Loop, loop_on, Action::Loop),
                     (Icon::Bookmark, has_marks, Action::Mark),
@@ -265,5 +310,45 @@ impl Ui {
         self.scene
             .line((cursor, r.y), (cursor, r.bottom()), 2.0, Paint::hex(c.text));
         self.scene.disc(cursor, r.y + 1.0, 3.6, Paint::hex(c.text));
+    }
+}
+
+impl Ui {
+    /// The slider of a note speed above its button (D813), kept inside `area`.
+    fn speed_popup(&mut self, model: &Model, which: Speed, button: Rect, area: Rect) {
+        let c = self.colors;
+        let stepper = which.stepper();
+        let value = model.shown_speed(which);
+        let w = 240.0_f32.min(area.w - 12.0);
+        let x = button.x.clamp(area.x + 6.0, (area.right() - w - 6.0).max(area.x + 6.0));
+        let pop = Rect::new(x, button.y - 76.0, w, 68.0);
+        self.scene.panel(pop, 12.0, Paint::hex(c.raised));
+        self.scene.panel(pop, 12.0, Paint::hex(c.muted).fade(0.3).stroke(1.0));
+        let title = match which {
+            Speed::Ring => model.t("圆环流速", "Ring speed"),
+            Speed::Touch => model.t("Touch 速度", "Touch speed"),
+            Speed::Lines => model.t("下落流速", "Falling speed"),
+        };
+        let head = Rect::new(pop.x + 14.0, pop.y + 6.0, pop.w - 28.0, 22.0);
+        self.scene.label(head, title, 12.0, c.muted, 600, Align::Left);
+        self.scene
+            .label(head, which.label(value), 12.0, c.text, 650, Align::Right);
+        let track = Rect::new(pop.x + 14.0, pop.y + 30.0, pop.w - 28.0, 18.0);
+        let at = track.x + track.w * stepper.share(value) as f32;
+        self.scene.line(
+            (track.x, track.cy()),
+            (track.right(), track.cy()),
+            4.0,
+            Paint::hex(c.surface),
+        );
+        self.scene
+            .line((track.x, track.cy()), (at, track.cy()), 4.0, Paint::hex(c.accent));
+        self.scene.disc(at, track.cy(), 7.0, Paint::hex(c.accent));
+        self.bind(track, Action::SlideSpeed(which));
+        let ends = Rect::new(track.x, pop.y + 46.0, track.w, 18.0);
+        self.scene
+            .label(ends, which.label(stepper.min), 11.0, c.muted, 500, Align::Left);
+        self.scene
+            .label(ends, which.label(stepper.max), 11.0, c.muted, 500, Align::Right);
     }
 }

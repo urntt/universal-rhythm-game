@@ -133,9 +133,12 @@
                     <label class="select chip" data-icon="speed" data-tip="音乐倍速|Playback rate">
                         <select id="rate" data-tip="音乐倍速|Playback rate"></select>
                     </label>
-                    <label class="select chip" data-icon="scroll" data-tip="音符流速|Note speed">
-                        <select id="scroll" data-tip="音符流速|Note speed"></select>
-                    </label>
+                    <div class="chip speed-chip" id="speedChip" data-icon="scroll" data-tip="音符流速|Note speed"></div>
+                    <div class="speed-pop" id="speedPop" tabindex="-1" role="group" hidden>
+                        <div class="speed-head"><span id="speedTitle"></span><strong id="speedNow"></strong></div>
+                        <div class="speed-track"></div>
+                        <div class="speed-ends"><span id="speedMin"></span><span id="speedMax"></span></div>
+                    </div>
                     <button class="square" id="loop" data-icon="loop" data-tip="A–B 循环|A–B loop"></button>
                     <button class="square" id="marks" data-icon="mark" data-tip="书签 B|Bookmarks B"></button>
                 </div>

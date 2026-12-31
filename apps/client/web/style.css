@@ -41,7 +41,7 @@ body { min-height: 100dvh; }
 a { text-decoration: none; color: inherit; }
 button, input, select { font: inherit; color: inherit; }
 button, a, select, input[type=range], input[type=checkbox] { cursor: pointer; }
-button, .select, nav a, .button {
+button, .select, nav a, .button, .speed-chip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -756,7 +756,11 @@ dialog #notice {
 @media (max-width: 479px) and (orientation: landscape) {
     .transport { grid-template-columns: minmax(0,1fr) auto; }
     .transport .center { grid-column: 1/-1; grid-row: 1; gap: 10px; }
-    .transport .square:not(.play), .transport .select select, .transport .select { height: 32px; min-height: 32px; }
+    .transport .square:not(.play), .transport .select select, .transport .select, .transport .speed-chip {
+        height: 32px;
+        min-height: 32px;
+    }
+    .transport .speed-chip input { height: 30px; }
     #wave { height: 26px; }
     #cover, .track p, .stage-foot .stats { display: none; }
     .fields { top: auto; bottom: 4px; }
@@ -1023,4 +1027,77 @@ dialog.log-view { width: min(690px, 94vw); }
     .log-controls .log-actions label { flex-basis: 100%; }
     .log-controls .log-actions label span { min-width: 54px; }
     .log-view #panelContent { padding-inline: 14px; }
+}
+/* Note speeds (D813): the button's value becomes a typed field, with the slider above it. */
+.speed-chip {
+    display: inline-flex;
+    align-items: center;
+    padding-block: 0;
+    padding-right: 8px;
+    min-height: 35px;
+    cursor: text;
+}
+.speed-chip .speed-field { display: inline-flex; align-items: center; font-weight: 600; font-size: 13px; }
+.speed-chip input {
+    width: 5.2ch;
+    height: 33px;
+    min-height: 0;
+    border-radius: 6px;
+    padding: 0 0 0 7px;
+    border: 0;
+    background: transparent;
+    font-weight: 600;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    outline: none;
+}
+.speed-chip .speed-prefix { padding-left: 7px; margin-right: -5px; }
+.speed-chip.editing { box-shadow: 0 0 0 2px var(--action) inset; }
+.speed-chip.editing input { cursor: text; }
+.speed-chip input:disabled { opacity: .45; }
+.speed-pop {
+    position: fixed;
+    z-index: 6;
+    display: grid;
+    gap: 4px;
+    padding: 9px 14px 8px;
+    border-radius: 12px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    box-shadow: 0 10px 30px #0006;
+}
+.speed-pop:focus { outline: none; }
+.speed-head, .speed-ends { display: flex; justify-content: space-between; gap: 8px; }
+.speed-head { font-size: 12px; color: var(--sub); font-weight: 600; }
+.speed-head strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.speed-ends { font-size: 11px; color: var(--sub); }
+.speed-track input { width: 100%; margin: 4px 0; }
+.speed-editor { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.speed-editor input[type=range] { flex: 1; min-width: 72px; }
+.speed-row > span { min-width: 6.5em; }
+.speed-editor .speed-field {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: 78px;
+    border-radius: 6px;
+    background: var(--raised);
+    padding-inline: 6px;
+    font-variant-numeric: tabular-nums;
+}
+.speed-editor .speed-field .speed-prefix { margin-right: 1px; }
+.speed-editor .speed-field input {
+    width: 5.2ch;
+    min-height: 0;
+    padding: 5px 0;
+    border: 0;
+    background: transparent;
+    text-align: end;
+    outline: none;
+}
+.speed-editor .speed-field:focus-within { box-shadow: 0 0 0 2px var(--action) inset; }
+@media (max-width: 400px), (max-width: 755px) and (orientation: landscape) {
+    .speed-chip { padding-right: 4px; }
+    .speed-chip input { font-size: 12px; padding-left: 3px; width: 4.6ch; }
 }

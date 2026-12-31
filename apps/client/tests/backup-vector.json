@@ -6,6 +6,8 @@
         "theme": "light",
         "rate": 0.75,
         "scroll": 1.5,
+        "ringSpeed": 8.25,
+        "touchSpeed": 6.5,
         "unit": "frames",
         "music": 75,
         "hits": 28,
@@ -22,5 +24,5 @@
         "monitor": false,
         "compatibility": false
     },
-    "manifest": "933c96557b9868c7ae4c01dca94269abe3b70c1464036e9d3e2cb61534436993"
+    "manifest": "2c2be7ef815a709de2b1046ba9a66340b414c4a97212e3eaaaadea7ece2cb76b"
 }

@@ -4,6 +4,7 @@ use urg_audio::speed::Pitch as PitchMode;
 
 use super::*;
 use crate::Language as LanguageCode;
+use crate::model::Speed;
 use urg_client::choices::{CHOICES, OutputGroup};
 
 impl Ui {
@@ -96,7 +97,9 @@ impl Ui {
             (Language, model.t("语言", "Language")),
             (Theme, model.t("外观", "Theme")),
             (Auto, model.t("自动演示", "Auto demo")),
-            (NoteSpeed, model.t("音符流速", "Note speed")),
+            (RingSpeed, model.t("圆环流速", "Ring speed")),
+            (TouchSpeed, model.t("Touch 速度", "Touch speed")),
+            (NoteSpeed, model.t("下落流速", "Falling speed")),
             (Pitch, model.t("保持音高", "Keep pitch")),
             (Music, model.t("音乐", "Music")),
             (Hits, model.t("打击音", "Hit sounds")),
@@ -132,7 +135,8 @@ impl Ui {
             params.retain(|(setting, _)| *setting != ChartOffset);
         }
         let rows = if wide { params.len().div_ceil(2) } else { params.len() };
-        let h = (available / rows as f32).clamp(44.0, 70.0);
+        // Two columns fit a 1280 × 800 window with rows a little closer than a touch target (D813).
+        let h = (available / rows as f32).clamp(if wide { 42.0 } else { 44.0 }, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
         let w = if wide { width * 0.5 - 10.0 } else { width };
@@ -168,6 +172,9 @@ impl Ui {
         let c = self.colors;
         let s = &model.settings;
         let number = |v: f32| (format!("{:.0}%", v * 100.0), Some(v));
+        let share = |stepper: urg_client::choices::Stepper, value: f64| {
+            ((value - stepper.min) / (stepper.max - stepper.min)).clamp(0.0, 1.0) as f32
+        };
         let toggle = |v: bool| {
             (
                 if v { model.t("开", "On") } else { model.t("关", "Off") }.to_string(),
@@ -204,7 +211,15 @@ impl Ui {
                 None,
             ),
             Auto => toggle(s.auto),
-            NoteSpeed => (crate::model::rate_label(s.scroll), None),
+            NoteSpeed | RingSpeed | TouchSpeed => {
+                let which = match key {
+                    RingSpeed => Speed::Ring,
+                    TouchSpeed => Speed::Touch,
+                    _ => Speed::Lines,
+                };
+                let value = model.shown_speed(which);
+                (which.label(value), Some(share(which.stepper(), value)))
+            }
             Pitch => toggle(s.controls.pitch == PitchMode::Keep),
             Music => number(s.controls.music),
             Hits => number(s.controls.hits),
@@ -307,7 +322,35 @@ impl Ui {
             let right = if resettable { 110.0 } else { 82.0 };
             let rect = Rect::new(r.x + left, r.y, r.w - left - right, r.h);
             let label = Rect::new(rect.right() + 6.0, r.y, 62.0, r.h);
-            self.scene.label(label, value, 13.0, c.text, 500, Align::Right);
+            // A note speed's value can also be typed (D813).
+            let speed = match key {
+                RingSpeed => Some(Speed::Ring),
+                TouchSpeed => Some(Speed::Touch),
+                NoteSpeed => Some(Speed::Lines),
+                _ => None,
+            };
+            match (speed, &model.speed_edit) {
+                (Some(which), Some(edit)) if edit.which == which && !edit.popup => {
+                    let field = Rect::new(label.x, r.cy() - 13.0, label.w, 26.0);
+                    self.scene.panel(field, 6.0, Paint::hex(c.raised));
+                    let line = edit.editor.display(&edit.text, 8);
+                    let left = if which == Speed::Lines {
+                        let mark = Rect::new(field.x + 5.0, field.y, 10.0, field.h);
+                        self.scene.label(mark, "×", 13.0, c.muted, 500, Align::Left);
+                        16.0
+                    } else {
+                        6.0
+                    };
+                    let typed = Rect::new(field.x + left, field.y, field.w - left - 4.0, field.h);
+                    self.input(Action::EditSpeed(which), typed, line, "", 13.0, 500);
+                    self.bind(field, Action::EditSpeed(which));
+                }
+                (Some(which), _) => {
+                    self.scene.label(label, value, 13.0, c.text, 500, Align::Right);
+                    self.bind(label, Action::EditSpeed(which));
+                }
+                _ => self.scene.label(label, value, 13.0, c.text, 500, Align::Right),
+            }
             let x = rect.x + rect.w * progress;
             self.scene
                 .line((rect.x, r.cy()), (rect.right(), r.cy()), 4.0, Paint::hex(c.raised));

@@ -1,0 +1,153 @@
+// Note speeds (D813): the ring's tap and touch speeds and the falling view's multiplier, each set with a slider
+// or a typed value and remembered on its own. The rules match `urg_client::choices::Stepper`.
+import options from "./options.mjs";
+import { el, t } from "./ui.mjs";
+
+export const SPEED_KEYS = ["ringSpeed", "touchSpeed", "scroll"];
+
+// The longest typed value: four digits, a point and two decimals.
+const MAX_CHARS = 7;
+const hundredths = (value) => Math.round(value * 100) / 100;
+
+export function stepper(key) {
+    return key === "scroll" ? options.scroll : options.ringSpeed;
+}
+
+export function speedTitle(key) {
+    if (key === "ringSpeed") return t("圆环流速", "Ring speed");
+    if (key === "touchSpeed") return t("Touch 速度", "Touch speed");
+    return t("下落流速", "Falling speed");
+}
+
+// The ring's speeds read as numbers, the multiplier with a times sign.
+export function speedLabel(key, value) {
+    return (key === "scroll" ? "×" : "") + value.toFixed(2);
+}
+
+// Whether a saved value can be set: within the limits and in hundredths, as a typed value may be finer than a step.
+export function containsSpeed(s, value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= s.min && value <= s.max
+        && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+}
+
+// The value within the limits and rounded to hundredths, or undefined when it is not a number.
+export function clampSpeed(s, value) {
+    if (!Number.isFinite(value)) return undefined;
+    return Math.min(s.max, Math.max(s.min, hundredths(Math.min(s.max, Math.max(s.min, value)))));
+}
+
+// The value `steps` steps away, on a step. A value between two steps moves to the next one that way first.
+export function movedSpeed(s, value, steps) {
+    const at = Number.isFinite(value) ? (value - s.min) / s.step : 0;
+    const last = Math.round((s.max - s.min) / s.step);
+    const near = Math.round(at);
+    let start = near;
+    if (Math.abs(at - near) >= 1e-6) start = steps > 0 ? Math.floor(at) : steps < 0 ? Math.ceil(at) : near;
+    const index = Math.min(last, Math.max(0, start + steps));
+    return hundredths(s.min + index * s.step);
+}
+
+// A typed value: digits and one point, a comma read as a point. Anything else is not a number.
+export function readSpeed(text) {
+    const value = text.trim().replace(",", ".");
+    return /^(\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : undefined;
+}
+
+// Keep only what a speed can hold, so letters and spaces typed into it never reach the value.
+function filterTyped(text) {
+    return text.replace(/,/g, ".").replace(/[^\d.]/g, "").slice(0, MAX_CHARS);
+}
+
+// A slider and a typed value for one speed. Dragging sets the value at once. Typing moves the slider, and Enter,
+// leaving the field or the arrow keys set it. Esc goes back to the value the edit began with, and a value that is
+// not a number restores it. The arrow keys move one step.
+export function speedEditor(key, value, change) {
+    const s = stepper(key);
+    const root = el("div", undefined, "speed-editor");
+    const range = el("input");
+    range.type = "range";
+    range.min = s.min;
+    range.max = s.max;
+    // A typed value may sit between steps. Snap only what the slider itself sets.
+    range.step = "any";
+    range.setAttribute("aria-label", speedTitle(key));
+    const field = el("span", undefined, "speed-field");
+    if (key === "scroll") field.append(el("span", "×", "speed-prefix"));
+    const input = el("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.enterKeyHint = "done";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.maxLength = MAX_CHARS;
+    input.setAttribute("aria-label", speedTitle(key));
+    field.append(input);
+    root.append(range, field);
+    let current = value;
+    let original = value;
+    const show = (next, typed = false) => {
+        range.value = next;
+        range.setAttribute("aria-valuetext", speedLabel(key, next));
+        if (!typed) input.value = next.toFixed(2);
+    };
+    const set = (next) => {
+        if (next === undefined) return;
+        current = next;
+        show(next);
+        change(next);
+    };
+    show(value);
+    range.oninput = () => set(movedSpeed(s, range.valueAsNumber, 0));
+    range.onfocus = () => { original = current; };
+    input.onfocus = () => {
+        original = current;
+        input.select();
+    };
+    input.oninput = () => {
+        const filtered = filterTyped(input.value);
+        if (filtered !== input.value) input.value = filtered;
+        const typed = clampSpeed(s, readSpeed(input.value));
+        if (typed !== undefined) show(typed, true);
+    };
+    const commit = () => {
+        const typed = clampSpeed(s, readSpeed(input.value));
+        if (typed === undefined) show(current);
+        else if (typed !== current) set(typed);
+        else show(current);
+    };
+    input.onchange = commit;
+    input.onblur = commit;
+    const keys = (event) => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+            // Keep the dialog and the popover open on the first Esc, which only takes the edit back.
+            event.preventDefault();
+            event.stopPropagation();
+            if (original !== current) set(original);
+            else show(current);
+            event.target.dispatchEvent(new CustomEvent("speedcancel", { bubbles: true }));
+        } else if (event.key === "Enter" && event.target === input) {
+            event.preventDefault();
+            commit();
+            input.select();
+            event.target.dispatchEvent(new CustomEvent("speeddone", { bubbles: true }));
+        } else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && event.target === input) {
+            event.preventDefault();
+            const from = readSpeed(input.value) ?? current;
+            set(movedSpeed(s, from, event.key === "ArrowUp" ? 1 : -1));
+            input.select();
+        }
+    };
+    range.addEventListener("keydown", keys);
+    input.addEventListener("keydown", keys);
+    return {
+        root, range, input,
+        get value() { return current; },
+        // Show a value set elsewhere, unless it is being typed.
+        update(next) {
+            current = next;
+            if (document.activeElement === input) range.value = next;
+            else show(next);
+        },
+    };
+}

@@ -7,11 +7,13 @@ mod menu;
 mod monitor;
 #[cfg(all(test, target_os = "linux"))]
 mod recovery;
+mod speed;
 
 use loading::MusicLoading;
 pub use memory::FrameMemory;
 pub use menu::{Menu, rate_label};
 pub use monitor::{FrameAudio, StageTime};
+pub use speed::{Speed, SpeedEdit};
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -87,6 +89,8 @@ pub enum Setting {
     Wave,
     Density,
     NoteSpeed,
+    RingSpeed,
+    TouchSpeed,
     TouchLine,
 }
 
@@ -115,6 +119,12 @@ pub enum Action {
     Unit,
     Speed,
     Scroll,
+    /// Open the slider and the typed value of the current view's note speed above its button (D813).
+    SpeedPopup,
+    /// Type a note speed (D813).
+    EditSpeed(Speed),
+    /// Set a note speed from a share of its slider (D813).
+    SlideSpeed(Speed),
     Loop,
     Mark,
     NextMark,
@@ -171,7 +181,11 @@ pub struct Settings {
     pub density: bool,
     pub unit: usize,
     pub rate: f64,
+    /// The judgment-line view's note speed multiplier (D813).
     pub scroll: f64,
+    /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
+    pub ring_speed: f64,
+    pub touch_speed: f64,
     pub fps: u32,
     pub vsync: VerticalSync,
     pub renderer: Backend,
@@ -205,7 +219,9 @@ impl Default for Settings {
             density: true,
             unit: 0,
             rate: 1.0,
-            scroll: 1.0,
+            scroll: CHOICES.scroll.default,
+            ring_speed: CHOICES.ring_speed.default,
+            touch_speed: CHOICES.ring_speed.default,
             fps: 0,
             vsync: VerticalSync::default(),
             renderer: Backend::Auto,
@@ -255,7 +271,9 @@ impl Settings {
             && (0.0..=100.0).contains(&self.brightness)
             && self.unit < UNITS.len()
             && CHOICES.rates.contains(&self.rate)
-            && CHOICES.rates.contains(&self.scroll)
+            && CHOICES.scroll.contains(self.scroll)
+            && CHOICES.ring_speed.contains(self.ring_speed)
+            && CHOICES.ring_speed.contains(self.touch_speed)
             && CHOICES.fps.contains(&self.fps)
     }
 }
@@ -301,6 +319,8 @@ pub struct Model {
     pub artwork: Artwork,
     pub notice: Option<(String, NoticeExpiry)>,
     pub menu: Option<Menu>,
+    /// A note speed being typed or slid (D813).
+    pub speed_edit: Option<SpeedEdit>,
     // The choice a drop-down list applies through its button's action, instead of the next one.
     picked: Option<usize>,
     pub monitor: Option<FrameReport>,
@@ -377,6 +397,7 @@ impl Model {
             artwork: Artwork::default(),
             notice: None,
             menu: None,
+            speed_edit: None,
             picked: None,
             monitor: None,
             frame_meter: FrameMeter::default(),
@@ -773,6 +794,7 @@ impl Model {
         let player = &mut song.player;
         player.set_rate(0.0, self.settings.rate)?;
         player.set_scroll_rate(self.settings.scroll)?;
+        player.set_ring_speeds([self.settings.ring_speed, self.settings.touch_speed])?;
         player.set_auto(self.settings.auto);
         let featured = song.input.sample == Some(Sample::Adx) && player.id() == "remaster";
         if let Some(at) = at.or(featured.then_some(68.25)) {
@@ -1522,6 +1544,24 @@ impl Model {
                 }
                 return Ok(());
             }
+            Action::Scroll => {
+                // One step of the current view's own speed: the ring's tap speed or the falling multiplier (D813).
+                let which = self.view_speed();
+                let value = which.stepper().moved(self.speed(which), if reverse { -1 } else { 1 });
+                return self.set_speed(which, value);
+            }
+            Action::SpeedPopup => {
+                self.edit_speed(self.view_speed(), true);
+                return Ok(());
+            }
+            Action::EditSpeed(which) => {
+                self.edit_speed(which, false);
+                return Ok(());
+            }
+            Action::SlideSpeed(which) => {
+                let Some(share) = fraction else { return Ok(()) };
+                return self.set_speed(which, which.stepper().at_share(share));
+            }
             _ => {}
         }
         let at = self.audible();
@@ -1609,14 +1649,6 @@ impl Model {
                 player.seek(at, position)?;
                 player.set_rate(at, rate)?;
                 self.settings.rate = rate;
-            }
-            Action::Scroll => {
-                let scroll = picked
-                    .and_then(|index| CHOICES.rates.get(index).copied())
-                    .unwrap_or_else(|| next(&CHOICES.rates, self.settings.scroll, reverse));
-                player.set_scroll_rate(scroll)?;
-                self.settings.scroll = scroll;
-                return Ok(());
             }
             Action::Adjust(_) => player.set_auto(self.settings.auto),
             _ => return Ok(()),
@@ -1721,13 +1753,19 @@ impl Model {
         match key {
             Setting::Language => s.language = choose(&LANGUAGES, s.language, reverse, picked),
             Setting::Theme => s.light = choose(&[false, true], s.light, reverse, picked),
-            Setting::NoteSpeed => {
-                s.scroll = choose(&CHOICES.rates, s.scroll, reverse, picked);
-                let scroll = s.scroll;
-                if let Some(song) = &mut self.song {
-                    song.player.set_scroll_rate(scroll)?;
-                }
-                return Ok(());
+            Setting::NoteSpeed | Setting::RingSpeed | Setting::TouchSpeed => {
+                // A slider gives a share of the range; a press or a key moves one step (D813).
+                let which = match key {
+                    Setting::NoteSpeed => Speed::Lines,
+                    Setting::RingSpeed => Speed::Ring,
+                    _ => Speed::Touch,
+                };
+                let stepper = which.stepper();
+                let value = match fraction {
+                    Some(share) => stepper.at_share(share),
+                    None => stepper.moved(self.speed(which), if reverse { -1 } else { 1 }),
+                };
+                return self.set_speed(which, value);
             }
             Setting::Auto => s.auto = !s.auto,
             Setting::Pitch => {
