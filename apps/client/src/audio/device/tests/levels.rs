@@ -1,6 +1,7 @@
 //! Exercise the producer and the device callback with a prefetched synthetic track.
 
 use super::*;
+use crate::audio::wav;
 
 // Keep a constant stereo bed under two different synthesized cues, so changing one
 // volume must preserve the other layers even inside the partly delivered block.
@@ -9,17 +10,7 @@ fn bed(rate: u32) -> Result<Track> {
 }
 
 fn bed_frames(rate: u32, frames: u32) -> Result<Track> {
-    let mut data = b"RIFF".to_vec();
-    data.extend_from_slice(&(36 + frames * 4).to_le_bytes());
-    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    data.extend_from_slice(&rate.to_le_bytes());
-    data.extend_from_slice(&(rate * 4).to_le_bytes());
-    data.extend_from_slice(b"\x04\0\x10\0data");
-    data.extend_from_slice(&(frames * 4).to_le_bytes());
-    for _ in 0..frames {
-        data.extend_from_slice(&[0, 64, 0, 224]);
-    }
-    Track::open(data.into())
+    Track::open(wav::pcm16(rate, 2, (0..frames).flat_map(|_| [16_384, -8192])).into())
 }
 
 fn check_tail(rate: u32, start: f64, frames: usize) -> Result<()> {
@@ -697,18 +688,8 @@ fn rejected_gains_do_not_reach_the_callback() -> Result<()> {
 }
 
 // A mono 16-bit recording at 8192 Hz that holds `level` for `frames` frames.
-fn wav(level: i16, frames: u32) -> Vec<u8> {
-    let mut data = b"RIFF".to_vec();
-    data.extend_from_slice(&(36 + frames * 2).to_le_bytes());
-    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    data.extend_from_slice(&8192_u32.to_le_bytes());
-    data.extend_from_slice(&(8192_u32 * 2).to_le_bytes());
-    data.extend_from_slice(b"\x02\0\x10\0data");
-    data.extend_from_slice(&(frames * 2).to_le_bytes());
-    for _ in 0..frames {
-        data.extend_from_slice(&level.to_le_bytes());
-    }
-    data
+fn steady(level: i16, frames: usize) -> Vec<u8> {
+    wav::pcm16(8192, 1, std::iter::repeat_n(level, frames))
 }
 
 /// A falling chart at 120 BPM whose notes at 1, 2, 3 and 4 s name a file of the package, nothing, Phira's own Tap
@@ -729,7 +710,7 @@ fn sounding(second: Option<Vec<u8>>) -> Result<Player> {
         note(1, 8, r#", "hitsound": "keys/b.wav""#),
     );
     let mut chart = urg_wasm::Chart::read_as_written(json.as_bytes(), None, None, true)?;
-    chart.set_file("keys/a.wav", wav(16_384, 2048))?;
+    chart.set_file("keys/a.wav", steady(16_384, 2048))?;
     if let Some(bytes) = second {
         chart.set_file("keys/b.wav", bytes)?;
     }
@@ -742,7 +723,7 @@ fn sounding(second: Option<Vec<u8>>) -> Result<Player> {
 fn a_note_plays_the_packages_own_hit_sound_and_a_flick_or_drag_its_own() -> Result<()> {
     use crate::Sound;
 
-    let player = sounding(Some(wav(-8192, 4096)))?;
+    let player = sounding(Some(steady(-8192, 4096)))?;
     let view = player.view();
     assert_eq!(view.hitsounds(), ["keys/a.wav", "keys/b.wav"]);
     let cues: Vec<_> = view

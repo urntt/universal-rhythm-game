@@ -242,15 +242,12 @@ fn retain(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::wav;
 
     fn tiny() -> Result<Recording> {
         // Four 16-bit mono frames at 8 kHz. Each one takes eight bytes after stereo conversion.
-        let mut bytes = b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
-        bytes.extend_from_slice(&8000u32.to_le_bytes());
-        bytes.extend_from_slice(&16000u32.to_le_bytes());
-        bytes.extend_from_slice(b"\x02\0\x10\0data\x08\0\0\0\x03\0\x02\0\x01\0\0\0");
         Recording::open(
-            bytes.into(),
+            wav::pcm16(8000, 1, [3, 2, 1, 0]).into(),
             Loading {
                 strategy: Some(Strategy::Decode),
                 budget: 32,

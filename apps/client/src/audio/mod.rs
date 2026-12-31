@@ -6,6 +6,10 @@ mod mixer;
 mod routes;
 mod track;
 
+#[cfg(test)]
+#[path = "../../../../tests/support/wav.rs"]
+mod wav;
+
 pub use device::{FRAMES as MIX_BLOCK_FRAMES, Output, OutputInterrupted, OutputRoute, UnderrunCounts};
 pub use formats::{OutputFormats, StreamFormat, low_latency_buffer};
 pub use mixer::{Clip, Controls, MAX_CLIP_SECONDS, Mixer, Plan};

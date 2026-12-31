@@ -12,6 +12,9 @@ mod mp4;
 #[path = "audio/timing.rs"]
 mod timing;
 
+#[path = "../../../tests/support/wav.rs"]
+mod wav;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -71,18 +74,9 @@ fn unary_seeks_match_the_signal_across_different_decode_windows() -> Result<()> 
     Ok(())
 }
 
+// A mono ramp at 8 kHz whose sample value names its frame modulo 8192.
 fn wave(count: u32) -> Vec<u8> {
-    let mut data = b"RIFF".to_vec();
-    data.extend_from_slice(&(36 + count * 2).to_le_bytes());
-    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    data.extend_from_slice(&8000u32.to_le_bytes());
-    data.extend_from_slice(&16000u32.to_le_bytes());
-    data.extend_from_slice(b"\x02\0\x10\0data");
-    data.extend_from_slice(&(count * 2).to_le_bytes());
-    for i in 0..count {
-        data.extend_from_slice(&((i % 8192) as i16).to_le_bytes());
-    }
-    data
+    wav::pcm16(8000, 1, (0..count).map(|i| (i % 8192) as i16))
 }
 
 #[test]

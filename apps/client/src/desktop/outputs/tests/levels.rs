@@ -3,24 +3,19 @@
 use super::*;
 use crate::model::Setting;
 
+#[path = "../../../../../../tests/support/wav.rs"]
+mod wav;
+
 // The opposite channels cancel on downmix, leaving only the two centered synthesized cues.
 fn track() -> Vec<u8> {
     const RATE: u32 = 48_000;
     const FRAMES: u32 = RATE * 5;
-    let mut data = b"RIFF".to_vec();
-    data.extend_from_slice(&(36 + FRAMES * 4).to_le_bytes());
-    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    data.extend_from_slice(&RATE.to_le_bytes());
-    data.extend_from_slice(&(RATE * 4).to_le_bytes());
-    data.extend_from_slice(b"\x04\0\x10\0data");
-    data.extend_from_slice(&(FRAMES * 4).to_le_bytes());
-    for frame in 0..FRAMES {
+    let tone = (0..FRAMES).flat_map(|frame| {
         let phase = f64::from(frame) * std::f64::consts::TAU * 1000.0 / f64::from(RATE);
         let sample = (8192.0 * phase.sin()).round() as i16;
-        data.extend_from_slice(&sample.to_le_bytes());
-        data.extend_from_slice(&(-sample).to_le_bytes());
-    }
-    data
+        [sample, -sample]
+    });
+    wav::pcm16(RATE, 2, tone)
 }
 
 fn exercise(root: &Path) -> Result<()> {
