@@ -7,7 +7,7 @@ mod tests;
 pub use artwork::Artwork;
 
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
@@ -94,6 +94,15 @@ impl Input {
     }
 
     pub fn selected_with(paths: &[PathBuf], control: &ReadControl) -> Result<Self> {
+        // A folder opens as the files directly in it, as an unpacked Phira package does (D820).
+        let expanded;
+        let paths = match paths {
+            [folder] if folder.is_dir() => {
+                expanded = folder_files(folder)?;
+                &expanded[..]
+            }
+            _ => paths,
+        };
         let mut remaining = CHOICES.max_open_bytes();
         let limit_message = || SelectionLimit(CHOICES.max_open_mib);
         let mut source = None;
@@ -651,4 +660,19 @@ impl Song {
             level.trim().to_owned()
         }
     }
+}
+
+/// The regular files directly in `folder`, by name, leaving out hidden ones such as `.DS_Store` (D820).
+fn folder_files(folder: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let hidden = entry.file_name().to_str().is_none_or(|name| name.starts_with('.'));
+        if !hidden && entry.file_type()?.is_file() {
+            files.push(entry.path());
+        }
+    }
+    files.sort();
+    ensure!(!files.is_empty(), "the folder has no files");
+    Ok(files)
 }

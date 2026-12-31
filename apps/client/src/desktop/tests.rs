@@ -727,6 +727,23 @@ fn an_unpacked_phira_folder_opens_from_its_selected_files() -> Result<()> {
     assert_eq!(input.name, "Loose song.pez");
     assert!(input.attachments.is_empty());
     assert_eq!(input.read(false)?.document().metadata.title, "Loose");
+    // The folder itself opens the same way, leaving out hidden files and folders inside it (D820).
+    std::fs::write(root.join(".DS_Store"), "junk")?;
+    std::fs::create_dir(root.join("extras"))?;
+    let input = Input::selected(std::slice::from_ref(&root))?;
+    assert_eq!(input.name, "Loose song.pez");
+    assert_eq!(input.read(false)?.document().metadata.title, "Loose");
+    // So does a folder holding a Simai chart and its music, and an empty folder is refused.
+    let simai = folder.path().join("Simai song");
+    std::fs::create_dir(&simai)?;
+    std::fs::write(simai.join("maidata.txt"), "&title=Folder\n&inote_5=(120){4}1,E\n")?;
+    std::fs::write(simai.join("bg.png"), [0_u8; 4])?;
+    let input = Input::selected(&[simai])?;
+    assert_eq!(input.name, "maidata.txt");
+    assert_eq!(input.attachments.len(), 1);
+    let empty = folder.path().join("Empty");
+    std::fs::create_dir(&empty)?;
+    assert!(Input::selected(&[empty]).is_err());
     Ok(())
 }
 

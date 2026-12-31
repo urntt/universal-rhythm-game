@@ -475,9 +475,18 @@ impl App {
             }
             Action::Open | Action::OpenPreview => {
                 self.model.pause();
-                let title = self.model.t("选择一份谱面及其媒体", "Choose a chart and its media");
-                let picker = rfd::FileDialog::new().set_title(title);
-                if let Some(files) = selected_paths(picker.pick_files()) {
+                // With Shift or the other mouse button it picks a folder, such as an unpacked Phira package (D820).
+                let files = if reverse {
+                    let title = self.model.t("选择谱面所在的文件夹", "Choose the chart's folder");
+                    rfd::FileDialog::new()
+                        .set_title(title)
+                        .pick_folder()
+                        .map(|folder| vec![folder])
+                } else {
+                    let title = self.model.t("选择一份谱面及其媒体", "Choose a chart and its media");
+                    selected_paths(rfd::FileDialog::new().set_title(title).pick_files())
+                };
+                if let Some(files) = files {
                     if action == Action::OpenPreview {
                         let result = self.model.preview_paths(&files);
                         self.file_result(result);

@@ -23,7 +23,8 @@ pub fn shortcut(
     }
     if modifiers.control_key() || modifiers.super_key() {
         return match (code, page, repeat) {
-            (KeyO, _, false) => Some((Action::Open, false)),
+            // With Shift it opens a folder (D820).
+            (KeyO, _, false) => Some((Action::Open, reverse)),
             (KeyF, Page::Library, false) => Some((Action::Browse(Browse::Search), false)),
             (KeyD, Page::Player, false) => Some((Action::Favorite, false)),
             (KeyF, Page::Diagnostics, false) => Some((
@@ -116,6 +117,17 @@ mod tests {
             assert_eq!(
                 shortcut(KeyCode::KeyO, modifier, player, None, false, false),
                 Some((Action::Open, false))
+            );
+            assert_eq!(
+                shortcut(
+                    KeyCode::KeyO,
+                    modifier | ModifiersState::SHIFT,
+                    player,
+                    None,
+                    false,
+                    false
+                ),
+                Some((Action::Open, true))
             );
             assert_eq!(shortcut(KeyCode::KeyS, modifier, player, None, false, false), None);
         }
