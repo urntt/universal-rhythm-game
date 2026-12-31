@@ -753,6 +753,8 @@ mod tests {
             "urg-player",
             "--demo",
             "adx",
+            "--at",
+            "68.25",
             "--language",
             "en",
         ])?)?;

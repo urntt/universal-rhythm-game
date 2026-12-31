@@ -3764,6 +3764,22 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 
 ## 分支检查记录
 
+2026-12-31 复查 [WebKit 选谱超时](https://github.com/urntt/universal-rhythm-game/actions/runs/53034378509)。
+交接提交 `dc4868f6` 的网页任务通过，Windows 上的 Playwright WebKit 1.62.0 连续 8 次跑完
+`chart_selection`，含从已有转换文件打开不同预览文件、读取中切页和选谱竞争。尚未复现原超时。
+Windows 的该浏览器没有 `OfflineAudioContext`，完整离线音频检查仍看 Linux CI。
+本地 Chromium 和 Firefox 已跑完完整离线流程。另修正了 Windows 的私有输出测试，模拟的服务地址按测试目录拼接。
+
+首轮调整 [D834](../decisions/801-900.md#d834) 后，[Linux 像素回读](https://github.com/urntt/universal-rhythm-game/actions/runs/53055507758/job/164287778992)
+暴露了一处对普通打开时间的依赖。起点还没有 Combo，回读检查现在显式指定 `--at 68.25`，保留对圆盘下层文字和逐像素一致性的断言。已在 Windows 单独跑过软件渲染回读。
+
+[交接时 macOS 的系统解码检查](https://github.com/urntt/universal-rhythm-game/actions/runs/53037675986/job/164229317622)
+曾在连续播放时从第 27 张画面跳到第 29 张。另在 Windows 本机查到两个独立问题。
+Media Foundation 读内置 H.264 样片时，第一张图的时间戳为 833333 个 100 纳秒单位，之后 59 张图都带有同样偏移。
+现在用首张图校准时间原点，直接从中间定位也先确定原点。播放器利用探测时读到的首帧时间，仅补上容器声明而解码器没有应用的前置延迟。
+WebM 样片在本机能通过输出类型协商，但首帧拒绝 RGB 转换。此时按不支持的解码能力提示可用的替代方式。
+测试逐帧核对 60 张图的编号和时间戳、先定位再读、回到开头和带延迟的时间网格。macOS 的偶发漏帧需单独追踪。
+
 2026-12-29 的 [Linux 工作区检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52429677723/job/162185736155)在常规和隔离测试通过后构建 CLI。运行器只剩 24 MB，`rustc` 写出 `urg-editor` 和 `urg-converter` 时报告空间不足。后续只在这个任务把开发与测试构建的调试信息缩减为行号表，保留断言、全部测试与依赖检查。另在任务结束时记录空间占用。
 
 `d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。

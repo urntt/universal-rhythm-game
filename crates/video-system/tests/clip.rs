@@ -57,6 +57,60 @@ fn times(decoder: &mut Decoder) -> Result<Vec<f64>, Error> {
 }
 
 #[test]
+fn each_picture_matches_its_timestamp_after_seeking_to_zero() -> Result<(), Error> {
+    let Some(clip) = clip() else { return Ok(()) };
+    for hardware in [false, true] {
+        let mut decoder = match Decoder::open(&clip.path, (1280, 720), hardware) {
+            Ok(decoder) => decoder,
+            Err(Error::Missing | Error::Codec) => continue,
+            Err(error) => return Err(error),
+        };
+        decoder.seek(0.0)?;
+        let mut pictures = Vec::new();
+        while let Some(picture) = decoder.next_picture()? {
+            let brightest = picture
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .take(128)
+                .enumerate()
+                .max_by_key(|(_, p)| p[1]);
+            let index = brightest.map(|(x, _)| x / 2).expect("row of test bars");
+            pictures.push((index, picture.time));
+        }
+        assert_eq!(pictures.len(), PICTURES, "hardware={hardware} {pictures:?}");
+        for (n, &(index, time)) in pictures.iter().enumerate() {
+            assert_eq!(index, n, "hardware={hardware} {pictures:?}");
+            assert!(
+                (time - n as f64 / RATE).abs() < 0.002,
+                "hardware={hardware} {pictures:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn seeking_before_the_first_read_keeps_the_original_timeline() -> Result<(), Error> {
+    let Some(clip) = clip() else { return Ok(()) };
+    let Some(mut decoder) = open(&clip.path) else {
+        return Ok(());
+    };
+    decoder.seek(1.0)?;
+    let tail = times(&mut decoder)?;
+    assert!(tail.first().is_some_and(|&first| first <= 1.002));
+    assert!(tail.last().is_some_and(|&last| (last - 59.0 / RATE).abs() < 0.002));
+    decoder.seek(0.0)?;
+    assert!(
+        decoder
+            .next_picture()?
+            .is_some_and(|picture| picture.time.abs() < 0.002)
+    );
+    Ok(())
+}
+
+#[test]
 fn a_clip_reads_in_order_and_a_seek_past_its_end_reads_nothing() {
     let Some(clip) = clip() else { return };
     let Some(mut decoder) = open(&clip.path) else { return };

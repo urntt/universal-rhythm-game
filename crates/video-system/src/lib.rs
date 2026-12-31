@@ -57,7 +57,8 @@ pub enum Error {
 /// One decoded picture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picture {
-    /// The presentation time in seconds, as the clip's timeline has it.
+    /// Presentation time in seconds. Media Foundation reports this relative to the first picture so decoder
+    /// reordering does not shift the stream. Hosts must preserve any explicit leading gap in the container.
     pub time: f64,
     /// Width in pixels.
     pub width: u32,

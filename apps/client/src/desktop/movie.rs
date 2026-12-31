@@ -553,11 +553,13 @@ pub(super) struct Movie {
     sync: bool,
 }
 
+fn video_delay(bytes: &[u8]) -> Option<f64> {
+    urg_video::webm::video_delay(bytes).or_else(|| urg_video::mp4::video_delay(bytes))
+}
+
 impl Movie {
     pub(super) fn new(bytes: Arc<[u8]>, sync: bool) -> Self {
-        let start = urg_video::webm::video_delay(&bytes)
-            .or_else(|| urg_video::mp4::video_delay(&bytes))
-            .unwrap_or(0.0);
+        let start = video_delay(&bytes).unwrap_or(0.0);
         Self {
             clip: Clip { bytes, start },
             session: None,

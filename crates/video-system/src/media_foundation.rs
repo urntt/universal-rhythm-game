@@ -5,8 +5,9 @@ use std::path::Path;
 
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALIDMEDIATYPE,
-    MF_E_TOPO_CODEC_NOT_FOUND, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_PD_DURATION, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ALL_STREAMS,
+    MF_E_TOPO_CODEC_NOT_FOUND, MF_E_TRANSFORM_NOT_POSSIBLE_FOR_CURRENT_OUTPUT_MEDIATYPE,
+    MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ALL_STREAMS,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
     MF_SOURCE_READERF_ERROR, MF_VERSION, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
@@ -62,6 +63,9 @@ pub(crate) struct Decoder {
     reader: IMFSourceReader,
     size: (u32, u32),
     duration: Option<f64>,
+    // Media Foundation can expose H.264 composition timestamps before applying the MP4 edit list. Keep the
+    // first presentation stamp in 100 ns ticks across seeks. A container's explicit delay belongs to the player.
+    origin: Option<i64>,
     _session: Session,
 }
 
@@ -92,7 +96,12 @@ fn packed(size: u64) -> (u32, u32) {
 
 fn codec(error: windows::core::Error) -> Error {
     let code = error.code();
-    if code == MF_E_TOPO_CODEC_NOT_FOUND || code == MF_E_INVALIDMEDIATYPE || code == MF_E_UNSUPPORTED_BYTESTREAM_TYPE {
+    // A VP9 decoder may accept SetCurrentMediaType but refuse RGB conversion on the first ReadSample.
+    if code == MF_E_TOPO_CODEC_NOT_FOUND
+        || code == MF_E_INVALIDMEDIATYPE
+        || code == MF_E_UNSUPPORTED_BYTESTREAM_TYPE
+        || code == MF_E_TRANSFORM_NOT_POSSIBLE_FOR_CURRENT_OUTPUT_MEDIATYPE
+    {
         Error::Codec
     } else {
         Error::Decode
@@ -143,6 +152,7 @@ impl Decoder {
                 reader,
                 size,
                 duration,
+                origin: None,
                 _session: session,
             };
             decoder.refresh_size();
@@ -168,6 +178,10 @@ impl Decoder {
     }
 
     pub(crate) fn seek(&mut self, seconds: f64) -> Result<(), Error> {
+        // A seek can be the very first request. Measure the initial composition offset before leaving the start.
+        if seconds > 0.0 && self.origin.is_none() {
+            self.next_picture()?.ok_or(Error::Decode)?;
+        }
         let position = position((seconds.max(0.0) * UNITS) as i64);
         // SAFETY: the reader is alive. A seek lands on the keyframe at or before the position.
         unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &position) }.map_err(|_| Error::Decode)
@@ -196,7 +210,10 @@ impl Decoder {
                 self.refresh_size();
             }
             if let Some(sample) = sample {
-                return self.copy(&sample, timestamp).map(Some);
+                let origin = *self.origin.get_or_insert(timestamp);
+                return self
+                    .copy(&sample, timestamp.checked_sub(origin).ok_or(Error::Decode)?)
+                    .map(Some);
             }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                 return Ok(None);

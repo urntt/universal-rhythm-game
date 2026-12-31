@@ -98,6 +98,7 @@ pub(super) struct Source {
     dir: Arc<TempDir>,
     path: PathBuf,
     size: (u32, u32),
+    delay: f64,
 }
 
 impl Source {
@@ -120,11 +121,14 @@ impl Source {
         }
         drop(file);
         // Opening once tells a missing decoder or codec apart from a later failure, and finds the size to ask for.
-        let size = probe(&path)?;
+        let (size, first) = probe(&path)?;
+        // Some readers apply an empty edit themselves, others start at zero. Only add the missing time.
+        let delay = super::video_delay(bytes).map_or(0.0, |start| (start - first).max(0.0));
         Ok(Self {
             dir: Arc::new(dir),
             path,
             size,
+            delay,
         })
     }
 
@@ -137,16 +141,19 @@ impl Source {
             dir: Arc::new(dir),
             path,
             size: (WIDTH, HEIGHT),
+            delay: 0.0,
         }
     }
 
     pub(super) fn open(&self, start: Start, hardware: bool) -> Stream {
         let (send, receive) = mpsc::sync_channel(0);
         let (path, size, dir) = (self.path.clone(), self.size, self.dir.clone());
+        let delay = self.delay;
         let spawned = thread::Builder::new().name("system video".into()).spawn(move || {
             let _dir = dir;
             // A reader that fails to open reports it as the stream's first result.
-            let result = Platform::open(&path, size, hardware).and_then(|mut reader| grid(&mut reader, start, &send));
+            let result =
+                Platform::open(&path, size, hardware).and_then(|mut reader| grid(&mut reader, start, delay, &send));
             if let Err(issue) = result {
                 let _ = send.send(Err(issue));
             }
@@ -157,7 +164,7 @@ impl Source {
     }
 }
 
-fn probe(path: &Path) -> Result<(u32, u32), Issue> {
+fn probe(path: &Path) -> Result<((u32, u32), f64), Issue> {
     let path = path.to_owned();
     // Platforms that need per-thread setup, such as COM, get a thread of their own, as every stream does.
     thread::Builder::new()
@@ -166,8 +173,8 @@ fn probe(path: &Path) -> Result<(u32, u32), Issue> {
             let mut reader = Platform::open(&path, (WIDTH, HEIGHT), false)?;
             let size = fit(reader.natural_size());
             // The first picture proves the codec can be decoded, not just the container read.
-            reader.next()?.ok_or(Issue::Decode)?;
-            Ok(size)
+            let first = reader.next()?.ok_or(Issue::Decode)?;
+            Ok((size, first.pts))
         })
         .map_err(|_| Issue::Decode)?
         .join()
@@ -178,9 +185,10 @@ type Decoded = Result<Option<RgbaImage>, Issue>;
 
 /// Sends one image for each grid slot from `start`, like FFmpeg's `fps` filter with upward rounding: a slot shows
 /// the latest picture whose time, rounded up to the grid, has come.
-fn grid<R: Reader>(reader: &mut R, start: Start, send: &SyncSender<Decoded>) -> Result<(), Issue> {
+fn grid<R: Reader>(reader: &mut R, start: Start, delay: f64, send: &SyncSender<Decoded>) -> Result<(), Issue> {
     let fps = f64::from(Grid::default().fps());
-    let slot_of = |pts: f64| (pts * fps - EPSILON).ceil() as i64;
+    // The tolerance is in seconds, including when subtracting two stamps rounded to 100 ns by Media Foundation.
+    let slot_of = |pts: f64| ((pts + delay - EPSILON) * fps).ceil() as i64;
     // A platform that can't scale its pictures hands them over at their own size.
     let image = |frame: &Frame| -> RgbaImage {
         let (width, height) = frame.image.dimensions();
@@ -195,7 +203,7 @@ fn grid<R: Reader>(reader: &mut R, start: Start, send: &SyncSender<Decoded>) -> 
         Start::At { second, skip, frames } => (second, skip, frames),
         Start::Tail => {
             let end = reader.duration().unwrap_or(0.0);
-            reader.seek((end - TAIL_SECONDS).max(0.0))?;
+            reader.seek((end - delay - TAIL_SECONDS).max(0.0))?;
             let mut last = None;
             while let Some(frame) = reader.next()? {
                 last = Some(frame);
@@ -206,7 +214,7 @@ fn grid<R: Reader>(reader: &mut R, start: Start, send: &SyncSender<Decoded>) -> 
             return Ok(());
         }
     };
-    reader.seek(second as f64)?;
+    reader.seek((second as f64 - delay).max(0.0))?;
     let mut slot = i64::try_from(second.saturating_mul(fps as u64).saturating_add(skip)).map_err(|_| Issue::Decode)?;
     let end = frames.and_then(|n| slot.checked_add(i64::try_from(n).ok()?));
     let mut current: Option<Frame> = None;
@@ -323,10 +331,14 @@ mod tests {
     }
 
     fn slots(times: Vec<f64>, start: Start) -> Vec<u8> {
+        delayed_slots(times, start, 0.0)
+    }
+
+    fn delayed_slots(times: Vec<f64>, start: Start, delay: f64) -> Vec<u8> {
         let mut reader = Fake { times, at: 0 };
         let (send, receive) = mpsc::sync_channel(64);
         let worker = thread::spawn(move || {
-            grid(&mut reader, start, &send).expect("grid");
+            grid(&mut reader, start, delay, &send).expect("grid");
         });
         let mut shown = Vec::new();
         while let Ok(Ok(Some(image))) = receive.recv() {
@@ -359,6 +371,24 @@ mod tests {
         );
         let expected: Vec<u8> = (30..40).map(|slot: u32| ((slot * 24) / 30) as u8).collect();
         assert_eq!(shown, expected);
+    }
+
+    #[test]
+    fn an_authored_delay_keeps_the_same_grid_when_the_decoder_starts_at_zero() {
+        let delay = 0.125;
+        let times: Vec<f64> = (0..60).map(|n| f64::from(n) / 24.0).collect();
+        let delayed: Vec<f64> = times.iter().map(|t| t + delay).collect();
+        for second in [0, 1, 2] {
+            let start = || Start::At {
+                second,
+                skip: 0,
+                frames: Some(20),
+            };
+            assert_eq!(
+                delayed_slots(times.clone(), start(), delay),
+                slots(delayed.clone(), start())
+            );
+        }
     }
 
     #[test]
