@@ -381,12 +381,16 @@ fn interactive_scrubs_finish_the_last_request_and_stop_cleanly() -> anyhow::Resu
         let at = if n % 2 == 0 { 3.5 } else { 0.1 };
         let _ = movie.frame(at, None, true, None).expect("request");
     }
-    let _ = movie.frame(1.3, None, true, None).expect("last request");
-    while !movie.poll() {
-        assert!(start.elapsed() < SNAPSHOT_TIMEOUT);
+    // A picture for an earlier request can still land first and mark the movie as changed, so wait for the
+    // last request's own picture rather than for the first change.
+    let ready = loop {
+        if let Some(image) = movie.frame(1.3, None, true, None).expect("fetch") {
+            break image;
+        }
+        assert!(start.elapsed() < SNAPSHOT_TIMEOUT, "ready image");
+        movie.poll();
         thread::sleep(Duration::from_millis(5));
-    }
-    let ready = movie.frame(1.3, None, true, None).expect("fetch").expect("ready image");
+    };
     assert_eq!(ready.get_pixel(0, 0).0, numbered_pixel(31));
     assert!(!movie.pending());
     assert!(movie.frame(0.0, None, true, None).expect("rewind").is_none());
