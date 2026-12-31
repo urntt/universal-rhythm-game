@@ -40,6 +40,7 @@ export class Player {
     #hasTruncated = false;
     #lastDraw;
     #words;
+    #gradeOpacity = 1;
     #song = {};
     openingChart = false;
     info;
@@ -760,38 +761,65 @@ export class Player {
         return { under, over, covered };
     }
 
-    // Copy one element of the page into `context`, in the stage's pixels, if it lies inside the stage's canvas.
+    // Copy one element of the page into `context`, in the stage's pixels, if it lies inside the stage's canvas. An
+    // element a line carries (D808) is drawn turned, scaled and tinted as the page shows it.
     #paintElement(context, element, graphics, scale) {
         const box = element.getBoundingClientRect();
         // Only what lies inside the stage's canvas can go under its effects. The rest stays on the page.
         if (!box.width || box.left < graphics.left || box.top < graphics.top || box.right > graphics.right ||
             box.bottom > graphics.bottom) return false;
-        const x = (box.left - graphics.left) * scale;
-        const y = (box.top - graphics.top) * scale;
         const style = getComputedStyle(element);
+        if (style.visibility === "hidden" && !element.classList.contains("in-canvas")) return false;
         let opacity = 1;
+        let carrier;
         for (let node = element; node && node.id !== "stage"; node = node.parentElement) {
             opacity *= Number(getComputedStyle(node).opacity) || 0;
+            if (node.dataset.carried != null) carrier = node;
         }
+        // The carrier's transform in page pixels; the element is drawn where the page lays it out, then moved by it.
+        let matrix = new DOMMatrix();
+        let tint;
+        if (carrier) {
+            const rest = carrier.getBoundingClientRect();
+            const look = getComputedStyle(carrier);
+            const [dx = 0, dy = 0] = look.translate === "none" ? [] : look.translate.split(" ").map(parseFloat);
+            const own = new DOMMatrix(look.transform === "none" ? undefined : look.transform);
+            const transform = new DOMMatrix().translate(dx, dy).multiply(own);
+            // The transform turns about its origin, which lies where the page lays it out. The middle of the
+            // carrier's box stays the middle of what is drawn, so the origin is that middle less where the transform
+            // takes the way from the origin to the middle.
+            const [ox, oy] = look.transformOrigin.split(" ").map(parseFloat);
+            const middle = [rest.left + rest.width / 2, rest.top + rest.height / 2];
+            const way = new DOMPoint(carrier.offsetWidth / 2 - ox, carrier.offsetHeight / 2 - oy);
+            const moved = transform.transformPoint(way);
+            const origin = [middle[0] - moved.x, middle[1] - moved.y];
+            matrix = new DOMMatrix().translate(...origin).multiply(transform).translate(-origin[0], -origin[1]);
+            tint = carrier.dataset.carried.split(",").map(Number);
+        }
+        const unmoved = matrix.inverse();
+        const center = unmoved.transformPoint(new DOMPoint(box.left + box.width / 2, box.top + box.height / 2));
         context.save();
+        context.scale(scale, scale);
+        context.translate(-graphics.left, -graphics.top);
+        context.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
         context.globalAlpha = opacity;
         if (element instanceof HTMLImageElement) {
             if (element.complete && element.naturalWidth) {
-                context.drawImage(element, x, y, box.width * scale, box.height * scale);
+                const [w, h] = [element.offsetWidth, element.offsetHeight];
+                context.drawImage(element, center.x - w / 2, center.y - h / 2, w, h);
             }
         } else {
             const range = document.createRange();
             range.selectNodeContents(element);
             const text = range.getBoundingClientRect();
-            const size = parseFloat(style.fontSize) * scale;
-            context.font = `${style.fontStyle} ${style.fontWeight} ${size}px ${style.fontFamily}`;
-            const spacing = (parseFloat(style.letterSpacing) || 0) * scale;
-            if ("letterSpacing" in context) context.letterSpacing = spacing + "px";
-            context.fillStyle = style.color;
-            context.textAlign = "left";
+            const middle = unmoved.transformPoint(new DOMPoint(text.left + text.width / 2, text.top + text.height / 2));
+            context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            if ("letterSpacing" in context) context.letterSpacing = style.letterSpacing === "normal" ? "0px"
+                : style.letterSpacing;
+            context.fillStyle = tint ? tinted(style.color, tint) : style.color;
+            context.textAlign = "center";
             context.textBaseline = "middle";
-            context.fillText(element.textContent, (text.left - graphics.left) * scale,
-                (text.top + text.height / 2 - graphics.top) * scale);
+            context.fillText(element.textContent, middle.x, middle.y);
         }
         context.restore();
         return true;
@@ -855,6 +883,7 @@ export class Player {
                 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
             // Opacity alone leaves a faded judgment in the accessibility tree.
             if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
+            this.#gradeOpacity = opacity;
             if (opacity > 0) grade.style.opacity = opacity;
         }
         // A paused stage can describe the last drawn score on focus. Never reference hidden
@@ -888,6 +917,87 @@ export class Player {
                 transform: "translate(-50%, -50%) rotate(" + label.angle + "deg) scale(" + label.scale + ")",
             });
         }
+        this.#carry(hud.carried ?? [], width);
         if (stage.classList.contains("awaiting-frame")) stage.classList.remove("awaiting-frame");
     }
+
+    // Parts of the HUD that lines carry (D808), as the desktop places them: each turns and scales about its pivot,
+    // moves with the line, fades with it and takes its color. A part no line carries goes back to the page's layout.
+    // `width` is the stage's width in its own pixels, which the offsets count.
+    #carry(carried, width) {
+        const parts = new Map(carried.map((part) => [part.element, part]));
+        const css = ($("graphics")?.clientWidth || width) / width;
+        const name = parts.get("name");
+        const cover = $("cover");
+        // Phira's song name is text alone, so a carried one leaves the cover out.
+        if (cover.classList.contains("carried") !== Boolean(name)) cover.classList.toggle("carried", Boolean(name));
+        const track = document.querySelector(".now .track");
+        const song = $("song");
+        const grade = $("grade");
+        // Each part: its element, the line carrying it, the point it turns about, the transform the page already
+        // gives it, and its own opacity.
+        const inStreak = grade.parentElement === $("streak");
+        const places = [
+            [$("combo"), parts.get("combo_number"), "50% 50%", ""],
+            [$("comboLabel"), parts.get("combo"), "50% 50%", ""],
+            [grade, inStreak ? parts.get("combo") : undefined, "50% 50%", "translateX(-50%) ", this.#gradeOpacity],
+            [$("result"), parts.get("score"), "100% 0", ""],
+            [track, name, `0 ${song.offsetTop + song.offsetHeight / 2}px`, ""],
+        ];
+        for (const [element, part, origin, own, opacity] of places) {
+            if (!element) continue;
+            if (!part) {
+                if (element.dataset.carried == null) continue;
+                delete element.dataset.carried;
+                Object.assign(element.style, { translate: "", transform: "", transformOrigin: "", filter: "" });
+                element.style.opacity = opacity ?? "";
+                continue;
+            }
+            element.dataset.carried = part.color.join(",");
+            const [x, y] = part.offset.map((value) => value * css);
+            // The page's own transform, which centers the judgment, comes before the line's turn and scale.
+            Object.assign(element.style, {
+                transformOrigin: origin,
+                translate: `${x}px ${y}px`,
+                transform: `${own}rotate(${part.angle}deg) scale(${part.scale.join(", ")})`,
+                opacity: String(Math.max(0, Math.min(1, part.opacity)) * (opacity ?? 1)),
+                filter: part.color.every((channel) => channel === 255) ? "" : `url(#${tintFilter(part.color)})`,
+            });
+        }
+    }
+}
+
+// The CSS color `color` multiplied by `rgb`.
+function tinted(color, rgb) {
+    const channels = color.match(/[\d.]+/g)?.map(Number) ?? [255, 255, 255];
+    const [r, g, b] = rgb.map((channel, i) => Math.round(channels[i] * channel / 255));
+    return `rgba(${r}, ${g}, ${b}, ${channels[3] ?? 1})`;
+}
+
+// An SVG filter that multiplies every color by `rgb`, as a line's color tints the HUD part it carries (D808).
+function tintFilter(rgb) {
+    const id = "tint-" + rgb.join("-");
+    if (document.getElementById(id)) return id;
+    let defs = document.getElementById("tints");
+    if (!defs) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("aria-hidden", "true");
+        svg.style.position = "absolute";
+        svg.style.width = svg.style.height = "0";
+        defs = document.createElementNS(svg.namespaceURI, "defs");
+        defs.id = "tints";
+        svg.append(defs);
+        document.body.append(svg);
+    }
+    // Keep a few filters: lines that change color would otherwise add one each frame.
+    while (defs.childElementCount >= 16) defs.firstElementChild.remove();
+    const filter = document.createElementNS(defs.namespaceURI, "filter");
+    filter.id = id;
+    filter.setAttribute("color-interpolation-filters", "sRGB");
+    const matrix = document.createElementNS(defs.namespaceURI, "feColorMatrix");
+    const [r, g, b] = rgb.map((channel) => channel / 255);
+    matrix.setAttribute("values", `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`);
+    filter.append(matrix);
+    defs.append(filter);
+    return id;
 }

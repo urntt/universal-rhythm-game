@@ -616,7 +616,7 @@ fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame(
         ui.scene
             .layers
             .iter()
-            .any(|layer| matches!(layer, crate::scene::Layer::Caption(label, _) if label.text == text))
+            .any(|layer| matches!(layer, crate::scene::Layer::Caption(label, _, _) if label.text == text))
     };
     assert!(caption("441"));
     assert!(!ui.scene.words.iter().any(|t| t.value == "441"));

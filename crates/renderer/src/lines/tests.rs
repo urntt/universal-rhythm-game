@@ -351,6 +351,55 @@ fn lines_that_carry_part_of_the_screen_are_drawn_without_their_notes() {
 }
 
 #[test]
+fn a_carried_part_of_the_screen_takes_the_last_lines_pose_scale_opacity_and_color() {
+    let moved = r#", "eventLayers": [{"moveXEvents": [{"start": 100, "end": 100, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}], "moveYEvents": [{"start": -50, "end": -50, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}], "rotateEvents": [{"start": 30, "end": 30, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}], "alphaEvents": [{"start": 0, "end": 255, "startTime": [0, 0, 1],
+        "endTime": [4, 0, 1]}]}], "extended": {"scaleXEvents": [{"start": 2, "end": 2, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}], "colorEvents": [{"start": [255, 0, 0], "end": [255, 0, 0], "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}, "attachUI": "combonumber""#;
+    let bare = r#", "attachUI": "score""#;
+    let earlier = r#", "attachUI": "combonumber""#;
+    let chart = chart(&[(earlier, &[]), (moved, &[]), (bare, &[]), (&line(""), &[""])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let parts = scene.attached_ui(1.0);
+    assert_eq!(parts.len(), 2);
+    let count = parts
+        .iter()
+        .find(|part| part.element == UiElement::ComboNumber)
+        .unwrap();
+    assert_eq!(count.line, 1, "the last line that carries a part wins");
+    assert!(
+        close(count.pose.x, 100.0) && close(count.pose.y, -50.0),
+        "{:?}",
+        count.pose
+    );
+    assert!(close(count.pose.rotation, 30.0));
+    assert_eq!(count.scale, [2.0, 1.0]);
+    assert!(
+        close(count.opacity, 0.5),
+        "halfway through its fade in: {}",
+        count.opacity
+    );
+    assert_eq!(count.color, [255, 0, 0]);
+    let score = parts.iter().find(|part| part.element == UiElement::Score).unwrap();
+    assert_eq!(
+        (score.opacity, score.color),
+        (0.0, [255; 3]),
+        "no opacity events hide it, as Phira reads RPE"
+    );
+    assert!(
+        LineScene::new(&chart)
+            .unwrap()
+            .auto_frame(1.0)
+            .lines
+            .iter()
+            .all(|line| line.line == 3)
+    );
+}
+
+#[test]
 fn visual_mods_veil_notes_by_their_distance_resize_them_and_hide_lines() {
     let fields = line("");
     let chart = chart(&[(&fields, &[""])]);

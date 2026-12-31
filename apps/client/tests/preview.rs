@@ -893,3 +893,30 @@ fn unary_marks_the_same_notes_each_in_the_ring_and_in_the_falling_view() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn only_a_chart_shown_as_written_carries_parts_of_the_hud_on_its_lines() -> Result {
+    use urg_urc::line::UiElement;
+    let rpe = br#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+        "judgeLineList": [{"notes": [], "attachUI": "score", "eventLayers": [{"moveXEvents": [{"start": 100,
+        "end": 100, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}], "moveYEvents": [{"start": -50, "end": -50,
+        "startTime": [0, 0, 1], "endTime": [0, 0, 1]}], "alphaEvents": [{"start": 255, "end": 255,
+        "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}]},
+        {"notes": [{"type": 1, "startTime": [4, 0, 1], "endTime": [4, 0, 1], "positionX": 0, "above": 1,
+        "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255}]}]}"#;
+    let player = Player::read(rpe, None, None)?;
+    // RPE's canvas is 1350 by 900, so a stage half as large halves the offset, and y points down on the stage.
+    let parts = urg_client::attach::carried(&player, 1.0, [675.0, 450.0]);
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].element, UiElement::Score);
+    assert_eq!(parts[0].offset, [50.0, 25.0]);
+    assert_eq!(parts[0].opacity, 1.0);
+    let mut unary = Player::read(&unary("Unary.adx")?, None, None)?;
+    assert!(urg_client::attach::carried(&unary, 30.0, [675.0, 450.0]).is_empty());
+    unary.switch(Lines)?;
+    assert!(
+        urg_client::attach::carried(&unary, 30.0, [675.0, 450.0]).is_empty(),
+        "an approximation has none"
+    );
+    Ok(())
+}

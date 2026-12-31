@@ -150,6 +150,8 @@ nav a[aria-current] svg { color: var(--action); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
 /* The screen effects drew this text into the stage, under them (D807). */
 #stage .in-canvas { visibility: hidden; }
+/* A line carries the song name, which Phira draws as text alone (D808). */
+#cover.carried { visibility: hidden; }
 #stage.awaiting-frame :is(#playfield, .hud, #tempo, #location) { visibility: hidden; }
 .now, .difficulty, .fields, .stage-foot, #result, #streak { position: absolute; }
 .now {

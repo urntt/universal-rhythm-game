@@ -441,22 +441,26 @@ impl Painter {
                     });
                 }
                 Layer::Picture(picture) => self.photo(device, queue, picture),
-                Layer::Caption(label, weight) => {
+                Layer::Caption(label, weight, anchor) => {
                     let image = fonts.caption(label, dpi, *weight);
                     let index = self.upload(device, queue, &image, false);
+                    let (sin, cos) = label.angle.to_radians().sin_cos();
+                    let [sx, sy] = label.scale;
+                    // The picture's center lies along the turned text from the point it is anchored at.
+                    let shift = (0.5 - f64::from(*anchor)) * f64::from(image.width()) / f64::from(dpi) * sx;
                     let instance = [
-                        label.center.0 as f32,
-                        label.center.1 as f32,
-                        1.0,
-                        0.0,
-                        image.width() as f32 * 0.5 / dpi,
-                        image.height() as f32 * 0.5 / dpi,
+                        (label.center.0 + shift * cos) as f32,
+                        (label.center.1 + shift * sin) as f32,
+                        cos as f32,
+                        sin as f32,
+                        image.width() as f32 * (sx.abs() as f32 * 0.5 / dpi),
+                        image.height() as f32 * (sy.abs() as f32 * 0.5 / dpi),
                         0.0,
                         0.0,
                         1.0,
                         label.opacity as f32,
-                        1.0,
-                        1.0,
+                        sx.signum() as f32,
+                        sy.signum() as f32,
                     ];
                     self.art(index, instance, None);
                 }

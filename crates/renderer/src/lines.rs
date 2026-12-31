@@ -57,7 +57,7 @@ use urg_urc::Chart;
 use urg_urc::ObjectId;
 use urg_urc::animation::{LineLook, LinePose, Poser, ease, look};
 use urg_urc::line::{
-    ControlPoint, Easing, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH,
+    ControlPoint, Easing, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH, UiElement,
 };
 use urg_urc::scroll::Scroll;
 
@@ -133,6 +133,24 @@ pub struct Frame {
     pub lines: Vec<DrawnLine>,
     /// The notes, in the order they are drawn.
     pub notes: Vec<DrawnNote>,
+}
+
+/// A part of the game screen carried by a line (D330, D808), as Phira draws it: moved by the line's position from
+/// the middle of the canvas, turned by its rotation, scaled by its scale, faded by its opacity and tinted by its color.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttachedUi {
+    /// The part of the game screen.
+    pub element: UiElement,
+    /// The carrying line's place in the chart's lines.
+    pub line: usize,
+    /// The line's position and rotation, in canvas units from the middle of the canvas with `y` up.
+    pub pose: LinePose,
+    /// The line's horizontal and vertical scale.
+    pub scale: [f64; 2],
+    /// The line's opacity from 0 to 1. A line without opacity events has none, so the element is hidden.
+    pub opacity: f64,
+    /// The line's color, or white for a line without color events.
+    pub color: [u8; 3],
 }
 
 /// A judgment line as it is drawn.
@@ -511,6 +529,38 @@ impl LineScene {
                 rotation: pose.rotation,
             },
         ))
+    }
+
+    /// The parts of the game screen that lines carry at song time `at` (D808), one for each part, from the last
+    /// line that carries it, as Phira keeps the last. A part whose line has a position, rotation or look that is not a
+    /// finite number at `at` is left out.
+    #[must_use]
+    pub fn attached_ui(&self, at: f64) -> Vec<AttachedUi> {
+        let beat = Rational::from_f64_decimal(self.timeline.beat_at(at)).unwrap_or(Rational::ZERO);
+        let mut parts: Vec<AttachedUi> = Vec::new();
+        for (index, line) in self.playfield.lines.iter().enumerate() {
+            let Some(element) = line.attach_ui else { continue };
+            let pose = self.poser.pose(index, beat);
+            let look = look(line, beat);
+            let numbers = [pose.x, pose.y, pose.rotation, look.scale_x, look.scale_y, look.alpha];
+            if !numbers.iter().all(|n| n.is_finite()) {
+                parts.retain(|part| part.element != element);
+                continue;
+            }
+            let part = AttachedUi {
+                element,
+                line: index,
+                pose,
+                scale: [look.scale_x, look.scale_y],
+                opacity: look.opacity(),
+                color: look.color.unwrap_or([255; 3]),
+            };
+            match parts.iter_mut().find(|part| part.element == element) {
+                Some(slot) => *slot = part,
+                None => parts.push(part),
+            }
+        }
+        parts
     }
 
     /// What is drawn at song time `at` while each note has been played as `played` says. A line whose position,

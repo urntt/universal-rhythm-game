@@ -98,8 +98,9 @@ pub enum Layer {
     Shapes(Range<usize>, Option<Rect>),
     Picture(Picture),
     Stage(Rect, Option<usize>),
-    /// Text drawn as a picture among the layers, such as the combo under the notes (D807), with its weight.
-    Caption(urg_client::stage::Label, u16),
+    /// Text drawn as a picture among the layers, such as the combo under the notes (D807), with its weight and the
+    /// share of its width left of its center point, 0.5 to center it (D808).
+    Caption(urg_client::stage::Label, u16, f32),
 }
 
 /// Screen effects drawn over the first `layers` layers, inside `area`.
@@ -199,20 +200,24 @@ impl Scene {
         weight: u16,
         opacity: f32,
     ) {
-        self.flush();
         let [_, red, green, blue] = color.to_be_bytes();
-        self.layers.push(Layer::Caption(
-            urg_client::stage::Label {
-                text: text.into(),
-                center: point(center.0, center.1),
-                angle: 0.0,
-                scale: [1.0, 1.0],
-                size: size.into(),
-                color: [red, green, blue],
-                opacity: opacity.into(),
-            },
-            weight,
-        ));
+        let label = urg_client::stage::Label {
+            text: text.into(),
+            center: point(center.0, center.1),
+            angle: 0.0,
+            scale: [1.0, 1.0],
+            size: size.into(),
+            color: [red, green, blue],
+            opacity: opacity.into(),
+        };
+        self.styled_caption(label, weight, 0.5);
+    }
+
+    /// Draw `label` at this point among the layers, turned and scaled about `label.center`, with `anchor` of its
+    /// width to the left of that point: 0 to start it there, 1 to end it there (D808).
+    pub fn styled_caption(&mut self, label: urg_client::stage::Label, weight: u16, anchor: f32) {
+        self.flush();
+        self.layers.push(Layer::Caption(label, weight, anchor));
     }
 
     /// Draw a video frame separately from persistent artwork of the same size.

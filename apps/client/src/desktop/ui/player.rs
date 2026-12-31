@@ -2,11 +2,13 @@
 
 mod compact;
 
+use urg_client::attach::Carried;
 use urg_client::performance::GRAPH_SAMPLES;
 use urg_client::screen::Pass;
 use urg_client::screen::custom::Program;
 use urg_gameplay::demo::{State, Value};
 use urg_urc::PlayfieldKind;
+use urg_urc::line::UiElement;
 
 use super::*;
 use crate::Field;
@@ -122,10 +124,14 @@ impl Ui {
             settings.active_layers(),
             model.sample_draw.then_some(&mut self.scene.notes),
         );
+        // Lines of a chart shown as written can carry parts of the HUD (D808).
+        let carried = urg_client::attach::carried(player, sampled.visual, [f64::from(game.w), f64::from(game.h)]);
+        let carry = |element| carried.iter().copied().find(|part: &Carried| part.element == element);
         if compact.is_none()
             && let Some(state) = result.filter(|state| settings.hud && state.combo > 0)
         {
-            self.combo(state, ring, game, sampled.visual, settings.rate);
+            let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
+            self.combo(state, ring, game, (sampled.visual, settings.rate), parts);
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
@@ -165,9 +171,13 @@ impl Ui {
         let cover_size = 54.0;
         if !self.media_notice(model, song, Rect::new(x, top, 216.0, cover_size)) {
             let mut text_x = x;
+            let name = carry(UiElement::Name);
             if song.has_cover_slot() {
                 let art = Rect::new(x, top, cover_size, cover_size);
-                self.cover(song, art);
+                // Phira's song name is text alone, so a carried one leaves the cover out.
+                if name.is_none() {
+                    self.cover(song, art);
+                }
                 text_x = art.right() + 12.0;
             }
             let title = Rect::new(
@@ -176,30 +186,53 @@ impl Ui {
                 (r.cx() - text_x - 5.0).min(270.0),
                 cover_size * 0.6 + 3.0,
             );
-            self.scene.label(title, song.title(), 23.0, WHITE, 800, Align::Left);
-            self.scene.label(
-                Rect::new(text_x, title.bottom(), title.w, cover_size * 0.46),
-                &player.source().document().metadata.artist,
-                14.0,
-                MUTED,
-                500,
-                Align::Left,
-            );
+            let byline = Rect::new(text_x, title.bottom(), title.w, cover_size * 0.46);
+            let artist = &player.source().document().metadata.artist;
+            if let Some(part) = name {
+                let pivot = (text_x, title.cy());
+                self.carried_text(
+                    part,
+                    (text_x, title.cy()),
+                    0.0,
+                    pivot,
+                    song.title(),
+                    (23.0, WHITE, 800, 1.0),
+                );
+                self.carried_text(part, (text_x, byline.cy()), 0.0, pivot, artist, (14.0, MUTED, 500, 1.0));
+            } else {
+                self.scene.label(title, song.title(), 23.0, WHITE, 800, Align::Left);
+                self.scene.label(byline, artist, 14.0, MUTED, 500, Align::Left);
+            }
         }
         if let Some(state) = result.filter(|_| settings.hud) {
             let score_width = (r.w * 0.45).min(265.0);
             let side = r.right() - pad - score_width;
             let (heading, score) = score_text(model, state.score);
-            self.scene.label(
-                Rect::new(side, top - 2.0, score_width, 16.0),
-                heading,
-                11.0,
-                MUTED,
-                700,
-                Align::Right,
-            );
+            let caption = Rect::new(side, top - 2.0, score_width, 16.0);
             let points = Rect::new(side, top + 12.0, score_width, 46.0);
-            self.scene.label(points, score, 34.0, WHITE, 800, Align::Right);
+            if let Some(part) = carry(UiElement::Score) {
+                // Phira turns and scales the score about its top right corner.
+                let pivot = (points.right(), caption.y);
+                self.carried_text(
+                    part,
+                    (caption.right(), caption.cy()),
+                    1.0,
+                    pivot,
+                    heading,
+                    (11.0, MUTED, 700, 1.0),
+                );
+                self.carried_text(
+                    part,
+                    (points.right(), points.cy()),
+                    1.0,
+                    pivot,
+                    &score,
+                    (34.0, WHITE, 800, 1.0),
+                );
+            } else {
+                self.scene.label(caption, heading, 11.0, MUTED, 700, Align::Right);
+                self.scene.label(points, score, 34.0, WHITE, 800, Align::Right);
+            }
         }
 
         if let Some((time, passes, programs)) = effects.take() {
@@ -333,7 +366,15 @@ impl Ui {
     /// The demo's combo where each game shows it, in the middle of the ring as MajdataPlay does and above the
     /// falling view as Phira does (D798), under the notes and faded, so the Touches that gather in the middle of
     /// the ring stay readable over it (D807). The web player uses the same places.
-    fn combo(&mut self, state: State, ring: bool, game: Rect, visual: f64, rate: f64) {
+    /// The combo, drawn under the notes and faded (D807), each part where the line that carries it puts it (D808).
+    fn combo(
+        &mut self,
+        state: State,
+        ring: bool,
+        game: Rect,
+        (visual, rate): (f64, f64),
+        (count, word): (Option<Carried>, Option<Carried>),
+    ) {
         let font = if ring {
             (game.w.min(game.h) * 0.075).clamp(17.0, 40.0)
         } else {
@@ -341,32 +382,60 @@ impl Ui {
         };
         let center = if ring { game.cy() } else { game.y + game.h * 0.14 };
         let x = game.cx();
-        self.scene.caption(
-            (x, center - font * 0.07),
-            state.combo.to_string(),
-            font,
-            WHITE,
-            800,
-            COMBO_OPACITY,
-        );
-        self.scene.caption(
-            (x, center + font * 0.48 + 8.5),
-            "C O M B O",
-            12.0,
-            MUTED,
-            700,
-            COMBO_OPACITY,
-        );
-        if let Some(grade) = recent_grade(state, ring, visual, rate) {
-            self.scene.caption(
-                (x, center + font * 0.48 + 28.0),
-                grade,
-                12.0,
-                0xffdd84,
-                800,
-                COMBO_OPACITY,
-            );
+        let parts = [
+            (
+                count,
+                (x, center - font * 0.07),
+                state.combo.to_string(),
+                (font, WHITE, 800, COMBO_OPACITY),
+            ),
+            (
+                word,
+                (x, center + font * 0.48 + 8.5),
+                "C O M B O".to_owned(),
+                (12.0, MUTED, 700, COMBO_OPACITY),
+            ),
+        ];
+        let grade = recent_grade(state, ring, visual, rate).map(|grade| {
+            let at = (x, center + font * 0.48 + 28.0);
+            (word, at, grade.to_owned(), (12.0, 0xffdd84, 800, COMBO_OPACITY))
+        });
+        for (part, at, text, style) in parts.into_iter().chain(grade) {
+            match part {
+                Some(part) => self.carried_text(part, at, 0.5, at, &text, style),
+                None => self.scene.caption(at, text, style.0, style.1, style.2, style.3),
+            }
         }
+    }
+
+    /// Draw `text` of a HUD part that a line carries (D808): its point `at`, `anchor` of the way along it, turned
+    /// and scaled about `pivot`, then moved, faded and tinted with the line. `style` is its size, color, weight and
+    /// opacity.
+    fn carried_text(
+        &mut self,
+        part: Carried,
+        at: (f32, f32),
+        anchor: f32,
+        pivot: (f32, f32),
+        text: &str,
+        (size, color, weight, opacity): (f32, u32, u16, f32),
+    ) {
+        if part.opacity <= 0.0 {
+            return;
+        }
+        let pivot = [f64::from(pivot.0), f64::from(pivot.1)];
+        let [x, y] = part.place([f64::from(at.0), f64::from(at.1)], pivot, pivot);
+        let [_, red, green, blue] = color.to_be_bytes();
+        let label = urg_client::stage::Label {
+            text: text.to_owned(),
+            center: crate::scene::point(x as f32, y as f32),
+            angle: part.angle,
+            scale: part.scale,
+            size: size.into(),
+            color: part.tint([red, green, blue]),
+            opacity: part.opacity * f64::from(opacity),
+        };
+        self.scene.styled_caption(label, weight, anchor);
     }
 
     fn level_label(model: &Model, song: &Song) -> String {

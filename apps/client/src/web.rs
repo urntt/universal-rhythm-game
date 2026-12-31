@@ -447,6 +447,17 @@ impl WebPlayer {
         hud["screen"] = self.screen_passes(sample.visual);
         hud["truncated"] = json!(self.stage.batch.is_truncated());
         hud["labels"] = Value::Array(labels);
+        // Parts of the HUD that lines carry (D808), moved by stage pixels of this frame.
+        let carried: Vec<_> = crate::attach::carried(&self.player, sample.visual, [width, height])
+            .into_iter()
+            .map(|part| {
+                json!({
+                    "element": part.element, "offset": part.offset, "angle": part.angle, "scale": part.scale,
+                    "opacity": part.opacity, "color": part.color,
+                })
+            })
+            .collect();
+        hud["carried"] = Value::Array(carried);
         self.hud = hud.to_string();
         self.stage.batch.data().to_vec()
     }
