@@ -222,8 +222,7 @@ fn scan<F: FnMut(f64)>(data: &[u8], limit: usize, emit: F) -> Option<Index<F>> {
 
 /// The browser needs the declared duration to choose a point within each picture.
 /// A missing duration still allows the desktop to wait for the first block.
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn presentation_times(data: &[u8], limit: usize) -> Option<(Vec<f64>, f64)> {
+pub fn presentation_times(data: &[u8], limit: usize) -> Option<(Vec<f64>, f64)> {
     let mut frames = Vec::new();
     let period = scan(data, limit, |at| frames.push(at))?.period?;
     Some((frames, period as f64 / 1e9))
@@ -231,7 +230,7 @@ pub(crate) fn presentation_times(data: &[u8], limit: usize) -> Option<(Vec<f64>,
 
 /// How long a WebM file's video track lasts, in seconds (D810): to the end of its last picture, by the picture
 /// period its track declares.
-pub(crate) fn duration(data: &[u8]) -> Option<f64> {
+pub fn duration(data: &[u8]) -> Option<f64> {
     let mut last = f64::NEG_INFINITY;
     let period = scan(data, MAX_ELEMENTS, |at| last = last.max(at))?.period?;
     let seconds = last + period as f64 / 1e9;
@@ -240,8 +239,7 @@ pub(crate) fn duration(data: &[u8]) -> Option<f64> {
 
 /// Return the start of a single WebM video track on the segment clock, in seconds.
 /// Incomplete or ambiguous indexes are left to the decoder. No frame table is retained.
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-pub fn webm_video_delay(data: &[u8]) -> Option<f64> {
+pub fn video_delay(data: &[u8]) -> Option<f64> {
     let mut first = None;
     scan(data, MAX_ELEMENTS, |at| {
         first.get_or_insert(at);

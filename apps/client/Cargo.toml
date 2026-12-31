@@ -53,7 +53,6 @@ desktop = [
     "dep:tempfile",
     "dep:unicode-segmentation",
     "dep:urg-audio",
-    "dep:urg-video",
     "dep:wgpu",
     "dep:winit",
 ]
@@ -75,6 +74,7 @@ urg-playback.workspace = true
 urg-renderer.workspace = true
 urg-storage.workspace = true
 urg-urc.workspace = true
+urg-video.workspace = true
 urg-wasm.workspace = true
 zip.workspace = true
 
@@ -101,7 +101,6 @@ taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
-urg-video = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["counters", "glsl", "naga-ir"] }
 winit = { workspace = true, optional = true }
 

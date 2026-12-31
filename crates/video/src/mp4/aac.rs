@@ -7,11 +7,15 @@ use super::{Edit, boxes, child, read};
 
 const PACKET: u32 = 1024;
 
-#[derive(serde::Serialize)]
-pub(crate) struct Segment {
-    pub(super) offset: usize,
-    pub(super) segment: Vec<u8>,
-    pub(super) duration: f64,
+/// A replacement for the duration and start of an audio edit, written over the file's own bytes.
+#[derive(Debug, serde::Serialize)]
+pub struct Segment {
+    /// Where in the file the edit's duration and start begin.
+    pub offset: usize,
+    /// The bytes to write there.
+    pub segment: Vec<u8>,
+    /// How long the edit presents, in seconds.
+    pub duration: f64,
 }
 
 // ISO/IEC 14496-1 descriptor sizes use up to four big-endian groups of

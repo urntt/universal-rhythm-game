@@ -225,7 +225,7 @@ impl WebPlayer {
     #[wasm_bindgen(js_name = videoTiming)]
     pub fn video_timing(&self, name: &str, limit: u32) -> Option<WebVideoTiming> {
         let bytes = self.player.source().file_bytes(name)?;
-        if let Some((frames, period)) = crate::webm::presentation_times(bytes, limit as usize) {
+        if let Some((frames, period)) = urg_video::webm::presentation_times(bytes, limit as usize) {
             return Some(WebVideoTiming {
                 frames,
                 period,
@@ -237,7 +237,7 @@ impl WebPlayer {
                 replacement: Vec::new(),
             });
         }
-        let timing = crate::mp4::video_timing(bytes, limit as usize)?;
+        let timing = urg_video::mp4::video_timing(bytes, limit as usize)?;
         let (at, replacement) = timing.replacement.unwrap_or_default();
         Some(WebVideoTiming {
             frames: timing.frames,
@@ -328,7 +328,7 @@ impl WebPlayer {
         let music = media
             .music
             .and_then(|path| source.file_bytes(path))
-            .and_then(crate::mp4::web_timing)
+            .and_then(urg_video::mp4::web_timing)
             .unwrap_or_default();
         let problems: Vec<_> = source.diagnostics().iter().map(|issue| &issue.code).collect();
         Ok(json!({

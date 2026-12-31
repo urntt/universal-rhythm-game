@@ -61,6 +61,8 @@ jobs:
             seeds: ""
           - target: shaders
             seeds: ""
+          - target: videos
+            seeds: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -85,6 +87,18 @@ jobs:
             $urg convert "$simai" --to adx -o fuzz/corpus/packages/chart.adx
             $urg convert "$rpe" --to pez -o fuzz/corpus/packages/chart.pez
             $urg convert "$simai" --to urc -o fuzz/corpus/packages/chart.urc
+          fi
+          if [ "${{ matrix.target }}" = videos ]; then
+            if ! command -v ffmpeg > /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends ffmpeg
+            fi
+            out=fuzz/corpus/videos
+            picture="-f lavfi -i testsrc=size=32x32:rate=10 -t 0.5"
+            ffmpeg -loglevel error $picture -f lavfi -i sine=frequency=440 -c:v libx264 -c:a aac -shortest $out/h264.mp4
+            ffmpeg -loglevel error -f lavfi -i sine=frequency=440 -t 0.5 -c:a aac $out/aac.m4a
+            ffmpeg -loglevel error $picture -c:v libvpx-vp9 $out/vp9.mp4
+            ffmpeg -loglevel error $picture -c:v libvpx-vp9 $out/vp9.webm
           fi
       - name: Fuzz
         working-directory: fuzz

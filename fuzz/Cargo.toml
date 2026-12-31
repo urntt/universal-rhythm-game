@@ -5,8 +5,8 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 description = """
-cargo-fuzz targets for the URG chart readers, writers, converter, analyzer, judges, expressions, audio and \
-score imports."""
+cargo-fuzz targets for the URG chart readers, writers, converter, analyzer, judges, expressions, audio, score \
+imports and video containers."""
 
 [package.metadata]
 cargo-fuzz = true
@@ -36,6 +36,7 @@ urg-renderer = { path = "../crates/renderer" }
 urg-resources = { path = "../crates/resources" }
 urg-ui = { path = "../crates/ui" }
 urg-urc = { path = "../crates/urc" }
+urg-video = { path = "../crates/video" }
 
 # Kept out of the main workspace: cargo-fuzz builds with nightly and sanitizer flags.
 [workspace]
@@ -155,6 +156,13 @@ bench = false
 [[bin]]
 name = "shaders"
 path = "fuzz_targets/shaders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "videos"
+path = "fuzz_targets/videos.rs"
 test = false
 doc = false
 bench = false

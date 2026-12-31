@@ -1,22 +1,17 @@
-//! Read MP4 audio edits and video presentation timestamps.
+//! Read MP4 audio edits and video presentation timestamps from an untrusted file (D824).
 //!
 //! Symphonia 0.5 uses the media header as the track duration. It does not
 //! expose the edit list that a muxer can use to skip encoder priming.
 //! Browsers can apply the start but still decode past the end of an edit.
+//! Every reader here returns `None` for anything it cannot read unambiguously.
 
 use std::num::NonZeroU32;
 use std::ops::Range;
 
-#[cfg(any(target_arch = "wasm32", test))]
 mod aac;
 mod video;
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-pub use video::mp4_video_delay;
-#[cfg(target_arch = "wasm32")]
-pub(super) use video::video_timing;
-
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters};
+pub use aac::Segment;
+pub use video::{VideoTiming, video_delay, video_timing};
 
 fn read<const N: usize>(data: &[u8], offset: usize) -> Option<[u8; N]> {
     data.get(offset..)?.get(..N)?.try_into().ok()
@@ -97,7 +92,7 @@ fn media_ticks(header: &[u8]) -> Option<u64> {
 }
 
 /// The duration of a movie from its header, in seconds (D810).
-pub(crate) fn duration(bytes: &[u8]) -> Option<f64> {
+pub fn duration(bytes: &[u8]) -> Option<f64> {
     let header = child(child(bytes, b"moov")?, b"mvhd")?;
     let seconds = media_ticks(header)? as f64 / f64::from(scale(header)?.get());
     (seconds.is_finite() && seconds > 0.0).then_some(seconds)
@@ -106,7 +101,6 @@ pub(crate) fn duration(bytes: &[u8]) -> Option<f64> {
 struct Edit<'a> {
     frames: u64,
     list: &'a [u8],
-    #[cfg(any(target_arch = "wasm32", test))]
     media: &'a [u8],
     movie_rate: NonZeroU32,
     rate: NonZeroU32,
@@ -132,22 +126,23 @@ fn audio(bytes: &[u8], track: Option<u32>) -> Option<Edit<'_>> {
     Some(Edit {
         frames: media_ticks(header)?,
         list: child(child(selected, b"edts")?, b"elst")?,
-        #[cfg(any(target_arch = "wasm32", test))]
         media,
         movie_rate: scale(child(movie, b"mvhd")?)?,
         rate: scale(header)?,
     })
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-#[derive(Default)]
-pub(super) struct WebTiming {
-    pub(super) end: Option<f64>,
-    pub(super) aac: Option<aac::Segment>,
+/// How a browser should play the audio of a single-track MP4 file.
+#[derive(Debug, Default)]
+pub struct WebTiming {
+    /// Where the edit list ends the audio, in seconds, when it cuts a tail that a browser would still play.
+    pub end: Option<f64>,
+    /// A replacement edit for AAC priming, which the host may apply after testing the browser's decoder.
+    pub aac: Option<Segment>,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-pub(super) fn web_timing(bytes: &[u8]) -> Option<WebTiming> {
+/// Reads the edit of the only track of an MP4 file, when it is an audio track with one plain edit.
+pub fn web_timing(bytes: &[u8]) -> Option<WebTiming> {
     let edit = audio(bytes, None)?;
     let range = presentation(edit.list, edit.movie_rate, edit.rate.get(), edit.frames)?;
     let duration = range.len() as f64 / f64::from(edit.rate.get());
@@ -159,21 +154,13 @@ pub(super) fn web_timing(bytes: &[u8]) -> Option<WebTiming> {
     })
 }
 
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-pub(super) fn edit(bytes: &[u8], track: u32, params: &CodecParameters, rate: NonZeroU32) -> Option<Range<usize>> {
-    let base = params.time_base?;
-    if params.codec != CODEC_TYPE_AAC
-        || params.start_ts != 0
-        || params.delay.unwrap_or(0) != 0
-        || params.padding.unwrap_or(0) != 0
-        || base.numer != 1
-        || base.denom != rate.get()
-    {
-        return None;
-    }
+/// The samples that the edit list of audio track `track` (in `trak` order) presents, at `rate` samples per second.
+///
+/// `frames` is the track length that the decoder reports. The edit is used only when the media header agrees with
+/// both, so that a decoder that already applies the edit or reads another track is never cut twice.
+pub fn audio_edit(bytes: &[u8], track: u32, rate: NonZeroU32, frames: u64) -> Option<Range<usize>> {
     let edit = audio(bytes, Some(track))?;
-    let frames = edit.frames;
-    if edit.rate != rate || frames != params.n_frames? {
+    if edit.rate != rate || edit.frames != frames {
         return None;
     }
     presentation(edit.list, edit.movie_rate, rate.get(), frames)
@@ -183,7 +170,7 @@ pub(super) fn edit(bytes: &[u8], track: u32, params: &CodecParameters, rate: Non
 mod tests {
     use super::*;
 
-    pub(super) fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    pub(crate) fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let size = (body.len() as u32 + 8).to_be_bytes();
         [size.as_slice(), kind, body].concat()
     }
@@ -332,36 +319,21 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
     #[test]
-    fn select_the_audio_track_and_keep_existing_gapless_compensation() {
-        use symphonia::core::units::TimeBase;
-
+    fn select_the_audio_track_and_check_its_rate_and_length() {
         let bytes = movie(&list(2000, 512), true);
         let rate = NonZeroU32::new(44_100).unwrap();
-        let mut params = CodecParameters::new();
-        params.codec = CODEC_TYPE_AAC;
-        params
-            .with_time_base(TimeBase::new(1, rate.get()))
-            .with_n_frames(200_000);
-        assert_eq!(edit(&bytes, 0, &params, rate), None);
-        assert_eq!(edit(&bytes, 1, &params, rate), Some(512..88_712));
-        assert_eq!(edit(&bytes, 1, &params, NonZeroU32::new(48_000).unwrap()), None);
-        params.n_frames = Some(199_999);
-        assert_eq!(edit(&bytes, 1, &params, rate), None);
-        params.n_frames = Some(200_000);
-        assert_eq!(edit(&bytes, 2, &params, rate), None);
+        assert_eq!(audio_edit(&bytes, 0, rate, 200_000), None);
+        assert_eq!(audio_edit(&bytes, 1, rate, 200_000), Some(512..88_712));
+        assert_eq!(audio_edit(&bytes, 1, NonZeroU32::new(48_000).unwrap(), 200_000), None);
+        assert_eq!(audio_edit(&bytes, 1, rate, 199_999), None);
+        assert_eq!(audio_edit(&bytes, 2, rate, 200_000), None);
         for len in 0..bytes.len() {
-            assert_eq!(edit(&bytes[..len], 1, &params, rate), None);
+            assert_eq!(audio_edit(&bytes[..len], 1, rate, 200_000), None);
         }
         let mut body = bytes[8..].to_vec();
         body.extend(atom(b"mvex", &[]));
-        assert_eq!(edit(&atom(b"moov", &body), 1, &params, rate), None);
-        params.delay = Some(512);
-        assert_eq!(edit(&bytes, 1, &params, rate), None);
-        params.delay = None;
-        params.padding = Some(100);
-        assert_eq!(edit(&bytes, 1, &params, rate), None);
+        assert_eq!(audio_edit(&atom(b"moov", &body), 1, rate, 200_000), None);
     }
 
     #[test]
@@ -406,7 +378,7 @@ mod tests {
 
     /// Calls `check` on 4000 damaged copies of `original`, each with a few bytes changed, set to all ones or zeros,
     /// or cut off. A video file is untrusted, so reading one must give an answer or nothing, never panic (D805).
-    pub(super) fn damage(original: &[u8], mut check: impl FnMut(&[u8])) {
+    pub(crate) fn damage(original: &[u8], mut check: impl FnMut(&[u8])) {
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
         let mut random = move |bound: usize| {
             state ^= state << 13;

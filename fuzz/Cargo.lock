@@ -587,6 +587,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "serde_json",
  "urg-core",
+ "urg-format-rpe",
  "urg-urc",
 ]
 
@@ -674,6 +675,7 @@ dependencies = [
  "urg-resources",
  "urg-ui",
  "urg-urc",
+ "urg-video",
 ]
 
 [[package]]
@@ -776,6 +778,13 @@ dependencies = [
  "urg-archive",
  "urg-core",
  "zip",
+]
+
+[[package]]
+name = "urg-video"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

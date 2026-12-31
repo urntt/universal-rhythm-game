@@ -29,8 +29,7 @@ fn the_first_block_does_not_need_a_default_frame_duration() {
     let bytes = sample(&[], &[], BLOCK);
     assert_eq!(presentation_times(&bytes, 1), None);
     assert_eq!(scan(&bytes, 1, |_| {}).unwrap().previous, Some(250_000_000));
-    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-    assert_eq!(webm_video_delay(&bytes), Some(0.25));
+    assert_eq!(video_delay(&bytes), Some(0.25));
 }
 
 #[test]
@@ -43,8 +42,7 @@ fn signed_deltas_and_the_time_scale_apply_to_both_kinds_of_blocks() {
     assert!(duration(&bytes).is_some_and(|seconds| (seconds - 0.15).abs() < 1e-9));
     assert_eq!(duration(&sample(SCALE, &[], &[0xa3, 0x85, 0x81, 0, 0, 0x80, 42])), None);
     assert_eq!(presentation_times(&bytes, 1), None);
-    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-    assert_eq!(webm_video_delay(&bytes), Some(0.124));
+    assert_eq!(video_delay(&bytes), Some(0.124));
 }
 
 #[test]

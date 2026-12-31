@@ -12,8 +12,6 @@ pub mod choices;
 pub mod diagnostics;
 pub mod exchange;
 pub mod hud;
-#[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
-mod mp4;
 pub mod performance;
 pub mod screen;
 pub mod stage;
@@ -21,8 +19,6 @@ pub mod videos;
 mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
-#[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
-mod webm;
 
 use std::sync::{Arc, Weak};
 
@@ -32,16 +28,12 @@ use urg_playback::{Bookmarks, LoopRange, NoteIndex, PlaybackError, Timeline, Tra
 use urg_urc::PlayfieldKind;
 use urg_wasm::{ApiError, Chart, Format};
 
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-pub use mp4::mp4_video_delay;
 pub use view::{BUILT_IN_HITSOUNDS, Cue, Frame, MAX_HITSOUNDS, Picture, Scene, Sound, TouchPiece, View};
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-pub use webm::webm_video_delay;
 
 /// How long a video lasts, as its WebM or MP4 container declares, in seconds, or `None` when it does not say (D810).
 #[cfg(any(feature = "desktop", target_arch = "wasm32", test))]
 pub fn video_duration(bytes: &[u8]) -> Option<f64> {
-    webm::duration(bytes).or_else(|| mp4::duration(bytes))
+    urg_video::webm::duration(bytes).or_else(|| urg_video::mp4::duration(bytes))
 }
 
 /// How long to keep a silent chart open after the last note, including its release effects.

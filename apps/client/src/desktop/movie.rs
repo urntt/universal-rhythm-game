@@ -509,8 +509,8 @@ pub(super) struct Movie {
 
 impl Movie {
     pub(super) fn new(bytes: Arc<[u8]>, sync: bool) -> Self {
-        let start = urg_client::webm_video_delay(&bytes)
-            .or_else(|| urg_client::mp4_video_delay(&bytes))
+        let start = urg_video::webm::video_delay(&bytes)
+            .or_else(|| urg_video::mp4::video_delay(&bytes))
             .unwrap_or(0.0);
         Self {
             clip: Clip { bytes, start },

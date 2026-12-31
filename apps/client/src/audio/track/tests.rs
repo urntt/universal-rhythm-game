@@ -414,3 +414,40 @@ fn streaming_spreads_packet_work_without_losing_the_stretch_overlap() -> Result<
     assert!(peak > 0 && peak <= rate / 10, "decoded {peak} frames in one refill");
     Ok(())
 }
+
+#[test]
+fn an_mp4_edit_applies_only_to_aac_that_symphonia_does_not_already_compensate() {
+    let atom = |kind: &[u8; 4], body: &[u8]| [(body.len() as u32 + 8).to_be_bytes().as_slice(), kind, body].concat();
+    let mut movie = vec![0; 12];
+    movie.extend(1000_u32.to_be_bytes());
+    let mut media = vec![1];
+    media.extend([0; 19]);
+    media.extend(44_100_u32.to_be_bytes());
+    media.extend(200_000_u64.to_be_bytes());
+    let mut list = vec![0, 0, 0, 0, 0, 0, 0, 1];
+    for word in [2000, 512, 1 << 16] {
+        list.extend(u32::to_be_bytes(word));
+    }
+    let header = [atom(b"mdhd", &media), atom(b"hdlr", b"\0\0\0\0\0\0\0\0soun")].concat();
+    let track = [atom(b"mdia", &header), atom(b"edts", &atom(b"elst", &list))].concat();
+    let bytes = atom(b"moov", &[atom(b"mvhd", &movie), atom(b"trak", &track)].concat());
+    let rate = NonZeroU32::new(44_100).unwrap();
+    let mut params = CodecParameters::new();
+    params.codec = CODEC_TYPE_AAC;
+    params
+        .with_time_base(TimeBase::new(1, rate.get()))
+        .with_n_frames(200_000);
+    assert_eq!(mp4_edit(&bytes, 0, &params, rate), Some(512..88_712));
+    assert_eq!(mp4_edit(&bytes, 0, &params, NonZeroU32::new(48_000).unwrap()), None);
+    params.delay = Some(512);
+    assert_eq!(mp4_edit(&bytes, 0, &params, rate), None);
+    params.delay = None;
+    params.padding = Some(100);
+    assert_eq!(mp4_edit(&bytes, 0, &params, rate), None);
+    params.padding = None;
+    params.start_ts = 1;
+    assert_eq!(mp4_edit(&bytes, 0, &params, rate), None);
+    params.start_ts = 0;
+    params.codec = symphonia::core::codecs::CODEC_TYPE_MP3;
+    assert_eq!(mp4_edit(&bytes, 0, &params, rate), None);
+}

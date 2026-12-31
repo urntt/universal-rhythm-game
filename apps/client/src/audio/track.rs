@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_AAC, Decoder};
+use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters, Decoder};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
@@ -50,6 +50,22 @@ struct Stream {
     work: tests::Work,
 }
 
+/// The samples of an AAC track that its MP4 edit list presents, when Symphonia neither applies the edit itself nor
+/// compensates for the encoder's delay and padding in another way, so that the edit is never applied twice.
+fn mp4_edit(bytes: &[u8], track: u32, params: &CodecParameters, rate: NonZeroU32) -> Option<Range<usize>> {
+    let base = params.time_base?;
+    if params.codec != CODEC_TYPE_AAC
+        || params.start_ts != 0
+        || params.delay.unwrap_or(0) != 0
+        || params.padding.unwrap_or(0) != 0
+        || base.numer != 1
+        || base.denom != rate.get()
+    {
+        return None;
+    }
+    urg_video::mp4::audio_edit(bytes, track, rate, params.n_frames?)
+}
+
 impl Stream {
     fn open(bytes: Arc<[u8]>) -> Result<Self> {
         let media = MediaSourceStream::new(Box::new(Cursor::new(bytes.clone())), Default::default());
@@ -69,7 +85,7 @@ impl Stream {
             .context("invalid sample rate")?;
         let base = params.time_base.unwrap_or_else(|| TimeBase::new(1, rate.get()));
         ensure!(base.numer != 0 && base.denom != 0, "invalid audio time base");
-        let edit = crate::mp4::edit(&bytes, track.id, params, rate);
+        let edit = mp4_edit(&bytes, track.id, params, rate);
         let length = edit.as_ref().map(|range| range.len()).or_else(|| {
             params
                 .n_frames

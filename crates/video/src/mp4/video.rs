@@ -2,7 +2,6 @@
 
 use super::{boxes, media_ticks, next_box, read, scale};
 
-#[cfg(any(target_arch = "wasm32", test))]
 mod preview;
 
 const MAX_SIBLINGS: usize = 4096;
@@ -36,13 +35,11 @@ fn sample_count(sizes: &[u8]) -> Option<usize> {
     (count != 0 && word(sizes, 0)? == 0 && sizes.len() == entries.checked_mul(4)?.checked_add(12)?).then_some(count)
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 fn runs(table: &[u8]) -> Option<&[[u8; 8]]> {
     let (entries, extra) = table.get(8..)?.as_chunks::<8>();
     (word(table, 4)? as usize == entries.len() && extra.is_empty()).then_some(entries)
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 struct Samples<'a> {
     span: u64,
     avc: Option<preview::Tables<'a>>,
@@ -54,7 +51,6 @@ struct Samples<'a> {
 
 // The decoding order is not necessarily the display order. Compose in
 // integer media ticks, including signed offsets for version 1 of ctts.
-#[cfg(any(target_arch = "wasm32", test))]
 fn timestamps<'a>(
     table: &'a [u8],
     duration: u64,
@@ -182,7 +178,6 @@ struct Edit {
     delay: u64,
     start: i64,
     duration: Option<u64>,
-    #[cfg(any(target_arch = "wasm32", test))]
     replacement: Option<(usize, Vec<u8>)>,
 }
 
@@ -221,7 +216,6 @@ fn read_edit(list: &[u8]) -> Option<Edit> {
     Some(result)
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 fn edit(bytes: &[u8], data: &[u8]) -> Option<Edit> {
     let [list] = fields(data, [b"elst"])?;
     let list = list?;
@@ -292,8 +286,7 @@ fn track(bytes: &[u8]) -> Option<Track<'_>> {
 ///
 /// Only inspects the track headers and edit list. The desktop decoder still interprets
 /// sample timestamps and trims. Missing, fragmented or ambiguous edits return `None`.
-#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-pub fn mp4_video_delay(bytes: &[u8]) -> Option<f64> {
+pub fn video_delay(bytes: &[u8]) -> Option<f64> {
     let track = track(bytes)?;
     let [sizes] = fields(track.table, [b"stsz"])?;
     scale(track.header)?;
@@ -306,19 +299,27 @@ pub fn mp4_video_delay(bytes: &[u8]) -> Option<f64> {
     (edit.delay > 0).then_some(edit.delay as f64 / track.movie_rate as f64)
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) struct VideoTiming {
-    pub(crate) frames: Vec<f64>,
-    pub(crate) period: f64,
-    pub(crate) offset: f64,
-    pub(crate) delay: f64,
-    pub(crate) replacement: Option<(usize, Vec<u8>)>,
-    pub(crate) end: f64,
-    pub(crate) is_vp9: bool,
+/// When each picture of a single MP4 picture track is shown, for a browser that seeks by time.
+#[derive(Debug)]
+pub struct VideoTiming {
+    /// The presentation time of each picture, in seconds, in increasing order.
+    pub frames: Vec<f64>,
+    /// The typical time between pictures, in seconds.
+    pub period: f64,
+    /// Where the first presented picture sits on the media clock, in seconds, which a decoder callback may use.
+    pub offset: f64,
+    /// The leading empty edit, in seconds, as [`video_delay`] reads it.
+    pub delay: f64,
+    /// Bytes to write at an offset so that a browser shows the same pictures at the same times.
+    pub replacement: Option<(usize, Vec<u8>)>,
+    /// Where the edit list ends the pictures, in seconds, or infinity when it sets no end.
+    pub end: f64,
+    /// Whether the track holds VP9 pictures.
+    pub is_vp9: bool,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
+/// Reads the picture times of a single MP4 picture track, refusing a file with more than `limit` pictures.
+pub fn video_timing(bytes: &[u8], limit: usize) -> Option<VideoTiming> {
     let Track {
         movie_rate,
         header,
@@ -449,7 +450,6 @@ mod tests {
         assert!(video_frames(&file, 3).is_none());
     }
 
-    #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
     #[test]
     fn only_a_single_unambiguous_picture_track_can_hold_back_desktop_video() {
         let narrow = [0, 2, 250, u32::MAX, 1 << 16, 100, 10, 1 << 16];
@@ -457,15 +457,15 @@ mod tests {
         for list in [narrow.as_slice(), wide.as_slice()] {
             let edits = atom(b"edts", &atom(b"elst", &words(list)));
             let input = clip(&table(), 80, &edits, 1);
-            assert_eq!(mp4_video_delay(&input), Some(0.25));
-            assert_eq!(mp4_video_delay(&input), video_timing(&input, 4).map(|t| t.delay));
+            assert_eq!(video_delay(&input), Some(0.25));
+            assert_eq!(video_delay(&input), video_timing(&input, 4).map(|t| t.delay));
             for length in 0..input.len() {
-                assert_eq!(mp4_video_delay(&input[..length]), None);
+                assert_eq!(video_delay(&input[..length]), None);
             }
-            assert_eq!(mp4_video_delay(&clip(&table(), 80, &edits, 2)), None);
-            assert_eq!(mp4_video_delay(&clip(&table(), 0, &edits, 1)), None);
-            assert_eq!(mp4_video_delay(&clip(&[], 80, &edits, 1)), None);
-            assert_eq!(mp4_video_delay(&[input, atom(b"moof", &[])].concat()), None);
+            assert_eq!(video_delay(&clip(&table(), 80, &edits, 2)), None);
+            assert_eq!(video_delay(&clip(&table(), 0, &edits, 1)), None);
+            assert_eq!(video_delay(&clip(&[], 80, &edits, 1)), None);
+            assert_eq!(video_delay(&[input, atom(b"moof", &[])].concat()), None);
         }
         for list in [
             vec![0, 1, 100, 10, 1 << 16],
@@ -473,7 +473,7 @@ mod tests {
             vec![0, 2, 250, u32::MAX, 1 << 16, 100, 10, 2 << 16],
         ] {
             let edits = atom(b"edts", &atom(b"elst", &words(&list)));
-            assert_eq!(mp4_video_delay(&clip(&table(), 80, &edits, 1)), None);
+            assert_eq!(video_delay(&clip(&table(), 80, &edits, 1)), None);
         }
     }
 
@@ -778,8 +778,7 @@ mod tests {
                 );
                 assert!(timing.frames.windows(2).all(|pair| pair[0] < pair[1]));
             }
-            #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
-            assert!(mp4_video_delay(bytes).is_none_or(f64::is_finite));
+            assert!(video_delay(bytes).is_none_or(f64::is_finite));
         });
     }
 }
