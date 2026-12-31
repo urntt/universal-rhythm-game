@@ -76,6 +76,41 @@ fn an_official_chart_holds_the_areas_on_its_own_clock() {
 }
 
 #[test]
+fn an_official_chart_read_back_keeps_its_areas() {
+    let document = converted(MineLayout::Block);
+    let written = urg_format_pgr::Pgr
+        .export(&document, &ExportOptions::default())
+        .expect("writes");
+    let read = urg_format_pgr::Pgr.import(&written.bytes).expect("reads");
+    assert!(
+        read.diagnostics.iter().all(|d| !d.code.contains("noise")),
+        "{:?}",
+        read.diagnostics
+    );
+    let before = urg_urc::noise::areas(&document.charts[0]);
+    let after = urg_urc::noise::areas(&read.document.charts[0]);
+    assert_eq!(before.len(), after.len());
+    for (before, after) in before.iter().zip(&after) {
+        let pairs = [
+            (before.x, after.x),
+            (before.y, after.y),
+            (before.width, after.width),
+            (before.height, after.height),
+            (before.appear, after.appear),
+            (before.enable, after.enable),
+            (before.disable, after.disable),
+            (before.disappear, after.disappear),
+        ];
+        assert!(pairs.iter().all(|(a, b)| (a - b).abs() < 1e-6), "{before:?} {after:?}");
+    }
+    let again = urg_format_pgr::Pgr
+        .export(&read.document, &ExportOptions::default())
+        .expect("writes again");
+    let list = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).expect("json")["blockAreaList"].clone();
+    assert_eq!(list(&again.bytes), list(&written.bytes));
+}
+
+#[test]
 fn a_phira_package_with_an_rpe_chart_puts_the_areas_in_the_file_phira_pro_reads() {
     let document = converted(MineLayout::Block);
     let exported = export_with_encoding(&document, &ExportOptions::default(), ChartEncoding::Rpe).expect("writes");

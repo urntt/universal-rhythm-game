@@ -99,6 +99,62 @@ pub fn official_list(areas: &[NoiseArea], width: f64, height: f64, offset: f64) 
         .collect()
 }
 
+/// What [`read_official_list`] could not keep of an official chart's `blockAreaList`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListLosses {
+    /// Entries that are not a rectangle with four finite times, which are left out.
+    pub unreadable: usize,
+    /// Areas that move, turn, grow or take away from the others, which are kept where they start.
+    pub animated: usize,
+}
+
+/// Reads an official chart's `blockAreaList`, written as [`official_list`] writes it, for a canvas of `width` by
+/// `height` units whose beat 0 is at `offset` seconds into the audio. URC areas stand still, so an area's motion,
+/// turning, scaling and `isSubtract` are left out and counted in the losses.
+pub fn read_official_list(list: &[Value], width: f64, height: f64, offset: f64) -> (Vec<NoiseArea>, ListLosses) {
+    let mut losses = ListLosses::default();
+    let mut areas = Vec::with_capacity(list.len());
+    for item in list {
+        let number = |key: &str| item.get(key).and_then(Value::as_f64).filter(|value| value.is_finite());
+        let corner = |key: &str| {
+            let corner = item.get(key)?;
+            let share = |axis: &str| {
+                corner
+                    .get(axis)
+                    .and_then(Value::as_f64)
+                    .filter(|value| value.is_finite())
+            };
+            Some(((share("x")? - 0.5) * width, (share("y")? - 0.5) * height))
+        };
+        let times = ["appearTime", "enableTime", "disableTime", "disappearTime"].map(number);
+        let (Some((left, bottom)), Some((right, top)), [Some(appear), Some(enable), Some(disable), Some(disappear)]) =
+            (corner("bottomLeftPercentage"), corner("topRightPercentage"), times)
+        else {
+            losses.unreadable += 1;
+            continue;
+        };
+        let moves = ["rotateEvents", "moveEvents", "scaleEvents"].iter().any(|key| {
+            item.get(*key)
+                .and_then(Value::as_array)
+                .is_some_and(|events| !events.is_empty())
+        });
+        if moves || item.get("isSubtract").and_then(Value::as_bool) == Some(true) {
+            losses.animated += 1;
+        }
+        areas.push(NoiseArea {
+            x: f64::midpoint(left, right),
+            y: f64::midpoint(bottom, top),
+            width: (right - left).abs(),
+            height: (top - bottom).abs(),
+            appear: appear + offset,
+            enable: enable + offset,
+            disable: disable + offset,
+            disappear: disappear + offset,
+        });
+    }
+    (areas, losses)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,7 +195,43 @@ mod tests {
         close(&item["bottomLeftPercentage"]["y"], (-345.0 / 900.0) + 0.5);
         close(&item["topRightPercentage"]["x"], 0.5);
         close(&item["topRightPercentage"]["y"], (-255.0 / 900.0) + 0.5);
+        let (read, losses) = read_official_list(&list, 1350.0, 900.0, 0.5);
+        assert_eq!(losses, ListLosses::default());
+        let [read] = read.as_slice() else {
+            panic!("one area: {read:?}")
+        };
+        for (got, expected) in [
+            (read.x, -67.5),
+            (read.y, -300.0),
+            (read.width, 135.0),
+            (read.height, 90.0),
+            (read.appear, 1.0),
+            (read.enable, 2.0),
+            (read.disable, 2.5),
+            (read.disappear, 2.5),
+        ] {
+            assert!((got - expected).abs() < 1e-9, "{read:?}");
+        }
         assert_eq!(item["enableTime"], json!(1.5));
         assert_eq!(item["disappearTime"], json!(2.0));
+    }
+
+    #[test]
+    fn an_official_area_that_moves_is_kept_where_it_starts_and_a_broken_one_is_left_out() {
+        let mut moving = official_list(&[area()], 1350.0, 900.0, 0.0).remove(0);
+        moving["moveEvents"] = json!([{ "startTime": 0, "endTime": 1 }]);
+        let mut subtracting = official_list(&[area()], 1350.0, 900.0, 0.0).remove(0);
+        subtracting["isSubtract"] = json!(true);
+        let mut broken = official_list(&[area()], 1350.0, 900.0, 0.0).remove(0);
+        broken["enableTime"] = json!("soon");
+        let (read, losses) = read_official_list(&[moving, subtracting, broken, json!(3)], 1350.0, 900.0, 0.0);
+        assert_eq!(read.len(), 2);
+        assert_eq!(
+            losses,
+            ListLosses {
+                unreadable: 2,
+                animated: 2
+            }
+        );
     }
 }

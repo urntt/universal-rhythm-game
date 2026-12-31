@@ -41,6 +41,8 @@ Phigros 官方谱面是一个 JSON 对象，含 `formatVersion`、`offset` 和 `
 | `pgr.unknown_note_type` | 警告 | `type` 不是 1–4；跳过 |
 | `pgr.invalid_note` | 警告 | 音符不是对象或缺少 `time`；跳过 |
 | `pgr.negative_hold` | 警告 | `holdTime` 为负，按 0 处理 |
+| `pgr.invalid_noise_area` | 警告 | `blockAreaList` 不是列表，或其中的噪域缺少角点或四个时间；跳过 |
+| `pgr.noise_area_motion` | 警告 | 噪域带移动、旋转、缩放事件或 `isSubtract`；只保留起始位置 |
 
 Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱面无法读取。URG 跳过出问题的部分，尽量读出其余内容并逐项报告。
 
@@ -62,7 +64,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 - 官方谱面只有谱面本身，曲名、曲师等信息和音乐、曲绘不写入其中；`urg convert` 写成文件夹时资源文件放在旁边。需要保留信息时写成 Phira 谱面包。
 - 一首曲子有多张判定线谱面时只写一张，用 `--chart` 选择，默认为第一张判定线谱面。没有判定线谱面时报错，先用 `--playfield lines` 转换。
 
-- 谱面有噪域（D830）时写成 `blockAreaList`：角点按画面宽高的比例从左下角量起，时间是从第 0 拍算起的秒数，不带移动、旋转和缩放事件。读取时仍忽略官方谱面里的噪域，见下文“已知限制”。
+- 谱面有噪域（D830）时写成 `blockAreaList`：角点按画面宽高的比例从左下角量起，时间是从第 0 拍算起的秒数，不带移动、旋转和缩放事件。读取时把官方谱面里的噪域读进 URC，重新写出时原样保留，见下文“已知限制”。
 
 ### 写出时的诊断代码
 
@@ -93,7 +95,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 
 - [Phira 0.8.3](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/pgr.rs#L268-L294) 用最后一个音符起点后 1 秒作为高度动画的末尾。若最后一次流速切换更晚，独立的 `prpr-pbc` 再转写可能遇到非递增时间。已用[《Unary》四份导出](../development/m3-review.md#四种内谱的独立回读)复现，直接读取 PEZ 正常。需要 PBC 时可在 URG 导出时直接选 PBC。
 
-- 读取时忽略 Phigros 4.0 的噪域（`blockAreaList`），不显示也不判定，重新写出时也不保留。写出只用于转换出来的噪域（D830）。
+- Phigros 4.0 的噪域（`blockAreaList`）读入后保留，重新写出官方谱面或 RPE 谱面包时写回，但播放时不显示也不判定。URC 的噪域不会动，带移动、旋转、缩放事件或 `isSubtract` 的噪域只保留起始位置，并报告 `pgr.noise_area_motion`（2026-12-31 起，此前读取时直接忽略）。
 - 写出时父线、扩展事件和控制曲线直接丢弃，尚不能把父线的运动合并到子线上。缓动切成的直线段与原曲线有少量误差。
 - 官方谱面转为 RPE 后，判定线按 RPE 的 4000 个单位画出，比原来短，并报告 `rpe.export.line_length`；写成 Phira 谱面包或 PBC 时保留原长度。
 - `floorPosition` 的算法按官方谱面的数值推断，尚未用官方游戏验证。尚未用官方游戏的真实谱面逐项核对；样谱 `tests/samples/pgr/features/chart.json` 是手写的。

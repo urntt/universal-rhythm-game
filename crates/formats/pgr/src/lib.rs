@@ -538,11 +538,51 @@ impl ChartFormat for Pgr {
                 extensions: Extensions::new(),
             });
         }
-        chart.lines = Some(LinePlayfield {
+        let playfield = LinePlayfield {
             lines: judge_lines,
             line_length: LINE_LENGTH,
             ..LinePlayfield::default()
-        });
+        };
+        // Phigros 4.0 noise areas (D830), kept so that writing the chart again keeps them.
+        match root.get(urg_urc::noise::LIST_KEY) {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(list)) => {
+                let (areas, losses) = urg_urc::noise::read_official_list(
+                    list,
+                    playfield.canvas_width,
+                    playfield.canvas_height,
+                    chart.timing.offset.to_f64(),
+                );
+                urg_urc::noise::set_areas(&mut chart.extensions, &areas);
+                if losses.unreadable > 0 {
+                    reader.warn(
+                        "pgr.invalid_noise_area",
+                        format!(
+                            "{} noise area(s) are not readable rectangles; skipped",
+                            losses.unreadable
+                        ),
+                        urg_urc::noise::LIST_KEY,
+                    );
+                }
+                if losses.animated > 0 {
+                    reader.warn(
+                        "pgr.noise_area_motion",
+                        format!(
+                            "{} noise area(s) move, turn, grow or take away from others; they are kept where they \
+                             start",
+                            losses.animated
+                        ),
+                        urg_urc::noise::LIST_KEY,
+                    );
+                }
+            }
+            Some(_) => reader.warn(
+                "pgr.invalid_noise_area",
+                format!("`{}` is not a list; skipped", urg_urc::noise::LIST_KEY),
+                urg_urc::noise::LIST_KEY,
+            ),
+        }
+        chart.lines = Some(playfield);
         let mut document = Document::new();
         document.charts.push(chart);
         Ok(ImportOutput {
