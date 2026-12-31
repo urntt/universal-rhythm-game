@@ -151,7 +151,9 @@ nav a[aria-current] svg { color: var(--action); }
 #playfield {
     z-index: -1;
     pointer-events: none;
-    inset-block: var(--play-top) var(--play-bottom);
+    /* Parts of the HUD docked to a side take a strip of the stage, and the chart is drawn beside them (D819). */
+    inset: calc(var(--play-top) + var(--dock-top, 0px)) var(--dock-right, 0px)
+        calc(var(--play-bottom) + var(--dock-bottom, 0px)) var(--dock-left, 0px);
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
@@ -259,8 +261,10 @@ option { color: CanvasText; background: Canvas; }
 #streak {
     --position: .5;
     text-align: center;
-    top: max(24px, calc(var(--play-top) + (100% - var(--play-top) - var(--play-bottom)) * var(--position)));
-    left: 50%;
+    --chart-top: calc(var(--play-top) + var(--dock-top, 0px));
+    --chart-height: calc(100% - var(--play-top) - var(--play-bottom) - var(--dock-top, 0px) - var(--dock-bottom, 0px));
+    top: max(24px, calc(var(--chart-top) + var(--chart-height) * var(--position)));
+    left: calc(var(--dock-left, 0px) + (100% - var(--dock-left, 0px) - var(--dock-right, 0px)) / 2);
     transform: translate(-50%, -50%);
     line-height: 1;
     pointer-events: none;
@@ -272,7 +276,13 @@ option { color: CanvasText; background: Canvas; }
 /* A chart shown as written draws its combo over the notes in full, as Phira does (D809). */
 #stage.written #streak { z-index: 0; opacity: 1; }
 /* As large as the desktop's ring combo, so Touches gathering in the middle stay visible around it (D803). */
-#combo { display: block; font-size: clamp(22px, min(4.5vw, 6vh), 56px); letter-spacing: -.05em; font-weight: 800; }
+#combo {
+    --combo-size: clamp(22px, min(4.5vw, 6vh), 56px);
+    display: block;
+    font-size: var(--combo-size);
+    letter-spacing: -.05em;
+    font-weight: 800;
+}
 /* The same solid gray and upright weight as the desktop's caption and grade (D817). */
 #streak span { font-size: clamp(9px, 1vw, 13px); font-weight: 700; letter-spacing: .25em; color: #b8bace; }
 #grade {
@@ -299,10 +309,11 @@ option { color: CanvasText; background: Canvas; }
     }
 }
 #stage:not(.falling) #streak {
-    top: calc((100% + var(--play-top) - var(--play-bottom) + var(--ring-top, 0px) - var(--ring-bottom, 0px)) / 2);
+    top: calc((100% + var(--play-top) - var(--play-bottom) + var(--ring-top, 0px) - var(--ring-bottom, 0px)
+        + var(--dock-top, 0px) - var(--dock-bottom, 0px)) / 2);
 }
 #stage.falling #streak { --position: .14; }
-.falling #combo { font-size: clamp(22px, 4vh, 38px); }
+.falling #combo { --combo-size: clamp(22px, 4vh, 38px); }
 .stage-foot {
     display: flex;
     gap: 15px;
@@ -317,9 +328,11 @@ option { color: CanvasText; background: Canvas; }
 #stage #layoutEdit { background: #ffffff14; border-radius: 8px; }
 #stage #layoutEdit[aria-pressed=true] { background: #ffffff38; }
 #hudEditor { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
-/* While the editor is open the combo keeps its place even at zero, as a blank the user can move. */
-#stage.editing-layout #streak[hidden] { display: block !important; visibility: hidden; }
-#stage.editing-layout #combo:empty::before { content: "0"; }
+/* While the editor is open a combo of zero shows a sample count, so the user sees how large it is. */
+#stage.editing-layout #streak[hidden] { display: block !important; }
+#stage.editing-layout #streak[hidden] #combo { font-size: 0; }
+#stage.editing-layout #streak[hidden] #combo::before { content: "123"; font-size: var(--combo-size); }
+.hud-canvas { position: absolute; border: 1px solid #ffffff59; border-radius: 4px; }
 .hud-outline {
     position: absolute;
     border: 1.5px solid #56ffdacc;

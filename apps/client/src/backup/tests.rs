@@ -421,6 +421,17 @@ fn the_hud_layout_travels_in_preferences_and_a_place_off_the_panel_is_refused() 
     assert!(layout.is_moved(crate::hud::Part::Score) && !layout.is_moved(crate::hud::Part::Title));
     assert!(newer.valid());
     assert_eq!(serde_json::to_value(&newer).unwrap()["hudLayout"], json["hudLayout"]);
+    // A part docked to a side travels by its side and its place along it.
+    json["hudLayout"] = serde_json::json!({ "title": { "side": "left", "at": 0.4 } });
+    let docked: Preferences = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(
+        docked.hud_layout.unwrap().side(crate::hud::Part::Title),
+        Some(crate::hud::Side::Left)
+    );
+    assert!(docked.valid());
+    assert_eq!(serde_json::to_value(&docked).unwrap()["hudLayout"], json["hudLayout"]);
+    json["hudLayout"] = serde_json::json!({ "title": { "side": "left", "at": 1.4 } });
+    assert!(!serde_json::from_value::<Preferences>(json.clone()).unwrap().valid());
     json["hudLayout"] = serde_json::json!({ "score": [1.5, 0.5] });
     assert!(!serde_json::from_value::<Preferences>(json.clone()).unwrap().valid());
     json["hudLayout"] = serde_json::json!({ "sidebar": [0.5, 0.5] });

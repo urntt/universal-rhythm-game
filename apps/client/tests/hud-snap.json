@@ -1,46 +1,347 @@
 {
     "about": "Cases both hosts check their HUD layout editor against (D819). Boxes are [x, y, w, h].",
-    "panel": [0, 0, 1000, 600],
-    "canvas": [200, 0, 600, 600],
+    "panel": [
+        0,
+        0,
+        1000,
+        600
+    ],
+    "canvas": [
+        200,
+        0,
+        600,
+        600
+    ],
     "snap": [
         {
             "name": "the combo's middle and top snap to the panel's middle and margin",
-            "area": [446, 27, 100, 40], "others": [],
-            "area_after": [450, 24, 100, 40], "guides": [["vertical", 500], ["horizontal", 24]]
+            "area": [
+                446,
+                27,
+                100,
+                40
+            ],
+            "others": [],
+            "area_after": [
+                450,
+                24,
+                100,
+                40
+            ],
+            "guides": [
+                [
+                    "vertical",
+                    500
+                ],
+                [
+                    "horizontal",
+                    24
+                ]
+            ]
         },
         {
             "name": "the score's right edge snaps to the canvas's right edge",
-            "area": [605, 40, 190, 60], "others": [],
-            "area_after": [610, 40, 190, 60], "guides": [["vertical", 800]]
+            "area": [
+                605,
+                40,
+                190,
+                60
+            ],
+            "others": [],
+            "area_after": [
+                610,
+                40,
+                190,
+                60
+            ],
+            "guides": [
+                [
+                    "vertical",
+                    800
+                ]
+            ]
         },
         {
             "name": "a part snaps to another part's edge and to the panel's middle",
-            "area": [300, 300, 100, 50], "others": [[405, 0, 50, 50]],
-            "area_after": [305, 300, 100, 50], "guides": [["vertical", 405], ["horizontal", 300]]
+            "area": [
+                300,
+                300,
+                100,
+                50
+            ],
+            "others": [
+                [
+                    405,
+                    0,
+                    50,
+                    50
+                ]
+            ],
+            "area_after": [
+                305,
+                300,
+                100,
+                50
+            ],
+            "guides": [
+                [
+                    "vertical",
+                    405
+                ],
+                [
+                    "horizontal",
+                    300
+                ]
+            ]
         },
         {
             "name": "a part pushed back inside the panel leaves the line it snapped to",
-            "area": [980, 100, 50, 50], "others": [],
-            "area_after": [950, 100, 50, 50], "guides": []
+            "area": [
+                980,
+                100,
+                50,
+                50
+            ],
+            "others": [],
+            "area_after": [
+                950,
+                100,
+                50,
+                50
+            ],
+            "guides": []
         },
         {
             "name": "a part farther than the snap distance stays where it was dropped",
-            "area": [330, 140, 100, 50], "others": [],
-            "area_after": [330, 140, 100, 50], "guides": []
+            "area": [
+                330,
+                140,
+                100,
+                50
+            ],
+            "others": [],
+            "area_after": [
+                330,
+                140,
+                100,
+                50
+            ],
+            "guides": []
         }
     ],
     "place": [
         {
             "name": "the score keeps its top right corner in proportion in a larger panel",
-            "part": "score", "area": [610, 40, 190, 60],
-            "point": [0.8, 0.06666666666666667],
-            "larger": [0, 0, 2000, 1200], "placed": [1410, 80, 190, 60]
+            "part": "score",
+            "area": [
+                610,
+                40,
+                190,
+                60
+            ],
+            "point": [
+                0.8,
+                0.06666666666666667
+            ],
+            "larger": [
+                0,
+                0,
+                2000,
+                1200
+            ],
+            "placed": [
+                1410,
+                80,
+                190,
+                60
+            ]
         },
         {
             "name": "the status keeps its bottom left corner",
-            "part": "status", "area": [24, 552, 300, 24],
-            "point": [0.024, 0.96],
-            "larger": [0, 0, 2000, 1200], "placed": [48, 1128, 300, 24]
+            "part": "status",
+            "area": [
+                24,
+                552,
+                300,
+                24
+            ],
+            "point": [
+                0.024,
+                0.96
+            ],
+            "larger": [
+                0,
+                0,
+                2000,
+                1200
+            ],
+            "placed": [
+                48,
+                1128,
+                300,
+                24
+            ]
+        }
+    ],
+    "dock_side": [
+        {
+            "pointer": [
+                5,
+                300
+            ],
+            "side": "left"
+        },
+        {
+            "pointer": [
+                -20,
+                300
+            ],
+            "side": "left"
+        },
+        {
+            "pointer": [
+                500,
+                595
+            ],
+            "side": "bottom"
+        },
+        {
+            "pointer": [
+                995,
+                8
+            ],
+            "side": "right"
+        },
+        {
+            "pointer": [
+                500,
+                300
+            ],
+            "side": null
+        },
+        {
+            "pointer": [
+                987.9,
+                300
+            ],
+            "side": null
+        }
+    ],
+    "dock": [
+        {
+            "name": "a part pulled past the left edge docks there, snapped along it to the panel's middle",
+            "area": [
+                -60,
+                296,
+                150,
+                50
+            ],
+            "side": "left",
+            "area_after": [
+                16,
+                300,
+                150,
+                50
+            ],
+            "guides": [
+                [
+                    "horizontal",
+                    300
+                ]
+            ]
+        },
+        {
+            "name": "a part docked to the top stays on the stage and drops the line across it",
+            "area": [
+                900,
+                10,
+                120,
+                40
+            ],
+            "side": "top",
+            "area_after": [
+                880,
+                16,
+                120,
+                40
+            ],
+            "guides": []
+        }
+    ],
+    "insets": [
+        {
+            "name": "each strip is as thick as its part and a gap on either side",
+            "layout": {
+                "title": {
+                    "side": "left",
+                    "at": 0.3
+                },
+                "score": {
+                    "side": "right",
+                    "at": 0.5
+                },
+                "status": {
+                    "side": "top",
+                    "at": 0.5
+                },
+                "combo": [
+                    0.5,
+                    0.5
+                ]
+            },
+            "sizes": {
+                "title": [
+                    150,
+                    54
+                ],
+                "score": [
+                    180,
+                    60
+                ],
+                "status": [
+                    300,
+                    24
+                ],
+                "combo": [
+                    120,
+                    80
+                ]
+            },
+            "insets": {
+                "left": 182,
+                "top": 56,
+                "right": 212,
+                "bottom": 0
+            }
+        },
+        {
+            "name": "strips on one axis share at most two fifths of it",
+            "layout": {
+                "title": {
+                    "side": "left",
+                    "at": 0.3
+                },
+                "score": {
+                    "side": "right",
+                    "at": 0.5
+                }
+            },
+            "sizes": {
+                "title": [
+                    300,
+                    54
+                ],
+                "score": [
+                    190,
+                    60
+                ]
+            },
+            "insets": {
+                "left": 239.71119133574007,
+                "top": 0,
+                "right": 160.28880866425993,
+                "bottom": 0
+            }
         }
     ]
 }

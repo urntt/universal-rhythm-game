@@ -913,7 +913,7 @@ impl App {
         // A part of the HUD stays where it was let go (D819).
         if let Some(drag) = self.ui.hud_drag.take() {
             if let Some((area, panel)) = drag.placed {
-                self.model.place_part(drag.part, area, panel);
+                self.model.place_part(drag.part, drag.side, area, panel);
             }
             self.redraw();
         }
@@ -1038,6 +1038,7 @@ impl App {
             pointer: coords,
             placed: None,
             finger: Some(id),
+            side: None,
         });
         self.redraw();
         true
@@ -1065,6 +1066,7 @@ impl App {
                     pointer: position,
                     placed: None,
                     finger: None,
+                    side: None,
                 });
                 self.redraw();
                 return;

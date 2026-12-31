@@ -14,6 +14,14 @@ export const PARTS = ["title", "difficulty", "score", "combo", "status"];
 export const ANCHORS = {
     title: [0, 0], difficulty: [0, 0], score: [1, 0], combo: [0.5, 0.5], status: [0, 1],
 };
+/** How far a docked part keeps from the stage's edge and from the chart. */
+export const DOCK_GAP = 16;
+/** How close to an edge the dragging pointer has to come for the part to dock to that side. */
+export const DOCK_REACH = 12;
+/** The largest share of the stage's width or height that the strips on one axis may take together. */
+export const MAX_DOCK_SHARE = 0.4;
+const SIDES = ["left", "top", "right", "bottom"];
+const upright = (side) => side === "left" || side === "right";
 // Narrower or lower stages keep their own compact layout, as the desktop's do.
 const COMPACT_WIDTH = 720;
 const COMPACT_HEIGHT = 290;
@@ -63,23 +71,96 @@ export function snap(area, others, panel, canvas) {
     return { area: placed, guides: kept };
 }
 
+/**
+ * The side that a part dragged by a pointer at `pointer` docks to if let go: the edge the pointer is past or within
+ * DOCK_REACH of, the one it is farthest past where it is near two. Null where it stays on the stage.
+ */
+export function dockSide([x, y], panel) {
+    const inside = [
+        ["left", x - panel.x], ["top", y - panel.y],
+        ["right", panel.x + panel.w - x], ["bottom", panel.y + panel.h - y],
+    ];
+    let best = null;
+    for (const [side, distance] of inside) {
+        if (distance <= DOCK_REACH && (!best || distance < best[1])) best = [side, distance];
+    }
+    return best?.[0] ?? null;
+}
+
+// A part of `size` docked to `side` with its middle at fraction `at` along it, inside `panel`.
+function docked(side, at, [w, h], panel) {
+    const along = (start, length, size) => start + at * length - size / 2;
+    const area = {
+        left: { x: panel.x + DOCK_GAP, y: along(panel.y, panel.h, h) },
+        right: { x: panel.x + panel.w - DOCK_GAP - w, y: along(panel.y, panel.h, h) },
+        top: { x: along(panel.x, panel.w, w), y: panel.y + DOCK_GAP },
+        bottom: { x: along(panel.x, panel.w, w), y: panel.y + panel.h - DOCK_GAP - h },
+    }[side];
+    return inside({ ...area, w, h }, panel);
+}
+
+const along = (side, area, panel) => upright(side)
+    ? (area.y + area.h / 2 - panel.y) / panel.h
+    : (area.x + area.w / 2 - panel.x) / panel.w;
+const unit = (n) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0.5));
+
+/** Where a part dragged to `area` lands when let go on `side`, snapped along that side, with the line it met. */
+export function dock(area, side, others, panel, canvas) {
+    const snapped = snap(area, others, panel, canvas);
+    const at = unit(along(side, { ...snapped.area, w: area.w, h: area.h }, panel));
+    const guides = snapped.guides.filter(([kind]) => (kind === "horizontal") === upright(side));
+    return { area: docked(side, at, [area.w, area.h], panel), guides };
+}
+
 /** The saved layout with only known parts placed on the stage, as a backup or older copy may hold others. */
 export function checkedLayout(value) {
     const result = {};
     if (!value || typeof value !== "object" || Array.isArray(value)) return result;
+    const fraction = (n) => typeof n === "number" && n >= 0 && n <= 1;
     for (const part of PARTS) {
         const point = value[part];
-        const valid = Array.isArray(point) && point.length === 2
-            && point.every((n) => typeof n === "number" && n >= 0 && n <= 1);
-        if (valid) result[part] = [point[0], point[1]];
+        if (Array.isArray(point) && point.length === 2 && point.every(fraction)) {
+            result[part] = [point[0], point[1]];
+        } else if (point && SIDES.includes(point.side) && fraction(point.at)) {
+            result[part] = { side: point.side, at: point.at };
+        }
     }
     return result;
+}
+
+/**
+ * The strips the docked parts take from `panel`, each as thick as the thickest part docked there and a gap on either
+ * side of it; `sizes` maps each shown part to its [width, height]. The strips on one axis take at most MAX_DOCK_SHARE.
+ */
+export function insets(layout, sizes, panel) {
+    const thickness = { left: 0, top: 0, right: 0, bottom: 0 };
+    for (const part of PARTS) {
+        const placed = layout[part];
+        const size = sizes[part];
+        if (!placed?.side || !size) continue;
+        const across = upright(placed.side) ? size[0] : size[1];
+        thickness[placed.side] = Math.max(thickness[placed.side], across + 2 * DOCK_GAP);
+    }
+    const fit = (a, b, room) => {
+        const limit = room * MAX_DOCK_SHARE;
+        const scale = a + b > limit && a + b > 0 ? limit / (a + b) : 1;
+        return [a * scale, b * scale];
+    };
+    const [left, right] = fit(thickness.left, thickness.right, panel.w);
+    const [top, bottom] = fit(thickness.top, thickness.bottom, panel.h);
+    return { left, top, right, bottom };
+}
+
+/** The layout with `part`, let go at `area`, docked to `side` of `panel`. */
+export function docking(layout, part, side, area, panel) {
+    return { ...layout, [part]: { side, at: unit(along(side, area, panel)) } };
 }
 
 /** Where `part`, `size` pixels wide and high, goes on `panel`, or null where it stays in the page's layout. */
 export function place(layout, part, size, panel) {
     const point = layout[part];
     if (!point) return null;
+    if (point.side) return docked(point.side, point.at, size, panel);
     const [ax, ay] = ANCHORS[part];
     const area = {
         x: panel.x + point[0] * panel.w - ax * size[0],
@@ -131,6 +212,8 @@ export function bindHudLayout(prefs, save) {
         editor.append(outline);
     }
     const guides = el("div", undefined, "hud-guides");
+    // The chart's own area, which a part docked to a side stays out of.
+    const frameOutline = el("div", undefined, "hud-canvas");
     const tools = el("div", undefined, "hud-tools");
     const reset = el("button", t("恢复默认", "Reset"));
     const done = el("button", t("完成", "Done"));
@@ -138,6 +221,7 @@ export function bindHudLayout(prefs, save) {
     done.id = "hudDone";
     for (const node of [reset, done]) node.type = "button";
     tools.append(reset, done);
+    editor.prepend(frameOutline);
     editor.append(guides, tools);
     stage.append(editor);
     const toggle = $("layoutEdit");
@@ -178,15 +262,32 @@ export function bindHudLayout(prefs, save) {
         const panel = stageBox();
         const compact = panel.w < COMPACT_WIDTH || panel.h < COMPACT_HEIGHT;
         for (const nodes of Object.values(parts)) for (const node of nodes) if (node) node.style.translate = "";
+        const dockTo = (strips) => {
+            for (const side of SIDES) stage.style.setProperty(`--dock-${side}`, `${strips[side]}px`);
+        };
         if (compact) {
             if (!editor.hidden) finish();
             toggle.hidden = true;
+            dockTo({ left: 0, top: 0, right: 0, bottom: 0 });
             boxes = {};
             return;
         }
         toggle.hidden = false;
         const origin = stage.getBoundingClientRect();
-        const defaults = Object.fromEntries(PARTS.map((part) => [part, measure(part, origin)]));
+        const measured = () => Object.fromEntries(PARTS.map((part) => [part, measure(part, origin)]));
+        // Parts docked to a side take a strip of the stage, and the chart is drawn in what is left (D819). The
+        // combo, laid out on the chart, moves with it, so the parts are measured again once the strips are set.
+        let tentative = prefs.hudLayout;
+        if (drag?.placed) {
+            const { area, side } = drag.placed;
+            tentative = side
+                ? docking(tentative, drag.part, side, area, panel)
+                : placed(tentative, drag.part, area, panel);
+        }
+        const sizes = Object.fromEntries(Object.entries(measured()).filter(([, box]) => box)
+            .map(([part, box]) => [part, [box.w, box.h]]));
+        dockTo(insets(tentative, sizes, panel));
+        const defaults = measured();
         const canvas = canvasBox(panel);
         let shown = [];
         boxes = {};
@@ -201,9 +302,11 @@ export function bindHudLayout(prefs, save) {
             const [x, y] = [drag.pointer[0] - drag.grab[0], drag.pointer[1] - drag.grab[1]];
             const moving = { x, y, w: held.w, h: held.h };
             const others = PARTS.filter((other) => other !== drag.part && boxes[other]).map((other) => boxes[other]);
-            const snapped = snap(moving, others, panel, canvas);
+            // A part pulled to an edge of the stage docks to that side, and the chart moves out of its way.
+            const side = dockSide(drag.pointer, panel);
+            const snapped = side ? dock(moving, side, others, panel, canvas) : snap(moving, others, panel, canvas);
             boxes[drag.part] = snapped.area;
-            drag.placed = { area: snapped.area, panel };
+            drag.placed = { area: snapped.area, panel, side };
             shown = snapped.guides;
         }
         for (const part of PARTS) {
@@ -213,6 +316,9 @@ export function bindHudLayout(prefs, save) {
             if (dx || dy) for (const node of parts[part]) if (node) node.style.translate = `${dx}px ${dy}px`;
         }
         if (editor.hidden) return;
+        Object.assign(frameOutline.style, {
+            left: `${canvas.x}px`, top: `${canvas.y}px`, width: `${canvas.w}px`, height: `${canvas.h}px`,
+        });
         for (const part of PARTS) {
             const outline = outlines[part];
             const area = boxes[part];
@@ -275,7 +381,10 @@ export function bindHudLayout(prefs, save) {
     const release = (keep) => (event) => {
         if (drag?.id !== event.pointerId) return;
         if (keep && drag.placed) {
-            prefs.hudLayout = placed(prefs.hudLayout, drag.part, drag.placed.area, drag.placed.panel);
+            const { area, panel, side } = drag.placed;
+            prefs.hudLayout = side
+                ? docking(prefs.hudLayout, drag.part, side, area, panel)
+                : placed(prefs.hudLayout, drag.part, area, panel);
             save(prefs);
         }
         drag = null;

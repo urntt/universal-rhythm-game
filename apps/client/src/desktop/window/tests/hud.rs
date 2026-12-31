@@ -9,7 +9,10 @@ const LARGE: [f32; 2] = [1280.0, 800.0];
 fn editing() -> Result<App> {
     let mut app = selection::library()?;
     let root = tempfile::tempdir()?;
-    app.selected(&[selection::chart(root.path(), "Layout")?]);
+    // Two empty beats first, so nothing has been counted at the start.
+    let chart = root.path().join("Layout.txt");
+    std::fs::write(&chart, "&title=Layout\n&inote_5=(120){4},,1,2,E\n")?;
+    app.selected(&[chart]);
     drain(&mut app);
     assert_eq!(app.model.page, Page::Player);
     app.ui.render(&mut app.model, LARGE)?;
@@ -124,5 +127,70 @@ fn a_second_finger_or_a_cancelled_touch_never_moves_a_part() -> Result<()> {
     app.ui.render(&mut app.model, LARGE)?;
     assert!(app.model.settings.hud_layout.is_default());
     assert_eq!(area(&app, Part::Score)?, score);
+    Ok(())
+}
+
+fn stage(app: &App) -> Result<Rect> {
+    app.ui
+        .scene
+        .layers
+        .iter()
+        .find_map(|layer| match layer {
+            crate::scene::Layer::Stage(rect, _) => Some(*rect),
+            _ => None,
+        })
+        .context("stage")
+}
+
+#[test]
+fn a_part_pulled_to_an_edge_docks_there_and_the_chart_moves_out_of_its_way() -> Result<()> {
+    use urg_client::hud::Side;
+    let mut app = editing()?;
+    let before = stage(&app)?;
+    let score = area(&app, Part::Score)?;
+    // Hold the score and pull the pointer to the stage's right edge.
+    let start = [score.cx(), score.cy()];
+    let edge = before.right() - 4.0;
+    app.touch(4, Started, start);
+    app.touch(4, Moved, [edge, start[1] + 150.0]);
+    // The chart already makes room while the part is held, from the frame after the one that placed it.
+    app.ui.render(&mut app.model, LARGE)?;
+    app.ui.render(&mut app.model, LARGE)?;
+    assert!(stage(&app)?.right() < before.right());
+    app.touch(4, Ended, [edge, start[1] + 150.0]);
+    app.ui.render(&mut app.model, LARGE)?;
+    assert_eq!(app.model.settings.hud_layout.side(Part::Score), Some(Side::Right));
+    let docked = area(&app, Part::Score)?;
+    let chart = stage(&app)?;
+    assert!(chart.right() <= docked.x, "{chart:?} {docked:?}");
+    assert!(docked.y > score.y + 100.0);
+    // The strip stays when the editor closes, and Reset gives the stage back.
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, LARGE)?;
+    assert_eq!(stage(&app)?, chart);
+    app.pointer_action(Action::EditLayout, false, None);
+    app.pointer_action(Action::ResetLayout, false, None);
+    app.ui.render(&mut app.model, LARGE)?;
+    assert_eq!(stage(&app)?, before);
+    Ok(())
+}
+
+#[test]
+fn the_editor_shows_a_sample_combo_where_there_is_no_count_yet() -> Result<()> {
+    // The ring's combo lies on its disc, drawn with the stage.
+    let combo = |app: &App| -> Vec<String> {
+        let words = app.ui.scene.floor.iter().map(|(label, ..)| label.text.clone());
+        words.filter(|text| text.chars().all(|c| c.is_ascii_digit())).collect()
+    };
+    let mut app = editing()?;
+    assert_eq!(combo(&app), ["123"]);
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, LARGE)?;
+    assert!(combo(&app).is_empty());
+    // A real count is shown as it is.
+    app.pointer_action(Action::End, false, None);
+    app.pointer_action(Action::EditLayout, false, None);
+    app.ui.render(&mut app.model, LARGE)?;
+    assert_eq!(combo(&app), ["2"]);
     Ok(())
 }

@@ -73,6 +73,8 @@ pub struct HudDrag {
     pub placed: Option<(urg_client::hud::Box, urg_client::hud::Box)>,
     /// The finger that holds it, or none for the mouse.
     pub finger: Option<u64>,
+    /// The side of the stage it would dock to if let go now.
+    pub side: Option<urg_client::hud::Side>,
 }
 
 impl Hit {

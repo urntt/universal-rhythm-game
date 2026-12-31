@@ -716,8 +716,24 @@ def hud_layout(page: Page):
     assert page.locator("#result").bounding_box() == moved
     edit.click()
     page.locator("#hudReset").click()
+    page.wait_for_function("() => !document.getElementById('result').style.translate")
+    # The combo shows a sample count in the editor, and a part pulled to the stage's right edge docks there, with
+    # the chart drawn beside it.
+    assert page.locator("#streak").bounding_box()["height"] > 10
+    stage = page.locator("#stage").bounding_box()
+    whole = page.locator("#playfield").bounding_box()
+    score = page.locator("#result").bounding_box()
+    page.mouse.move(score["x"] + score["width"] / 2, score["y"] + score["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(stage["x"] + stage["width"] - 4, score["y"] + 200, steps=8)
+    page.mouse.up()
+    docked = page.locator("#result").bounding_box()
+    chart = page.locator("#playfield").bounding_box()
+    assert chart["x"] + chart["width"] <= docked["x"] + 0.5, (chart, docked)
+    page.locator("#hudReset").click()
     page.locator("#hudDone").click()
     page.wait_for_function("() => !document.getElementById('result').style.translate")
+    assert page.locator("#playfield").bounding_box() == whole
     page.set_viewport_size(size)
 
 

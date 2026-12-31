@@ -80,6 +80,61 @@ enum Place {
     Over,
 }
 
+/// How far the HUD keeps from the stage's edges, and the size of the cover beside the title.
+const HUD_PAD: f32 = 24.0;
+const COVER_SIZE: f32 = 54.0;
+
+/// How far above the stage's bottom the status line sits, clear of the falling view's default line.
+fn status_inset(r: Rect) -> f32 {
+    (r.h * 0.08).clamp(14.0, 34.0)
+}
+
+/// The fullscreen button and, beside it, the button that opens the layout editor (D819).
+fn corner_buttons(r: Rect) -> (Rect, Rect) {
+    let full = Rect::new(
+        r.right() - HUD_PAD - 32.0,
+        r.bottom() - status_inset(r).max(23.0) - 18.0,
+        36.0,
+        36.0,
+    );
+    (full, Rect::new(full.x - 66.0, full.y + 3.0, 58.0, 30.0))
+}
+
+/// Where the title, difficulty, score and status are laid out on the stage `r` before the user moves them, by
+/// [`Part`]. The combo's entry is a placeholder, as it is laid out on the chart (D819).
+fn hud_defaults(model: &Model, song: &Song, r: Rect, ring: bool) -> [Rect; Part::ALL.len()] {
+    let left = r.x + HUD_PAD;
+    let top = r.y + HUD_PAD;
+    let cover_room = if song.has_cover_slot() { COVER_SIZE + 12.0 } else { 0.0 };
+    let title_width = (r.cx() - left - cover_room - 5.0).min(270.0);
+    // As wide as the title or artist is likely drawn, so a part docked to a side takes no more than it needs.
+    let artist = &song.player.source().document().metadata.artist;
+    let words = rough_width(song.title(), 23.0).max(rough_width(artist, 14.0));
+    let title = Rect::new(
+        left,
+        top,
+        cover_room + words.clamp(96.0, title_width.max(96.0)),
+        COVER_SIZE,
+    );
+    let difficulty = Rect::new(left, top + COVER_SIZE + 16.0, 196.0, 44.0 + FIELD_HEIGHT);
+    // The score is drawn from the right, so its part is as wide as its widest value.
+    let widest = if ring { "101.0000%" } else { "1000000" };
+    let score_width = (r.w * 0.45).min(265.0).min(rough_width(widest, 34.0) + 12.0);
+    let score = Rect::new(r.right() - HUD_PAD - score_width, top - 2.0, score_width, 60.0);
+    // The status line takes the row up to the layout button while the monitor's readings share it.
+    let room = corner_buttons(r).1.x - 8.0 - left;
+    let width = if model.settings.monitor { room } else { room.min(310.0) };
+    let status = Rect::new(left, r.bottom() - status_inset(r) - 12.0, width, 24.0);
+    [title, difficulty, score, Rect::default(), status]
+}
+
+/// About how wide `text` is drawn at `size` pixels in the interface's bold face, erring wide: full-width characters
+/// take the size and others two thirds of it.
+fn rough_width(text: &str, size: f32) -> f32 {
+    let wide = |c: char| c as u32 >= 0x1100 && !matches!(c as u32, 0x2000..=0x206f);
+    text.chars().map(|c| if wide(c) { size } else { size * 0.66 }).sum()
+}
+
 fn to_box(area: Rect) -> hud::Box {
     hud::Box::new(area.x.into(), area.y.into(), area.w.into(), area.h.into())
 }
@@ -160,7 +215,26 @@ impl Ui {
         self.scene.panel(r, radius, Paint::hex(0x100f21).fade(shade));
         self.scene.panel(r, radius, Paint::hex(WHITE).fade(0.10).stroke(1.0));
         let compact = (narrow || r.h < REGULAR_HEIGHT).then(|| compact::Layout::new(r, !narrow && settings.monitor));
-        let game = compact.as_ref().map_or(r, |layout| layout.game);
+        // Each part of the HUD goes where the user moved it, or stays in place, and parts docked to a side of the
+        // stage take a strip of it, so the chart is drawn beside them (D819). A small window keeps its own compact
+        // layout.
+        let layout = settings.hud_layout;
+        let editing = model.editing_layout && compact.is_none();
+        let boxes = hud_defaults(model, song, r, ring);
+        let game = match &compact {
+            Some(compact) => compact.game,
+            None => {
+                let mut shown = boxes.map(Some);
+                shown[Part::Combo as usize] = Some(combo_box(ring, r));
+                if !settings.hud {
+                    shown[Part::Score as usize] = None;
+                    shown[Part::Combo as usize] = None;
+                }
+                let sizes = shown.map(|area| area.map(|area| [f64::from(area.w), f64::from(area.h)]));
+                let inner = self.dragged_layout(layout).insets(&sizes, to_box(r)).inside(to_box(r));
+                Rect::new(inner.x as f32, inner.y as f32, inner.w as f32, inner.h as f32)
+            }
+        };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {
             let clips: Vec<_> = extras
@@ -195,13 +269,24 @@ impl Ui {
         } else {
             Place::Over
         };
-        let combo = result.filter(|state| compact.is_none() && settings.hud && state.combo > 0);
+        // While the layout editor is open the combo shows a sample count, so the user sees how large it is (D819).
+        let sample = State {
+            combo: 123,
+            score: if ring {
+                Value::Achievement(0.0)
+            } else {
+                Value::Points(0)
+            },
+            last: None,
+        };
+        let combo = match result {
+            Some(state) if editing && state.combo == 0 => Some(State { combo: 123, ..state }),
+            None if editing => Some(sample),
+            other => other,
+        }
+        .filter(|state| compact.is_none() && settings.hud && state.combo > 0);
         let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
         let timing = (sampled.visual, settings.rate);
-        // Each part of the HUD goes where the user moved it, or stays in place (D819). A small window keeps its own
-        // compact layout.
-        let layout = settings.hud_layout;
-        let editing = model.editing_layout && compact.is_none();
         let canvas = chart_canvas(player, game);
         let movable = |ui: &mut Self, part, default| {
             if compact.is_some() {
@@ -250,13 +335,13 @@ impl Ui {
             return;
         }
 
-        let pad = 24.0;
+        let pad = HUD_PAD;
         let left_edge = r.x + pad;
         let top_edge = r.y + pad;
-        let cover_size = 54.0;
+        let cover_size = COVER_SIZE;
+        let title_box = boxes[Part::Title as usize];
         let cover_room = if song.has_cover_slot() { cover_size + 12.0 } else { 0.0 };
         let title_width = (r.cx() - left_edge - cover_room - 5.0).min(270.0);
-        let title_box = Rect::new(left_edge, top_edge, (cover_room + title_width).max(216.0), cover_size);
         let (dx, dy) = movable(self, Part::Title, title_box);
         let (x, top) = (left_edge + dx, top_edge + dy);
         if !self.media_notice(model, song, Rect::new(x, top, 216.0, cover_size)) {
@@ -290,14 +375,17 @@ impl Ui {
             }
         }
         if let Some(state) = result.filter(|_| settings.hud) {
-            let score_width = (r.w * 0.45).min(265.0);
-            let score_box = Rect::new(r.right() - pad - score_width, top_edge - 2.0, score_width, 60.0);
+            let score_box = boxes[Part::Score as usize];
+            let score_width = score_box.w;
             let (dx, dy) = movable(self, Part::Score, score_box);
             let side = score_box.x + dx;
             let top = top_edge + dy;
             let (heading, score) = score_text(model, state.score);
-            let caption = Rect::new(side, top - 2.0, score_width, 16.0);
-            let points = Rect::new(side, top + 12.0, score_width, 46.0);
+            // Drawn from the part's right edge, with room for a value wider than its part.
+            let room = (r.w * 0.45).min(265.0);
+            let start = side + score_width - room;
+            let caption = Rect::new(start, top - 2.0, room, 16.0);
+            let points = Rect::new(start, top + 12.0, room, 46.0);
             if let Some(part) = carry(UiElement::Score) {
                 // Phira turns and scales the score about its top right corner.
                 let pivot = (points.right(), caption.y);
@@ -329,7 +417,7 @@ impl Ui {
 
         let level = Self::level_label(model, song);
         let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
-        let level_box = Rect::new(left_edge, top_edge + cover_size + 16.0, 196.0, 44.0 + FIELD_HEIGHT);
+        let level_box = boxes[Part::Difficulty as usize];
         let (dx, dy) = movable(self, Part::Difficulty, level_box);
         let x = left_edge + dx;
         let badge = Rect::new(x, level_box.y + dy, width, 34.0);
@@ -344,14 +432,9 @@ impl Ui {
         self.field_buttons(model, ring, fields);
 
         // Leave room below the falling view's default line.
-        let inset = (r.h * 0.08).clamp(14.0, 34.0);
-        let full = Rect::new(r.right() - pad - 32.0, r.bottom() - inset.max(23.0) - 18.0, 36.0, 36.0);
-        // The layout editor opens from beside the fullscreen button (D819).
-        let edit = Rect::new(full.x - 66.0, full.y + 3.0, 58.0, 30.0);
-        // The status line takes the row up to that button while the monitor's readings share it.
-        let room = edit.x - 8.0 - left_edge;
-        let status_width = if settings.monitor { room } else { room.min(310.0) };
-        let status_box = Rect::new(left_edge, r.bottom() - inset - 12.0, status_width, 24.0);
+        let inset = status_inset(r);
+        let (full, edit) = corner_buttons(r);
+        let status_box = boxes[Part::Status as usize];
         let (dx, dy) = movable(self, Part::Status, status_box);
         let y = r.bottom() - inset + dy;
         let mut left = left_edge + dx;
@@ -419,7 +502,7 @@ impl Ui {
         self.scene
             .label(edit, model.t("布局", "Layout"), 12.0, WHITE, 650, Align::Center);
         self.bind(edit, Action::EditLayout);
-        self.finish_hud(model, r, editing);
+        self.finish_hud(model, (r, canvas), editing);
     }
 
     /// Where `part`, laid out at `default`, is drawn: where the pointer drags it, snapped to `panel`, `canvas` and
@@ -439,8 +522,14 @@ impl Ui {
                     size[0],
                     size[1],
                 );
-                let snapped = hud::snap(moving, &others, to_box(panel), to_box(canvas));
+                // A part pulled to an edge of the stage docks to that side, and the chart moves out of its way.
+                let side = hud::dock_side(drag.pointer.map(f64::from), to_box(panel));
+                let snapped = match side {
+                    Some(side) => hud::dock(moving, side, &others, to_box(panel), to_box(canvas)),
+                    None => hud::snap(moving, &others, to_box(panel), to_box(canvas)),
+                };
                 drag.placed = Some((snapped.area, to_box(panel)));
+                drag.side = side;
                 self.hud_guides = snapped.guides;
                 snapped.area
             }
@@ -451,15 +540,31 @@ impl Ui {
         (area.x - default.x, area.y - default.y)
     }
 
+    /// The saved layout with the part being dragged where it would be let go now, so the chart already makes room
+    /// for a part pulled to a side (D819).
+    fn dragged_layout(&self, mut layout: HudLayout) -> HudLayout {
+        if let Some(drag) = self.hud_drag
+            && let Some((area, panel)) = drag.placed
+        {
+            match drag.side {
+                Some(side) => layout.dock(drag.part, side, area, panel),
+                None => layout.set(drag.part, area, panel),
+            }
+        }
+        layout
+    }
+
     /// Keep where the parts were drawn for the next frame, and in the layout editor outline each one, draw the lines a
     /// dragged part snapped to and offer to put them all back (D819).
-    fn finish_hud(&mut self, model: &Model, panel: Rect, editing: bool) {
+    fn finish_hud(&mut self, model: &Model, (panel, canvas): (Rect, Rect), editing: bool) {
         self.hud_boxes = std::mem::take(&mut self.hud_next);
         let guides = std::mem::take(&mut self.hud_guides);
         if !editing {
             return;
         }
         let accent = Paint::hex(0x56ffda);
+        // The chart's own area, which a part docked to a side stays out of.
+        self.scene.panel(canvas, 4.0, Paint::hex(WHITE).fade(0.35).stroke(1.0));
         for part in Part::ALL {
             let Some(area) = self.hud_boxes[part as usize] else {
                 continue;

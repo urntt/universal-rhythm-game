@@ -1411,10 +1411,20 @@ impl Model {
         result
     }
 
-    /// Keep the part of the HUD that the layout editor let go at `area` of `panel` (D819).
-    pub fn place_part(&mut self, part: urg_client::hud::Part, area: urg_client::hud::Box, panel: urg_client::hud::Box) {
+    /// Keep the part of the HUD that the layout editor let go at `area` of `panel`, docked to `side` if it was
+    /// pulled there (D819).
+    pub fn place_part(
+        &mut self,
+        part: urg_client::hud::Part,
+        side: Option<urg_client::hud::Side>,
+        area: urg_client::hud::Box,
+        panel: urg_client::hud::Box,
+    ) {
         let before = self.settings;
-        self.settings.hud_layout.set(part, area, panel);
+        match side {
+            Some(side) => self.settings.hud_layout.dock(part, side, area, panel),
+            None => self.settings.hud_layout.set(part, area, panel),
+        }
         if before != self.settings {
             self.settings_changed(before);
         }
