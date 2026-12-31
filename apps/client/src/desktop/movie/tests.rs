@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod interactive;
+mod system;
 
 use super::*;
 
@@ -689,7 +690,7 @@ fn restarting_near_the_end_of_a_second_only_reads_the_requested_frame() -> anyho
 
     let clip = numbered_clip(false)?;
     let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(source, false);
+    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
     let count = Cell::new(0);
     let received = |_: &Sample| count.set(count.get() + 1);
     let target = decoder
@@ -1289,7 +1290,7 @@ fn opening_a_loop_pipe_survives_a_draw_before_its_first_frame() -> anyhow::Resul
 
     let source =
         ffmpeg::Source::stage(&numbered_clip(false)?, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(source, false);
+    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
     let (session, range) = partial_loop()?;
     let draw = |index| {
         session
@@ -1338,7 +1339,7 @@ fn a_loop_stops_at_its_last_grid_slot_without_becoming_the_end_of_the_clip() -> 
     let clip = numbered_clip(false)?;
     for (start, last) in [(15, 44), (27, 44), (29, 29), (30, 30), (59, 62)] {
         let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-        let mut decoder = decoder::Decoder::new(source, false);
+        let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
         let window = Some(LoopRead {
             first_needed: start,
             last,
@@ -1383,7 +1384,7 @@ fn activating_or_shortening_a_loop_retires_an_older_pipe_at_the_new_end() -> any
         let clip = variable_rate_clip(webm)?;
         for limit in [None, Some(95)] {
             let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-            let mut decoder = decoder::Decoder::new(source, false);
+            let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
             let mut read = |index, end: Option<u64>| {
                 let window = end.map(|last| LoopRead { first_needed: 85, last });
                 let frame = decoder
@@ -1551,7 +1552,7 @@ fn a_single_playing_draw_prefetches_consecutive_frames_across_seconds_and_seeks(
 fn consecutive_grid_slots_share_only_identical_decoded_images() -> anyhow::Result<()> {
     let bytes = encode_numbers(false, (1280, 720), 24)?;
     let source = ffmpeg::Source::stage(&bytes, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(source, false);
+    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
     let mut cache = cache::LoopFrames::default();
     cache.select(Some(LoopRange::new(0.5, 1.5)?));
     let mut previous: Option<Sample> = None;
@@ -1687,7 +1688,7 @@ fn interrupted_video_read_continues_at_the_first_unread_frame() -> anyhow::Resul
     use std::cell::Cell;
     let source =
         ffmpeg::Source::stage(&numbered_clip(false)?, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(source, false);
+    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
     decoder
         .read(29, None, || false, |_| {})
         .map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
@@ -1793,7 +1794,7 @@ fn switching_a_paused_video_to_a_loop_keeps_the_displayed_and_prefetched_frames(
 fn the_next_lap_reads_from_a_process_opened_before_the_loop_end() -> anyhow::Result<()> {
     let clip = numbered_clip(false)?;
     let source = ffmpeg::Source::stage(&clip, false, || false).map_err(|issue| anyhow::anyhow!("{issue:?}"))?;
-    let mut decoder = decoder::Decoder::new(source, false);
+    let mut decoder = decoder::Decoder::new(backend::Source::ffmpeg(source), false);
     let window = Some(LoopRead {
         first_needed: 25,
         last: 44,

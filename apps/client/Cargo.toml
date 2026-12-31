@@ -42,6 +42,7 @@ desktop = [
     "dep:fs2",
     "dep:glyphon",
     "dep:image",
+    "dep:urg-video-system",
     "dep:memory-stats",
     "dep:naga",
     "dep:pollster",
@@ -101,6 +102,7 @@ taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
+urg-video-system = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["counters", "glsl", "naga-ir"] }
 winit = { workspace = true, optional = true }
 

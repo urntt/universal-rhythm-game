@@ -18,7 +18,7 @@
 
 全工作区的检查结果：
 
-- `unsafe_code` 在工作区设为 `forbid`，非测试代码中没有 `unsafe` 块。
+- `unsafe_code` 在工作区设为 `forbid`，非测试代码中没有 `unsafe` 块。例外是 2026-12-31 新加的 `urg-video-system`（[D833](../decisions/801-900.md#d833)）：调用系统视频解码器离不开 `unsafe`，这个包不继承工作区的禁令，每个 `unsafe` 块都写明为何安全，Clippy 的 `undocumented_unsafe_blocks` 会拦下没写的。
 - Clippy 的 `unwrap_used` 在 CI 中按错误处理，非测试代码中没有 `.unwrap()`。剩下的 `expect` 都写明了前提，例如先用 `ensure!` 检查过采样率，或读取编译时内置的 JSON。
 - 压缩包解包拒绝符号链接和越出目录的路径，按条目数、单个条目和总大小限制，实际解压字节超过声明大小时报错。解包的 Phira 文件夹先受选择文件的总量限制，再按谱面包读取，适用同一套检查。
 - 没有用 `format!` 拼接的 SQL。唯一的外部程序是 FFmpeg，参数逐项传入，不经过 shell。

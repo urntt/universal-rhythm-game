@@ -45,13 +45,13 @@ pub(super) fn installed() -> Result<PathBuf, Issue> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Container {
+pub(super) enum Container {
     Mov,
     Matroska,
 }
 
 impl Container {
-    fn identify(bytes: &[u8]) -> Result<Self, Issue> {
+    pub(super) fn identify(bytes: &[u8]) -> Result<Self, Issue> {
         if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
             Ok(Self::Matroska)
         } else if matches!(
@@ -61,6 +61,14 @@ impl Container {
             Ok(Self::Mov)
         } else {
             Err(Issue::Unsupported)
+        }
+    }
+
+    /// The extension a system decoder picks its demuxer by.
+    pub(super) fn extension(self) -> &'static str {
+        match self {
+            Self::Mov => "mp4",
+            Self::Matroska => "webm",
         }
     }
 }
@@ -95,7 +103,23 @@ pub(super) enum Start {
 impl Source {
     pub(super) fn stage(bytes: &[u8], preserve_timestamps: bool, cancelled: impl Fn() -> bool) -> Result<Self, Issue> {
         let container = Container::identify(bytes)?;
-        let program = installed()?;
+        Self::stage_for(installed()?, container, bytes, preserve_timestamps, cancelled)
+    }
+
+    /// A source whose FFmpeg is a program that fails, as a broken installation would.
+    #[cfg(test)]
+    pub(super) fn failing(bytes: &[u8]) -> Result<Self, Issue> {
+        let program = env::current_exe().map_err(|_| Issue::Missing)?;
+        Self::stage_for(program, Container::identify(bytes)?, bytes, false, || false)
+    }
+
+    fn stage_for(
+        program: PathBuf,
+        container: Container,
+        bytes: &[u8],
+        preserve_timestamps: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self, Issue> {
         let mut builder = tempfile::Builder::new();
         #[cfg(unix)]
         {

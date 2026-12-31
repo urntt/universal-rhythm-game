@@ -32,6 +32,7 @@ members = [
     "crates/ui",
     "crates/urc",
     "crates/video",
+    "crates/video-system",
     "crates/wasm",
     "tests",
 ]
@@ -74,6 +75,7 @@ urg-storage = { path = "crates/storage", version = "0.1.0-alpha.1" }
 urg-ui = { path = "crates/ui", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
 urg-video = { path = "crates/video", version = "0.1.0-alpha.1" }
+urg-video-system = { path = "crates/video-system", version = "0.1.0-alpha.1" }
 urg-wasm = { path = "crates/wasm", version = "0.1.0-alpha.1", default-features = false }
 
 anyhow = "1"
@@ -94,6 +96,7 @@ gif = { version = "0.14", default-features = false, features = ["std"] }
 glob = "0.3"
 glyphon = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+libloading = "0.8"
 insta = { version = "1", features = ["json"] }
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
 miniz_oxide = "0.9"

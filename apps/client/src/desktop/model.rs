@@ -908,7 +908,8 @@ impl Model {
     }
 
     /// The pictures of the package's `extra.json` videos at song time `visual`, by their place in the file, with
-    /// what the stage needs to place them (D810). A video that does not play then, or cannot be decoded, has none.
+    /// what the stage needs to place them (D810). A video that does not play then, or cannot be decoded, has none;
+    /// the first that fails says why, as the background video does (D833).
     pub fn extra_frames(
         &mut self,
         visual: f64,
@@ -924,6 +925,7 @@ impl Model {
             return Vec::new();
         };
         let mut frames = Vec::with_capacity(song.extras.len());
+        let mut failed = None;
         for (index, extra) in song.extras.iter_mut().enumerate() {
             let Some(movie) = extra.movie.as_mut() else {
                 frames.push(None);
@@ -936,7 +938,13 @@ impl Model {
                 continue;
             };
             // A video that fails is left out; the others still play.
-            let frame = movie.frame(elapsed, rate, software, None).ok().flatten();
+            let frame = match movie.frame(elapsed, rate, software, None) {
+                Ok(frame) => frame,
+                Err(issue) => {
+                    failed = failed.or(Some(issue));
+                    None
+                }
+            };
             frames.push(frame.map(|image| {
                 let size = [f64::from(image.width()), f64::from(image.height())];
                 let clip = urg_client::videos::Clip {
@@ -945,6 +953,15 @@ impl Model {
                 };
                 (image, clip)
             }));
+        }
+        if let Some(issue) = failed
+            && song.issues.video.is_none()
+        {
+            self.logs.record(Event::MediaSkipped);
+            song.issues.video = Some(issue);
+            if let Some(message) = song.issues.message(self.settings.language) {
+                self.show_notice(message, NoticeScope::Media);
+            }
         }
         frames
     }

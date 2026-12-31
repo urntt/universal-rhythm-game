@@ -1,9 +1,11 @@
 //! A background decoder driven by the same sample as the note layer. Playback submits
 //! just the latest position. Only a headless snapshot waits for an exact image.
 
+mod backend;
 mod cache;
 mod decoder;
 mod ffmpeg;
+mod system;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -37,7 +39,10 @@ fn can_follow(from: u64, to: u64) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Issue {
     Absent,
+    /// Neither FFmpeg nor a system decoder can be used (D833).
     Missing,
+    /// The system decoder can't read this clip's codec, and FFmpeg isn't installed (D833).
+    Codec,
     Unsupported,
     Storage,
     Decode,
@@ -45,14 +50,55 @@ pub(super) enum Issue {
     Stopped,
 }
 
+// What to install where neither FFmpeg nor the system can play a video, by platform (D833).
+#[cfg(windows)]
+const MISSING: (&str, &str) = (
+    "没有可用的视频解码器，改用静态背景。\
+     可安装 FFmpeg（如 winget install ffmpeg）或 Windows 的媒体功能包，再重新打开谱面",
+    "No video decoder. Using a static background. Install FFmpeg (winget install ffmpeg) or the Windows Media \
+     Feature Pack, then reopen the chart.",
+);
+#[cfg(target_os = "macos")]
+const MISSING: (&str, &str) = (
+    "没有可用的视频解码器，改用静态背景。\
+     可安装 FFmpeg（如 brew install ffmpeg），再重新打开谱面",
+    "No video decoder. Using a static background. Install FFmpeg (brew install ffmpeg), then reopen the chart.",
+);
+#[cfg(not(any(windows, target_os = "macos")))]
+const MISSING: (&str, &str) = (
+    "没有可用的视频解码器，改用静态背景。\
+     可安装 FFmpeg（如 sudo apt install ffmpeg）或 GStreamer 的解码插件，再重新打开谱面",
+    "No video decoder. Using a static background. Install FFmpeg (sudo apt install ffmpeg) or GStreamer's \
+     decoder plugins, then reopen the chart.",
+);
+#[cfg(windows)]
+const CODEC: (&str, &str) = (
+    "系统解码器不支持这个视频的编码，改用静态背景。\
+     可安装 FFmpeg（如 winget install ffmpeg），再重新打开谱面",
+    "The system can't decode this video. Using a static background. Install FFmpeg (winget install ffmpeg), then \
+     reopen the chart.",
+);
+#[cfg(target_os = "macos")]
+const CODEC: (&str, &str) = (
+    "系统解码器不支持这个视频的编码，改用静态背景。\
+     可安装 FFmpeg（如 brew install ffmpeg），再重新打开谱面",
+    "The system can't decode this video. Using a static background. Install FFmpeg (brew install ffmpeg), then \
+     reopen the chart.",
+);
+#[cfg(not(any(windows, target_os = "macos")))]
+const CODEC: (&str, &str) = (
+    "系统解码器不支持这个视频的编码，改用静态背景。\
+     可安装 FFmpeg（如 sudo apt install ffmpeg），再重新打开谱面",
+    "The system can't decode this video. Using a static background. Install FFmpeg (sudo apt install ffmpeg), \
+     then reopen the chart.",
+);
+
 impl Issue {
     pub(super) fn message(self, language: Language) -> &'static str {
         let (zh, en) = match self {
             Self::Absent => ("找不到视频，改用静态背景", "Video missing. Using a static background."),
-            Self::Missing => (
-                "无法启动 FFmpeg，改用静态背景",
-                "FFmpeg unavailable. Using a static background.",
-            ),
+            Self::Missing => MISSING,
+            Self::Codec => CODEC,
             Self::Unsupported => (
                 "视频容器无法识别，改用静态背景",
                 "Unknown video container. Using a static background.",
@@ -353,7 +399,7 @@ impl Shared {
     }
 
     fn run(&self, clip: Clip, hardware: bool) -> Result<(), Issue> {
-        let source = ffmpeg::Source::stage(&clip.bytes, clip.start > 0.0, || self.lock().stopped)?;
+        let source = backend::Source::stage(clip.bytes.clone(), clip.start > 0.0, || self.lock().stopped)?;
         let mut decoder = decoder::Decoder::new(source, hardware);
         loop {
             let (target, window) = {

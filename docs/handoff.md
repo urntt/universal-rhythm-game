@@ -202,6 +202,7 @@
 - 按 [D829](decisions/801-900.md#d829) 把两端的音量和预览选项面板移到画面右边，宽 360 像素，遮罩调暗 20%；网页端手机竖屏时贴底。
 - 按 [D830](decisions/801-900.md#d830) 在圆环谱转判定线谱时可选给地雷盖噪域，默认关闭。官方 Phira 忽略噪域，Phira Pro 读 RPE 谱面包旁的噪域文件，带第 901 号合并请求的版本读官方谱面里的。还没在支持噪域的 Phira 里实际打开。
 - 按 [D831](decisions/801-900.md#d831) 让桌面播放器和网页端一样播放 3 秒后隐藏控件，面板、列表、布局编辑打开或正在操作时不隐藏，网页端在布局编辑时也不再隐藏。
+- 按 [D833](decisions/801-900.md#d833) 让桌面视频在没有 FFmpeg 时改用系统解码器（Media Foundation、AVFoundation、GStreamer），FFmpeg 中途出错也换过去；都不行时提示缺什么、怎么装，`extra.json` 视频同样提示。Windows 和 macOS 只在 CI 上测过。
 - 按 [D832](decisions/801-900.md#d832) 新增试玩构建工作流，推送到 `feat/player` 后在 Actions 的产物里下载三个系统的桌面包和网页。网页端在纯 HTTP 的局域网地址下也能打开谱面了。
 - 按 [D804](decisions/801-900.md#d804) 让两端都能打开解包后的 Phira 文件夹。参考谱面的试播结果记在 [M3 目标对照](development/m3-status.md#参考谱面试播)。
 - 按 [D805](decisions/801-900.md#d805) 修好代码审查发现的问题，审查范围、结论和缺口记在 [M3 代码审查](development/m3-code-review.md)。

@@ -64,7 +64,7 @@
 | 3-05 | 平台与离线·验证手机浏览器与 WebGL 2 | 部分 | `browser_check.py` 在 Chrome 中检查 WebGL 2 和 Canvas 2D 后备，并模拟手机视口 | iOS Safari、Android Chrome 真机没测过 |
 | 3-06 | 平台与离线·PWA、按需下载、一次下载完整应用、离线使用 | 做完 | `service-worker.js`、`manifest.webmanifest`、`offline.mjs`（播放器、播放器与转换工具、完整应用、样例四组）；CI 的离线播放检查 | 安装到主屏幕和断网打开要在手机上确认 |
 | 3-07 | 视图与演出·实时切换圆环式和下落式，标明近似映射 | 做完 | 两端视图切换按钮和 `V`；近似视图显示“近似映射” | 无 |
-| 3-08 | 视图与演出·背景图片、视频、基础动画、判定线演出 | 部分 | 两端都显示曲绘、判定线动画和 Phira 特效；网页用浏览器解码视频 | 桌面视频要用户自装 FFmpeg（放进 `PATH` 或设 `URG_FFMPEG`）；VISION 计划的 Media Foundation、AVFoundation 等系统解码后端没接 |
+| 3-08 | 视图与演出·背景图片、视频、基础动画、判定线演出 | 部分 | 两端都显示曲绘、判定线动画和 Phira 特效；网页用浏览器解码视频；对照后接上了 Media Foundation、AVFoundation 和 GStreamer，没有 FFmpeg 时用系统解码（[D833](../decisions/801-900.md#d833)） | Windows 和 macOS 的系统解码只在 CI 上测过，真机画面、硬件解码和高清视频没核实 |
 | 3-09 | 视图与演出·自动演示 | 做完 | 两端默认开启，显示判定文字、Combo、分数、打击特效和触摸轨迹 | 无 |
 | 3-10 | 播放与时间轴·播放、暂停、拖动 | 做完 | 两端控制栏与快捷键 | 无 |
 | 3-11 | 播放与时间轴·默认变速保调 | 做完 | 桌面 `Setting::Pitch` 与网页对应设置默认保调 | 无 |

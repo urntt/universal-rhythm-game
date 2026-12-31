@@ -6,7 +6,7 @@ use std::sync::Arc;
 use image::RgbaImage;
 use urg_video::grid::Grid;
 
-use super::ffmpeg::{Source, Start, Stream};
+use super::backend::{Source, Start, Stream};
 use super::{Issue, LoopRead, Sample};
 
 struct Forward {
@@ -48,6 +48,12 @@ impl Decoder {
             previous: None,
             tail: None,
         }
+    }
+
+    /// Whether the clip is read by the system's decoder, as after FFmpeg failed (D833).
+    #[cfg(test)]
+    pub(super) fn uses_system(&self) -> bool {
+        self.source.is_system()
     }
 
     #[cfg(test)]
@@ -102,13 +108,24 @@ impl Decoder {
             self.stream = None;
             self.spare = None;
         }
-        match result {
+        let result = match result {
             Err(Issue::Decode | Issue::Timeout) if self.hardware && !cancelled() => {
                 self.hardware = false;
                 self.decode(target, window, &cancelled, &retain)
             }
             result => result,
-        }
+        };
+        // FFmpeg failing partway hands the clip to the system's decoder, from the same position (D833).
+        let result = match result {
+            Err(Issue::Decode | Issue::Timeout | Issue::Missing) if !cancelled() && self.source.fall_back() => {
+                self.stream = None;
+                self.spare = None;
+                self.previous = None;
+                self.decode(target, window, &cancelled, &retain)
+            }
+            result => result,
+        };
+        result.map_err(|issue| self.source.reported(issue))
     }
 
     fn decode(

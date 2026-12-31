@@ -833,6 +833,48 @@ fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layou
 }
 
 #[test]
+fn a_package_video_that_cannot_play_says_why_and_the_chart_plays_on() -> Result<()> {
+    use std::io::Read;
+    // The demo package with an extra.json video that is not a video at all (D833).
+    let dir = tempfile::tempdir()?;
+    let pez = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.pez"))?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pez))?;
+    let mut files = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        let path = dir.path().join(entry.name());
+        std::fs::write(&path, bytes)?;
+        files.push(path);
+    }
+    std::fs::write(dir.path().join("clip.webm"), b"not a video at all")?;
+    files.push(dir.path().join("clip.webm"));
+    let extra = br#"{"bpm": 102, "videos": [{"path": "clip.webm", "time": [0, 0, 1], "scale": "fit"}]}"#;
+    std::fs::write(dir.path().join("extra.json"), extra)?;
+    files.push(dir.path().join("extra.json"));
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    model.open_and_wait(&files)?;
+    assert_eq!(model.song.as_ref().context("song")?.extras.len(), 1);
+    // The decoder finds out in the background, so a later frame reports it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while model.song.as_ref().context("song")?.issues.video.is_none() && std::time::Instant::now() < deadline {
+        let frames = model.extra_frames(30.0, false);
+        assert!(frames.iter().all(Option::is_none));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let song = model.song.as_ref().context("song")?;
+    assert_eq!(song.issues.video, Some(crate::movie::Issue::Unsupported));
+    let (notice, _) = model.notice.as_ref().context("notice")?;
+    assert!(notice.contains("Unknown video container"), "{notice}");
+    // The chart is still there to play, and the notice comes once.
+    model.notice = None;
+    model.extra_frames(30.5, false);
+    assert!(model.notice.is_none());
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires FFmpeg with libvpx-vp9"]
 fn a_package_video_plays_from_its_start_under_the_lines_and_moves_with_its_line() -> Result<()> {
     use crate::scene::Layer;

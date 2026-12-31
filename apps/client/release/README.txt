@@ -6,7 +6,8 @@ Universal Rhythm Game · 桌面播放器
 若系统阻止启动，请从源码构建，保留原有系统防护。
 
 打开曲库即可离线试听 urntt 的《Unary》。也可拖入自己的谱包，或用转换页预览和导出。
-音频和曲绘随播放器提供。背景视频可选，需另行安装 FFmpeg，本包不含 FFmpeg。
+音频和曲绘随播放器提供。背景视频优先用另行安装的 FFmpeg，本包不含 FFmpeg；没有时用系统自带的解码器，
+Linux 上需要 GStreamer 及其解码插件。
 Linux 版需要与构建环境兼容的 glibc、ALSA、桌面环境和图形驱动。使用 X11 时还需要 libxkbcommon-x11。
 选择本地文件还需可用的桌面门户。
 
@@ -28,8 +29,9 @@ On Linux, run ./urg-player in a terminal. Use a native build. This test package 
 signature or notarization. If your OS blocks it, build from source and keep system protections enabled.
 
 Open the library to play Unary by urntt offline. Drop your own charts into the window or open the
-converter to preview and export them. The player includes the music and cover art. Optional video
-backgrounds require a separately installed FFmpeg. This archive does not include FFmpeg.
+converter to preview and export them. The player includes the music and cover art. Video backgrounds
+use a separately installed FFmpeg first; this archive does not include it. Without FFmpeg the player uses
+the system's own decoder, which on Linux needs GStreamer and its decoder plugins.
 On Linux, use a compatible glibc, ALSA, desktop environment and graphics drivers. X11 needs libxkbcommon-x11.
 File pickers also need a desktop portal.
 
