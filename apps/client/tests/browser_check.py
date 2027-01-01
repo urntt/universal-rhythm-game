@@ -522,6 +522,29 @@ def paused_score(page: Page, label: str):
 def hidden_score(page: Page):
     display = page.locator("#display")
     stage = page.locator("#stage")
+    # With a real combo showing, watch both the destination and the transition as the sheet closes.
+    size = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 844})
+    display.press("Enter")
+    page.wait_for_function("""() => document.getElementById("playfield").getBoundingClientRect().bottom + 10
+        <= document.getElementById("panel").getBoundingClientRect().top""")
+    check_ring_overlays(page, expect_combo=True)
+    page.keyboard.press("Escape")
+    expect(page.locator("#panel")).to_be_hidden()
+    drift = page.evaluate("""async () => {
+        const center = id => {
+            const r = document.getElementById(id).getBoundingClientRect();
+            return r.top + r.height / 2;
+        };
+        let drift = 0;
+        for (let i = 0; i < 12; i++) {
+            await new Promise(requestAnimationFrame);
+            drift = Math.max(drift, Math.abs(center("streak") - center("graphics")));
+        }
+        return drift;
+    }""")
+    assert drift <= 1, drift
+    page.set_viewport_size(size)
     for label in ["Judgment and score", "Auto play"]:
         for enabled in [False, True]:
             display.press("Enter")
@@ -567,7 +590,8 @@ def check_ring_overlays(page: Page, *, expect_combo=False):
         const rim = 0.402 * 1.095 * Math.min(field.width, field.height);
         const combo = document.getElementById("streak").getBoundingClientRect();
         if (expectCombo && (!combo.width || Math.abs(combo.top + combo.height / 2 - y) > 1)) {
-            throw Error("Off-center combo");
+            throw Error("Off-center combo at " + innerWidth + " × " + innerHeight + ", offset " +
+                (combo.top + combo.height / 2 - y));
         }
         const selectors = ".difficulty, #favorite, .fields, #fullscreen, #performance, #frameAudio";
         for (const node of document.querySelectorAll(selectors)) {

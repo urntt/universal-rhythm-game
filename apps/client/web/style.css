@@ -128,6 +128,10 @@ nav a[aria-current] svg { color: var(--action); }
     --pad: clamp(14px, 2.3vw, 36px);
     --play-top: 0px;
     --play-bottom: 0px;
+    /* The playfield and its sibling HUD must use the same animated inset at every frame. */
+    --field-top: calc(var(--play-top) + var(--dock-top, 0px));
+    --field-bottom: max(calc(var(--play-bottom) + var(--dock-bottom, 0px)),
+        min(var(--panel-bottom, 0px), 100% - var(--field-top) - 160px));
     user-select: none;
 }
 #backdrop, #playfield, #graphics, #labels, #backdrop::after, #loading { position: absolute; inset: 0; }
@@ -152,9 +156,8 @@ nav a[aria-current] svg { color: var(--action); }
     z-index: -1;
     pointer-events: none;
     /* Parts of the HUD docked to a side take a strip of the stage, and the chart is drawn beside them (D819). */
-    inset: calc(var(--play-top) + var(--dock-top, 0px)) calc(var(--dock-right, 0px) + var(--panel, 0px))
-        max(calc(var(--play-bottom) + var(--dock-bottom, 0px)), min(var(--panel-bottom, 0px),
-            100% - var(--play-top) - var(--dock-top, 0px) - 160px)) var(--dock-left, 0px);
+    inset: var(--field-top) calc(var(--dock-right, 0px) + var(--panel, 0px))
+        var(--field-bottom) var(--dock-left, 0px);
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
@@ -262,9 +265,8 @@ option { color: CanvasText; background: Canvas; }
 #streak {
     --position: .5;
     text-align: center;
-    --chart-top: calc(var(--play-top) + var(--dock-top, 0px));
-    --chart-height: calc(100% - var(--play-top) - var(--play-bottom) - var(--dock-top, 0px) - var(--dock-bottom, 0px));
-    top: max(24px, calc(var(--chart-top) + var(--chart-height) * var(--position)));
+    --chart-height: calc(100% - var(--field-top) - var(--field-bottom));
+    top: max(24px, calc(var(--field-top) + var(--chart-height) * var(--position)));
     left: calc(var(--dock-left, 0px) + (100% - var(--dock-left, 0px) - var(--dock-right, 0px) - var(--panel, 0px)) / 2);
     transform: translate(-50%, -50%);
     line-height: 1;
@@ -310,8 +312,7 @@ option { color: CanvasText; background: Canvas; }
     }
 }
 #stage:not(.falling) #streak {
-    top: calc((100% + var(--play-top) - var(--play-bottom) + var(--ring-top, 0px) - var(--ring-bottom, 0px)
-        + var(--dock-top, 0px) - var(--dock-bottom, 0px)) / 2);
+    top: calc((100% + var(--field-top) - var(--field-bottom) + var(--ring-top, 0px) - var(--ring-bottom, 0px)) / 2);
 }
 #stage.falling #streak { --position: .14; }
 .falling #combo { --combo-size: clamp(22px, 4vh, 38px); }
