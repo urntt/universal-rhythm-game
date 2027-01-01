@@ -79,8 +79,7 @@ export function icon(node, name) {
 }
 
 export function tip(node, text) {
-    node.setAttribute("aria-label", text);
-    if (node.tagName !== "SECTION") node.title = text;
+    if (node.getAttribute("aria-label") !== text) node.setAttribute("aria-label", text);
 }
 
 export function translate(lang) {
@@ -335,14 +334,16 @@ export function button(text, task, name = "", style = "") {
 }
 
 // An on/off setting shows as a switch, as on the desktop (D803). It stays a checkbox for forms and screen readers.
-export function toggle(title, checked, change) {
+export function toggle(title, checked, change, help) {
     const input = el("input");
     input.type = "checkbox";
     input.className = "switch";
     input.setAttribute("role", "switch");
     input.checked = checked;
     input.onchange = act(() => change(input.checked));
-    return row(title, input);
+    const line = row(title, input);
+    if (help) line.dataset.help = help;
+    return line;
 }
 
 function sliderReading(value, unit) {

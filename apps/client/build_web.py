@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "crates" / "wasm" / "release"))
 import web_bindings
 
 SHELL = (
-    "index.html", "manifest.webmanifest", "icon.svg", "style.css", "app.mjs", "ui.mjs",
+    "index.html", "manifest.webmanifest", "icon.svg", "style.css", "app.mjs", "ui.mjs", "hints.mjs",
     "icon-192.png", "icon-512.png", "icon-maskable.png",
     "library.mjs", "song-grid.mjs", "client.mjs", "settings.mjs", "player.mjs", "monitor.mjs", "sync-readings.mjs",
     "draw.mjs", "ring-layout.mjs", "fixed-layer.mjs", "gpu-timer.mjs", "screen-effects.mjs", "timeline.mjs",

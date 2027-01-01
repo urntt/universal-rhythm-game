@@ -262,11 +262,15 @@ impl Ui {
         // An open panel on the right takes its width from the chart, which moves left of it, smaller if it has to,
         // and comes back when the panel closes; the HUD stays where it is (D829). Too little room left keeps it as
         // it was, under the panel.
-        let game = match super::popup::popup_left(model, self.scene.size) {
+        let target = match super::popup::popup_left(model, self.scene.size) {
             Some(left) if left - PANEL_GAP < game.right() && left - PANEL_GAP - game.x >= MIN_BESIDE_PANEL => {
                 Rect::new(game.x, game.y, left - PANEL_GAP - game.x, game.h)
             }
             _ => game,
+        };
+        let game = Rect {
+            w: self.feedback.game_width(game.w, target.w),
+            ..game
         };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {

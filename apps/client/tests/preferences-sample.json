@@ -26,6 +26,7 @@
         "vsync": "fast",
         "compatibility": true,
         "hide": true,
+        "reduceMotion": true,
         "touchLine": true,
         "hudLayout": {
             "title": [0.25, 0.75],

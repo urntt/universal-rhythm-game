@@ -1,6 +1,7 @@
 import { journal, logEvent } from "./journal.mjs";
 import { backups } from "./backups.mjs";
 import { cancelSelection, localChart, selectChart, trackPicker } from "./client.mjs";
+import { installHints } from "./hints.mjs";
 import { watchInstallation } from "./install.mjs";
 import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
@@ -27,6 +28,7 @@ appearance(prefs);
 tip($("open"), t("打开文件", "Open file"));
 
 const player = new Player(prefs);
+installHints(player);
 const library = new Library();
 const pages = ["player", "library", "convert"];
 let active;

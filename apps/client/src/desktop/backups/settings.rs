@@ -56,6 +56,7 @@ impl Settings {
             vsync: Some(self.vsync),
             compatibility: None,
             hide: Some(self.hide),
+            reduce_motion: Some(self.reduce_motion),
             touch_line: Some(self.touch_line),
             hud_layout: Some(self.hud_layout),
             brightness: Some(self.brightness),
@@ -102,6 +103,7 @@ impl Settings {
             vsync: source.vsync.unwrap_or(self.vsync),
             touch_line: source.touch_line.unwrap_or(self.touch_line),
             hide: source.hide.unwrap_or(self.hide),
+            reduce_motion: source.reduce_motion.unwrap_or(self.reduce_motion),
             hud_layout: source.hud_layout.unwrap_or(self.hud_layout),
             ..self
         })

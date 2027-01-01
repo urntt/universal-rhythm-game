@@ -130,6 +130,7 @@ impl Ui {
             (Wave, model.t("音乐波形", "Waveform")),
             (Density, model.t("音符密度", "Note density")),
             (Hide, model.t("播放时隐藏控件", "Hide controls during playback")),
+            (ReduceMotion, model.t("减少界面动效", "Reduce interface motion")),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
         ];
         if model.library.active().is_none() {
@@ -137,14 +138,14 @@ impl Ui {
         }
         let rows = if wide { params.len().div_ceil(2) } else { params.len() };
         // Two columns fit a 1280 × 800 window with rows a little closer than a touch target (D813).
-        let h = (available / rows as f32).clamp(if wide { 42.0 } else { 44.0 }, 70.0);
+        let h = (available / rows as f32).clamp(if wide { 40.0 } else { 44.0 }, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
         let w = if wide { width * 0.5 - 10.0 } else { width };
         for (index, (setting, title)) in params.into_iter().enumerate() {
             let x = left + (index / rows) as f32 * (w + 20.0);
             let yy = top + (index % rows) as f32 * h - model.settings_scroll;
-            let r = Rect::new(x, yy, w, h - 6.0);
+            let r = Rect::new(x, yy, w, (h - 6.0).max(36.0));
             if r.y >= top - 0.1 && r.bottom() <= area.bottom() - 6.0 {
                 self.setting(model, setting, title, r);
             } else {
@@ -275,6 +276,7 @@ impl Ui {
             Density => toggle(s.density),
             TouchLine => toggle(model.view_settings().touch_line),
             Hide => toggle(s.hide),
+            ReduceMotion => toggle(s.reduce_motion),
             Zoom => (format!("{}×", model.zoom), None),
         };
         let switch = match key {
@@ -290,6 +292,7 @@ impl Ui {
             Density => Some(s.density),
             TouchLine => Some(model.view_settings().touch_line),
             Hide => Some(s.hide),
+            ReduceMotion => Some(s.reduce_motion),
             _ => None,
         };
         self.scene.panel(r, 10.0, Paint::hex(c.surface));
@@ -411,7 +414,8 @@ impl Ui {
             if !on {
                 self.scene.panel(knob, 12.0, Paint::hex(c.muted).fade(0.45).stroke(1.0));
             }
-            let x = if on { knob.right() - 12.0 } else { knob.x + 12.0 };
+            let progress = self.feedback.switch(key, on);
+            let x = knob.x + 12.0 + (knob.w - 24.0) * progress;
             self.scene
                 .disc(x, knob.cy(), 9.0, Paint::hex(if on { WHITE } else { c.muted }));
             let area = if scope.is_some() {

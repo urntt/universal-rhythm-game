@@ -30,6 +30,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "faults.mjs",
     "fixed-layer.mjs",
     "gpu-timer.mjs",
+    "hints.mjs",
     "hud-layout.mjs",
     "install.mjs",
     "journal.mjs",
@@ -154,6 +155,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "desktop/ui/convert/choices.rs", // Earlier players logged this module before its choices moved.
     "desktop/ui/convert/result.rs",
     "desktop/ui/diagnostics.rs",
+    "desktop/ui/feedback.rs",
     "desktop/ui/library.rs",
     "desktop/ui/menu.rs",
     "desktop/ui/outputs.rs",

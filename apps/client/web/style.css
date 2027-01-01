@@ -624,7 +624,7 @@ input.switch {
     margin: 0;
     border-radius: 11px;
     background: #ffffff2b;
-    transition: background-color .15s;
+    transition: background-color .22s;
 }
 input.switch::before {
     content: "";
@@ -635,7 +635,7 @@ input.switch::before {
     height: 16px;
     border-radius: 50%;
     background: #c4c2d6;
-    transition: transform .15s;
+    transition: transform .22s cubic-bezier(.25, .8, .25, 1);
 }
 input.switch:checked { background: var(--accent); }
 input.switch:checked::before { transform: translateX(18px); background: #fff; }
@@ -928,8 +928,43 @@ dialog #notice {
         min-height: 30px;
     }
 }
+/* Animate only the space reserved by the quick panel. Timeline and HUD edits always track the pointer. */
+@property --panel {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
+#controlHint {
+    position: fixed;
+    z-index: 1000;
+    inset: auto;
+    pointer-events: none;
+    max-width: min(336px, 100vw - 16px);
+    width: max-content;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    background: var(--fg);
+    color: var(--bg);
+    text-align: center;
+    overflow-wrap: anywhere;
+    box-shadow: 0 4px 16px #090b1a38;
+}
+@keyframes reveal-page { from { opacity: .64; } to { opacity: 1; } }
+@keyframes reveal-panel { from { opacity: .5; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+    :root:not(.reduce-motion) #stage { transition: --panel .22s cubic-bezier(.25, .8, .25, 1); }
+    :root:not(.reduce-motion) main:not([hidden]) { animation: reveal-page .28s ease-out; }
+    :root:not(.reduce-motion) dialog[open] > :is(header, #panelContent) { animation: reveal-panel .22s ease-out; }
+    :root:not(.reduce-motion) #controlHint { animation: reveal-page .14s ease-out; }
+}
+:root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after { transition: none !important; }
+:root.reduce-motion :is(button,.button):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
+    button:active, .button:active { transform: none; }
 }
 
 .library-title { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 14px; }

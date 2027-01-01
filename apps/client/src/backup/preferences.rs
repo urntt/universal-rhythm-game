@@ -98,6 +98,9 @@ pub struct Preferences {
     /// Hide controls while playing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<bool>,
+    /// Suppress motion in the application UI, independently of chart effects.
+    #[serde(default, rename = "reduceMotion", skip_serializing_if = "Option::is_none")]
+    pub reduce_motion: Option<bool>,
     /// Draw falling Touch notes on the judgment line. Older backups leave it out.
     #[serde(default, rename = "touchLine", skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,

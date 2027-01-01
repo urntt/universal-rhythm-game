@@ -191,6 +191,34 @@ fn a_short_window_scrolls_the_panel_and_keeps_hidden_rows_from_taking_clicks() -
 }
 
 #[test]
+fn the_paused_player_shows_the_same_help_for_keyboard_and_mouse_then_goes_idle() -> Result<()> {
+    let mut app = player()?;
+    let play = control(&app, Action::Toggle)?.area;
+    app.ui.mouse = Some([play.cx(), play.cy()]);
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(app.ui.feedback.wake_at().is_some());
+    assert!(!shows(&app, "Play · Space"));
+    app.model.origin -= std::time::Duration::from_millis(500);
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(shows(&app, "Play · Space"));
+    assert!(app.ui.feedback.wake_at().is_none());
+    assert!(!app.ui.feedback.animating());
+    app.ui.mouse = None;
+    app.ui.focus = Some(Action::Toggle);
+    app.ui.feedback.keyboard = true;
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(!shows(&app, "Play · Space"));
+    app.model.origin -= std::time::Duration::from_millis(400);
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(shows(&app, "Play · Space"));
+    app.ui.feedback.held = true;
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(!shows(&app, "Play · Space"));
+    assert!(!app.model.is_playing());
+    Ok(())
+}
+
+#[test]
 fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<()> {
     let mut app = player()?;
     let words = |app: &App| -> Vec<_> { app.ui.scene.words.iter().map(|w| (w.value.clone(), w.bounds)).collect() };
@@ -201,6 +229,10 @@ fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<(
         .find(|(value, _)| value == "Unary")
         .context("the title")?;
     tap(&mut app, 1, Action::Popup(Popup::View))?;
+    assert_eq!(stage(&app)?, before);
+    assert!(app.ui.feedback.animating());
+    app.model.origin -= std::time::Duration::from_millis(300);
+    app.ui.render(&mut app.model, SIZE)?;
     let beside = stage(&app)?;
     let card = control(&app, Action::CloseMenu)?.area;
     assert!(beside.right() <= card.x, "{beside:?} {card:?}");
@@ -214,6 +246,14 @@ fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<(
     assert_eq!(still.1, title.1, "the HUD does not move");
     app.key(KeyCode::Escape, false);
     app.ui.render(&mut app.model, SIZE)?;
+    assert_eq!(stage(&app)?, beside);
+    app.model.origin -= std::time::Duration::from_millis(300);
+    app.ui.render(&mut app.model, SIZE)?;
     assert_eq!(stage(&app)?, before);
+    assert!(!app.model.is_playing());
+    app.model.settings.reduce_motion = true;
+    tap(&mut app, 2, Action::Popup(Popup::View))?;
+    assert_eq!(stage(&app)?, beside);
+    assert!(!app.ui.feedback.animating());
     Ok(())
 }

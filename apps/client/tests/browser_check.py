@@ -1200,6 +1200,75 @@ def chart_view_scopes(page: Page):
     print("Verified independent view settings, the speed shortcut and restoring one field at a time.")
 
 
+def interface_feedback(page: Page):
+    """A paused preview can show hints, animate its layout and return to the same frame."""
+    play = page.locator("#play")
+    hint = page.locator("#controlHint")
+    seek = page.locator("#seek").input_value()
+    play.hover()
+    expect(hint).to_have_text("Play · Space")
+    expect(play).to_have_attribute("aria-describedby", "controlHint")
+    assert hint.evaluate("""tip => {
+        const r = tip.getBoundingClientRect();
+        const p = document.getElementById("play").getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && (r.bottom <= p.top || r.top >= p.bottom);
+    }""")
+    page.mouse.move(1, 1)
+    expect(hint).to_have_count(0)
+    expect(play).not_to_have_attribute("aria-describedby", "controlHint")
+    page.locator("#back").focus()
+    page.keyboard.press("Tab")
+    expect(play).to_be_focused()
+    expect(hint).to_have_text("Play · Space")
+    page.keyboard.press("Escape")
+    expect(hint).to_have_count(0)
+    page.locator("#audio").hover()
+    expect(hint).to_have_text("Mixer & sync · M")
+    page.locator("#audio").tap()
+    expect(hint).to_have_count(0)
+    page.locator("#close").tap()
+    page.locator("#speedChip").hover()
+    expect(hint).to_contain_text("Note speed · S · Global")
+    page.locator("#settings").tap()
+    reduce_motion = page.get_by_role("switch", name="Reduce interface motion")
+    expect(reduce_motion).not_to_be_checked()
+    reduce_motion.check()
+    expect(page.locator("html")).to_have_class(re.compile("reduce-motion"))
+    assert play.evaluate("button => getComputedStyle(button).transitionDuration") == "0s"
+    page.locator("#close").tap()
+    size = page.viewport_size
+    page.set_viewport_size({"width": 1280, "height": 800})
+    field = page.locator("#playfield")
+    whole = field.bounding_box()
+    page.locator("#display").tap()
+    card = page.locator("#panel").bounding_box()
+    scope = page.locator(".view-scope[data-key=ringSpeed]")
+    scope.hover()
+    expect(hint).to_have_text("Save separately for this difficulty")
+    assert scope.evaluate("""node => {
+        const rect = node.closest(".scope-label").getBoundingClientRect();
+        const tip = document.getElementById("controlHint").getBoundingClientRect();
+        return tip.bottom <= rect.top || tip.top >= rect.bottom;
+    }""")
+    beside = field.bounding_box()
+    assert beside["x"] + beside["width"] <= card["x"], (beside, card)
+    page.locator("#close").tap()
+    page.locator("#settings").tap()
+    reduce_motion.uncheck()
+    page.locator("#close").tap()
+    page.locator("#display").tap()
+    page.wait_for_function("""() => {
+        const field = document.getElementById("playfield").getBoundingClientRect();
+        return field.right <= document.getElementById("panel").getBoundingClientRect().left;
+    }""")
+    page.locator("#close").tap()
+    page.wait_for_function("width => document.getElementById('playfield').getBoundingClientRect().width === width",
+                           arg=whole["width"])
+    expect(page.locator("#seek")).to_have_value(seek)
+    page.set_viewport_size(size)
+    print("Verified mouse and keyboard hints, reduced motion and the paused chart beside quick panels.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#display").tap()
@@ -4314,6 +4383,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             leave_preview(page)
             resume_preview(page)
             chart_view_scopes(page)
+            interface_feedback(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

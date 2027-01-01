@@ -552,11 +552,13 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         vsync,
         compatibility,
         hide,
+        reduce_motion,
         touch_line,
         hud_layout,
     } = sample.clone();
     assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
     assert!(vsync.is_some() && compatibility.is_some() && hide.is_some() && touch_line.is_some());
+    assert_eq!(reduce_motion, Some(true));
     assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
     let data = write(Export::plan(12, Selection::ALL, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
     assert_eq!(open(&data).snapshot(Selection::ALL).unwrap().preferences, Some(sample));

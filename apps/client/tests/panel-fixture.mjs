@@ -10,6 +10,7 @@ class Element extends EventTarget {
     replaceChildren(...items) { this.children = items; }
     querySelector() { return null; }
     contains(item) { return this === item || this.children.some((child) => child.contains(item)); }
+    getAttribute(key) { return this[key] ?? null; }
     setAttribute(key, value) { this[key] = value; }
     focus() { document.activeElement = this; }
     select() { this.selected = this.value; }

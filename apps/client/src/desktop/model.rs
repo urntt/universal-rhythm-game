@@ -94,6 +94,8 @@ pub enum Setting {
     TouchLine,
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
+    /// Snap UI transitions to the final state without changing chart effects.
+    ReduceMotion,
     /// The timeline zoom, as a list in the View options panel. The zoom button and Z step through it instead.
     Zoom,
 }
@@ -221,6 +223,7 @@ pub struct Settings {
     pub touch_line: bool,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
+    pub reduce_motion: bool,
     /// Where the user moved the parts of the HUD (D819).
     #[serde(skip_serializing_if = "urg_client::hud::HudLayout::is_default")]
     pub hud_layout: urg_client::hud::HudLayout,
@@ -260,6 +263,7 @@ impl Default for Settings {
             monitor: false,
             touch_line: false,
             hide: false,
+            reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
         }
     }
@@ -2045,6 +2049,7 @@ impl Model {
                 return self.perform(Action::Zoom, reverse, None);
             }
             Setting::Hide => s.hide = !s.hide,
+            Setting::ReduceMotion => s.reduce_motion = !s.reduce_motion,
             Setting::TouchLine => {
                 if let Some(local) = self.library.overrides().touch_line {
                     self.edit_view(|prefs| prefs.touch_line = Some(!local))?;

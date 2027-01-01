@@ -208,7 +208,9 @@ impl App {
     fn wants_animation_frame(&self) -> bool {
         // A zero-sized surface may not generate an Occluded event. Wait for Resized
         // instead of repeatedly scheduling the last frame of a paused preview.
-        !self.hidden && !self.ui.scene.size.contains(&0.0) && (self.advancing || self.model.animating())
+        !self.hidden
+            && !self.ui.scene.size.contains(&0.0)
+            && (self.advancing || self.model.animating() || self.ui.feedback.animating())
     }
 
     fn paint(&mut self) -> Result<bool> {
@@ -263,6 +265,7 @@ impl App {
         }
         self.ui.seeking = self.drag.is_some_and(|hit| hit.action == Action::Seek)
             || self.finger.as_ref().is_some_and(Finger::seeking);
+        self.ui.feedback.held = self.finger.is_some() || self.drag.is_some() || self.ui.hud_drag.is_some();
         self.ui.render(&mut self.model, [size.width, size.height])?;
         if self.ui.quiet != self.cursor_hidden {
             self.cursor_hidden = self.ui.quiet;
@@ -798,6 +801,7 @@ impl App {
 
     fn key(&mut self, code: KeyCode, repeat: bool) {
         self.input_seen();
+        self.ui.feedback.keyboard = true;
         if self.finger.is_some() || self.ui.chart_drag.is_some() {
             self.cancel_input();
         }
@@ -951,7 +955,7 @@ impl App {
 
     fn end_drag(&mut self) {
         self.drag = None;
-        if self.ui.seeking {
+        if self.ui.seeking || self.ui.feedback.held {
             self.redraw();
         }
         // A part of the HUD stays where it was let go (D819).
@@ -981,6 +985,10 @@ impl App {
         };
         screen.window.set_cursor(cursor);
         let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
+        if self.ui.feedback.keyboard {
+            self.ui.feedback.keyboard = false;
+            self.redraw();
+        }
         self.ui.mouse = Some(coords);
         if let Some(drag) = self.ui.hud_drag.as_mut().filter(|drag| drag.finger.is_none()) {
             drag.pointer = coords;
@@ -998,6 +1006,7 @@ impl App {
 
     fn touch(&mut self, id: u64, phase: TouchPhase, coords: [f32; 2]) {
         self.input_seen();
+        self.ui.feedback.keyboard = false;
         if phase == TouchPhase::Started && self.ui.hits.is_empty() {
             return;
         }
@@ -1092,6 +1101,7 @@ impl App {
 
     fn press(&mut self, reverse: bool) {
         self.input_seen();
+        self.ui.feedback.keyboard = false;
         if self.ui.hits.is_empty() {
             return;
         }
@@ -1328,6 +1338,18 @@ impl ApplicationHandler for App {
         }
         if let Some((_, expiry)) = self.model.notice {
             before(self.model.origin + Duration::from_secs_f64(expiry.at));
+        }
+        if self.screen.is_some()
+            && !self.hidden
+            && !self.ui.scene.size.contains(&0.0)
+            && let Some(show_at) = self.ui.feedback.wake_at()
+        {
+            let due = self.model.origin + Duration::from_secs_f64(show_at);
+            if now < due {
+                before(due);
+            } else {
+                self.redraw();
+            }
         }
         // Draw one final frame at a natural end before sleeping on input.
         if self.screen.is_some() && self.wants_animation_frame() {

@@ -5,6 +5,7 @@ mod calibration;
 mod controls;
 mod convert;
 pub(crate) mod diagnostics;
+mod feedback;
 mod library;
 mod menu;
 mod outputs;
@@ -115,6 +116,7 @@ pub struct Ui {
     pub chart_drag: Option<f64>,
     // The waveform must keep the bounds used by the pointer until release.
     pub seeking: bool,
+    pub feedback: feedback::Feedback,
     resume_label: Option<f64>,
     /// The player's controls are hidden in this frame, a moment into playback (D831).
     pub quiet: bool,
@@ -142,6 +144,7 @@ impl Default for Ui {
             scroll_limit: 0.0,
             chart_drag: None,
             seeking: false,
+            feedback: feedback::Feedback::default(),
             resume_label: None,
             quiet: false,
             hud_drag: None,
@@ -204,6 +207,7 @@ impl Ui {
     }
 
     fn layout(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
+        self.feedback.begin(model, size);
         self.colors = if model.settings.light { LIGHT } else { DARK };
         self.retire_controls();
         if model.page != Page::Library {
@@ -292,6 +296,7 @@ impl Ui {
                 self.scene.label(area, line, 13.0, WHITE, 500, Align::Center);
             }
         }
+        self.control_feedback(model, body.y);
         self.scene.flush();
         Ok(())
     }
@@ -407,9 +412,6 @@ impl Ui {
 
     fn pointer_target(&mut self, area: Rect, action: Action) {
         self.hits.push(Hit { area, action });
-        if self.focus != Some(action) && self.mouse.is_some_and(|p| area.contains(p)) {
-            self.scene.panel(area, 9.0, Paint::hex(self.colors.text).fade(0.10));
-        }
     }
 
     fn focus_outline(&mut self) {

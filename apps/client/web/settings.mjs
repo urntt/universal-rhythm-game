@@ -21,7 +21,8 @@ const defaults = {
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
     music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
-    fps: 0, monitor: false, compatibility: false, hide: false, video: true, touchLine: false, hudLayout: {},
+    fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
+    video: true, touchLine: false, hudLayout: {},
 };
 
 export function preferences(saved) {
@@ -140,6 +141,7 @@ export async function applySettings(player, next) {
 
 export function appearance(prefs) {
     document.documentElement.classList.toggle("light", prefs.theme === "light");
+    document.documentElement.classList.toggle("reduce-motion", prefs.reduceMotion);
     translate(prefs.lang);
     $("unit").value = prefs.unit;
 }
@@ -236,10 +238,10 @@ export function panels(player, library, refresh, offline, backups) {
         save(prefs);
         player.appearance();
     };
-    const check = (name, key) => toggle(name, prefs[key], async (yes) => {
+    const check = (name, key, help) => toggle(name, prefs[key], async (yes) => {
         if (["auto", "effects", "contacts"].includes(key)) await player.control(key, Number(yes));
         set(key, yes);
-    });
+    }, help);
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
     // The same slider and typed value as the player's speed button (D813).
     const speed = (key) => {
@@ -351,11 +353,16 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("判定和分数", "Judgment and score"), "hud"),
         check(t("触摸轨迹", "Touch trails"), "contacts"),
         check(t("打击与画面特效", "Hit and screen effects"), "effects"),
+        ...(player.backend === "Canvas 2D" ? [el("p", t(
+            "兼容绘制保留打击特效，暂时不显示全屏着色器。",
+            "Canvas 2D keeps hit effects but skips full-screen shaders.",
+        ), "hint")] : []),
         check(t("背景视频", "Background video"), "video"),
         range(t("背景亮度", "Background"), "brightness"),
         check(t("音乐波形", "Waveform"), "wave"),
         check(t("音符密度", "Note density"), "density"),
-        check(t("播放时隐藏控件", "Hide controls during playback"), "hide"),
+        check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
+            t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
         touchMapping(),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
@@ -405,6 +412,10 @@ export function panels(player, library, refresh, offline, backups) {
             ...options.fps.map((fps) => [fps, fps ? String(fps) : t("跟随显示器", "Display refresh")]),
         ], prefs.fps, (n) => set("fps", Number(n))),
         check(t("性能监视器", "Performance monitor"), "monitor"),
+        toggle(t("减少界面动效", "Reduce interface motion"), prefs.reduceMotion, (yes) => {
+            set("reduceMotion", yes);
+            appearance(prefs);
+        }, t("界面直接切换，谱面特效保持原设置", "Skip interface transitions. Chart effects stay unchanged.")),
         toggle(t("兼容模式", "Compatibility mode"), prefs.compatibility, (yes) => {
             set("compatibility", yes);
             player.createPainter();
@@ -465,7 +476,7 @@ function scopeButton(player, key, sync) {
         control.textContent = local ? t("仅此谱面", "This chart") : t("跟随全局", "Global");
         control.setAttribute("aria-pressed", String(local));
         control.setAttribute("aria-label", label + " · " + control.textContent);
-        control.title = local ? t("恢复跟随全局", "Use global setting") :
+        control.dataset.help = local ? t("恢复跟随全局", "Use global setting") :
             t("只为当前难度保存", "Save separately for this difficulty");
     };
     const control = button("", async () => {
