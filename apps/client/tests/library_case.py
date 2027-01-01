@@ -141,6 +141,27 @@ def ready_to_scroll(page: Page, packages: int):
     expect(page.locator("#librarySearch")).to_be_focused()
 
 
+def cover_space(page: Page):
+    # During Back, alignment can run before the icon has an intrinsic size. Reproduce both
+    # layouts in the same task, without relying on a slow network or a cold browser cache.
+    card = page.locator('.song-card[data-key="synthetic-00000"]')
+    decoded, pending = card.evaluate("""async node => {
+        const image = node.querySelector(".song-banner img");
+        await image.decode();
+        const measure = img => [img.getBoundingClientRect().width, node.getBoundingClientRect().height];
+        const before = measure(image);
+        const placeholder = document.createElement("img");
+        placeholder.alt = "";
+        image.replaceWith(placeholder);
+        try {
+            return [before, measure(placeholder)];
+        } finally {
+            placeholder.replaceWith(image);
+        }
+    }""")
+    assert decoded == pending, (decoded, pending)
+
+
 def touch_return(page: Page):
     # The third package moves to the top on opening. Preserve its partially visible
     # neighbor at the top of the viewport, even though it now occupies a different row.
@@ -296,6 +317,7 @@ def exercise(page: Page, url: str, large: bool = False, chromium: bool = False):
     expect(page.get_by_text("No matching charts.")).to_be_visible()
     search.fill("")
     ready_to_scroll(page, packages)
+    cover_space(page)
     touch_return(page)
     assert packages in viewport(page, 1)
     sample = page.locator(".song-banner").filter(has_text="PEZ")

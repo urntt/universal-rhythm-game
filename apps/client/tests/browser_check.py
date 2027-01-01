@@ -4514,6 +4514,9 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         # End both the HTTP server and the browser before trying the cached shell and Wasm.
         with virtual_output(root, engine) as env, launch(env=env) as context:
             checks = offline_page(context, url + "#convert", engine == "webkit")
+            # A service worker can finish navigation before the app has applied the profile language.
+            # The mixer reads the document language when producing its fallback warning.
+            expect(checks.locator("html")).to_have_attribute("lang", "en")
             scheduled_tone_levels(checks)
             scheduled_hitsounds(checks)
             waveform_resolution(checks)

@@ -990,7 +990,14 @@ dialog #notice {
 .song-card { display: flex; flex-direction: column; gap: 14px; }
 .song-card button, #librarySearch, #converted button { scroll-margin-block: 8px; }
 .song-banner { justify-content: flex-start; gap: 20px; padding: 0; text-align: left; white-space: normal; }
-.song-banner img { width: clamp(84px, 12vw, 130px); aspect-ratio: 1; object-fit: cover; border-radius: 12px; }
+/* Keep a long title from borrowing the cover's width while the image decodes during Back. */
+.song-banner img {
+    flex: none;
+    width: clamp(84px, 12vw, 130px);
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 12px;
+}
 .song-banner > div { min-width: 0; overflow-wrap: anywhere; }
 .song-banner h2 { margin: 0; font-size: 26px; line-height: 1.25; letter-spacing: -.02em; }
 .song-banner p { font-weight: 500; margin-top: 2px; }
