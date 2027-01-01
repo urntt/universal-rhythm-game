@@ -167,7 +167,7 @@ impl View {
         let converted;
         let (file, mapping, mut slides) = if source.chart(Some(id))?.has_playfield(field) {
             (source, None, None)
-        } else if field == PlayfieldKind::Lines && slides != SlidePreview::Independent {
+        } else if field == PlayfieldKind::Lines {
             let (file, report, slides) = Slides::prepare(source, id, options, slides)?;
             converted = file;
             (&converted, Some((*options, report)), Some(slides))
@@ -339,7 +339,6 @@ impl View {
                         strategy: mapping.strategy,
                         touches: mapping.touches,
                         stars: mapping.stars,
-                        fireworks: mapping.fireworks,
                         breaks: mapping.breaks,
                         slide_flicks: if slides == SlidePreview::Independent {
                             mapping.slide_flicks
@@ -413,6 +412,28 @@ impl View {
     /// The preview's perfect judgments. Never a player's score.
     pub fn demo(&self) -> &Demo {
         &self.demo
+    }
+
+    /// The fireworks of a mapped falling view, centered on a Touch or Touch Hold at settlement.
+    /// The points are in the generated line canvas. Authored charts own their original effects.
+    pub fn line_fireworks(&self, seconds: f64, rate: f64) -> Vec<urg_renderer::ring::DrawnFirework> {
+        let Some(slides) = &self.slides else { return Vec::new() };
+        let life = urg_renderer::ring::FIREWORK_DURATION * rate;
+        if slides.fireworks.is_empty() || !life.is_finite() || life <= 0.0 || !seconds.is_finite() {
+            return Vec::new();
+        }
+        self.demo
+            .settled(seconds - life, seconds)
+            .iter()
+            .filter_map(|hit| {
+                let &point = slides.fireworks.get(&hit.id)?;
+                Some(urg_renderer::ring::DrawnFirework {
+                    id: hit.id,
+                    point,
+                    progress: (seconds - hit.at) / life,
+                })
+            })
+            .collect()
     }
 
     /// Sound starts ordered by song time and timbre, including simultaneous gestures.

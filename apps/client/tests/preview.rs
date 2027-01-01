@@ -173,6 +173,120 @@ fn unary_pez_recovers_the_original_lines_and_media() -> Result {
 }
 
 #[test]
+fn unary_touch_fireworks_follow_the_mapping_and_only_burst_at_settlement() -> Result {
+    use urg_converter::{FireworkLayout, LINE_Y, TouchLayout};
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    for touches in [TouchLayout::Converge, TouchLayout::Line] {
+        let options = Options {
+            touches,
+            fireworks: FireworkLayout::Lines,
+            ..Options::default()
+        };
+        for mode in [SlidePreview::Track, SlidePreview::Independent] {
+            player.set_slide_preview(mode);
+            player.switch_with(Lines, &options)?;
+            let view = player.view();
+            let report = view.report().ok_or("mapped view")?;
+            assert!(
+                !report
+                    .entries
+                    .iter()
+                    .any(|change| change.diagnostic.code.starts_with("convert.firework_"))
+            );
+            let hold = view
+                .demo()
+                .hits()
+                .iter()
+                .find(|hit| (160.0..160.1).contains(&hit.start) && (161.7..161.8).contains(&hit.at))
+                .ok_or("closing Touch Hold")?;
+            let bursts = |at: f64| {
+                view.line_fireworks(at, 1.0)
+                    .into_iter()
+                    .filter(|burst| burst.id == hold.id)
+                    .collect::<Vec<_>>()
+            };
+            assert!(bursts(hold.start).is_empty());
+            assert!(bursts(hold.at.next_down()).is_empty());
+            let [burst] = bursts(hold.at)[..] else {
+                return Err("expected one burst".into());
+            };
+            assert_eq!(burst.progress, 0.0);
+            assert_eq!(burst.point.x, 0.0);
+            assert_eq!(burst.point.y == LINE_Y, touches == TouchLayout::Line);
+            assert_eq!(bursts(hold.at + 0.75)[0].progress, 0.5);
+            assert!(bursts(hold.at + 1.5).is_empty());
+            let singles = view
+                .demo()
+                .hits()
+                .iter()
+                .filter(|hit| {
+                    hit.start == hit.at && view.line_fireworks(hit.at, 1.0).iter().any(|burst| burst.id == hit.id)
+                })
+                .count();
+            assert!(singles > 0);
+        }
+        let (export, report) = player
+            .source()
+            .convert_selected(Lines, &options, Some("remaster".into()))?;
+        assert!(
+            report
+                .entries
+                .iter()
+                .any(|change| change.diagnostic.code == "convert.firework_lines")
+        );
+        let field = export.chart(Some("remaster"))?.lines.as_ref().ok_or("export")?;
+        assert!(field.lines.iter().any(|line| line.name.starts_with("firework ")));
+    }
+    let native = Player::read(&unary("Unary.pez")?, None, None)?;
+    assert!(native.view().line_fireworks(161.78, 1.0).is_empty());
+    Ok(())
+}
+
+#[test]
+fn unary_master_touch_helpers_disappear_together_and_never_score() -> Result {
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("master"))?;
+    player.set_slide_preview(SlidePreview::Track);
+    let mapping = Options {
+        touches: urg_converter::TouchLayout::Converge,
+        ..Options::default()
+    };
+    player.switch_with(Lines, &mapping)?;
+    let view = player.view();
+    let report = view.report().ok_or("mapped view")?;
+    let origin = report
+        .origins
+        .iter()
+        .find(|origin| {
+            view.touch_piece(origin.note)
+                .is_some_and(|piece| piece.start == piece.end && (36.0..38.0).contains(&piece.start))
+        })
+        .ok_or("ordinary Touch near 37 seconds")?;
+    let ids: Vec<_> = report
+        .origins
+        .iter()
+        .filter(|item| item.source == origin.source)
+        .map(|item| item.note)
+        .collect();
+    assert_eq!(ids.len(), 4);
+    let time = view.touch_piece(origin.note).ok_or("piece")?.start;
+    assert_eq!(view.demo().hits().iter().filter(|hit| ids.contains(&hit.id)).count(), 1);
+    for auto in [true, false] {
+        player.set_auto(auto);
+        for (at, count) in [(time - 0.01, 4), (time + 0.01, usize::from(!auto)), (time + 0.5, 0)] {
+            let Picture::Lines { field, .. } = player.frame_at(at).picture else {
+                return Err("expected lines".into());
+            };
+            assert_eq!(
+                field.notes.iter().filter(|note| ids.contains(&note.id)).count(),
+                count,
+                "time {at}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn unary_presentation_previews_the_written_pez_without_scoring_its_touch_effects() -> Result {
     let adx = Chart::read(&unary("Unary.adx")?, None)?;
     let id = Some(String::from("remaster"));

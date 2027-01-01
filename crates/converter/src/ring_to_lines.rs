@@ -9,7 +9,7 @@
 mod drags;
 mod preview;
 
-pub use preview::{LanePoint, LaneTrack, LinePreview, SlideTarget, preview_lines};
+pub use preview::{LanePoint, LaneTrack, LineFirework, LinePreview, SlideTarget, preview_lines};
 
 use std::collections::{HashMap, HashSet};
 
@@ -347,23 +347,25 @@ impl Context<'_> {
 /// # Errors
 ///
 /// Returns an error for inexact strict conversions, unrepresentable times or exhausted object IDs.
-#[allow(clippy::too_many_lines)]
 pub fn ring_to_lines(
     chart: &Chart,
     ring: &RingPlayfield,
     options: &Options,
 ) -> Result<(LinePlayfield, Report, Vec<NoiseArea>), ConversionError> {
-    let preview = prepare_lines(chart, ring, options, None)?;
+    let preview = prepare_lines(chart, ring, options, None, false)?;
     Ok((preview.field, preview.report, preview.areas))
 }
 
+#[allow(clippy::too_many_lines)]
 fn prepare_lines(
     chart: &Chart,
     ring: &RingPlayfield,
     options: &Options,
     preview: Option<SlideTarget>,
+    is_preview: bool,
 ) -> Result<LinePreview, ConversionError> {
     let mut paths = Vec::new();
+    let mut fireworks = Vec::new();
     let last_source = ring.notes.iter().map(|note| note.id).max();
     let mut ids = IdAllocator::after(last_source.max(chart.max_object_id()));
     let line_id = ids.allocate()?;
@@ -519,13 +521,20 @@ fn prepare_lines(
                 };
                 if let RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. } =
                     note.kind
-                    && options.fireworks == FireworkLayout::Lines
                 {
-                    context.bursts.push(Burst {
-                        beat: end,
-                        x,
-                        y: LINE_Y + height,
-                    });
+                    let y = LINE_Y + height;
+                    if is_preview && !note.modifiers.is_mine {
+                        if let Some(&target) = produced.first() {
+                            fireworks.push(LineFirework {
+                                target,
+                                beat: end,
+                                x,
+                                y,
+                            });
+                        }
+                    } else if !is_preview && options.fireworks == FireworkLayout::Lines {
+                        context.bursts.push(Burst { beat: end, x, y });
+                    }
                 }
                 exact = false;
                 context.entry(
@@ -704,7 +713,12 @@ fn prepare_lines(
             note: id,
             source: note.id,
         }));
-        if let RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. } = note.kind {
+        if !is_preview
+            && matches!(
+                note.kind,
+                RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. }
+            )
+        {
             let (code, message) = match options.fireworks {
                 FireworkLayout::None => ("convert.firework_lost", "the firework effect was dropped"),
                 FireworkLayout::Lines => (
@@ -891,6 +905,7 @@ fn prepare_lines(
         report: context.report,
         areas,
         tracks: paths,
+        fireworks,
     })
 }
 

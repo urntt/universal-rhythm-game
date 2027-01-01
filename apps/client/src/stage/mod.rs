@@ -142,7 +142,8 @@ impl Stage {
                 if layers.effects && frame.demo.is_some() {
                     // Fireworks bloom under the notes, so the notes after them stay readable (D795).
                     for firework in scene.auto_fireworks(seconds, player.transport().rate()) {
-                        self.firework(space, &firework);
+                        let center = space.place(firework.point.x, firework.point.y);
+                        self.firework(center, space.scale, firework.progress);
                     }
                 }
                 // Notes on one beat are joined under the notes, as MajdataPlay joins them (D811).
@@ -175,6 +176,12 @@ impl Stage {
                     scale: (size[0] / width).min(size[1] / height),
                 };
                 let view = player.view();
+                if layers.effects && frame.demo.is_some() {
+                    for burst in view.line_fireworks(seconds, player.transport().rate()) {
+                        let center = space.place(burst.point.x, burst.point.y);
+                        self.firework(center, space.scale * height * 0.402, burst.progress);
+                    }
+                }
                 // Where each line is, for the converging Touches whose pieces land on them (D806).
                 let poses: std::collections::HashMap<_, _> =
                     field.lines.iter().map(|line| (line.line, line.pose)).collect();

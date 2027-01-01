@@ -164,6 +164,7 @@ fn touches_far_apart_share_their_helper_lines() {
     let playfield = converted.charts[0].lines.as_ref().unwrap();
     assert_eq!(named(playfield, "touch").len(), 4);
     let top = named(playfield, "touch 0 top")[0];
+    assert!(top.is_cover, "a missed Touch must expire before this line is reused");
     assert_eq!(top.notes.len(), 3);
     // The line jumps to each touch in turn.
     let heights: Vec<f64> = top.layers[0].move_y.iter().map(|event| number(&event.from)).collect();

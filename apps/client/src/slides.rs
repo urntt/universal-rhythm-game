@@ -1,4 +1,4 @@
-//! Slide paths in a transient falling layout, independent of the exporter's Drag stream.
+//! Slide paths and Touch targets in a transient falling layout.
 
 use std::collections::{HashMap, HashSet};
 
@@ -61,6 +61,7 @@ pub(crate) struct Stop {
 
 pub(crate) struct Slides {
     pub mode: SlidePreview,
+    pub fireworks: HashMap<ObjectId, Point>,
     pub paths: Vec<Path>,
     pub ring: Option<Box<(RingScene, AutoFingers)>>,
     pub sources: HashSet<ObjectId>,
@@ -135,9 +136,10 @@ impl Slides {
         mode: SlidePreview,
     ) -> Result<(Chart, Report, Self), PlayerError> {
         let target = match mode {
-            SlidePreview::StartFlick => SlideTarget::StartFlick,
-            SlidePreview::EndFlick => SlideTarget::EndFlick,
-            _ => SlideTarget::Track,
+            SlidePreview::StartFlick => Some(SlideTarget::StartFlick),
+            SlidePreview::EndFlick => Some(SlideTarget::EndFlick),
+            SlidePreview::Independent => None,
+            _ => Some(SlideTarget::Track),
         };
         let chart = source.chart(Some(id))?;
         let field = chart
@@ -145,6 +147,11 @@ impl Slides {
             .as_ref()
             .ok_or_else(|| PlayerError::NoPlayfield(id.to_owned()))?;
         let layout = preview_lines(chart, field, options, target).map_err(ApiError::from)?;
+        let fireworks = layout
+            .fireworks
+            .into_iter()
+            .map(|f| (f.target, Point { x: f.x, y: f.y }))
+            .collect();
         let mut generated = chart.clone();
         generated.lines = Some(layout.field);
         if options.mines == MineLayout::Block {
@@ -213,6 +220,7 @@ impl Slides {
             layout.report,
             Self {
                 mode,
+                fireworks,
                 paths,
                 ring,
                 sources,

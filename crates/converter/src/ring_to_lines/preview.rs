@@ -44,6 +44,19 @@ pub struct LaneTrack {
     pub arms: Vec<Vec<LanePoint>>,
 }
 
+/// A marked Touch's single firework, placed before any helper lines are reused.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineFirework {
+    /// Generated judgment ID, never one of the three fake corners.
+    pub target: ObjectId,
+    /// Final beat, including a Touch Hold's full duration.
+    pub beat: Rational,
+    /// Horizontal position in the generated field.
+    pub x: f64,
+    /// Height in the generated field.
+    pub y: f64,
+}
+
 /// A generated line layout and the information needed to follow its original slide paths.
 #[derive(Debug)]
 pub struct LinePreview {
@@ -55,12 +68,15 @@ pub struct LinePreview {
     pub areas: Vec<NoiseArea>,
     /// The individual tracks. No entry is made for a mine.
     pub tracks: Vec<LaneTrack>,
+    /// Fireworks drawn by the player instead of extra colored lines.
+    pub fireworks: Vec<LineFirework>,
 }
 
 /// Prepare one transient layout without changing the source chart or the options used for file export.
 ///
-/// A visible star is always separate. `target` overrides `options.slide_flicks` because the latter
-/// replaces just part of a sequence of independent Drags. See [`ring_to_lines`] for that mapping.
+/// A whole-track `target` keeps a visible head separate and overrides `options.slide_flicks`.
+/// Pass `None` for independent Drags and their partial replacements. All layouts retain each
+/// marked Touch's location for the player, even if the file export would omit fireworks.
 ///
 /// # Errors
 ///
@@ -69,13 +85,14 @@ pub fn preview_lines(
     chart: &Chart,
     ring: &RingPlayfield,
     options: &Options,
-    target: SlideTarget,
+    target: impl Into<Option<SlideTarget>>,
 ) -> Result<LinePreview, ConversionError> {
-    let options = Options {
-        slide_flicks: SlideFlickLayout::None,
-        ..*options
-    };
-    prepare_lines(chart, ring, &options, Some(target))
+    let mut options = *options;
+    let target = target.into();
+    if target.is_some() {
+        options.slide_flicks = SlideFlickLayout::None;
+    }
+    prepare_lines(chart, ring, &options, target, true)
 }
 
 pub(super) fn lane_points(start: Key, path: &Path, timing: &SlideTiming) -> Vec<LanePoint> {

@@ -426,9 +426,10 @@ pub(crate) fn converge_lines(
             TouchSide::ALL.map(|side| {
                 let side = side.name();
                 let mut line = helper_line(format!("touch {n} {side}"));
-                // Phira keeps fake notes past their time on an uncovered line. These lines stop scrolling
-                // and move to later touches, so each decorative piece must disappear when it arrives.
-                line.is_cover = side != "top";
+                // All four helpers can stop or move to a later Touch. Cover the top as well:
+                // without auto play its real Drag would otherwise follow the reused line forever.
+                // The other three are fake, so they disappear immediately at convergence.
+                line.is_cover = true;
                 if side == "left" || side == "right" {
                     // A quarter turn counter-clockwise, so that the line's "above" points left.
                     layer(&mut line).rotate = vec![hold(start.min(Rational::ZERO), -90.0)];

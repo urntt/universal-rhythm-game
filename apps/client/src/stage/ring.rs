@@ -1,7 +1,7 @@
 use urg_gameplay::demo::Target;
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
-use urg_renderer::ring::{DrawnEachLine, DrawnFirework, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
+use urg_renderer::ring::{DrawnEachLine, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
 use urg_urc::geometry::{Path, Point as ChartPoint};
 use urg_urc::ring::TapStyle;
 
@@ -70,10 +70,8 @@ impl Stage {
     /// A Touch's firework (D795): a wide glow that blooms over its whole life, rainbow rings that burst out in the
     /// first half second, and sparks that fly with them. Original artwork, after the shape and timing of the firework
     /// MajdataPlay draws, not its images.
-    pub(super) fn firework(&mut self, space: Space, firework: &DrawnFirework) {
-        let p = firework.progress.clamp(0.0, 1.0);
-        let point = space.place(firework.point.x, firework.point.y);
-        let r = space.scale;
+    pub(super) fn firework(&mut self, point: Point, r: f64, progress: f64) {
+        let p = progress.clamp(0.0, 1.0);
         let fade = (1.0 - p) * (1.0 - p);
         let batch = &mut self.batch;
         let bloom = r * (0.3 + 1.0 * (1.0 - (1.0 - p).powi(3)));
