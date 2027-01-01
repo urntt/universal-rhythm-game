@@ -1,5 +1,5 @@
 // Installed by browser_check only, after navigating to the cached player.
-// A second, paused worker draws the same chart by direct seek, without sharing the live stage.
+// A second worker draws the same chart without sharing the live stage or its effect clock.
 async (test) => {
     const { Client } = await import("./client.mjs");
     const { LoopAudio } = await import("./loop-audio.mjs");
@@ -21,7 +21,10 @@ async (test) => {
     if (opened.info.id !== test.chart) throw Error("Wrong reference difficulty");
     await check("control", { command: "rate", a: test.rate, now: 0 });
     let view = opened.info.field;
-    let directView = view;
+    let settings;
+    let generation = 0;
+    let directGeneration = -1;
+    const updates = [];
     let pending;
     let next = 0;
     const stats = {
@@ -31,13 +34,17 @@ async (test) => {
     const fail = (message) => {
         stats.problem ??= message;
     };
-    async function compare(field, size, { hud, data }) {
-        if (field !== directView) {
-            await check("layout", { field, settings: { strategy: "best_effort" } });
-            directView = field;
+    async function compare(field, size, { hud, data }, epoch, mapping, times) {
+        if (epoch !== directGeneration) {
+            if (mapping) await check("layout", { field, settings: mapping });
+            await check("control", { command: "seek", now: 0, a: test.start });
+            await check("control", { command: "play", now: 0 });
+            directGeneration = epoch;
         }
-        await check("control", { command: "seek", now: 0, a: hud.visual });
-        const result = await check("draw", { size, now: 0 });
+        // D839: a seek reconstructs a steady-rate Hold. Reproduce the actual display updates
+        // on the independent clock, using the visual timestamp as a direct feed, without audio.
+        for (const at of times) await check("draw", { size, now: (at - test.start) / test.rate });
+        const result = await check("draw", { size, now: (hud.visual - test.start) / test.rate });
         const same = result.data.length === data.length && data.every((x, i) => x === result.data[i]);
         const keys = ["visual", "labels", "fixed", "combo", "last", "score"];
         if (!same || keys.some((key) => JSON.stringify(hud[key]) !== JSON.stringify(result.hud[key]))) {
@@ -147,6 +154,8 @@ async (test) => {
             const wallStart = scheduled?.wall ?? performance.now();
             scheduled = undefined;
             seeking = false;
+            generation++;
+            updates.length = 0;
             stats.starts++;
             pairs.length = 0;
             active = {
@@ -189,12 +198,15 @@ async (test) => {
         const time = performance.now();
         if (stats.last) stats.maxGapMs = Math.max(stats.maxGapMs, time - stats.last);
         stats.last = time;
-        // Never build a backlog or block the player's worker with reference draws.
+        // Retain only timestamps between comparisons. A layout change or seek starts a fresh history.
         if (!pending && time >= next && !stats.problem) {
             next = time + 1000;
-            pending = compare(view, size, result).catch((error) => fail(error.message)).finally(() => {
+            const checked = compare(view, size, result, generation, settings, updates.splice(0));
+            pending = checked.catch((error) => fail(error.message)).finally(() => {
                 pending = undefined;
             });
+        } else if (view === "lines" && !stats.problem) {
+            updates.push(hud.visual);
         }
     }
     Client.prototype.call = async function(type, params, ...rest) {
@@ -202,6 +214,9 @@ async (test) => {
         const result = await call.call(this, type, params, ...rest);
         if (type === "layout") {
             view = result.info.field;
+            settings = params.settings;
+            generation++;
+            updates.length = 0;
             stats.layouts++;
         }
         if (type === "draw" && voice && voice === active) observe(params, result, voice);

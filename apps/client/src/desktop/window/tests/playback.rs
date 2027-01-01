@@ -139,9 +139,11 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
     player.set_loop(0.0, Some((case.start, case.stop)))?;
     player.seek(0.0, case.start)?;
     // Build both reference layouts before the timed run. Only the source package is shared.
-    let mut paused = player.for_difficulty(&case.chart)?;
-    paused.switch(Field::Lines.kind())?;
-    paused.switch(Field::Ring.kind())?;
+    let mut direct = player.for_difficulty(&case.chart)?;
+    direct.switch(Field::Lines.kind())?;
+    direct.switch(Field::Ring.kind())?;
+    direct.seek(0.0, case.start)?;
+    direct.play(0.0);
     let mut app = App::new(model, [960, 640]);
     let attrs = Window::default_attributes()
         .with_visible(false)
@@ -153,7 +155,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
     device.check_route(&app.model)?;
     println!("Playback on {} for {limit}s at {}x", app.model.backend, case.rate);
     check.trigger("start")?;
-    let restart = exercise(&mut app, &case, &mut paused, limit, &mut check)?;
+    let restart = exercise(&mut app, &case, &mut direct, limit, &mut check)?;
     let rate = device.pause(&mut app.model, restart.is_some())?;
     ensure!(
         !app.model.is_playing() && app.model.audio_reading.is_none(),
@@ -194,7 +196,7 @@ fn run(events: &ActiveEventLoop) -> Result<()> {
 fn exercise(
     app: &mut App,
     case: &Case,
-    paused: &mut Player,
+    direct: &mut Player,
     limit: f64,
     check: &mut OutputCheck,
 ) -> Result<Option<Restart>> {
@@ -227,6 +229,7 @@ fn exercise(
                 old.position
             );
             ensure!(old.position == anchor, "output retry moved the playhead");
+            direct.seek(0.0, anchor)?;
             if let Some(prior) = previous {
                 stats.laps += case
                     .check_progress(prior, old, at - clock)
@@ -249,6 +252,7 @@ fn exercise(
             let [a, b] = app.model.timeline;
             app.model.apply(Action::Seek, false, Some((case.seek - a) / (b - a)))?;
             ensure!(app.model.audio_reading.is_none(), "stale audio sample after seek");
+            direct.seek(0.0, case.seek)?;
             previous = None;
             anchor = case.seek;
             post_seek = Some(now);
@@ -281,22 +285,27 @@ fn exercise(
         );
         previous = Some(head);
         stats.frames += 1;
-        if let Some(stamp) = app.ui.scene.stage_time {
-            let scene = &app.ui.scene;
-            let area = stage(app)?;
-            let field = player.view().field();
-            if paused.view().field() != field {
-                paused.switch(field)?;
-            }
-            paused.seek(0.0, stamp.visual)?;
-            let sample = paused.sample(0.0, None, 0.0);
-            reference.draw(
-                paused,
-                sample.visual,
-                [area.w.into(), area.h.into()],
-                app.model.settings.active_layers(),
-            );
-            ensure!(reference == scene.stage, "different direct draw at {secs}s");
+        // D839: Hold particles are emitted on real updates. Feed the independent stage the
+        // same timestamps, not just the sparse monitor frames. No geometry or clocks are shared.
+        let scene = &app.ui.scene;
+        let visual = scene.drawn_visual.context("missing live stage position")?;
+        let area = stage(app)?;
+        let field = player.view().field();
+        if direct.view().field() != field {
+            direct.switch(field)?;
+        }
+        reference.draw(
+            direct,
+            visual,
+            [area.w.into(), area.h.into()],
+            app.model.settings.active_layers(),
+        );
+        ensure!(
+            reference == scene.stage,
+            "different direct draw at {secs}s on {field:?} at {visual}"
+        );
+        if let Some(stamp) = scene.stage_time {
+            ensure!(stamp.visual == visual, "performance monitor sampled another frame");
             stats.verified += 1;
             stats.ring += u64::from(field == Field::Ring.kind());
             if let Some(lead) = app.model.audio_reading.and_then(|sample| sample.lead_ms) {

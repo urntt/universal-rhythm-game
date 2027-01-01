@@ -217,7 +217,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
       - name: Report free space after installing the browsers
         run: *build-space
-      - name: Check offline Chrome music on a private null sink and compare draws with direct seeks
+      - name: Check offline Chrome music on a private null sink and compare independent frames
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -B apps/client/tests/test_playback_output.py

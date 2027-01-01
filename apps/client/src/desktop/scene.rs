@@ -134,6 +134,9 @@ pub struct Scene {
     pub stage: Stage,
     pub notes: NoteCounter,
     pub stage_time: Option<StageTime>,
+    // The Linux loop probe replays every display update, including those between monitor samples.
+    #[cfg(all(test, target_os = "linux"))]
+    pub drawn_visual: Option<f64>,
     pub shapes: Batch,
     pub words: Vec<Text>,
     pub layers: Vec<Layer>,
@@ -164,6 +167,10 @@ impl Scene {
         self.shapes.clear();
         self.stage.clear();
         self.stage_time = None;
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            self.drawn_visual = None;
+        }
         self.words.clear();
         self.layers.clear();
         self.screen = None;

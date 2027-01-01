@@ -287,6 +287,10 @@ impl Ui {
             }
             self.scene.clip(None);
         }
+        #[cfg(all(test, target_os = "linux"))]
+        {
+            self.scene.drawn_visual = Some(sampled.visual);
+        }
         let result = self.scene.stage.draw_with_notes(
             player,
             sampled.visual,

@@ -4072,16 +4072,19 @@ def video_loop(page: Page):
 def offline_page(context, url: str, webkit: bool):
     # Playwright's WebKit offline switch also blocks service worker navigation.
     # The server is already stopped and no-store prevents ordinary HTTP cache hits.
-    if not webkit:
-        context.set_offline(True)
     # Chromium may restore the previous tab. Force a new navigation rather than just a hash change.
     page = context.new_page()
     for other in context.pages:
         if other != page:
             other.close()
-    response = page.goto(url)
+    response = page.goto(url, wait_until="commit")
     assert response and response.from_service_worker, "not an offline navigation"
     assert response.ok, f"offline navigation failed with status {response.status}"
+    # The server is down throughout. Set the browser flag in the committed document, since
+    # Chromium can replace the initial about:blank renderer and report it as online again.
+    if not webkit:
+        context.set_offline(True)
+    page.wait_for_load_state()
     return page
 
 
@@ -4575,7 +4578,7 @@ if __name__ == "__main__":
     case.add_argument("--compare-cli", type=Path, help="Compare offline GUI downloads with the supplied urg binary")
     case.add_argument("--backup-only", type=Path, help="Check only the native ZIP from backup_cases")
     case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
-    case.add_argument("--playback-seconds", type=int, help="Compare live and direct offline draws for at least 15s")
+    case.add_argument("--playback-seconds", type=int, help="Compare live and independently replayed offline draws for at least 15s")
     case.add_argument("--library-only", action="store_true", help="Profile a private library of 10,000 local entries")
     parser.add_argument("--compare-phira", type=Path, help="Also load PEZ downloads in a local inspect-pez probe")
     parser.add_argument("--check-output", action="store_true", help="Match loop music on a private Linux null sink")
