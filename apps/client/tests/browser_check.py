@@ -4578,7 +4578,7 @@ if __name__ == "__main__":
     case.add_argument("--compare-cli", type=Path, help="Compare offline GUI downloads with the supplied urg binary")
     case.add_argument("--backup-only", type=Path, help="Check only the native ZIP from backup_cases")
     case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
-    case.add_argument("--playback-seconds", type=int, help="Compare live and independently replayed offline draws for at least 15s")
+    case.add_argument("--playback-seconds", type=int, help="Compare live and replayed offline frames for at least 15s")
     case.add_argument("--library-only", action="store_true", help="Profile a private library of 10,000 local entries")
     parser.add_argument("--compare-phira", type=Path, help="Also load PEZ downloads in a local inspect-pez probe")
     parser.add_argument("--check-output", action="store_true", help="Match loop music on a private Linux null sink")
