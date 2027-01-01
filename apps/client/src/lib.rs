@@ -11,6 +11,7 @@ pub mod calibration;
 pub mod choices;
 pub mod diagnostics;
 pub mod exchange;
+pub mod grades;
 pub mod hud;
 pub mod performance;
 pub mod screen;

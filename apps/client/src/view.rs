@@ -141,6 +141,7 @@ pub struct TouchPiece {
 pub struct View {
     scene: Scene,
     demo: Demo,
+    marks: crate::grades::RingMarks,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
     pub(crate) slides: Option<Slides>,
@@ -261,6 +262,11 @@ impl View {
         };
         Ok(Self {
             scene,
+            marks: if field == PlayfieldKind::Ring {
+                crate::grades::RingMarks::prepare(chart, &demo)
+            } else {
+                crate::grades::RingMarks::default()
+            },
             demo,
             notes,
             mapping,
@@ -412,6 +418,11 @@ impl View {
     /// The preview's perfect judgments. Never a player's score.
     pub fn demo(&self) -> &Demo {
         &self.demo
+    }
+
+    /// Ring feedback for the current mapping, independent of the running score.
+    pub fn ring_marks(&self) -> &crate::grades::RingMarks {
+        &self.marks
     }
 
     /// The fireworks of a mapped falling view, centered on a Touch or Touch Hold at settlement.

@@ -173,6 +173,65 @@ fn unary_pez_recovers_the_original_lines_and_media() -> Result {
 }
 
 #[test]
+fn unary_alternating_hits_restart_only_their_own_label_and_keep_all_four_impacts() -> Result {
+    use urg_client::grades::Landing;
+    use urg_urc::ring::Key;
+
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    let marks = player.view().ring_marks();
+    let hits = marks.between(27.94, 28.19);
+    assert_eq!(hits.len(), 4, "{hits:?}");
+    for (hit, key) in hits.iter().zip([4, 5, 4, 5]) {
+        assert_eq!(hit.landing, Landing::Key(Key::new(key)?));
+        assert_eq!(hit.text(false, true), "PERFECT");
+        assert_eq!(hit.text(true, true), "CRITICAL PERFECT");
+    }
+    assert_eq!(marks.latest(27.94, hits[2].at, |_| true), hits[1..3]);
+    let latest = marks.latest(27.94, hits[3].at, |_| true);
+    assert_eq!(latest, hits[2..]);
+    assert_eq!(marks.latest(hits[2].at, hits[3].at, |_| true), hits[3..]);
+    assert!(marks.latest(27.94, hits[3].at, |_| false).is_empty());
+    let demo = player.view().demo();
+    assert_eq!(demo.at(28.19).combo - demo.at(27.94).combo, 4);
+    let result = demo.at(28.19);
+    player.seek(0.0, 28.19)?;
+    player.begin_loop(0.0, 27.94, 28.44)?;
+    player.play(0.0);
+    let at = player.transport().position(0.75).position;
+    assert_eq!(player.view().ring_marks().latest(27.94, at, |_| true), latest);
+    assert_eq!(player.view().demo().at(at), result);
+    player.switch(Lines)?;
+    assert!(player.view().ring_marks().between(27.94, 28.19).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_break_touch_hold_and_slide_use_their_own_landing_and_filter() -> Result {
+    use urg_client::grades::{Family, Landing};
+    use urg_urc::ring::{Key, TouchArea};
+
+    let chart = b"&first=0\n&inote_5=(120){4}1b/Ch[4:2],,,1-5[4:1],,,E\n";
+    let player = Player::read(chart, None, None)?;
+    let marks = player.view().ring_marks();
+    let events = marks.between(-1.0, 3.0);
+    assert_eq!(events.len(), 5, "{events:?}");
+    let held = marks.latest(-1.0, 0.5, |event| event.is_press);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].family, Family::Touch);
+    assert_eq!(held[0].landing, Landing::Touch(TouchArea::CENTER));
+    let scored = marks.latest(-1.0, 0.5, |event| !event.is_press);
+    assert_eq!(scored.len(), 1);
+    assert_eq!(scored[0].family, Family::Break);
+    assert_eq!(scored[0].text(false, true), "2600");
+    assert_eq!(scored[0].text(false, false), "PERFECT");
+    assert_eq!(events[3].family, Family::Key);
+    assert_eq!(events[4].family, Family::Slide);
+    assert_eq!(events[4].landing, Landing::Key(Key::new(5)?));
+    assert_eq!(player.view().demo().at(3.0).combo, 4);
+    Ok(())
+}
+
+#[test]
 fn sustained_ring_gestures_keep_their_own_feedback_without_the_finger_trail() -> Result {
     let chart = b"&first=0\n&inote_5=(120){4}1h[4:2]/Ch[4:2],,,1-5[4:1],,,E\n";
     let mut player = Player::read(chart, None, None)?;

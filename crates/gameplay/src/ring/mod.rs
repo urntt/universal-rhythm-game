@@ -249,6 +249,13 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Points to show for this judgment, including a Break's bonus. Achievement percentages
+    /// still normalize the base and bonus separately.
+    pub const fn judgment_points(self, grade: Grade) -> u64 {
+        let (base, bonus, _) = points_of(self, grade);
+        base + bonus
+    }
+
     /// The base score of a note of this kind that is a Critical Perfect.
     pub const fn base(self) -> u64 {
         match self {

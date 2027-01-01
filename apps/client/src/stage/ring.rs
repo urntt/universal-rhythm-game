@@ -1,4 +1,3 @@
-use urg_gameplay::demo::Target;
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
 use urg_renderer::ring::{DrawnEachLine, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
@@ -293,21 +292,14 @@ impl Stage {
                     return;
                 }
             }
-            for hit in player.view().demo().settled(at - duration, at) {
-                let track = match hit.target {
-                    Target::Ring {
-                        part: Part::Path(index),
-                        ..
-                    } => Some(index),
-                    _ => None,
-                };
-                for finger in fingers.at(hit.at) {
-                    if finger.note == hit.id && finger.track == track {
-                        let point = space.place(finger.point.x, finger.point.y);
-                        let paint = if track.is_some() { SKY } else { GOLD };
-                        self.ring_burst(space, point, (at - hit.at) / duration, paint);
-                    }
+            for hit in player.view().ring_marks().between(at - duration, at) {
+                if hit.is_press {
+                    continue;
                 }
+                let position = hit.landing.point();
+                let point = space.place(position.x, position.y);
+                let paint = if matches!(hit.part, Part::Path(_)) { SKY } else { GOLD };
+                self.ring_burst(space, point, (at - hit.at) / duration, paint);
                 if self.batch.is_truncated() {
                     return;
                 }
