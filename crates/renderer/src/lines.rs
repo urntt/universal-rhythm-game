@@ -33,10 +33,10 @@
 //!   (D332).
 //! - Notes are listed in the order they are drawn: Holds, then Drags, then Taps, then Flicks, each by their line's
 //!   `z_order`.
-//! - A hit leaves an effect where it was made, as Phira's hit effects ([`LineScene::effects`], D317): a Tap, Drag
+//! - A hit leaves an effect where it was made, as Phira's hit effects ([`LineScene::effects`], D839): a Tap, Drag
 //!   or Flick hit Perfect or Good leaves one at the point of its line under it, at its `position_x`, when it was
-//!   judged, and a Hold one when it was pressed and then every [`HOLD_EFFECT_INTERVAL`] real seconds while it is
-//!   held. An effect stays where it was left, turned as its line was (half a turn more for a note from below),
+//!   judged. A Hold repeats every [`HOLD_EFFECT_INTERVAL`] divided by music speed in song seconds and ends with
+//!   a release. An effect stays where it was left, turned as its line was (half a turn more for a note from below),
 //!   for [`HIT_EFFECT_DURATION`] real seconds.
 //! - Beyond Phira, a scene made [`LineScene::with_offset_targets`] marks where a Tap, Drag or Flick with a
 //!   `y_offset` is judged ([`DrawnNote::target`], D793) and leaves its hit effect there rather than on the line.
@@ -51,8 +51,10 @@
 
 use std::collections::HashMap;
 
+mod holds;
 mod paint;
 
+pub use holds::{EffectClock, EffectPhase};
 use paint::Painting;
 pub use paint::{PAINT_RATE, PAINT_SCREEN_WIDTH, PaintDot};
 
@@ -83,7 +85,7 @@ const COVER_SLACK: f64 = 0.001;
 /// How many real seconds a hit effect lasts: the length of Phira's default resource pack's effect.
 pub const HIT_EFFECT_DURATION: f64 = 0.5;
 
-/// How many real seconds apart a held Hold leaves its effects: Phira's 0.15.
+/// Phira's base Hold particle interval. Divide by playback speed for the interval in song seconds.
 pub const HOLD_EFFECT_INTERVAL: f64 = 0.15;
 
 pub use crate::Played;
@@ -335,6 +337,8 @@ pub struct Hit {
 /// A hit effect as it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawnEffect {
+    /// Which part of the note generated this effect.
+    pub phase: EffectPhase,
     /// The line of the note that left it, as a place in the chart's lines.
     pub line: usize,
     /// The ID of the note that left it.
@@ -632,10 +636,8 @@ impl LineScene {
         })
     }
 
-    /// The hit effects shown at song time `at` while the song plays at `rate` times its speed, from the hits
-    /// `hits` (D317). A hit of a note that is not in the scene, or with a `from` or `to` that is not a number,
-    /// leaves no effect, and neither does an invalid `rate`. Effects are listed in the order of `hits`, then by
-    /// when they were left.
+    /// Hit effects reconstructed at song time `at` from explicit hits at a steady music `rate`.
+    /// Invalid times and unknown IDs are ignored. A stop alone does not imply a successful release.
     #[must_use]
     pub fn effects(&self, at: f64, rate: f64, hits: &[Hit]) -> Vec<DrawnEffect> {
         let mut effects = Vec::new();
@@ -643,83 +645,91 @@ impl LineScene {
             return effects;
         }
         for hit in hits {
-            if let Some(&(line, index)) = self.places.get(&hit.note) {
-                self.push_effects(&mut effects, at, rate, line, index, hit);
+            if !hit.from.is_finite() || hit.to.is_nan() {
+                continue;
+            }
+            let Some(&(line, index)) = self.places.get(&hit.note) else {
+                continue;
+            };
+            let note = &self.playfield.lines[line].notes[index];
+            let mut draw = |phase, time: f64| {
+                if phase != EffectPhase::Release {
+                    let age = (at - time) / rate;
+                    self.push_effect(&mut effects, line, note, time, age, phase, hit.is_perfect);
+                }
+            };
+            if note.kind == LineNoteKind::Hold {
+                holds::reconstruct(hit.from, hit.to, at, rate, draw);
+            } else {
+                draw(EffectPhase::Hit, hit.from);
             }
         }
         effects
     }
 
-    /// The hit effects shown at song time `at` in auto play at `rate` times the song's speed: every note but a
-    /// fake one is hit Perfect at its time, and a Hold held from its time to its end.
+    /// Auto-play effects reconstructed at an arbitrary song position assuming a steady music speed.
     #[must_use]
     pub fn auto_effects(&self, at: f64, rate: f64) -> Vec<DrawnEffect> {
+        self.auto_effects_with_clock(at, rate, &mut EffectClock::default())
+    }
+
+    /// Advance the active view's effects by one display update. Hold particles stay at their actual
+    /// emission points. The first frame and backward jumps reconstruct the destination directly.
+    /// Call [`EffectClock::reset`] on forward seeks and when replacing the scene.
+    #[must_use]
+    pub fn auto_effects_with_clock(&self, at: f64, rate: f64, clock: &mut EffectClock) -> Vec<DrawnEffect> {
         let mut effects = Vec::new();
         if !(rate.is_finite() && rate > 0.0 && at.is_finite()) {
             return effects;
         }
+        let previous = clock.begin(at, rate);
         let life = HIT_EFFECT_DURATION * rate;
         for (line, scene) in self.lines.iter().enumerate() {
             let notes = &self.playfield.lines[line].notes;
-            for note in &scene.notes {
-                if notes[note.index].is_fake || note.time > at || at - note.end_time.max(note.time) >= life {
+            for timed in &scene.notes {
+                let note = &notes[timed.index];
+                if note.is_fake || timed.time > at {
                     continue;
                 }
-                let hit = Hit {
-                    note: notes[note.index].id,
-                    is_perfect: true,
-                    from: note.time,
-                    to: note.end_time,
-                };
-                self.push_effects(&mut effects, at, rate, line, note.index, &hit);
+                if note.kind == LineNoteKind::Hold {
+                    if at - timed.end_time < life || previous.is_some_and(|last| last < timed.end_time) {
+                        clock.update(note.id, timed.time, timed.end_time, previous, at, rate);
+                    }
+                } else if at - timed.time < life {
+                    let age = (at - timed.time) / rate;
+                    self.push_effect(&mut effects, line, note, timed.time, age, EffectPhase::Hit, true);
+                }
+            }
+        }
+        for particle in &clock.visible {
+            if let Some(&(line, index)) = self.places.get(&particle.id) {
+                let note = &self.playfield.lines[line].notes[index];
+                self.push_effect(
+                    &mut effects,
+                    line,
+                    note,
+                    particle.at,
+                    particle.age,
+                    particle.phase,
+                    true,
+                );
             }
         }
         effects
-    }
-
-    fn push_effects(&self, effects: &mut Vec<DrawnEffect>, at: f64, rate: f64, line: usize, index: usize, hit: &Hit) {
-        if !(hit.from.is_finite() && !hit.to.is_nan()) {
-            return;
-        }
-        let note = &self.playfield.lines[line].notes[index];
-        let life = HIT_EFFECT_DURATION * rate;
-        let interval = HOLD_EFFECT_INTERVAL * rate;
-        if note.kind != LineNoteKind::Hold || interval == 0.0 {
-            self.push_effect(effects, at, life, line, note, hit.from, hit);
-            return;
-        }
-
-        // Anchor every pulse to the press. Adding intervals drifts across release and can even stop
-        // advancing when the interval is smaller than one representable step at the song position.
-        // Only one lifetime of pulses can be visible. Allow a candidate on either side for rounding.
-        let first = ((at - hit.from - life) / interval).floor().max(0.0);
-        let candidates = (HIT_EFFECT_DURATION / HOLD_EFFECT_INTERVAL).ceil() as usize + 2;
-        let mut previous = f64::NEG_INFINITY;
-        for offset in 0..candidates {
-            let index = first + offset as f64;
-            let left = hit.from + index * interval;
-            if left > at || (index > 0.0 && left >= hit.to) {
-                break;
-            }
-            if left > previous {
-                self.push_effect(effects, at, life, line, note, left, hit);
-                previous = left;
-            }
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn push_effect(
         &self,
         effects: &mut Vec<DrawnEffect>,
-        at: f64,
-        life: f64,
         line: usize,
         note: &LineNote,
         left: f64,
-        hit: &Hit,
+        age: f64,
+        phase: EffectPhase,
+        is_perfect: bool,
     ) {
-        let progress = (at - left) / life;
+        let progress = age / HIT_EFFECT_DURATION;
         if !(0.0..1.0).contains(&progress) {
             return;
         }
@@ -743,7 +753,8 @@ impl LineScene {
             x,
             y,
             rotation: pose.rotation + turn,
-            is_perfect: hit.is_perfect,
+            is_perfect,
+            phase,
             tint: note.hit_effect_tint,
             progress,
         });

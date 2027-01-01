@@ -5,8 +5,11 @@ mod lines;
 mod ring;
 mod slides;
 
+use std::sync::Arc;
+
 use urg_gameplay::demo::State;
 use urg_renderer::batch::{Batch, Paint, Point};
+use urg_renderer::lines::{EffectClock, EffectPhase};
 
 pub use self::count::NoteCounter;
 use crate::{Picture, Player, Scene};
@@ -74,7 +77,7 @@ pub struct Label {
 }
 
 /// Reusable per-frame output. Background media, transport controls and HUD are separate from the chart.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct Stage {
     /// Device-independent shape instances in draw order.
     pub batch: Batch,
@@ -83,6 +86,15 @@ pub struct Stage {
     pub fixed_instances: usize,
     /// Text events on judgment lines.
     pub labels: Vec<Label>,
+    live: Option<(Arc<()>, EffectClock)>,
+}
+
+// Equality compares the visible frame, including the split used by the GPU cache. Two hosts can
+// arrive at exactly that frame with different playback histories.
+impl PartialEq for Stage {
+    fn eq(&self, other: &Self) -> bool {
+        self.fixed_instances == other.fixed_instances && self.batch == other.batch && self.labels == other.labels
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -106,7 +118,7 @@ impl Stage {
     }
 
     /// Prepare a frame at `seconds` and return the HUD result, if auto play is enabled.
-    /// Every trail is reconstructed from the chart. Rendering earlier frames is unnecessary.
+    /// Seeks reconstruct trails from the chart. During playback, Hold particles follow actual display updates.
     pub fn draw(&mut self, player: &Player, seconds: f64, size: [f64; 2], layers: Layers) -> Option<State> {
         self.draw_with_notes(player, seconds, size, layers, None)
     }
@@ -128,7 +140,21 @@ impl Stage {
         if !size.iter().all(|n| n.is_finite() && *n > 0.0) || !seconds.is_finite() {
             return None;
         }
-        let frame = player.frame_at(seconds);
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|(run, _)| !Arc::ptr_eq(run, &player.effect_run))
+        {
+            self.live = None;
+        }
+        if player.is_auto() && player.transport().is_playing() && matches!(player.view().scene(), Scene::Lines(_)) {
+            self.live
+                .get_or_insert_with(|| (player.effect_run.clone(), EffectClock::default()));
+        }
+        let clock = self.live.as_mut().map(|(_, clock)| clock);
+        let frame = player
+            .view()
+            .frame(seconds, player.transport().rate(), player.preview, clock);
         let center = Point(size[0] * 0.5, size[1] * 0.5);
         let screen = size[0].min(size[1]);
         match (player.view().scene(), frame.picture) {
@@ -237,8 +263,7 @@ impl Stage {
                             Some(piece) => {
                                 // A held Touch flashes once as it is reached, not every moment it is held, so its
                                 // ring stays visible.
-                                let life = urg_renderer::lines::HIT_EFFECT_DURATION * player.transport().rate();
-                                if seconds - effect.progress * life > piece.start + 0.05 {
+                                if matches!(effect.phase, EffectPhase::Pulse | EffectPhase::Release) {
                                     continue;
                                 }
                                 let ((dx, dy), half) = (piece.side.outward(), urg_converter::touch_square_half());

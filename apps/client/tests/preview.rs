@@ -173,6 +173,79 @@ fn unary_pez_recovers_the_original_lines_and_media() -> Result {
 }
 
 #[test]
+fn unary_falling_hold_tracks_live_updates_without_retriggering_audio_or_score() -> Result {
+    use urg_client::Scene;
+    use urg_renderer::lines::{EffectClock, EffectPhase};
+
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let start = player.timeline().seconds_at_f64(272.0);
+    let end = player.timeline().seconds_at_f64(275.0);
+    let view = player.view();
+    let hit = view
+        .demo()
+        .hits()
+        .iter()
+        .find(|hit| (hit.start - start).abs() < 1e-6 && (hit.at - end).abs() < 1e-6)
+        .ok_or("Unary Hold on beats 272–275")?;
+    let Scene::Lines(scene) = view.scene() else {
+        return Err("lines".into());
+    };
+    let mut clock = EffectClock::default();
+    let mut sample = |at, rate| {
+        scene
+            .auto_effects_with_clock(at, rate, &mut clock)
+            .into_iter()
+            .filter(|effect| effect.id == hit.id)
+            .collect::<Vec<_>>()
+    };
+    assert!(sample(hit.start - 0.01, 1.0).is_empty());
+    assert!(sample(hit.start, 1.0).is_empty());
+    assert_eq!(sample(hit.start + 0.01, 1.0)[0].phase, EffectPhase::Press);
+    assert_eq!(sample(hit.start + 0.15, 2.0).len(), 1);
+    assert_eq!(sample(hit.start + 0.16, 2.0).len(), 2);
+    assert_eq!(sample(hit.start + 0.23, 2.0).len(), 3);
+    assert_eq!(sample(hit.start + 0.70, 2.0).len(), 4);
+    let release = sample(hit.at, 1.0);
+    assert_eq!(release.len(), 1);
+    assert_eq!(release[0].phase, EffectPhase::Release);
+    assert_eq!(
+        view.cues()
+            .iter()
+            .filter(|cue| cue.start == hit.start && cue.judged == hit.at)
+            .count(),
+        1
+    );
+    assert_eq!(
+        view.demo()
+            .settled(hit.start - 0.01, hit.at)
+            .iter()
+            .filter(|h| h.id == hit.id)
+            .count(),
+        1
+    );
+
+    let mut live = Stage::default();
+    let mut reference = Stage::default();
+    let draw = |stage: &mut Stage, player: &Player, at| {
+        stage.draw(player, at, [800.0, 450.0], Layers::default());
+        stage.batch.data().to_vec()
+    };
+    player.seek(0.0, start)?;
+    player.play(0.0);
+    draw(&mut live, &player, start);
+    let late = draw(&mut live, &player, start + 0.4);
+    assert_ne!(late, draw(&mut reference, &player, start + 0.4));
+    player.pause(0.4);
+    assert_eq!(late, draw(&mut live, &player, start + 0.4));
+    player.seek(0.4, start + 0.7)?;
+    assert_eq!(
+        draw(&mut live, &player, start + 0.7),
+        draw(&mut reference, &player, start + 0.7)
+    );
+    Ok(())
+}
+
+#[test]
 fn unary_touch_fireworks_follow_the_mapping_and_only_burst_at_settlement() -> Result {
     use urg_converter::{FireworkLayout, LINE_Y, TouchLayout};
     let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;

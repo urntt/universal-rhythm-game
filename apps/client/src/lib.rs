@@ -90,6 +90,9 @@ pub const DEFAULT_BACKGROUND_DIM: f64 = 0.6;
 
 /// A single opened file and its active preview. Host times are monotonic seconds.
 pub struct Player {
+    // A stage can outlive the chart. Invalidate live Hold timing on discontinuities, including
+    // forward seeks indistinguishable from a slow frame by song time alone.
+    effect_run: Arc<()>,
     source: Arc<Chart>,
     selection: Selection,
     transport: Transport,
@@ -242,6 +245,7 @@ impl Player {
         let selection = Selection::new(&source, id)?;
         let transport = selection.transport()?;
         Ok(Self {
+            effect_run: Arc::new(()),
             source,
             selection,
             transport,
@@ -400,12 +404,14 @@ impl Player {
             && other.matches(field, options, self.slides)
         {
             std::mem::swap(&mut selection.active, other);
+            self.effect_run = Arc::new(());
             return true;
         }
         false
     }
 
     fn install_view(&mut self, next: View) {
+        self.effect_run = Arc::new(());
         let selection = &mut self.selection;
         let field = next.field();
         let previous = std::mem::replace(&mut selection.active, next);
@@ -550,7 +556,9 @@ impl Player {
             return Err(PlaybackError::NotFinite(seconds));
         }
         self.pause_at_end(now);
-        self.transport.seek(now, seconds.max(self.start()))
+        self.transport.seek(now, seconds.max(self.start()))?;
+        self.effect_run = Arc::new(());
+        Ok(())
     }
 
     /// Step in seconds, beats, measures or frames without changing the play/pause state.
@@ -610,6 +618,9 @@ impl Player {
 
     /// Toggle demonstration without changing the song position.
     pub fn set_auto(&mut self, enabled: bool) {
+        if self.preview.is_auto != enabled {
+            self.effect_run = Arc::new(());
+        }
         self.preview.is_auto = enabled;
     }
 
@@ -660,6 +671,6 @@ impl Player {
 
     /// Sample an explicit song time, for example the audible position of the host's output.
     pub fn frame_at(&self, seconds: f64) -> Frame {
-        self.view().frame(seconds, self.transport.rate(), self.preview)
+        self.view().frame(seconds, self.transport.rate(), self.preview, None)
     }
 }

@@ -507,26 +507,66 @@ fn notes_that_share_their_time_with_any_other_note_are_marked() {
 }
 
 #[test]
-fn a_hold_does_not_leave_an_extra_effect_on_release() {
+fn a_hold_replaces_the_last_pulse_with_one_release_and_uses_the_music_rate() {
     let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [4, 9, 10]"#])]);
     let scene = LineScene::new(&chart).unwrap();
     // Press at 2, then pulse at 2.15 and 2.30. The 2.45 pulse coincides with release.
     let effects = scene.auto_effects(2.5, 1.0);
-    assert_eq!(effects.len(), 2, "{effects:?}");
+    assert_eq!(effects.len(), 3, "{effects:?}");
     assert!(close(effects[0].progress, 0.7) && close(effects[1].progress, 0.4));
-    assert_eq!(scene.auto_effects(2.15, 1.0).len(), 2, "pulse exactly on the frame");
-    assert_eq!(scene.auto_effects(2.45, 1.0).len(), 3);
-    assert_eq!(scene.auto_effects(2.45, 0.5).len(), 3);
+    assert!(close(effects[2].progress, 0.1));
+    assert_eq!(scene.auto_effects(2.15, 1.0).len(), 1, "the next threshold is strict");
+    assert_eq!(scene.auto_effects(2.45, 1.0).len(), 4);
+    assert_eq!(scene.auto_effects(2.45, 0.5).len(), 2);
+    assert_eq!(scene.auto_effects(2.45, 2.0).len(), 7);
+    assert_eq!(scene.auto_effects(2.16, 2.0).len(), 3);
+    assert_eq!(scene.auto_effects(2.16, 0.5).len(), 1);
 }
 
 #[test]
-fn sub_precision_hold_intervals_yield_only_one_effect_at_the_press() {
+fn a_live_hold_keeps_the_pending_deadline_and_does_not_catch_up_in_one_update() {
+    let moving = r#""moveXEvents": [{"start": 0, "end": 675, "startTime": [0, 0, 1], "endTime": [8, 0, 1]}]"#;
+    let fields = format!(r#", "eventLayers": [{{{moving}}}]"#);
+    let chart = chart(&[(&fields, &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [6, 0, 1]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let mut clock = EffectClock::default();
+    let mut sample = |at, rate| scene.auto_effects_with_clock(at, rate, &mut clock);
+    assert!(sample(1.99, 1.0).is_empty());
+    assert!(sample(2.0, 1.0).is_empty());
+    let first = sample(2.01, 1.0);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].phase, EffectPhase::Press);
+    assert!(close(first[0].x, 675.0 * 2.01 / 4.0));
+    assert_eq!(sample(2.15, 2.0).len(), 1);
+    let fast = sample(2.16, 2.0);
+    assert_eq!(fast.len(), 2);
+    assert_eq!(fast[0].x, first[0].x);
+    assert_eq!(fast[1].phase, EffectPhase::Pulse);
+    assert!(close(fast[1].x, 675.0 * 2.16 / 4.0));
+    assert_eq!(sample(2.23, 2.0).len(), 3);
+    let late = sample(2.74, 2.0);
+    assert_eq!(late.len(), 4);
+    assert_eq!(sample(2.74, 2.0), late, "paused redraw");
+    assert_eq!(sample(2.75, 2.0).len(), 5);
+    let ended = sample(3.0, 2.0);
+    assert_eq!(ended.len(), 6);
+    assert_eq!(ended.last().unwrap().phase, EffectPhase::Release);
+    assert_eq!(sample(3.01, 2.0).len(), 5, "oldest pulse has expired");
+    assert_eq!(sample(2.4, 2.0), scene.auto_effects(2.4, 2.0), "loop");
+    clock.reset();
+    assert_eq!(
+        scene.auto_effects_with_clock(2.7, 1.0, &mut clock),
+        scene.auto_effects(2.7, 1.0)
+    );
+}
+
+#[test]
+fn extreme_music_rates_never_repeat_on_the_press_frame() {
     let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [6, 0, 1]"#])]);
     let scene = LineScene::new(&chart).unwrap();
-    for rate in [f64::EPSILON, f64::from_bits(2)] {
-        let effects = scene.auto_effects(2.0, rate);
-        assert_eq!(effects.len(), 1);
-        assert_eq!(effects[0].progress, 0.0);
+    for rate in [f64::EPSILON, f64::from_bits(2), f64::MAX] {
+        assert!(scene.auto_effects(2.0, rate).is_empty());
+        assert!(scene.auto_effects(2.1, rate).len() <= 1);
     }
 }
 

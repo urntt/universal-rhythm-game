@@ -1,0 +1,152 @@
+//! Frame-driven Hold particles and their equivalent at an arbitrary seek position.
+
+use super::{HIT_EFFECT_DURATION, HOLD_EFFECT_INTERVAL, HashMap, ObjectId};
+
+/// The part of a hit that left a visible effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectPhase {
+    /// One Tap, Drag or Flick.
+    Hit,
+    /// First particle after a Hold starts.
+    Press,
+    /// A later particle while the Hold is down.
+    Pulse,
+    /// The single judgment at the end of the Hold.
+    Release,
+}
+
+/// Tracks the update order of one auto-play view. Reset after a seek or changing charts.
+/// Repeated samples at the same song position never advance a Hold, even when it is behind.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EffectClock {
+    previous: Option<f64>,
+    held: HashMap<ObjectId, Pending>,
+    pub(super) visible: Vec<Particle>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Pending {
+    next: f64,
+    first: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Particle {
+    pub id: ObjectId,
+    pub phase: EffectPhase,
+    pub at: f64,
+    pub age: f64,
+}
+
+impl EffectClock {
+    /// Forget a previous run, so the next sample reconstructs the target position.
+    pub fn reset(&mut self) {
+        self.previous = None;
+        self.held.clear();
+        self.visible.clear();
+    }
+
+    pub(super) fn begin(&mut self, at: f64, rate: f64) -> Option<f64> {
+        if self.previous.is_some_and(|last| at < last) {
+            self.reset();
+        }
+        let previous = self.previous.replace(at);
+        if let Some(last) = previous {
+            let elapsed = (at - last) / rate;
+            self.visible.retain_mut(|particle| {
+                particle.age += elapsed;
+                particle.age < HIT_EFFECT_DURATION
+            });
+        }
+        previous
+    }
+
+    pub(super) fn update(&mut self, id: ObjectId, from: f64, to: f64, previous: Option<f64>, at: f64, rate: f64) {
+        let Some(last) = previous else {
+            let next = reconstruct(from, to, at, rate, |phase, time| {
+                self.visible.push(Particle {
+                    id,
+                    phase,
+                    at: time,
+                    age: (at - time) / rate,
+                });
+            });
+            if at < to {
+                self.held.insert(
+                    id,
+                    Pending {
+                        next,
+                        first: at <= from,
+                    },
+                );
+            }
+            return;
+        };
+        if last == at || last >= to {
+            return;
+        }
+        // Auto play marks the end before the per-note update. Never emit a repeat on release.
+        let phase = if at >= to {
+            self.held.remove(&id);
+            EffectPhase::Release
+        } else {
+            // Phira starts its timer on the update which first detects the press. An unserved
+            // deadline survives rate changes. Even after a stall only one pulse is emitted per update.
+            let pending = self.held.entry(id).or_insert(Pending { next: at, first: true });
+            if at <= pending.next {
+                return;
+            }
+            pending.next += HOLD_EFFECT_INTERVAL / rate;
+            if std::mem::take(&mut pending.first) {
+                EffectPhase::Press
+            } else {
+                EffectPhase::Pulse
+            }
+        };
+        self.visible.push(Particle {
+            id,
+            phase,
+            at,
+            age: 0.0,
+        });
+    }
+}
+
+/// Rebuild just the visible part of a steady-rate Hold, returning its first pending deadline.
+/// Infinite `to` denotes an ongoing Hold. Only automatic settlements generate a release effect.
+pub(super) fn reconstruct(from: f64, to: f64, at: f64, rate: f64, mut emit: impl FnMut(EffectPhase, f64)) -> f64 {
+    let interval = HOLD_EFFECT_INTERVAL / rate;
+    let life = HIT_EFFECT_DURATION * rate;
+    if at <= from || life == 0.0 {
+        return from;
+    }
+    // Anchor to the press, avoiding drift and unbounded iteration for arbitrary public API rates.
+    // The limit far exceeds the number of particles visible even at the fastest player preset.
+    const MAX_SAMPLES: usize = 512;
+    let first = ((at - from - life) / interval).floor().max(0.0);
+    let count = ((life / interval).ceil() as usize).min(MAX_SAMPLES) + 2;
+    let mut previous = f64::NEG_INFINITY;
+    let mut next = from;
+    for offset in 0..count {
+        let index = first + offset as f64;
+        next = if index == 0.0 { from } else { from + index * interval };
+        if next >= at || next >= to || next <= previous {
+            break;
+        }
+        if at - next < life {
+            emit(
+                if index == 0.0 {
+                    EffectPhase::Press
+                } else {
+                    EffectPhase::Pulse
+                },
+                next,
+            );
+        }
+        previous = next;
+    }
+    if to >= from && at >= to && at - to < life {
+        emit(EffectPhase::Release, to);
+    }
+    next
+}

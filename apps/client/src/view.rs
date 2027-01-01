@@ -7,7 +7,7 @@ use urg_gameplay::demo::{Demo, State, Target};
 use urg_gameplay::ring::Part;
 use urg_playback::{AutoFingers, Finger, NoteIndex};
 use urg_renderer::Preview;
-use urg_renderer::lines::{DrawnEffect, LineScene};
+use urg_renderer::lines::{DrawnEffect, EffectClock, LineScene};
 use urg_renderer::ring::{RingFrame, RingScene};
 use urg_urc::ring::RingNoteKind;
 use urg_urc::{ObjectId, PlayfieldKind};
@@ -470,7 +470,7 @@ impl View {
         cues
     }
 
-    pub(super) fn frame(&self, seconds: f64, rate: f64, preview: Preview) -> Frame {
+    pub(super) fn frame(&self, seconds: f64, rate: f64, preview: Preview, clock: Option<&mut EffectClock>) -> Frame {
         let picture = match &self.scene {
             Scene::Ring { scene, fingers } => Picture::Ring {
                 notes: scene.preview_frame(seconds, preview),
@@ -482,10 +482,12 @@ impl View {
             },
             Scene::Lines(scene) => Picture::Lines {
                 field: scene.preview_frame(seconds, preview),
-                effects: if preview.is_auto {
-                    scene.auto_effects(seconds, rate)
-                } else {
+                effects: if !preview.is_auto {
                     Vec::new()
+                } else if let Some(clock) = clock {
+                    scene.auto_effects_with_clock(seconds, rate, clock)
+                } else {
+                    scene.auto_effects(seconds, rate)
                 },
             },
         };
