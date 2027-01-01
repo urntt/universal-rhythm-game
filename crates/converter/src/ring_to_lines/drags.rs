@@ -1,10 +1,10 @@
 //! Bounded sampling of a slide's judgment areas, including all three arms of a fan.
 
 use urg_core::Rational;
-use urg_urc::geometry::{self, Path, SlideTiming};
+use urg_urc::geometry::{Path, SlideTiming};
 use urg_urc::ring::Key;
 
-use super::{LANE_SPACING, area_x, lane_x};
+use super::{LANE_SPACING, preview::lane_points};
 use crate::ConversionError;
 
 /// Target gaps before thinning, in beats and lanes.
@@ -35,26 +35,18 @@ fn corners(
     changes: &[TempoCut],
     beat_of: impl Fn(f64) -> Result<Rational, ConversionError>,
 ) -> Result<Vec<Corner>, ConversionError> {
-    let visits = geometry::judgment_areas(path);
-    let first_x = visits.first().map_or_else(|| lane_x(start), |visit| area_x(visit.area));
-    let last = visits.len().saturating_sub(1);
+    let points = lane_points(start, path, timing);
     let mut result = vec![Corner {
         is_area: true,
         fraction: 0.0,
-        x: first_x,
+        x: points[0].x,
         index: 0.0,
     }];
     let mut previous = beat_of(0.0)?.to_f64();
     let mut changes = changes.iter().peekable();
-    // A stationary path still needs a start and an end.
-    for i in 1..=last.max(1) {
-        let fraction = if i >= last {
-            1.0
-        } else {
-            // The star can change speed at a joint. Area midpoints are distances, not elapsed times.
-            timing.time_at(f64::midpoint(visits[i].enter, visits[i].leave))
-        };
-        let x = visits.get(i).map_or(first_x, |visit| area_x(visit.area));
+    for point in points.into_iter().skip(1) {
+        let fraction = point.elapsed;
+        let x = point.x;
         let beat = beat_of(fraction)?.to_f64();
         let before = result[result.len() - 1];
         let first_cut = result.len();

@@ -7,6 +7,9 @@
 //! areas they pass.
 
 mod drags;
+mod preview;
+
+pub use preview::{LanePoint, LaneTrack, LinePreview, SlideTarget, preview_lines};
 
 use std::collections::{HashMap, HashSet};
 
@@ -253,6 +256,18 @@ impl Context<'_> {
         self.report.push(entry, self.strategy)
     }
 
+    fn track_times(
+        &self,
+        beat: Rational,
+        track: &SlideTrack,
+    ) -> Result<(Rational, Rational, Rational), ConversionError> {
+        let hit = self.tempo.seconds_at(beat).map_err(|_| self.overflow())?;
+        let (wait, length) = track.seconds(beat, self.tempo).map_err(|_| self.overflow())?;
+        let begin = hit.checked_add(wait).map_err(|_| self.overflow())?;
+        let finish = begin.checked_add(length).map_err(|_| self.overflow())?;
+        Ok((begin, finish, length))
+    }
+
     /// Adds one track's drags and returns their IDs and whether the track needed thinning.
     /// The first area is reached when the slide starts moving, the last when it ends, and the others when the
     /// star is halfway through them. Short steps keep even the sweep across lanes 8 and 1 continuous.
@@ -264,10 +279,7 @@ impl Context<'_> {
         head: Option<(Rational, f64)>,
     ) -> Result<(Vec<ObjectId>, bool), ConversionError> {
         let tempo = self.tempo;
-        let hit = tempo.seconds_at(beat).map_err(|_| self.overflow())?;
-        let (wait, length) = track.seconds(beat, tempo).map_err(|_| self.overflow())?;
-        let begin = hit.checked_add(wait).map_err(|_| self.overflow())?;
-        let finish = begin.checked_add(length).map_err(|_| self.overflow())?;
+        let (begin, finish, length) = self.track_times(beat, track)?;
         let first_beat = tempo.beat_at(begin).map_err(|_| self.overflow())?;
         let last_beat = tempo.beat_at(finish).map_err(|_| self.overflow())?;
         let beat_of = |fraction: f64| -> Result<Rational, ConversionError> {
@@ -341,6 +353,17 @@ pub fn ring_to_lines(
     ring: &RingPlayfield,
     options: &Options,
 ) -> Result<(LinePlayfield, Report, Vec<NoiseArea>), ConversionError> {
+    let preview = prepare_lines(chart, ring, options, None)?;
+    Ok((preview.field, preview.report, preview.areas))
+}
+
+fn prepare_lines(
+    chart: &Chart,
+    ring: &RingPlayfield,
+    options: &Options,
+    preview: Option<SlideTarget>,
+) -> Result<LinePreview, ConversionError> {
+    let mut paths = Vec::new();
     let last_source = ring.notes.iter().map(|note| note.id).max();
     let mut ids = IdAllocator::after(last_source.max(chart.max_object_id()));
     let line_id = ids.allocate()?;
@@ -525,7 +548,15 @@ pub fn ring_to_lines(
                         slide_flicks.extend(produced.first().map(|&id| (id, LineNoteKind::Tap)));
                     }
                 }
+                let preview = preview.filter(|_| !note.modifiers.is_mine);
+                let head_id = produced.first().copied();
                 for (index, track) in tracks.iter().enumerate() {
+                    if let Some(mode) = preview {
+                        let path = context.track_preview(note, *key, head_id, index, track, mode)?;
+                        produced.push(path.target);
+                        paths.push(path);
+                        continue;
+                    }
                     let (drags, thinned) = context.slide_drags(*key, note.beat, track, head_point)?;
                     if thinned {
                         context.entry(
@@ -562,9 +593,15 @@ pub fn ring_to_lines(
                     }
                 }
                 exact = false;
-                context.entry(
-                    ReportEntry::new(
-                        ChangeKind::Approximated,
+                let (code, detail) = match preview {
+                    Some(SlideTarget::Track) => {
+                        ("convert.slide_path", "each slide track settles once at its end".into())
+                    }
+                    Some(SlideTarget::StartFlick) => {
+                        ("convert.path_start", "one flick as each track starts moving".into())
+                    }
+                    Some(SlideTarget::EndFlick) => ("convert.path_end", "one flick at the end of each track".into()),
+                    None => (
                         "convert.slide_to_drags",
                         format!(
                             "a slide with {} track(s) became {} note(s): {}drags through its judgment areas",
@@ -572,9 +609,10 @@ pub fn ring_to_lines(
                             produced.len(),
                             if hidden { "" } else { "a tap for the head and " }
                         ),
-                        source.clone(),
-                    )
-                    .produced(produced.clone()),
+                    ),
+                };
+                context.entry(
+                    ReportEntry::new(ChangeKind::Approximated, code, detail, source.clone()).produced(produced.clone()),
                 )?;
             }
             RingNoteKind::Raw { format, text } => {
@@ -848,7 +886,12 @@ pub fn ring_to_lines(
         });
         context.report.summary.target_objects = context.report.summary.target_objects.saturating_sub(made.len());
     }
-    Ok((field, context.report, areas))
+    Ok(LinePreview {
+        field,
+        report: context.report,
+        areas,
+        tracks: paths,
+    })
 }
 
 /// The noise areas that stand for the mines (D830): one square, a lane wide, centered where each judged note made

@@ -758,6 +758,83 @@ fn breaks_can_become_flicks_without_a_marker() {
 }
 
 #[test]
+fn preview_fan_arms_share_one_target_but_parallel_tracks_only_share_their_head() {
+    use urg_converter::{SlideTarget, preview_lines, ring_to_lines};
+    let source = Simai
+        .import(b"&inote_5=(120){4}1bw5[8:1]b,8-5[8:1]*-3[8:1],E\n")
+        .unwrap();
+    let chart = &source.document.charts[0];
+    let ring = chart.ring.as_ref().unwrap();
+    let options = Options::default();
+    let layout = preview_lines(chart, ring, &options, SlideTarget::Track).unwrap();
+    let notes = &layout.field.lines[0].notes;
+    assert_eq!(notes.iter().filter(|note| !note.is_fake).count(), 5);
+    assert_eq!(layout.tracks.len(), 3);
+    let fan = &layout.tracks[0];
+    assert_eq!(fan.start.to_f64(), 1.0);
+    assert_eq!(fan.end.to_f64(), 1.5);
+    assert!(fan.modifiers.is_break);
+    let ends: Vec<_> = fan
+        .arms
+        .iter()
+        .map(|arm| arm.last().unwrap().x / LANE_SPACING)
+        .collect();
+    assert_eq!(ends, [-0.5, 0.5, 1.5]);
+    let target = notes.iter().find(|note| note.id == fan.target).unwrap();
+    assert_eq!(target.position_x, 0.5 * LANE_SPACING);
+    assert_eq!(target.beat, fan.end);
+    let (first, second) = (&layout.tracks[1], &layout.tracks[2]);
+    assert_eq!(first.source, second.source);
+    assert_eq!(first.track, 0);
+    assert_eq!(second.track, 1);
+    assert!(first.head.is_some());
+    assert_eq!(first.head, second.head);
+    assert_ne!(first.target, second.target);
+    assert!(layout.report.slide_points.is_empty());
+    let (exported, report, _) = ring_to_lines(chart, ring, &options).unwrap();
+    assert_eq!(report.slide_points.len(), 3);
+    assert!(exported.lines[0].notes.len() > notes.len());
+}
+
+#[test]
+fn whole_track_flicks_do_not_replace_heads_or_invent_hidden_ones() {
+    use urg_converter::{SlideFlickLayout, SlideTarget, preview_lines};
+    use urg_urc::line::LineNoteKind;
+    let source = Simai.import(b"&inote_5=(120){4}1w5[8:1],3?-7[4:1]-4[2:1],E\n").unwrap();
+    let chart = &source.document.charts[0];
+    let options = Options {
+        slide_flicks: SlideFlickLayout::Head,
+        ..Options::default()
+    };
+    for (mode, beat, key) in [(SlideTarget::StartFlick, 1.0, 1.0), (SlideTarget::EndFlick, 1.5, 5.0)] {
+        let layout = preview_lines(chart, chart.ring.as_ref().unwrap(), &options, mode).unwrap();
+        let notes = &layout.field.lines[0].notes;
+        assert_eq!(notes.len(), 3);
+        assert_eq!(notes[0].kind, LineNoteKind::Tap);
+        let fan = &layout.tracks[0];
+        assert_eq!(fan.head, Some(notes[0].id));
+        assert!(fan.arms.is_empty());
+        let flick = notes.iter().find(|note| note.id == fan.target).unwrap();
+        assert_eq!(flick.kind, LineNoteKind::Flick);
+        assert_eq!(flick.position_x, (key - 4.5) * LANE_SPACING);
+        assert_eq!(flick.beat.to_f64(), beat);
+        let hidden = &layout.tracks[1];
+        assert_eq!(hidden.head, None);
+        assert_eq!(hidden.start.to_f64(), 2.0);
+        assert_eq!(hidden.end.to_f64(), 5.0);
+        assert_eq!(notes[2].kind, LineNoteKind::Flick);
+        assert_eq!(
+            notes[2].beat,
+            if mode == SlideTarget::StartFlick {
+                hidden.start
+            } else {
+                hidden.end
+            }
+        );
+    }
+}
+
+#[test]
 fn slide_heads_or_ends_can_become_flicks() {
     use urg_converter::SlideFlickLayout;
     use urg_urc::line::LineNoteKind;
