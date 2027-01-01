@@ -174,6 +174,9 @@ const viewFields = {
     ringFlicks: "ring_flicks",
     ringDrags: "ring_drags",
     ringLanes: "ring_lanes",
+    slideStyle: "slide_style",
+    pathFlick: "path_flick",
+    dragFlick: "drag_flick",
 };
 
 function validateViewField(key, value) {

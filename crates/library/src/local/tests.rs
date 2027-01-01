@@ -143,13 +143,19 @@ fn a_backup_fills_missing_ring_mappings_without_overwriting_the_local_choice() {
     let mut entry = opened();
     let mut incoming = opened();
     entry
-        .edit_overrides(|row| row.ring_flicks = Some(RingFlicks::Tap))
+        .edit_overrides(|row| {
+            row.ring_flicks = Some(RingFlicks::Tap);
+            row.slide_style = Some(SlideStyle::Floating);
+            row.path_flick = Some(PathFlick::None);
+        })
         .unwrap();
     incoming
         .edit_overrides(|row| {
             row.ring_flicks = Some(RingFlicks::BreakEx);
             row.ring_drags = Some(RingDrags::Tap);
             row.ring_lanes = Some(RingLanes::Line);
+            row.path_flick = Some(PathFlick::Start);
+            row.drag_flick = Some(DragFlick::Head);
         })
         .unwrap();
     entry
@@ -160,6 +166,11 @@ fn a_backup_fills_missing_ring_mappings_without_overwriting_the_local_choice() {
     assert_eq!(saved.overrides().ring_flicks, Some(RingFlicks::Tap));
     assert_eq!(saved.overrides().ring_drags, Some(RingDrags::Tap));
     assert_eq!(saved.overrides().ring_lanes, Some(RingLanes::Line));
+    assert_eq!(saved.overrides().slide_style, Some(SlideStyle::Floating));
+    assert_eq!(saved.overrides().path_flick, Some(PathFlick::None));
+    assert_eq!(saved.overrides().drag_flick, Some(DragFlick::Head));
+    assert!(serde_json::from_str::<ViewOverrides>(r#"{"path_flick":"head"}"#).is_err());
+    assert!(serde_json::from_str::<ViewOverrides>(r#"{"drag_flick":"start"}"#).is_err());
     assert!(serde_json::from_str::<ViewOverrides>(r#"{"ring_drags":"hold"}"#).is_err());
 }
 

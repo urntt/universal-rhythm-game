@@ -31,6 +31,9 @@
         "ringFlicks": "break",
         "ringDrags": "tap",
         "ringLanes": "line",
+        "slideStyle": "floating",
+        "pathFlick": "start",
+        "dragFlick": "head",
         "hudLayout": {
             "title": [0.25, 0.75],
             "combo": { "side": "right", "at": 0.5 }

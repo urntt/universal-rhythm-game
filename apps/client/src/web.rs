@@ -279,11 +279,22 @@ impl WebPlayer {
 
     /// Change the active layout, preferring the original when available.
     pub fn layout(&mut self, field: &str, settings: &str) -> Result<(), JsError> {
-        let options: Options = serde_json::from_str(settings).map_err(error)?;
+        #[derive(serde::Deserialize)]
+        struct Layout {
+            #[serde(flatten)]
+            options: Options,
+            slide_style: Option<urg_library::local::SlideStyle>,
+            path_flick: Option<urg_library::local::PathFlick>,
+        }
+        let layout: Layout = serde_json::from_str(settings).map_err(error)?;
+        let slides = layout.slide_style.map_or(crate::SlidePreview::Independent, |style| {
+            crate::SlidePreview::resolve(style, layout.path_flick.unwrap_or(urg_library::local::PathFlick::None))
+        });
         let target = urg_wasm::parse_target(field).map_err(error)?;
         // Keep the options for later difficulties and switches, as the desktop player does (D800).
-        self.player.set_mapping(options);
-        self.player.switch_with(target, &options).map_err(error)
+        self.player.set_mapping(layout.options);
+        self.player.set_slide_preview(slides);
+        self.player.switch(target).map_err(error)
     }
 
     /// Current song, timing marks and display data. Never includes file bytes.

@@ -37,15 +37,15 @@ fn the_panels_open_over_the_playing_chart_and_close_without_stopping_it() -> Res
     assert!(app.model.is_playing());
     tap(&mut app, 1, Action::Popup(Popup::View))?;
     assert_eq!(app.model.popup, Some(Popup::View));
-    for word in [
-        "View options",
-        "Zoom timeline",
-        "Ring speed",
-        "Touches on the line",
-        "Shortcuts",
-    ] {
+    for word in ["View options", "Zoom timeline", "Ring speed"] {
         assert!(shows(&app, word), "{word}");
     }
+    app.scroll(1000.0);
+    app.ui.render(&mut app.model, SIZE)?;
+    for word in ["Touches on the line", "Slide → Falling", "Replace path", "Shortcuts"] {
+        assert!(shows(&app, word), "{word}");
+    }
+    control(&app, Action::Shortcuts)?;
     assert!(app.model.is_playing(), "opening the panel leaves the chart playing");
     // On the right, as the user chose, leaving the ring of a 1280-pixel window in view (D829).
     let card = control(&app, Action::CloseMenu)?.area;

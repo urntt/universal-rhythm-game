@@ -30,6 +30,22 @@ test("view scopes preserve explicit false, equal speeds and other levels across 
     assert.ok(!Object.hasOwn(entry, "view_overrides"));
 });
 
+test("switching slide styles keeps separate Flick preferences and rejects inapplicable values", () => {
+    const entry = record();
+    changeOverride(entry, "hard", "slideStyle", "floating");
+    changeOverride(entry, "hard", "pathFlick", "start");
+    changeOverride(entry, "hard", "dragFlick", "head");
+    changeOverride(entry, "hard", "slideStyle", "original");
+    for (const [key, value] of [["slideStyle", "head"], ["pathFlick", "head"], ["dragFlick", "start"]]) {
+        assert.throws(() => changeOverride(entry, "hard", key, value));
+    }
+    assert.deepEqual(chartOverrides(JSON.parse(JSON.stringify(entry)), "hard"), {
+        slideStyle: "original", pathFlick: "start", dragFlick: "head",
+    });
+    changeOverride(entry, "hard", "pathFlick", undefined);
+    assert.deepEqual(chartOverrides(entry, "hard"), { slideStyle: "original", dragFlick: "head" });
+});
+
 test("ring fallback choices are independent, survive JSON and reject unknown values", () => {
     const entry = record();
     changeOverride(entry, "hard", "ringLanes", "line");

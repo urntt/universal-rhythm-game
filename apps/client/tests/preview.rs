@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use urg_client::stage::{Layers, NoteCounter, Stage};
-use urg_client::{Picture, Player};
+use urg_client::{Picture, Player, SlidePreview, Sound};
 use urg_converter::{Options, Strategy};
 use urg_gameplay::demo::Value;
 use urg_playback::Unit;
@@ -304,6 +304,113 @@ fn marking_a_loop_cues_its_earlier_endpoint_without_starting_or_stopping_playbac
         assert!(player.begin_loop(3.5, a, b).is_err());
         assert_eq!(player.transport().position(3.875), expected);
     }
+    Ok(())
+}
+
+#[test]
+fn unary_fan_and_split_paths_keep_their_own_settlements_after_seek_and_loop() -> Result {
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    let original = player.view().cues();
+    let path_times = |cues: &[urg_client::Cue]| {
+        cues.iter()
+            .filter(|cue| {
+                cue.sound == Sound::Path && ((68.2..68.3).contains(&cue.start) || (75.2..75.4).contains(&cue.start))
+            })
+            .map(|cue| (cue.start, cue.judged))
+            .collect::<Vec<_>>()
+    };
+    let times = path_times(&original);
+    assert_eq!(times.len(), 3, "{times:?}");
+    assert!(times[0].0 < 68.25 && times[0].1 > 68.25);
+    assert_eq!(times[1], times[2]);
+    let render = |p: &Player, at: f64| {
+        let mut stage = Stage::default();
+        stage.draw(p, at, [1350.0, 900.0], Layers::default());
+        assert!(!stage.batch.is_truncated());
+        assert!(stage.batch.data().iter().all(|v| v.is_finite()));
+        stage
+    };
+    let mut stages = Vec::new();
+    for mode in [SlidePreview::Track, SlidePreview::Floating, SlidePreview::Original] {
+        player.set_slide_preview(mode);
+        player.switch(Lines)?;
+        let cues = player.view().cues();
+        assert_eq!(path_times(&cues), times);
+        for (start, end) in &times {
+            let expected = if *start < 70.0 { 1 } else { 2 };
+            let demo = player.view().demo();
+            let hits: Vec<_> = demo
+                .settled(end.next_down(), *end)
+                .iter()
+                .filter(|hit| hit.start == *start)
+                .collect();
+            assert_eq!(hits.len(), expected);
+            let spans = player.view().notes().overlapping(*start, *start);
+            for hit in hits {
+                assert!(
+                    spans
+                        .iter()
+                        .any(|span| span.id == hit.id && span.start == *start && span.end == *end)
+                );
+            }
+        }
+        let still = render(&player, 68.25);
+        for frame in 0..30 {
+            render(&player, 67.75 + f64::from(frame) / 60.0);
+        }
+        assert_eq!(render(&player, 68.25), still);
+        player.seek(0.0, 68.25)?;
+        player.set_loop(0.0, Some((68.0, 69.0)))?;
+        player.play(0.0);
+        let lap = player.transport().position(1.0);
+        assert_eq!(lap.laps, 1);
+        assert_eq!(render(&player, lap.position), still);
+        assert_eq!(player.frame(1.0).demo, player.frame_at(68.25).demo);
+        player.pause(1.0);
+        player.set_loop(1.0, None)?;
+        assert!(!stages.contains(&still));
+        stages.push(still);
+    }
+    player.switch(Ring)?;
+    assert_eq!(player.view().cues(), original);
+    Ok(())
+}
+
+#[test]
+fn mapped_flicks_start_at_movement_not_the_head_and_inactive_options_are_cached() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.set_slide_preview(SlidePreview::StartFlick);
+    let pending = player.begin_switch(Lines).ok_or("uncached")?.prepare()?;
+    assert!(player.finish_switch(pending));
+    let sounds = |p: &Player| {
+        p.view()
+            .cues()
+            .into_iter()
+            .map(|cue| (cue.start, cue.sound))
+            .collect::<Vec<_>>()
+    };
+    let start = sounds(&player);
+    assert_eq!(start[0], (0.0, Sound::Tap));
+    assert_eq!(start[1], (0.5, Sound::Flick));
+    player.set_mapping(Options {
+        slide_flicks: urg_converter::SlideFlickLayout::Head,
+        ..Options::default()
+    });
+    assert!(player.begin_switch(Lines).is_none());
+    player.set_slide_preview(SlidePreview::EndFlick);
+    player.switch(Lines)?;
+    assert!(sounds(&player).contains(&(1.5, Sound::Flick)));
+    player.set_slide_preview(SlidePreview::Independent);
+    player.switch(Lines)?;
+    let independent = sounds(&player);
+    assert_eq!(independent[0], (0.0, Sound::Flick));
+    assert!(independent.iter().filter(|(_, sound)| *sound == Sound::Drag).count() > 1);
+    player.set_slide_preview(SlidePreview::StartFlick);
+    player.switch(Lines)?;
+    assert_eq!(sounds(&player), start);
+    let mut native = Player::read(&unary("Unary.pez")?, None, None)?;
+    native.set_slide_preview(SlidePreview::Floating);
+    assert!(native.begin_switch(Lines).is_none());
     Ok(())
 }
 

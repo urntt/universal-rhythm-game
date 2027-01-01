@@ -15,11 +15,25 @@ test("older profiles and unknown mappings use the first preview choice without c
     assert.equal(current.ringLanes, "screen");
     assert.equal(current.ringDrags, "slide");
     assert.equal(current.ringFlicks, "break_ex");
+    assert.equal(current.slideStyle, "track");
+    assert.equal(current.pathFlick, "none");
+    assert.equal(current.dragFlick, "none");
     assert.equal(current.strategy, "presentation");
     const saved = portablePreferences({ ringLanes: "line", ringDrags: "tap", ringFlicks: "ex" });
     assert.equal(saved.ringLanes, "line");
     assert.equal(saved.ringDrags, "tap");
     assert.equal(saved.ringFlicks, "ex");
+});
+
+test("an inactive flick option survives a settings backup without changing its counterpart", () => {
+    const saved = portablePreferences(read({ slideStyle: "original", pathFlick: "start", dragFlick: "head" }));
+    assert.equal(saved.slideStyle, "original");
+    assert.equal(saved.pathFlick, "start");
+    assert.equal(saved.dragFlick, "head");
+    const invalid = read({ slideStyle: "fan", pathFlick: "head", dragFlick: "start" });
+    assert.equal(invalid.slideStyle, "track");
+    assert.equal(invalid.pathFlick, "none");
+    assert.equal(invalid.dragFlick, "none");
 });
 
 test("values not offered by the controls cannot survive a reload", () => {

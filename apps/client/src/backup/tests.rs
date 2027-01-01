@@ -557,6 +557,9 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         ring_flicks,
         ring_drags,
         ring_lanes,
+        slide_style,
+        path_flick,
+        drag_flick,
         hud_layout,
     } = sample.clone();
     assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
@@ -565,6 +568,9 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(ring_flicks, Some(urg_library::local::RingFlicks::Break));
     assert_eq!(ring_drags, Some(urg_library::local::RingDrags::Tap));
     assert_eq!(ring_lanes, Some(urg_library::local::RingLanes::Line));
+    assert_eq!(slide_style, Some(urg_library::local::SlideStyle::Floating));
+    assert_eq!(path_flick, Some(urg_library::local::PathFlick::Start));
+    assert_eq!(drag_flick, Some(urg_library::local::DragFlick::Head));
     assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
     let data = write(Export::plan(12, Selection::ALL, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
     assert_eq!(open(&data).snapshot(Selection::ALL).unwrap().preferences, Some(sample));

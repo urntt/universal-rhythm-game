@@ -332,7 +332,7 @@ impl crate::model::Model {
         if let Some(entries) = restored.entries {
             self.library.restored(entries, self.song.as_mut())?;
             self.apply_view_speeds()?;
-            if previous.mapping() != self.view_settings().mapping() {
+            if previous.layout_choices() != self.view_settings().layout_choices() {
                 self.remap_layout();
             }
         }
@@ -355,7 +355,7 @@ impl crate::model::Model {
                 ..next
             };
             self.apply_view_speeds()?;
-            if previous.mapping() != self.view_settings().mapping() {
+            if previous.layout_choices() != self.view_settings().layout_choices() {
                 self.remap_layout();
             }
         }

@@ -82,6 +82,9 @@ impl Model {
             ring_flicks: prefs.ring_flicks.unwrap_or(self.settings.ring_flicks),
             ring_drags: prefs.ring_drags.unwrap_or(self.settings.ring_drags),
             ring_lanes: prefs.ring_lanes.unwrap_or(self.settings.ring_lanes),
+            slide_style: prefs.slide_style.unwrap_or(self.settings.slide_style),
+            path_flick: prefs.path_flick.unwrap_or(self.settings.path_flick),
+            drag_flick: prefs.drag_flick.unwrap_or(self.settings.drag_flick),
             ..self.settings
         }
     }
@@ -97,6 +100,9 @@ impl Model {
             Setting::RingFlicks => prefs.ring_flicks.is_some(),
             Setting::RingDrags => prefs.ring_drags.is_some(),
             Setting::RingLanes => prefs.ring_lanes.is_some(),
+            Setting::SlideStyle => prefs.slide_style.is_some(),
+            Setting::PathFlick => prefs.path_flick.is_some(),
+            Setting::DragFlick => prefs.drag_flick.is_some(),
             _ => return None,
         })
     }
@@ -108,6 +114,15 @@ impl Model {
         );
         self.library.edit_overrides(edit).context(message)?;
         self.refresh_bookmarks().context(message)
+    }
+
+    pub fn slide_flick_setting(&self) -> Option<Setting> {
+        use urg_library::local::SlideStyle;
+        match self.view_settings().slide_style {
+            SlideStyle::Track | SlideStyle::Floating => Some(Setting::PathFlick),
+            SlideStyle::Independent => Some(Setting::DragFlick),
+            SlideStyle::Original => None,
+        }
     }
 
     pub(super) fn toggle_scope(&mut self, key: Setting) -> Result<()> {
@@ -123,9 +138,12 @@ impl Model {
             Setting::RingFlicks => prefs.ring_flicks = (!local).then_some(before.ring_flicks),
             Setting::RingDrags => prefs.ring_drags = (!local).then_some(before.ring_drags),
             Setting::RingLanes => prefs.ring_lanes = (!local).then_some(before.ring_lanes),
+            Setting::SlideStyle => prefs.slide_style = (!local).then_some(before.slide_style),
+            Setting::PathFlick => prefs.path_flick = (!local).then_some(before.path_flick),
+            Setting::DragFlick => prefs.drag_flick = (!local).then_some(before.drag_flick),
             _ => {}
         })?;
-        if before.mapping() != self.view_settings().mapping() {
+        if before.layout_choices() != self.view_settings().layout_choices() {
             self.remap_layout();
         }
         self.apply_view_speeds()

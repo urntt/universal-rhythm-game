@@ -54,26 +54,35 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
             ]);
             lines
         }
-        Popup::View => vec![
-            Row(Zoom, "缩放时间轴", "Zoom timeline"),
-            Row(Auto, "自动演示", "Auto play"),
-            Row(RingSpeed, "圆环流速", "Ring speed"),
-            Row(TouchSpeed, "Touch 速度", "Touch speed"),
-            Row(NoteSpeed, "下落流速", "Falling speed"),
-            Row(Hud, "判定和分数", "Judgment and score"),
-            Row(Trails, "触摸轨迹", "Touch trails"),
-            Row(Effects, "打击与画面特效", "Hit and screen effects"),
-            Row(Video, "背景视频", "Background video"),
-            Row(Brightness, "背景亮度", "Background"),
-            Row(Wave, "音乐波形", "Waveform"),
-            Row(Density, "音符密度", "Note density"),
-            Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
-            Row(RingFlicks, "Flick → 圆环", "Flick → Ring"),
-            Row(RingDrags, "Drag → 圆环", "Drag → Ring"),
-            Row(RingLanes, "圆环落点", "Ring keys"),
-            Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
-            Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts),
-        ],
+        Popup::View => {
+            let mut rows = vec![
+                Row(Zoom, "缩放时间轴", "Zoom timeline"),
+                Row(Auto, "自动演示", "Auto play"),
+                Row(RingSpeed, "圆环流速", "Ring speed"),
+                Row(TouchSpeed, "Touch 速度", "Touch speed"),
+                Row(NoteSpeed, "下落流速", "Falling speed"),
+                Row(Hud, "判定和分数", "Judgment and score"),
+                Row(Trails, "触摸轨迹", "Touch trails"),
+                Row(Effects, "打击与画面特效", "Hit and screen effects"),
+                Row(Video, "背景视频", "Background video"),
+                Row(Brightness, "背景亮度", "Background"),
+                Row(Wave, "音乐波形", "Waveform"),
+                Row(Density, "音符密度", "Note density"),
+                Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
+                Row(RingFlicks, "Flick → 圆环", "Flick → Ring"),
+                Row(RingDrags, "Drag → 圆环", "Drag → Ring"),
+                Row(RingLanes, "圆环落点", "Ring keys"),
+                Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
+                Row(SlideStyle, "Slide → 下落", "Slide → Falling"),
+            ];
+            match model.slide_flick_setting() {
+                Some(PathFlick) => rows.push(Row(PathFlick, "整条转 Flick", "Replace path")),
+                Some(DragFlick) => rows.push(Row(DragFlick, "局部转 Flick", "Replace part")),
+                _ => {}
+            }
+            rows.push(Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts));
+            rows
+        }
     }
 }
 

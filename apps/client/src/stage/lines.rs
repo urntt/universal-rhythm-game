@@ -201,6 +201,14 @@ impl Stage {
             .notes()
             .overlapping(at - (TRAIL_SECONDS + AUTO_LIFT) * rate, at);
         for note in notes.into_iter().filter(|note| note.is_judged) {
+            if player
+                .view()
+                .slides
+                .as_ref()
+                .is_some_and(|slides| slides.hides(note.id))
+            {
+                continue;
+            }
             for i in 1..=TRACE_SAMPLES {
                 let fraction = i as f64 / TRACE_SAMPLES as f64;
                 let t = at - (1.0 - fraction) * TRAIL_SECONDS * rate;

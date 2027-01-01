@@ -18,6 +18,22 @@
         { "id": "screen", "zh": "屏幕坐标", "en": "Screen" },
         { "id": "line", "zh": "判定线坐标", "en": "Local to line" }
     ],
+    "slideStyle": [
+        { "id": "track", "zh": "沿轨下落", "en": "Follow lanes" },
+        { "id": "floating", "zh": "悬浮下落", "en": "Floating" },
+        { "id": "original", "zh": "保留原样", "en": "Original ring" },
+        { "id": "independent", "zh": "独立 Drag", "en": "Separate Drags" }
+    ],
+    "pathFlick": [
+        { "id": "none", "zh": "关闭", "en": "Off" },
+        { "id": "start", "zh": "起点 Flick", "en": "Start Flick" },
+        { "id": "end", "zh": "终点 Flick", "en": "End Flick" }
+    ],
+    "dragFlick": [
+        { "id": "none", "zh": "关闭", "en": "Off" },
+        { "id": "head", "zh": "星星头转 Flick", "en": "Head Flick" },
+        { "id": "end", "zh": "末个 Drag 转 Flick", "en": "Last Drag Flick" }
+    ],
     "syncSamples": 7200,
     "offsetLimitMs": 500,
     "calibrationTargets": [

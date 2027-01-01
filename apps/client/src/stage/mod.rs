@@ -3,6 +3,7 @@
 mod count;
 mod lines;
 mod ring;
+mod slides;
 
 use urg_gameplay::demo::State;
 use urg_renderer::batch::{Batch, Paint, Point};
@@ -180,9 +181,15 @@ impl Stage {
                 for line in field.lines {
                     self.judgment_line(space, line);
                 }
+                if view.slides.is_some() {
+                    self.slide_paths(space, player, seconds, scene, layers, counter.as_deref_mut());
+                }
                 // Converged Touches go over the hit effects, so a held one stays readable under its repeated flashes.
                 let mut touches = Vec::new();
                 for note in &field.notes {
+                    if view.slides.as_ref().is_some_and(|slides| slides.hides(note.id)) {
+                        continue;
+                    }
                     if let Some(piece) = view.touch_piece(note.id) {
                         touches.push((note, piece));
                         continue;
@@ -190,6 +197,17 @@ impl Stage {
                     let first = self.batch.instances();
                     let is_each = view.is_each(note.id).unwrap_or(note.is_each);
                     self.falling_note(space, note, is_each, view.is_ex(note.id));
+                    if view
+                        .slides
+                        .as_ref()
+                        .is_some_and(|slides| slides.stars.contains(&note.id))
+                    {
+                        let center = space.place(note.x, note.y);
+                        let radius = space.scale * 22.0;
+                        self.batch.star(center, radius, note.rotation, DARK.fade(note.opacity));
+                        self.batch
+                            .star(center, radius * 0.72, note.rotation, WHITE.fade(note.opacity));
+                    }
                     if let Some(counter) = &mut counter {
                         counter.observe(note.id, &self.batch, first, size);
                     }
@@ -199,6 +217,13 @@ impl Stage {
                 }
                 if layers.effects {
                     for effect in effects {
+                        if view
+                            .slides
+                            .as_ref()
+                            .is_some_and(|slides| slides.ring.is_some() && slides.hides(effect.id))
+                        {
+                            continue;
+                        }
                         let paint = effect.tint.map_or(GOLD, Paint::rgb);
                         // A converged Touch is hit in the middle of its corners, not where its judged piece lands.
                         let (x, y) = match view.touch_piece(effect.id) {
@@ -212,7 +237,12 @@ impl Stage {
                                 let ((dx, dy), half) = (piece.side.outward(), urg_converter::touch_square_half());
                                 (effect.x - dx * half, effect.y - dy * half)
                             }
-                            None => (effect.x, effect.y),
+                            None => (
+                                effect.x,
+                                view.slides
+                                    .as_ref()
+                                    .map_or(effect.y, |s| s.effect_y(effect.id, effect.y)),
+                            ),
                         };
                         self.flash(space.place(x, y), width * space.scale * 0.075, effect.progress, paint);
                     }

@@ -13,9 +13,10 @@ use urg_urc::ring::RingNoteKind;
 use urg_urc::{ObjectId, PlayfieldKind};
 use urg_wasm::Chart;
 
-use crate::PlayerError;
 use crate::screen::Screen;
+use crate::slides::Slides;
 use crate::videos::Videos;
+use crate::{PlayerError, SlidePreview};
 
 /// The file names that Phira takes for its own three hit sounds, not for a file in the package (D816).
 pub const BUILT_IN_HITSOUNDS: [(&str, Sound); 3] = [
@@ -142,6 +143,7 @@ pub struct View {
     demo: Demo,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
+    pub(crate) slides: Option<Slides>,
     screen: Option<Screen>,
     videos: Option<Videos>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
@@ -160,19 +162,31 @@ impl View {
         id: &str,
         field: PlayfieldKind,
         options: &Options,
+        slides: SlidePreview,
     ) -> Result<Self, PlayerError> {
         let converted;
-        let (file, mapping) = if source.chart(Some(id))?.has_playfield(field) {
-            (source, None)
+        let (file, mapping, mut slides) = if source.chart(Some(id))?.has_playfield(field) {
+            (source, None, None)
+        } else if field == PlayfieldKind::Lines && slides != SlidePreview::Independent {
+            let (file, report, slides) = Slides::prepare(source, id, options, slides)?;
+            converted = file;
+            (&converted, Some((*options, report)), Some(slides))
         } else {
             let (file, report) = source.convert_selected(field, options, Some(id.to_owned()))?;
             converted = file;
-            (&converted, Some((*options, report)))
+            (&converted, Some((*options, report)), None)
         };
         let chart = file.chart(Some(id))?;
         let missing = || PlayerError::NoPlayfield(id.to_owned());
-        let demo = Demo::new(chart, field).ok_or_else(missing)?;
-        let notes = NoteIndex::for_playfield(chart, field).ok_or_else(missing)?;
+        let mut demo = Demo::new(chart, field).ok_or_else(missing)?;
+        let notes = if let Some(slides) = &slides {
+            let start = |id| slides.gesture(id).map(|p| p.start);
+            demo = demo.with_gesture_starts(start);
+            NoteIndex::for_gestures(chart, field, start)
+        } else {
+            NoteIndex::for_playfield(chart, field)
+        }
+        .ok_or_else(missing)?;
         let scene = match field {
             PlayfieldKind::Ring => Scene::Ring {
                 scene: Box::new(file.ring_scene(Some(id), None, None)?),
@@ -181,6 +195,9 @@ impl View {
             // An approximated layout leaves no Touch hovering (D806), so it marks no judgment places (D793).
             PlayfieldKind::Lines => Scene::Lines(Box::new(file.line_scene(Some(id), None)?)),
         };
+        if let (Scene::Lines(scene), Some(slides)) = (&scene, &mut slides) {
+            slides.project(chart, scene);
+        }
         let screen = Screen::of(source, source.document(), chart.timing.offset.to_f64());
         // Only a chart shown as written has the lines that videos are placed by (D810).
         let videos = (field == PlayfieldKind::Lines && mapping.is_none())
@@ -215,7 +232,16 @@ impl View {
                         .map(|origin| origin.note)
                         .collect()
                 };
-                let exes = made_from(&|note| note.modifiers.is_ex && !note.modifiers.is_mine);
+                let mut exes = made_from(&|note| note.modifiers.is_ex && !note.modifiers.is_mine);
+                if let Some(slides) = &slides {
+                    for path in &slides.paths {
+                        if path.track.modifiers.is_ex {
+                            exes.insert(path.track.target);
+                        } else {
+                            exes.remove(&path.track.target);
+                        }
+                    }
+                }
                 let fireworks = made_from(&|note| {
                     matches!(
                         note.kind,
@@ -238,6 +264,7 @@ impl View {
             demo,
             notes,
             mapping,
+            slides,
             screen,
             videos,
             touch_pieces,
@@ -289,11 +316,16 @@ impl View {
         &self.hitsounds
     }
 
-    pub(super) fn matches(&self, field: PlayfieldKind, options: &Options) -> bool {
+    pub(super) fn matches(&self, field: PlayfieldKind, options: &Options, slides: SlidePreview) -> bool {
         // Do not rebuild a displayed Ring or restart its audio plan when only Falling preferences change.
         // Conversely a choice of Ring keys cannot change the density or the cue list of a Falling view.
         self.field() == field
             && self.mapping.as_ref().is_none_or(|(used, _)| {
+                if field == PlayfieldKind::Lines
+                    && self.slides.as_ref().map_or(SlidePreview::Independent, |s| s.mode) != slides
+                {
+                    return false;
+                }
                 let relevant = |mapping: &Options| match field {
                     PlayfieldKind::Ring => Options {
                         strategy: mapping.strategy,
@@ -309,7 +341,11 @@ impl View {
                         stars: mapping.stars,
                         fireworks: mapping.fireworks,
                         breaks: mapping.breaks,
-                        slide_flicks: mapping.slide_flicks,
+                        slide_flicks: if slides == SlidePreview::Independent {
+                            mapping.slide_flicks
+                        } else {
+                            Default::default()
+                        },
                         mines: mapping.mines,
                         ..Options::default()
                     },
@@ -387,6 +423,9 @@ impl View {
             .iter()
             .map(|hit| {
                 let (sound, custom) = match hit.target {
+                    Target::Line { .. } if self.slides.as_ref().is_some_and(|s| s.gesture(hit.id).is_some()) => {
+                        (Sound::Path, None)
+                    }
                     Target::Ring {
                         part: Part::Path(_), ..
                     } => (Sound::Path, None),

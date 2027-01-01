@@ -113,6 +113,15 @@ pub struct Preferences {
     /// Where the ring preview samples the position of a note on a moving line.
     #[serde(default, rename = "ringLanes", skip_serializing_if = "Option::is_none")]
     pub ring_lanes: Option<urg_library::local::RingLanes>,
+    /// How a ring slide appears in the falling preview.
+    #[serde(default, rename = "slideStyle", skip_serializing_if = "Option::is_none")]
+    pub slide_style: Option<urg_library::local::SlideStyle>,
+    /// Replace a whole falling path, keeping its head.
+    #[serde(default, rename = "pathFlick", skip_serializing_if = "Option::is_none")]
+    pub path_flick: Option<urg_library::local::PathFlick>,
+    /// Replace only part of an independent Drag sequence.
+    #[serde(default, rename = "dragFlick", skip_serializing_if = "Option::is_none")]
+    pub drag_flick: Option<urg_library::local::DragFlick>,
     /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
     #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
     pub hud_layout: Option<crate::hud::HudLayout>,

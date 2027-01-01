@@ -184,6 +184,44 @@ pub enum RingLanes {
     Line,
 }
 
+/// How a ring slide appears in the falling preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideStyle {
+    /// Follow each track on the main line.
+    Track,
+    /// Follow each track on a secondary line.
+    Floating,
+    /// Keep the original slide path and head on the ring.
+    Original,
+    /// Map the track to independently judged Drags.
+    Independent,
+}
+
+/// Replace a whole falling path, keeping its head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PathFlick {
+    /// Keep the path.
+    None,
+    /// Replace it at the first movement after the wait.
+    Start,
+    /// Replace it at the end of the final segment.
+    End,
+}
+
+/// Replace only part of an independent Drag sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DragFlick {
+    /// Keep all notes as mapped.
+    None,
+    /// Turn a visible slide head into a Flick.
+    Head,
+    /// Turn the final Drag of each track into a Flick.
+    End,
+}
+
 /// Explicit preferences for one difficulty. Each field belongs to a single playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -210,6 +248,15 @@ pub struct ViewOverrides {
     /// Where the ring preview samples the position of a note on a moving line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring_lanes: Option<RingLanes>,
+    /// How a ring slide appears in the falling preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_style: Option<SlideStyle>,
+    /// Replace a whole falling path, keeping its head.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path_flick: Option<PathFlick>,
+    /// Replace only part of an independent Drag sequence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drag_flick: Option<DragFlick>,
 }
 
 impl ViewOverrides {
@@ -229,6 +276,9 @@ impl ViewOverrides {
         self.ring_flicks = self.ring_flicks.or(other.ring_flicks);
         self.ring_drags = self.ring_drags.or(other.ring_drags);
         self.ring_lanes = self.ring_lanes.or(other.ring_lanes);
+        self.slide_style = self.slide_style.or(other.slide_style);
+        self.path_flick = self.path_flick.or(other.path_flick);
+        self.drag_flick = self.drag_flick.or(other.drag_flick);
     }
 }
 

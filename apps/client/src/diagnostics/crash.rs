@@ -182,10 +182,12 @@ const NATIVE_SOURCES: &[&str] = &[
     "performance.rs",
     "performance/sync.rs",
     "screen.rs",
+    "slides.rs",
     "stage/count.rs",
     "stage/lines.rs",
     "stage/mod.rs",
     "stage/ring.rs",
+    "stage/slides.rs",
     "videos.rs",
     "view.rs",
 ];

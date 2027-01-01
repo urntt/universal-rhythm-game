@@ -25,6 +25,7 @@ export class Player {
     #motion;
     #intent;
     #switchingViews;
+    #layoutIntent;
     #choice;
     #dirty = false;
     #tick = 0;
@@ -302,8 +303,12 @@ export class Player {
 
     // Keep the preview independent from the converter's export settings.
     mappingSettings(strategy = this.prefs.strategy) {
+        const style = this.viewValue("slideStyle");
         return {
             strategy,
+            slide_style: style,
+            ...(style === "independent" ? { slide_flicks: this.viewValue("dragFlick") } : {}),
+            ...(style === "track" || style === "floating" ? { path_flick: this.viewValue("pathFlick") } : {}),
             touches: this.viewValue("touchLine") ? "line" : "converge",
             fireworks: "lines", mines: "fake",
             flicks: this.viewValue("ringFlicks"),
@@ -312,8 +317,24 @@ export class Player {
         };
     }
 
+    async refreshMapping(target) {
+        const field = this.#layoutIntent?.field ?? (this.info?.mapping && this.info.field);
+        if (field === target) await this.layout(field);
+    }
+
     async layout(field, strategy = this.prefs.strategy) {
-        if (!this.info || this.#busy) return;
+        if (!this.info || this.openingChart) return;
+        // The worker owns one mutable view. Let it finish its current request, then resolve the
+        // newest settings for this difficulty. Earlier queued requests must not replace them.
+        const intent = this.#layoutIntent = { field, session: this.chartSession };
+        if (this.#switchingViews) {
+            await Promise.allSettled([this.#switchingViews]);
+            if (intent !== this.#layoutIntent) return;
+            if (this.openingChart || this.chartSession !== intent.session) {
+                this.#layoutIntent = undefined;
+                return;
+            }
+        }
         const revision = ++this.#revision;
         try {
             // A Touch stays where it is while its corners close in, or lands on the line when asked (D800, D806).
@@ -337,6 +358,7 @@ export class Player {
             this.details();
         } finally {
             this.#switchingViews = undefined;
+            if (this.#layoutIntent === intent) this.#layoutIntent = undefined;
             this.invalidate();
         }
     }

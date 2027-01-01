@@ -104,6 +104,18 @@ impl Demo {
         Some(Self { hits, prefix })
     }
 
+    /// Account for gestures that begin before the note that represents their settlement.
+    /// The result order, combo and score are unchanged. Invalid or later onsets are ignored.
+    #[must_use]
+    pub fn with_gesture_starts(mut self, start: impl Fn(ObjectId) -> Option<f64>) -> Self {
+        for hit in &mut self.hits {
+            if let Some(time) = start(hit.id).filter(|t| t.is_finite() && *t < hit.start) {
+                hit.start = time;
+            }
+        }
+        self
+    }
+
     /// All judgments sorted by [`Hit::at`]. A fake note earns no judgment.
     pub fn hits(&self) -> &[Hit] {
         &self.hits

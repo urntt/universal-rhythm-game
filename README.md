@@ -21,7 +21,7 @@ Universal Rhythm Game（URG）是本地优先的开源音游。圆环式和下�
 
 1. **获取播放器。** 登录 GitHub，在 [Try-out builds](https://github.com/urntt/universal-rhythm-game/actions/workflows/tryout.yml?query=branch%3Afeat%2Fplayer) 选 `feat/player` 最近一次成功的构建。按[试玩说明](docs/development/m3-tryout.md#拿到最新版本)下载 Windows、macOS、Linux 或网页版。测试包未签名，保留 14 天。
 2. **打开《Unary》。** 在曲库中选择 AstroDX 的 Re:Master 14 或 Phira 的 IN Lv.14。普通打开停在开头。按空格播放或暂停，有进度时也可以点“续播”直接播放。
-3. **切换视图。** 按 `V` 在圆环式与下落式之间切换。音乐和进度保持不变，切回原视图就能对照原谱。拖动波形可反复看同一段。
+3. **切换视图。** 按 `V` 在圆环式与下落式之间切换。音乐和进度保持不变，切回原视图就能对照原谱。拖动波形可反复看同一段。试试《Unary》ADX Re:Master 14 的 1:08.25，在“预览选项”里切换 Slide 的下落方式。
 4. **试试转换。** 打开“转换”，选择样例和目标格式，查看转换报告，再打开成品对照。两端都能校验、打包和解包，详见[转换操作](docs/user-guide.md#在应用中转换谱面)。
 
 ### 命令行转换
@@ -74,7 +74,7 @@ urg frame demo.json --at 6.65 -o rpe.svg
 | 下落式 | RPE、PEC、Phigros 官方谱面、Phira 二进制谱面（`.pbc`）和谱面包（`.pez`） |
 | 跨玩法 | [URC](docs/specifications/urc/README.md) 可以把原谱和转换结果保存在同一份文件里 |
 
-MajSimai 的 Slide Code 可读写并在圆环式中预览。转为下落式时用 Drag 近似路径。[路径对照](docs/decisions/801-900.md#d822)已核对几何形状，滑星速度和判定区仍待实机验证。
+MajSimai 的 Slide Code 可读写并在圆环式中预览。下落式预览默认沿轨道跟随整条 Slide，导出判定线谱面时用 Drag 近似路径。[路径对照](docs/decisions/801-900.md#d822)已核对几何形状，滑星速度和判定区仍待实机验证。
 
 不同玩法的音符和演出并不总能一一对应。转换报告会标出近似处理和丢失的内容。如果只接受精确转换，加上 `--strategy strict`。详见[兼容性清单](docs/compatibility/README.md)和[转换规则](docs/compatibility/conversion.md)。
 
@@ -107,7 +107,7 @@ The same [sample chart](tests/samples/simai/features/maidata.txt#L11) at 6.65 se
 
 1. **Get the player.** Sign in to GitHub and open the latest successful `feat/player` run under [Try-out builds](https://github.com/urntt/universal-rhythm-game/actions/workflows/tryout.yml?query=branch%3Afeat%2Fplayer). Follow the [download instructions](docs/development/m3-tryout.md#拿到最新版本) for Windows, macOS, Linux or the web. These unsigned test builds expire after 14 days.
 2. **Open Unary.** In the library, choose Re:Master 14 in the AstroDX package or IN Lv.14 in the Phira package. The chart opens paused at the beginning. Press Space to play or pause, or choose Resume to play from a saved position.
-3. **Switch views.** Press `V` to switch between Ring and Falling without interrupting the music or changing position. Switch back to compare the original. Drag the waveform to revisit a passage.
+3. **Switch views.** Press `V` to switch between Ring and Falling without interrupting the music or changing position. Switch back to compare the original. Drag the waveform to revisit a passage. Try 1:08.25 in Unary ADX Re:Master 14 and change Slide → Falling in View options.
 4. **Try a conversion.** Open Convert, choose a sample and a target format, read the conversion report and open the result to compare. Both players can also validate, pack and unpack charts. See [in-app conversion](docs/user-guide.md#convert-a-chart-in-the-app).
 
 ### Command-line conversion
@@ -160,7 +160,7 @@ The chart data uses CC0 1.0. The music and cover art use CC BY-SA 4.0. See [cred
 | Falling | RPE, PEC, official Phigros charts, Phira binary charts (`.pbc`) and Phira packages (`.pez`) |
 | Multiple playfields | [URC](docs/specifications/urc/README.md) can store the original chart and its conversion in one file |
 
-URG reads and writes MajSimai Slide Code and previews its paths in Ring. Conversion to Falling approximates paths with Drags. The [path comparison](docs/decisions/801-900.md#d822) checked geometry. Star speed and judgment areas still need testing on a device.
+URG reads and writes MajSimai Slide Code and previews its paths in Ring. Falling preview follows each complete path by default. Export to a judgment-line format approximates it with Drags. The [path comparison](docs/decisions/801-900.md#d822) checked geometry. Star speed and judgment areas still need testing on a device.
 
 Some notes and effects have no exact equivalent in another play style. The conversion report lists approximations and losses. Add `--strategy strict` to require an exact conversion. See the [compatibility matrix](docs/compatibility/README.md) and [conversion rules](docs/compatibility/conversion.md) (Chinese).
 

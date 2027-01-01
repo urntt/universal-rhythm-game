@@ -511,6 +511,18 @@ impl LineScene {
         (self.playfield.canvas_width, self.playfield.canvas_height)
     }
 
+    /// Integrated line scroll at a song timestamp in canvas units, before player and individual
+    /// note multipliers. Two samples give the same approach distance a note uses, even across a
+    /// tempo or line speed change. Returns `None` for an unknown line.
+    pub fn scroll_distance(&self, line: usize, seconds: f64) -> Option<f64> {
+        Some(
+            self.lines
+                .get(line)?
+                .scroll
+                .distance_f64(self.timeline.beat_at(seconds)),
+        )
+    }
+
     /// The visual mods the scene is drawn with.
     #[must_use]
     pub fn visuals(&self) -> &Visuals {

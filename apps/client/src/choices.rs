@@ -65,6 +65,12 @@ pub struct Choices {
     pub ring_drags: Vec<PreviewChoice<urg_library::local::RingDrags>>,
     /// Where the ring preview samples the position of a note on a moving line.
     pub ring_lanes: Vec<PreviewChoice<urg_library::local::RingLanes>>,
+    /// How a ring slide appears in the falling preview.
+    pub slide_style: Vec<PreviewChoice<urg_library::local::SlideStyle>>,
+    /// Replace a whole falling path, keeping its head.
+    pub path_flick: Vec<PreviewChoice<urg_library::local::PathFlick>>,
+    /// Replace only part of an independent Drag sequence.
+    pub drag_flick: Vec<PreviewChoice<urg_library::local::DragFlick>>,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.

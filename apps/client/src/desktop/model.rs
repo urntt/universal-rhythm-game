@@ -95,6 +95,9 @@ pub enum Setting {
     RingFlicks,
     RingDrags,
     RingLanes,
+    SlideStyle,
+    PathFlick,
+    DragFlick,
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -227,6 +230,9 @@ pub struct Settings {
     pub ring_flicks: urg_library::local::RingFlicks,
     pub ring_drags: urg_library::local::RingDrags,
     pub ring_lanes: urg_library::local::RingLanes,
+    pub slide_style: urg_library::local::SlideStyle,
+    pub path_flick: urg_library::local::PathFlick,
+    pub drag_flick: urg_library::local::DragFlick,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
     pub reduce_motion: bool,
@@ -271,6 +277,9 @@ impl Default for Settings {
             ring_flicks: CHOICES.ring_flicks[0].id,
             ring_drags: CHOICES.ring_drags[0].id,
             ring_lanes: CHOICES.ring_lanes[0].id,
+            slide_style: CHOICES.slide_style[0].id,
+            path_flick: CHOICES.path_flick[0].id,
+            drag_flick: CHOICES.drag_flick[0].id,
             hide: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -279,6 +288,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn slide_preview(self) -> urg_client::SlidePreview {
+        urg_client::SlidePreview::resolve(self.slide_style, self.path_flick)
+    }
+
+    pub fn layout_choices(self) -> (urg_converter::Options, urg_client::SlidePreview) {
+        (self.mapping(), self.slide_preview())
+    }
+
     /// How the player approximates a view the chart doesn't have.
     pub fn mapping(self) -> urg_converter::Options {
         // A Touch stays where it is and its corners close in on it, a firework shows as rainbow lines through it
@@ -303,6 +320,13 @@ impl Settings {
             mines: urg_converter::MineLayout::Fake,
             ..urg_converter::Options::default()
         };
+        if self.slide_style == urg_library::local::SlideStyle::Independent {
+            options.slide_flicks = match self.drag_flick {
+                urg_library::local::DragFlick::None => urg_converter::SlideFlickLayout::None,
+                urg_library::local::DragFlick::Head => urg_converter::SlideFlickLayout::Head,
+                urg_library::local::DragFlick::End => urg_converter::SlideFlickLayout::End,
+            };
+        }
         if self.touch_line {
             options.touches = urg_converter::TouchLayout::Line;
         }
@@ -2100,6 +2124,39 @@ impl Model {
                     self.edit_view(|prefs| prefs.ring_lanes = Some(value))?;
                 } else {
                     s.ring_lanes = value;
+                }
+                self.remap_layout();
+                return Ok(());
+            }
+            Setting::SlideStyle => {
+                let local = self.library.overrides().slide_style;
+                let value = pick_preview(&CHOICES.slide_style, local.unwrap_or(s.slide_style), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.slide_style = Some(value))?;
+                } else {
+                    s.slide_style = value;
+                }
+                self.remap_layout();
+                return Ok(());
+            }
+            Setting::PathFlick => {
+                let local = self.library.overrides().path_flick;
+                let value = pick_preview(&CHOICES.path_flick, local.unwrap_or(s.path_flick), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.path_flick = Some(value))?;
+                } else {
+                    s.path_flick = value;
+                }
+                self.remap_layout();
+                return Ok(());
+            }
+            Setting::DragFlick => {
+                let local = self.library.overrides().drag_flick;
+                let value = pick_preview(&CHOICES.drag_flick, local.unwrap_or(s.drag_flick), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.drag_flick = Some(value))?;
+                } else {
+                    s.drag_flick = value;
                 }
                 self.remap_layout();
                 return Ok(());

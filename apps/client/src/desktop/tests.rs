@@ -397,7 +397,17 @@ fn small_previews_keep_the_stage_clear_and_all_layout_buttons_reachable() -> Res
                         ui.focus == Some(action)
                     }));
                 }
-                let expected = if field == Field::Ring { "38.5466%" } else { "0385876" };
+                // The number of scoring objects in a mapped layout depends on its slide policy.
+                let expected = if field == Field::Ring {
+                    "38.5466%".to_owned()
+                } else {
+                    let player = &model.song.as_ref().context("song")?.player;
+                    let score = player.view().demo().at(68.25).score;
+                    let urg_gameplay::demo::Value::Points(points) = score else {
+                        anyhow::bail!("expected falling score");
+                    };
+                    format!("{points:07}")
+                };
                 assert!(
                     ui.scene.words.iter().any(|w| w.value == expected),
                     "{size:?} {expected}"
@@ -523,9 +533,25 @@ fn settings_fit_after_scrolling_and_sliders_respond_to_keyboard_and_pointer() ->
     let mut ui = Ui::default();
     ui.render(&mut model, [320.0, 280.0])?;
     assert!(ui.scroll_limit > 0.0);
-    model.settings_scroll = ui.scroll_limit;
-    ui.render(&mut model, [320.0, 280.0])?;
-    assert!(ui.hits.iter().any(|h| h.action == Action::Adjust(Setting::TouchLine)));
+    let limit = ui.scroll_limit;
+    let mut reached = Vec::new();
+    for step in 0..=8 {
+        model.settings_scroll = (limit - step as f32 * 22.0).max(0.0);
+        ui.render(&mut model, [320.0, 280.0])?;
+        for hit in &ui.hits {
+            if let Action::Adjust(key) = hit.action {
+                assert_eq!(
+                    ui.hit([hit.area.cx(), hit.area.cy()]).map(|h| h.action),
+                    Some(hit.action)
+                );
+                reached.push(key);
+            }
+        }
+    }
+    for key in [Setting::TouchLine, Setting::SlideStyle, Setting::PathFlick] {
+        assert!(reached.contains(&key), "{key:?}");
+    }
+    assert!(!reached.contains(&Setting::DragFlick));
     ui.render(&mut model, [1280.0, 800.0])?;
     assert_eq!(model.settings_scroll, 0.0);
     assert_eq!(ui.scroll_limit, 0.0);

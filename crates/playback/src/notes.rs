@@ -74,8 +74,26 @@ impl NoteIndex {
     }
 
     fn build(chart: &Chart, field: Option<PlayfieldKind>) -> Self {
+        Self::build_with_starts(chart, field, |_| None)
+    }
+
+    /// Index a playfield with earlier gesture starts for notes that represent a whole path.
+    /// Only finite times no later than the original onset can extend the span. End times and
+    /// judgment flags remain those of the playfield.
+    pub fn for_gestures(chart: &Chart, field: PlayfieldKind, start: impl Fn(ObjectId) -> Option<f64>) -> Option<Self> {
+        chart
+            .has_playfield(field)
+            .then(|| Self::build_with_starts(chart, Some(field), start))
+    }
+
+    fn build_with_starts(chart: &Chart, field: Option<PlayfieldKind>, start: impl Fn(ObjectId) -> Option<f64>) -> Self {
         let mut spans = Vec::new();
-        visit_spans(chart, field, |span| spans.push(span));
+        visit_spans(chart, field, |mut span| {
+            if let Some(time) = start(span.id).filter(|t| t.is_finite() && *t < span.start) {
+                span.start = time;
+            }
+            spans.push(span);
+        });
         spans.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.end.total_cmp(&b.end)));
         let mut reach = Vec::with_capacity(spans.len());
         let mut latest = f64::NEG_INFINITY;

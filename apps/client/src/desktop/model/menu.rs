@@ -118,6 +118,9 @@ impl Model {
             Setting::RingFlicks => preview(&CHOICES.ring_flicks, self.view_settings().ring_flicks, s.language),
             Setting::RingDrags => preview(&CHOICES.ring_drags, self.view_settings().ring_drags, s.language),
             Setting::RingLanes => preview(&CHOICES.ring_lanes, self.view_settings().ring_lanes, s.language),
+            Setting::SlideStyle => preview(&CHOICES.slide_style, self.view_settings().slide_style, s.language),
+            Setting::PathFlick => preview(&CHOICES.path_flick, self.view_settings().path_flick, s.language),
+            Setting::DragFlick => preview(&CHOICES.drag_flick, self.view_settings().drag_flick, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -201,6 +204,9 @@ impl Model {
             Action::Adjust(Setting::RingFlicks) => self.t("Flick → 圆环", "Flick → Ring"),
             Action::Adjust(Setting::RingDrags) => self.t("Drag → 圆环", "Drag → Ring"),
             Action::Adjust(Setting::RingLanes) => self.t("圆环落点", "Ring keys"),
+            Action::Adjust(Setting::SlideStyle) => self.t("Slide → 下落", "Slide → Falling"),
+            Action::Adjust(Setting::PathFlick) => self.t("整条转 Flick", "Replace path"),
+            Action::Adjust(Setting::DragFlick) => self.t("局部转 Flick", "Replace part"),
             Action::Unit => self.t("步进单位", "Step by"),
             Action::Browse(Browse::Filter) => self.t("显示", "Show"),
             Action::Browse(Browse::Order) => self.t("排序", "Sort by"),

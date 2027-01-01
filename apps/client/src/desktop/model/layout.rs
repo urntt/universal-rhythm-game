@@ -53,9 +53,10 @@ impl Model {
 
     /// Use the mapping options of the settings, and prepare the shown layout again if it is approximated.
     pub(crate) fn remap_layout(&mut self) {
-        let mapping = self.view_settings().mapping();
+        let (mapping, slides) = self.view_settings().layout_choices();
         let Some(song) = &mut self.song else { return };
         song.player.set_mapping(mapping);
+        song.player.set_slide_preview(slides);
         // The other layout is prepared again when it is next shown, since its options no longer match.
         self.layout.other = None;
         let view = song.player.view();
@@ -237,6 +238,62 @@ mod tests {
     use urg_urc::PlayfieldKind;
 
     use crate::{Language, Options};
+
+    #[test]
+    fn switching_slide_styles_keeps_each_flick_choice_and_the_same_playback_position() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use anyhow::Context;
+        use urg_client::{SlidePreview, Sound};
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx", "--at", "68.25"])?;
+        let mut model = Model::new(&options)?;
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        let check = |model: &Model, mode| -> Result<_> {
+            let player = &model.song.as_ref().context("preview")?.player;
+            assert_eq!(player.view().field(), PlayfieldKind::Lines);
+            assert_eq!(player.frame(model.clock()).seconds, 68.25);
+            assert_eq!(player.slide_preview(), mode);
+            let cues = player.view().cues();
+            Ok((cues, player.view().demo().at(68.25).combo))
+        };
+        let (paths, before) = check(&model, SlidePreview::Track)?;
+        let fan = paths
+            .iter()
+            .find(|c| c.sound == Sound::Path && (68.2..68.25).contains(&c.start))
+            .context("fan")?;
+        model.apply(Action::Scope(Setting::PathFlick), false, None)?;
+        model.apply(Action::Adjust(Setting::PathFlick), false, None)?;
+        model.wait_for_layout();
+        let (flicks, after) = check(&model, SlidePreview::StartFlick)?;
+        assert_eq!(after, before + 1);
+        assert!(
+            flicks
+                .iter()
+                .any(|c| c.start == fan.start && c.judged == fan.start && c.sound == Sound::Flick)
+        );
+        assert_eq!(model.local_scope(Setting::SlideStyle), Some(false));
+        assert_eq!(model.local_scope(Setting::PathFlick), Some(true));
+        model.apply(Action::Adjust(Setting::SlideStyle), true, None)?;
+        model.wait_for_layout();
+        assert_eq!(model.slide_flick_setting(), Some(Setting::DragFlick));
+        let (drags, _) = check(&model, SlidePreview::Independent)?;
+        assert!(drags.len() > paths.len());
+        model.apply(Action::Adjust(Setting::DragFlick), false, None)?;
+        model.wait_for_layout();
+        let (heads, _) = check(&model, SlidePreview::Independent)?;
+        assert!(
+            heads
+                .iter()
+                .any(|c| c.sound == Sound::Flick && (67.65..67.67).contains(&c.start))
+        );
+        model.apply(Action::Adjust(Setting::SlideStyle), false, None)?;
+        model.wait_for_layout();
+        assert_eq!(check(&model, SlidePreview::StartFlick)?, (flicks, after));
+        model.apply(Action::Scope(Setting::PathFlick), false, None)?;
+        model.wait_for_layout();
+        assert_eq!(check(&model, SlidePreview::Track)?, (paths, before));
+        Ok(())
+    }
 
     #[test]
     fn unary_flicks_and_drags_use_the_selected_ring_mapping_without_rewriting_the_source() -> Result<()> {

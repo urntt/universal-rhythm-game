@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     entry.edit_overrides(|prefs| {
         prefs.touch_line = Some(false);
         prefs.ring_flicks = Some(urg_library::local::RingFlicks::BreakEx);
+        prefs.path_flick = Some(urg_library::local::PathFlick::End);
     })?;
     entry.marks.insert(
         entry.selected.clone(),
@@ -57,6 +58,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     entry.edit_overrides(|prefs| {
         prefs.scroll = Some(1.5);
         prefs.ring_drags = Some(urg_library::local::RingDrags::Tap);
+        prefs.slide_style = Some(urg_library::local::SlideStyle::Original);
+        prefs.drag_flick = Some(urg_library::local::DragFlick::Head);
     })?;
     entry.visual_offsets_ms.insert("advanced".into(), -5);
     preferences.compatibility = Some(true);

@@ -26,6 +26,9 @@ const defaults = {
     ringFlicks: options.ringFlicks[0].id,
     ringDrags: options.ringDrags[0].id,
     ringLanes: options.ringLanes[0].id,
+    slideStyle: options.slideStyle[0].id,
+    pathFlick: options.pathFlick[0].id,
+    dragFlick: options.dragFlick[0].id,
 };
 
 export function preferences(saved) {
@@ -265,7 +268,7 @@ export function panels(player, library, refresh, offline, backups) {
         line.append(label, editor.root);
         return line;
     };
-    const mapping = (key) => {
+    const mapping = (key, afterSync) => {
         const session = player.chartSession;
         const update = async (value) => {
             if (session !== player.chartSession || player.openingChart) return;
@@ -284,10 +287,23 @@ export function panels(player, library, refresh, offline, backups) {
         const sync = () => {
             if (touch) line.querySelector("input").checked = player.viewValue(key);
             else line.querySelector("select").value = player.viewValue(key);
+            afterSync?.();
         };
         const group = el("div", undefined, "scope-toggle");
         group.append(line, scopeButton(player, key, sync));
         return group;
+    };
+    const slideOptions = () => {
+        // Only replace the dependent row. Keep focus, panel scroll and playback on the original control.
+        const detail = el("div");
+        const update = () => {
+            const style = player.viewValue("slideStyle");
+            detail.hidden = style === "original";
+            detail.replaceChildren();
+            if (!detail.hidden) detail.append(mapping(style === "independent" ? "dragFlick" : "pathFlick"));
+        };
+        update();
+        return [mapping("slideStyle", update), detail];
     };
     const audio = () => chartPanel(player, t("音量和同步", "Mixer & sync"), showAudio, true);
     const showAudio = (title) => {
@@ -375,8 +391,9 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("音符密度", "Note density"), "density"),
         check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
             t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
-        ...Object.keys(previewChoices).map(mapping),
+        ...["ringFlicks", "ringDrags", "ringLanes"].map(key => mapping(key)),
         mapping("touchLine"),
+        ...slideOptions(),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],
@@ -481,11 +498,14 @@ const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
     ringLanes: ["圆环落点", "Ring keys"],
+    slideStyle: ["Slide → 下落", "Slide → Falling"],
+    pathFlick: ["整条转 Flick", "Replace path"],
+    dragFlick: ["局部转 Flick", "Replace part"],
 };
 
 async function refreshMapping(player, key) {
-    const target = key === "touchLine" ? "lines" : "ring";
-    if (player.info?.mapping && player.info.field === target) await player.layout(target);
+    const target = key.startsWith("ring") ? "ring" : "lines";
+    await player.refreshMapping(target);
 }
 
 const touchTitle = () => t("Touch 落到判定线", "Touches on the line");

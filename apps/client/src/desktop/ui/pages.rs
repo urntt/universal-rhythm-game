@@ -135,7 +135,11 @@ impl Ui {
             (RingDrags, model.menu_title(Action::Adjust(RingDrags))),
             (RingLanes, model.menu_title(Action::Adjust(RingLanes))),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
+            (SlideStyle, model.menu_title(Action::Adjust(SlideStyle))),
         ];
+        if let Some(key) = model.slide_flick_setting() {
+            params.push((key, model.menu_title(Action::Adjust(key))));
+        }
         if model.library.active().is_none() {
             params.retain(|(setting, _)| *setting != ChartOffset);
         }
@@ -284,7 +288,7 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
-            RingFlicks | RingDrags | RingLanes => {
+            RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick => {
                 let selected = model
                     .menu_choices(Action::Adjust(key))
                     .and_then(|(names, index)| names.into_iter().nth(index?));
