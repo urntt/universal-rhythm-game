@@ -1226,7 +1226,24 @@ def interface_feedback(page: Page):
     expect(hint).to_have_text("Mixer & sync · M")
     page.locator("#audio").tap()
     expect(hint).to_have_count(0)
+    size = page.viewport_size
+    for width, height in [(390, 844), (320, 568)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function("""() => {
+            const field = document.getElementById("playfield").getBoundingClientRect();
+            const panel = document.getElementById("panel").getBoundingClientRect();
+            return field.height >= 160 && field.bottom + 10 <= panel.top;
+        }""", timeout=4000)
+    # Rotating with the panel open releases the bottom reservation and allocates only a side strip.
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_function("""() => {
+        const field = document.getElementById("playfield").getBoundingClientRect();
+        const panel = document.getElementById("panel").getBoundingClientRect();
+        const stage = document.getElementById("stage").getBoundingClientRect();
+        return field.right + 10 <= panel.left && stage.bottom - field.bottom < 3;
+    }""", timeout=4000)
     page.locator("#close").tap()
+    page.set_viewport_size(size)
     page.locator("#speedChip").hover()
     expect(hint).to_contain_text("Note speed · S · Global")
     page.locator("#settings").tap()
@@ -1236,7 +1253,6 @@ def interface_feedback(page: Page):
     expect(page.locator("html")).to_have_class(re.compile("reduce-motion"))
     assert play.evaluate("button => getComputedStyle(button).transitionDuration") == "0s"
     page.locator("#close").tap()
-    size = page.viewport_size
     page.set_viewport_size({"width": 1280, "height": 800})
     field = page.locator("#playfield")
     whole = field.bounding_box()

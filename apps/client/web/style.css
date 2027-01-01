@@ -153,7 +153,8 @@ nav a[aria-current] svg { color: var(--action); }
     pointer-events: none;
     /* Parts of the HUD docked to a side take a strip of the stage, and the chart is drawn beside them (D819). */
     inset: calc(var(--play-top) + var(--dock-top, 0px)) calc(var(--dock-right, 0px) + var(--panel, 0px))
-        calc(var(--play-bottom) + var(--dock-bottom, 0px)) var(--dock-left, 0px);
+        max(calc(var(--play-bottom) + var(--dock-bottom, 0px)), min(var(--panel-bottom, 0px),
+            100% - var(--play-top) - var(--dock-top, 0px) - 160px)) var(--dock-left, 0px);
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
@@ -934,6 +935,11 @@ dialog #notice {
     inherits: true;
     initial-value: 0px;
 }
+@property --panel-bottom {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
 #controlHint {
     position: fixed;
     z-index: 1000;
@@ -955,7 +961,9 @@ dialog #notice {
 @keyframes reveal-page { from { opacity: .64; } to { opacity: 1; } }
 @keyframes reveal-panel { from { opacity: .5; } to { opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) {
-    :root:not(.reduce-motion) #stage { transition: --panel .22s cubic-bezier(.25, .8, .25, 1); }
+    :root:not(.reduce-motion) #stage {
+        transition: --panel .22s cubic-bezier(.25, .8, .25, 1), --panel-bottom .22s cubic-bezier(.25, .8, .25, 1);
+    }
     :root:not(.reduce-motion) main:not([hidden]) { animation: reveal-page .28s ease-out; }
     :root:not(.reduce-motion) dialog[open] > :is(header, #panelContent) { animation: reveal-panel .22s ease-out; }
     :root:not(.reduce-motion) #controlHint { animation: reveal-page .14s ease-out; }

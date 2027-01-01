@@ -289,10 +289,14 @@ function besidePanel() {
     const dialog = $("panel");
     const stage = $("stage");
     if (!stage?.style || !dialog?.getBoundingClientRect) return;
-    const portrait = globalThis.matchMedia?.("(orientation: portrait)").matches;
-    const room = dialog.open && dialog.classList.contains("side") && !portrait
-        ? stage.getBoundingClientRect().right - dialog.getBoundingClientRect().left + PANEL_GAP
-        : 0;
+    const open = dialog.open && dialog.classList.contains("side");
+    const below = globalThis.matchMedia?.("(max-width: 600px), (orientation: portrait)").matches;
+    const box = stage.getBoundingClientRect();
+    const panel = dialog.getBoundingClientRect();
+    const bottom = open && below ? box.bottom - panel.top + PANEL_GAP : 0;
+    if (bottom > 0) stage.style.setProperty("--panel-bottom", `${Math.ceil(bottom)}px`);
+    else stage.style.removeProperty("--panel-bottom");
+    const room = open && !below ? box.right - panel.left + PANEL_GAP : 0;
     const keep = stage.clientWidth - room >= MIN_BESIDE_PANEL;
     if (room > 0 && keep) stage.style.setProperty("--panel", `${Math.round(room)}px`);
     else stage.style.removeProperty("--panel");
@@ -308,6 +312,11 @@ export function panel(title, children, side = false) {
         watchingPanel = true;
         dialog.addEventListener("close", besidePanel);
         globalThis.addEventListener?.("resize", besidePanel);
+        if (globalThis.ResizeObserver) {
+            const size = new ResizeObserver(besidePanel);
+            size.observe(dialog);
+            size.observe($("stage"));
+        }
     }
     const content = $("panelContent");
     const entering = !dialog.open || $("panelTitle").textContent !== title;
