@@ -748,7 +748,15 @@ export class Player {
             if (this.#holdExpiredLoop(now)) return;
             const offset = this.#offset();
             const laps = this.state.laps;
-            const request = { now, audible, offset, laps, size: viewport };
+            const grades = {
+                hud: this.prefs.hud,
+                ringGrade: this.viewValue("ringGrade"),
+                lineGrade: this.viewValue("lineGrade"),
+                perfectLabel: this.viewValue("perfectLabel"),
+                breakLabel: this.viewValue("breakLabel"),
+                holdLabel: this.viewValue("holdLabel"),
+            };
+            const request = { now, audible, offset, laps, size: viewport, grades: JSON.stringify(grades) };
             // What the page knows of the package's videos, once it changes (D810).
             if (this.#extras.changed) request.clips = this.#extras.clips(this.info.videos);
             const session = this.#monitor.begin(request);
@@ -857,7 +865,7 @@ export class Player {
                     context.rotate(label.angle * Math.PI / 180);
                     context.scale(...label.scale);
                     context.globalAlpha = Math.max(0, Math.min(1, label.opacity));
-                    context.font = `${label.size}px ${family}`;
+                    context.font = `${label.grade ? 800 : 400} ${label.size}px ${family}`;
                     context.fillStyle = "rgb(" + label.color.join(",") + ")";
                     context.fillText(label.text, 0, 0);
                     context.restore();
@@ -1004,9 +1012,8 @@ export class Player {
             updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
             updateText($("scoreUnit"), ring ? "%" : "");
             const grade = $("grade");
-            updateText(grade, ring ? "CRITICAL PERFECT" : "PERFECT");
-            const opacity = !hud.combo || hud.last == null ? 0
-                : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
+            updateText(grade, hud.grade?.text ?? "");
+            const opacity = hud.combo ? hud.grade?.opacity ?? 0 : 0;
             // Opacity alone leaves a faded judgment in the accessibility tree.
             if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
             this.#gradeOpacity = opacity;
@@ -1033,6 +1040,7 @@ export class Player {
         for (let i = 0; i < hud.labels.length; i++) {
             const label = hud.labels[i];
             const span = layer.children[i] ?? layer.appendChild(el("span"));
+            span.classList.toggle("impact-grade", Boolean(label.grade));
             updateText(span, label.text);
             Object.assign(span.style, {
                 left: label.x / width * 100 + "%",

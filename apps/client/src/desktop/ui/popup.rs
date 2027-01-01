@@ -72,6 +72,11 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(RingFlicks, "Flick → 圆环", "Flick → Ring"),
                 Row(RingDrags, "Drag → 圆环", "Drag → Ring"),
                 Row(RingLanes, "圆环落点", "Ring keys"),
+                Row(RingGrade, "圆环判定", "Ring judgments"),
+                Row(LineGrade, "下落判定", "Falling judgments"),
+                Row(PerfectLabel, "最高判定", "Top ring grade"),
+                Row(BreakLabel, "Break 判定", "Break judgment"),
+                Row(HoldLabel, "圆环长按判定", "Ring hold labels"),
                 Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
                 Row(SlideStyle, "Slide → 下落", "Slide → Falling"),
             ];

@@ -51,11 +51,6 @@ const FIELD_ICON_WIDTH: f32 = 38.0;
 const FIELD_HEIGHT: f32 = 32.0;
 const FIELD_PADDING: f32 = 3.0;
 
-fn recent_grade(state: State, ring: bool, visual: f64, rate: f64) -> Option<&'static str> {
-    let hit = state.last?;
-    (visual - hit.at < 0.42 * rate).then_some(if ring { "CRITICAL PERFECT" } else { "PERFECT" })
-}
-
 fn score_text(model: &Model, score: Value) -> (&'static str, String) {
     match score {
         Value::Achievement(value) => (model.t("达成率", "ACHIEVEMENT"), format!("{value:.4}%")),
@@ -291,6 +286,15 @@ impl Ui {
         {
             self.scene.drawn_visual = Some(sampled.visual);
         }
+        let view = model.view_settings();
+        self.scene.stage.grade_style = urg_client::grades::GradeStyle {
+            hud: view.hud,
+            ring_grade: view.ring_grade,
+            line_grade: view.line_grade,
+            perfect_label: view.perfect_label,
+            break_label: view.break_label,
+            hold_label: view.hold_label,
+        };
         let result = self.scene.stage.draw_with_notes(
             player,
             sampled.visual,
@@ -327,7 +331,6 @@ impl Ui {
         }
         .filter(|state| compact.is_none() && settings.hud && state.combo > 0);
         let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
-        let timing = (sampled.visual, settings.rate);
         let canvas = chart_canvas(player, game);
         let movable = |ui: &mut Self, part, default| {
             if compact.is_some() {
@@ -338,7 +341,7 @@ impl Ui {
         };
         let combo_shift = movable(self, Part::Combo, combo_box(ring, game));
         if let Some(state) = combo.filter(|_| place != Place::Over) {
-            self.combo(state, ring, game, timing, parts, (place, combo_shift));
+            self.combo(state, ring, game, parts, (place, combo_shift));
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
@@ -359,7 +362,7 @@ impl Ui {
             self.scene.screen_effects(r, time, passes, programs, false);
         }
         if let Some(state) = combo.filter(|_| place == Place::Over) {
-            self.combo(state, ring, game, timing, parts, (place, combo_shift));
+            self.combo(state, ring, game, parts, (place, combo_shift));
         }
 
         if let Some(layout) = compact {
@@ -724,7 +727,6 @@ impl Ui {
         state: State,
         ring: bool,
         game: Rect,
-        (visual, rate): (f64, f64),
         (count, word): (Option<Carried>, Option<Carried>),
         (place, (dx, dy)): (Place, (f32, f32)),
     ) {
@@ -735,27 +737,32 @@ impl Ui {
         };
         let center = if ring { game.cy() } else { game.y + game.h * 0.14 } + dy;
         let x = game.cx() + dx;
+        // Draw the combo in full over the lines, but always respect the grade's own fade.
+        let alpha = if place == Place::Over { 1.0 } else { COMBO_OPACITY };
         let parts = [
             (
                 count,
                 (x, center - font * 0.07),
                 state.combo.to_string(),
-                (font, WHITE, 800, COMBO_OPACITY),
+                (font, WHITE, 800, alpha),
             ),
             (
                 word,
                 (x, center + font * 0.48 + 8.5),
                 "C O M B O".to_owned(),
-                (12.0, MUTED, 700, COMBO_OPACITY),
+                (12.0, MUTED, 700, alpha),
             ),
         ];
-        let grade = recent_grade(state, ring, visual, rate).map(|grade| {
+        let grade = self.scene.stage.combo_grade.as_ref().map(|grade| {
             let at = (x, center + font * 0.48 + 28.0);
-            (word, at, grade.to_owned(), (12.0, 0xffdd84, 800, COMBO_OPACITY))
+            (
+                word,
+                at,
+                grade.text.clone(),
+                (12.0, 0xffdd84, 800, alpha * grade.opacity as f32),
+            )
         });
-        for (part, at, text, (size, color, weight, faded)) in parts.into_iter().chain(grade) {
-            // Over the lines the combo is drawn in full, as Phira draws it.
-            let opacity = if place == Place::Over { 1.0 } else { faded };
+        for (part, at, text, (size, color, weight, opacity)) in parts.into_iter().chain(grade) {
             if let Some(part) = part {
                 self.carried_text(part, at, 0.5, at, &text, (size, color, weight, opacity));
                 continue;

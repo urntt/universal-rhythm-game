@@ -34,6 +34,28 @@
         { "id": "head", "zh": "星星头转 Flick", "en": "Head Flick" },
         { "id": "end", "zh": "末个 Drag 转 Flick", "en": "Last Drag Flick" }
     ],
+    "ringGrade": [
+        { "id": "hit", "zh": "落点", "en": "At impact" },
+        { "id": "combo", "zh": "连击数旁", "en": "With combo" },
+        { "id": "hidden", "zh": "隐藏", "en": "Hidden" }
+    ],
+    "lineGrade": [
+        { "id": "hidden", "zh": "隐藏", "en": "Hidden" },
+        { "id": "hit", "zh": "落点", "en": "At impact" },
+        { "id": "combo", "zh": "连击数旁", "en": "With combo" }
+    ],
+    "perfectLabel": [
+        { "id": "perfect", "zh": "Perfect", "en": "Perfect" },
+        { "id": "critical", "zh": "Critical Perfect", "en": "Critical Perfect" }
+    ],
+    "breakLabel": [
+        { "id": "score", "zh": "分值", "en": "Points" },
+        { "id": "grade", "zh": "等级", "en": "Grade" }
+    ],
+    "holdLabel": [
+        { "id": "end", "zh": "仅结束", "en": "Release only" },
+        { "id": "both", "zh": "起点和结束", "en": "Press and release" }
+    ],
     "syncSamples": 7200,
     "offsetLimitMs": 500,
     "calibrationTargets": [

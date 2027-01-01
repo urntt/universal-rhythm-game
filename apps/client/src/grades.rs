@@ -4,9 +4,83 @@ use std::collections::{HashMap, HashSet};
 
 use urg_gameplay::demo::{Demo, Target};
 use urg_gameplay::ring::{Grade, Kind, Part};
-use urg_urc::geometry::{Point, key_position, touch_position};
+use urg_library::local::{BreakLabel, GradePosition, HoldLabel, PerfectLabel};
+use urg_renderer::ring::touch_center;
+use urg_urc::geometry::{Point, key_position};
 use urg_urc::ring::{Key, RingNoteKind, TouchArea};
 use urg_urc::{Chart, ObjectId};
+
+/// Player display settings after resolving global and per-difficulty preferences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GradeStyle {
+    /// Keep the previous HUD opt-out when restoring preferences.
+    pub hud: bool,
+    /// Where to draw ring labels.
+    pub ring_grade: GradePosition,
+    /// Where to draw falling labels.
+    pub line_grade: GradePosition,
+    /// How much detail to show for the top ring grade.
+    pub perfect_label: PerfectLabel,
+    /// Whether a Break shows its point value.
+    pub break_label: BreakLabel,
+    /// Whether the beginning of a Hold has a label.
+    pub hold_label: HoldLabel,
+}
+
+impl Default for GradeStyle {
+    fn default() -> Self {
+        let choices = &crate::choices::CHOICES;
+        Self {
+            hud: true,
+            ring_grade: choices.ring_grade[0].id,
+            line_grade: choices.line_grade[0].id,
+            perfect_label: choices.perfect_label[0].id,
+            break_label: choices.break_label[0].id,
+            hold_label: choices.hold_label[0].id,
+        }
+    }
+}
+
+impl GradeStyle {
+    /// How the current playfield displays grades.
+    pub fn placement(self, ring: bool) -> GradePosition {
+        if !self.hud {
+            GradePosition::Hidden
+        } else if ring {
+            self.ring_grade
+        } else {
+            self.line_grade
+        }
+    }
+
+    pub(crate) fn accepts(self, mark: &Mark) -> bool {
+        !mark.is_press || self.hold_label == HoldLabel::Both
+    }
+
+    pub(crate) fn label(self, mark: Mark) -> String {
+        mark.text(
+            self.perfect_label == PerfectLabel::Critical,
+            self.break_label == BreakLabel::Score,
+        )
+    }
+}
+
+/// Shared lifetime of the default label, in real seconds.
+pub const LABEL_SECONDS: f64 = 0.42;
+
+/// The current grade next to a combo, positioned by the host's own HUD.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ComboGrade {
+    /// The earned grade or the optional Break score.
+    pub text: String,
+    /// Fade with song time so pausing also pauses the grade.
+    pub opacity: f64,
+}
+
+pub(crate) fn opacity(progress: f64) -> f64 {
+    ((1.0 - progress) / 0.42).clamp(0.0, 1.0)
+}
 
 /// Independent positions whose labels can overlap in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22,7 +96,7 @@ impl Landing {
     pub fn point(self) -> Point {
         match self {
             Self::Key(key) => key_position(key),
-            Self::Touch(area) => touch_position(area),
+            Self::Touch(area) => touch_center(area),
         }
     }
 }

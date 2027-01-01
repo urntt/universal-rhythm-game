@@ -30,6 +30,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.touch_line = Some(false);
         prefs.ring_flicks = Some(urg_library::local::RingFlicks::BreakEx);
         prefs.path_flick = Some(urg_library::local::PathFlick::End);
+        prefs.ring_grade = Some(urg_library::local::GradePosition::Hidden);
+        prefs.hold_label = Some(urg_library::local::HoldLabel::Both);
     })?;
     entry.marks.insert(
         entry.selected.clone(),
@@ -60,6 +62,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.ring_drags = Some(urg_library::local::RingDrags::Tap);
         prefs.slide_style = Some(urg_library::local::SlideStyle::Original);
         prefs.drag_flick = Some(urg_library::local::DragFlick::Head);
+        prefs.line_grade = Some(urg_library::local::GradePosition::Combo);
+        prefs.break_label = Some(urg_library::local::BreakLabel::Grade);
+        prefs.perfect_label = Some(urg_library::local::PerfectLabel::Critical);
     })?;
     entry.visual_offsets_ms.insert("advanced".into(), -5);
     preferences.compatibility = Some(true);

@@ -412,7 +412,9 @@ async function exchange(call, directory, original) {
     assert.equal(preferences.offset, -31);
     assert.deepEqual(entries[0].visual_offsets_ms, { remaster: -18 });
     assert.deepEqual(entries[0].view_overrides, {
-        remaster: { touch_line: false, ring_flicks: "break_ex", path_flick: "end" },
+        remaster: {
+            touch_line: false, ring_flicks: "break_ex", path_flick: "end", ring_grade: "hidden", hold_label: "both",
+        },
     });
     assert.deepEqual(await op("original", { hash: originals[0].hash }), new Uint8Array(original));
     marks.push({ position: 72, label: "Bridge" });
@@ -421,6 +423,9 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.ring_drags = "tap";
     entries[0].view_overrides.remaster.slide_style = "original";
     entries[0].view_overrides.remaster.drag_flick = "head";
+    entries[0].view_overrides.remaster.line_grade = "combo";
+    entries[0].view_overrides.remaster.break_label = "grade";
+    entries[0].view_overrides.remaster.perfect_label = "critical";
     delete preferences.vsync;
     preferences.compatibility = true;
     preferences.offset = 22;

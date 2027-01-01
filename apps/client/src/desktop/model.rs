@@ -98,6 +98,11 @@ pub enum Setting {
     SlideStyle,
     PathFlick,
     DragFlick,
+    RingGrade,
+    LineGrade,
+    PerfectLabel,
+    BreakLabel,
+    HoldLabel,
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -233,6 +238,11 @@ pub struct Settings {
     pub slide_style: urg_library::local::SlideStyle,
     pub path_flick: urg_library::local::PathFlick,
     pub drag_flick: urg_library::local::DragFlick,
+    pub ring_grade: urg_library::local::GradePosition,
+    pub line_grade: urg_library::local::GradePosition,
+    pub perfect_label: urg_library::local::PerfectLabel,
+    pub break_label: urg_library::local::BreakLabel,
+    pub hold_label: urg_library::local::HoldLabel,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
     pub reduce_motion: bool,
@@ -280,6 +290,11 @@ impl Default for Settings {
             slide_style: CHOICES.slide_style[0].id,
             path_flick: CHOICES.path_flick[0].id,
             drag_flick: CHOICES.drag_flick[0].id,
+            ring_grade: CHOICES.ring_grade[0].id,
+            line_grade: CHOICES.line_grade[0].id,
+            perfect_label: CHOICES.perfect_label[0].id,
+            break_label: CHOICES.break_label[0].id,
+            hold_label: CHOICES.hold_label[0].id,
             hide: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -2159,6 +2174,61 @@ impl Model {
                     s.drag_flick = value;
                 }
                 self.remap_layout();
+                return Ok(());
+            }
+            Setting::RingGrade => {
+                let local = self.library.overrides().ring_grade;
+                let value = pick_preview(&CHOICES.ring_grade, local.unwrap_or(s.ring_grade), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.ring_grade = Some(value))?;
+                } else {
+                    s.ring_grade = value;
+                }
+                return Ok(());
+            }
+            Setting::LineGrade => {
+                let local = self.library.overrides().line_grade;
+                let value = pick_preview(&CHOICES.line_grade, local.unwrap_or(s.line_grade), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.line_grade = Some(value))?;
+                } else {
+                    s.line_grade = value;
+                }
+                return Ok(());
+            }
+            Setting::PerfectLabel => {
+                let local = self.library.overrides().perfect_label;
+                let value = pick_preview(
+                    &CHOICES.perfect_label,
+                    local.unwrap_or(s.perfect_label),
+                    reverse,
+                    picked,
+                );
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.perfect_label = Some(value))?;
+                } else {
+                    s.perfect_label = value;
+                }
+                return Ok(());
+            }
+            Setting::BreakLabel => {
+                let local = self.library.overrides().break_label;
+                let value = pick_preview(&CHOICES.break_label, local.unwrap_or(s.break_label), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.break_label = Some(value))?;
+                } else {
+                    s.break_label = value;
+                }
+                return Ok(());
+            }
+            Setting::HoldLabel => {
+                let local = self.library.overrides().hold_label;
+                let value = pick_preview(&CHOICES.hold_label, local.unwrap_or(s.hold_label), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.hold_label = Some(value))?;
+                } else {
+                    s.hold_label = value;
+                }
                 return Ok(());
             }
             Setting::TouchLine => {

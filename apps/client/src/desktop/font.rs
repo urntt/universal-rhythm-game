@@ -384,7 +384,7 @@ fn text_area<'a>(run: &'a Run, word: &Text, dpi: f32) -> TextArea<'a> {
             right: (word.bounds.right() * dpi).ceil() as i32,
             bottom: (word.bounds.bottom() * dpi).ceil() as i32,
         },
-        default_color: Color::rgb(red, green, blue),
+        default_color: Color::rgba(red, green, blue, (word.opacity * 255.0).round() as u8),
         custom_glyphs: &[],
     }
 }

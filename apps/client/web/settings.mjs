@@ -29,6 +29,11 @@ const defaults = {
     slideStyle: options.slideStyle[0].id,
     pathFlick: options.pathFlick[0].id,
     dragFlick: options.dragFlick[0].id,
+    ringGrade: options.ringGrade[0].id,
+    lineGrade: options.lineGrade[0].id,
+    perfectLabel: options.perfectLabel[0].id,
+    breakLabel: options.breakLabel[0].id,
+    holdLabel: options.holdLabel[0].id,
 };
 
 export function preferences(saved) {
@@ -394,6 +399,7 @@ export function panels(player, library, refresh, offline, backups) {
         ...["ringFlicks", "ringDrags", "ringLanes"].map(key => mapping(key)),
         mapping("touchLine"),
         ...slideOptions(),
+        ...gradeKeys.map(key => mapping(key)),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],
@@ -494,6 +500,7 @@ export function panels(player, library, refresh, offline, backups) {
     };
 }
 
+const gradeKeys = ["ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel"];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
@@ -501,9 +508,18 @@ const previewChoices = {
     slideStyle: ["Slide → 下落", "Slide → Falling"],
     pathFlick: ["整条转 Flick", "Replace path"],
     dragFlick: ["局部转 Flick", "Replace part"],
+    ringGrade: ["圆环判定", "Ring judgments"],
+    lineGrade: ["下落判定", "Falling judgments"],
+    perfectLabel: ["最高判定", "Top ring grade"],
+    breakLabel: ["Break 判定", "Break judgment"],
+    holdLabel: ["圆环长按判定", "Ring hold labels"],
 };
 
 async function refreshMapping(player, key) {
+    if (gradeKeys.includes(key)) {
+        player.invalidate();
+        return;
+    }
     const target = key.startsWith("ring") ? "ring" : "lines";
     await player.refreshMapping(target);
 }

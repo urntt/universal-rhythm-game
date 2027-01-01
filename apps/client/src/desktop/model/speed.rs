@@ -85,6 +85,11 @@ impl Model {
             slide_style: prefs.slide_style.unwrap_or(self.settings.slide_style),
             path_flick: prefs.path_flick.unwrap_or(self.settings.path_flick),
             drag_flick: prefs.drag_flick.unwrap_or(self.settings.drag_flick),
+            ring_grade: prefs.ring_grade.unwrap_or(self.settings.ring_grade),
+            line_grade: prefs.line_grade.unwrap_or(self.settings.line_grade),
+            perfect_label: prefs.perfect_label.unwrap_or(self.settings.perfect_label),
+            break_label: prefs.break_label.unwrap_or(self.settings.break_label),
+            hold_label: prefs.hold_label.unwrap_or(self.settings.hold_label),
             ..self.settings
         }
     }
@@ -103,6 +108,11 @@ impl Model {
             Setting::SlideStyle => prefs.slide_style.is_some(),
             Setting::PathFlick => prefs.path_flick.is_some(),
             Setting::DragFlick => prefs.drag_flick.is_some(),
+            Setting::RingGrade => prefs.ring_grade.is_some(),
+            Setting::LineGrade => prefs.line_grade.is_some(),
+            Setting::PerfectLabel => prefs.perfect_label.is_some(),
+            Setting::BreakLabel => prefs.break_label.is_some(),
+            Setting::HoldLabel => prefs.hold_label.is_some(),
             _ => return None,
         })
     }
@@ -141,6 +151,11 @@ impl Model {
             Setting::SlideStyle => prefs.slide_style = (!local).then_some(before.slide_style),
             Setting::PathFlick => prefs.path_flick = (!local).then_some(before.path_flick),
             Setting::DragFlick => prefs.drag_flick = (!local).then_some(before.drag_flick),
+            Setting::RingGrade => prefs.ring_grade = (!local).then_some(before.ring_grade),
+            Setting::LineGrade => prefs.line_grade = (!local).then_some(before.line_grade),
+            Setting::PerfectLabel => prefs.perfect_label = (!local).then_some(before.perfect_label),
+            Setting::BreakLabel => prefs.break_label = (!local).then_some(before.break_label),
+            Setting::HoldLabel => prefs.hold_label = (!local).then_some(before.hold_label),
             _ => {}
         })?;
         if before.layout_choices() != self.view_settings().layout_choices() {

@@ -34,6 +34,11 @@
         "slideStyle": "floating",
         "pathFlick": "start",
         "dragFlick": "head",
+        "ringGrade": "combo",
+        "lineGrade": "hit",
+        "perfectLabel": "critical",
+        "breakLabel": "grade",
+        "holdLabel": "both",
         "hudLayout": {
             "title": [0.25, 0.75],
             "combo": { "side": "right", "at": 0.5 }

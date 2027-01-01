@@ -733,7 +733,35 @@ impl LineScene {
         if !(0.0..1.0).contains(&progress) {
             return;
         }
-        let beat = Rational::from_f64_decimal(self.timeline.beat_at(left)).unwrap_or(Rational::ZERO);
+        let Some(pose) = self.impact_at(line, note, left) else {
+            return;
+        };
+        effects.push(DrawnEffect {
+            line,
+            id: note.id,
+            x: pose.x,
+            y: pose.y,
+            rotation: pose.rotation,
+            is_perfect,
+            phase,
+            tint: note.hit_effect_tint,
+            progress,
+        });
+    }
+
+    /// The effect and text anchor when an individual note is judged. Unlike a simulated
+    /// finger this follows the visible pose, including explicitly enabled target offsets.
+    pub fn impact(&self, id: ObjectId, at: f64) -> Option<LinePose> {
+        let &(line, index) = self.places.get(&id)?;
+        let note = &self.playfield.lines[line].notes[index];
+        if note.is_fake || !at.is_finite() {
+            return None;
+        }
+        self.impact_at(line, note, at)
+    }
+
+    fn impact_at(&self, line: usize, note: &LineNote, left: f64) -> Option<LinePose> {
+        let beat = Rational::from_f64_decimal(self.timeline.beat_at(left)).ok()?;
         let pose = self.poser.pose(line, beat);
         let sign = if note.side == LineSide::Below { -1.0 } else { 1.0 };
         // Where a mark shows a note judged away from its line, its effect is left there too (D793).
@@ -744,20 +772,14 @@ impl LineScene {
         };
         let (x, y) = pose.point(note.position_x, height);
         let turn = if note.side == LineSide::Below { 180.0 } else { 0.0 };
-        if ![x, y, pose.rotation].iter().all(|value| value.is_finite()) {
-            return;
-        }
-        effects.push(DrawnEffect {
-            line,
-            id: note.id,
-            x,
-            y,
-            rotation: pose.rotation + turn,
-            is_perfect,
-            phase,
-            tint: note.hit_effect_tint,
-            progress,
-        });
+        [x, y, pose.rotation]
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(LinePose {
+                x,
+                y,
+                rotation: pose.rotation + turn,
+            })
     }
 
     fn frame_with(&self, at: f64, scroll: Option<f64>, played: impl Fn(&JudgeLine, &SceneNote) -> Played) -> Frame {

@@ -340,6 +340,11 @@ fn the_frame_summary_preserves_the_ring_diameter_in_a_short_window() -> Result<(
 #[test]
 fn small_previews_keep_the_stage_clear_and_all_layout_buttons_reachable() -> Result<()> {
     let mut model = model()?;
+    // Exercise the longest optional grade in the compact combo slot.
+    model.settings.ring_grade = urg_library::local::GradePosition::Combo;
+    model.settings.line_grade = urg_library::local::GradePosition::Combo;
+    model.settings.perfect_label = urg_library::local::PerfectLabel::Critical;
+    model.settings.break_label = urg_library::local::BreakLabel::Grade;
     let mut ui = Ui::default();
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;

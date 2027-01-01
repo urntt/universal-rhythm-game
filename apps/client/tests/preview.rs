@@ -232,6 +232,72 @@ fn a_break_touch_hold_and_slide_use_their_own_landing_and_filter() -> Result {
 }
 
 #[test]
+fn grade_positions_only_change_the_labels_and_not_the_impacts_or_score() -> Result {
+    use urg_library::local::{GradePosition, PerfectLabel};
+
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    let draw = |stage: &mut Stage, player: &Player| stage.draw(player, 28.21, [800.0, 500.0], Layers::default());
+    let mut stage = Stage::default();
+    let state = draw(&mut stage, &player).ok_or("missing autoplay")?;
+    assert_eq!(state.combo, 152);
+    let active: Vec<_> = stage.labels.iter().filter(|label| label.opacity > 0.5).collect();
+    assert_eq!(active.len(), 2);
+    assert!(active.iter().all(|label| label.text == "PERFECT"));
+    assert!((active[0].center.0 - 400.0) * (active[1].center.0 - 400.0) < 0.0);
+    assert!(stage.combo_grade.is_none());
+
+    let mut hidden = Stage::default();
+    hidden.grade_style.hud = false;
+    assert_eq!(draw(&mut hidden, &player), Some(state));
+    assert!(hidden.labels.is_empty() && hidden.combo_grade.is_none());
+    assert_eq!(hidden.batch, stage.batch);
+
+    stage.grade_style.ring_grade = GradePosition::Combo;
+    stage.grade_style.perfect_label = PerfectLabel::Critical;
+    assert_eq!(draw(&mut stage, &player), Some(state));
+    assert!(stage.labels.is_empty());
+    assert_eq!(stage.combo_grade.as_ref().ok_or("grade")?.text, "CRITICAL PERFECT");
+    assert_eq!(hidden.batch, stage.batch);
+
+    player.switch(Lines)?;
+    let falling = draw(&mut stage, &player).ok_or("falling autoplay")?;
+    assert!(stage.labels.is_empty() && stage.combo_grade.is_none());
+    stage.grade_style.line_grade = GradePosition::Hit;
+    assert_eq!(draw(&mut stage, &player), Some(falling));
+    assert!(!stage.labels.is_empty());
+    assert!(stage.labels.iter().all(|label| label.text == "PERFECT"));
+    player.set_auto(false);
+    assert!(draw(&mut stage, &player).is_none());
+    assert!(stage.labels.is_empty() && stage.combo_grade.is_none());
+    Ok(())
+}
+
+#[test]
+fn hold_press_and_break_text_are_independent_of_the_scored_event() -> Result {
+    use urg_library::local::{BreakLabel, HoldLabel, PerfectLabel};
+
+    let player = Player::read(b"&first=0\n&inote_5=(120){4}1b/Ch[4:2],,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    let draw = |stage: &mut Stage| stage.draw(&player, 0.1, [640.0, 480.0], Layers::default());
+    let state = draw(&mut stage).ok_or("autoplay")?;
+    assert_eq!(state.combo, 1);
+    assert_eq!(stage.labels.len(), 1);
+    assert_eq!(stage.labels[0].text, "2600");
+    stage.grade_style.hold_label = HoldLabel::Both;
+    assert_eq!(draw(&mut stage), Some(state));
+    assert_eq!(stage.labels.len(), 2);
+    assert!(stage.labels.iter().any(|label| label.text == "PERFECT"));
+    stage.grade_style.break_label = BreakLabel::Grade;
+    stage.grade_style.perfect_label = PerfectLabel::Critical;
+    assert_eq!(draw(&mut stage), Some(state));
+    assert!(stage.labels.iter().all(|label| label.text == "CRITICAL PERFECT"));
+    stage.draw(&player, 1.1, [640.0, 480.0], Layers::default());
+    assert_eq!(stage.labels.len(), 1);
+    assert_eq!(stage.labels[0].text, "CRITICAL PERFECT");
+    Ok(())
+}
+
+#[test]
 fn sustained_ring_gestures_keep_their_own_feedback_without_the_finger_trail() -> Result {
     let chart = b"&first=0\n&inote_5=(120){4}1h[4:2]/Ch[4:2],,,1-5[4:1],,,E\n";
     let mut player = Player::read(chart, None, None)?;

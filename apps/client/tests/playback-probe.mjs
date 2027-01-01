@@ -46,7 +46,7 @@ async (test) => {
         for (const at of times) await check("draw", { size, now: (at - test.start) / test.rate });
         const result = await check("draw", { size, now: (hud.visual - test.start) / test.rate });
         const same = result.data.length === data.length && data.every((x, i) => x === result.data[i]);
-        const keys = ["visual", "labels", "fixed", "combo", "last", "score"];
+        const keys = ["visual", "labels", "grade", "fixed", "combo", "last", "score"];
         if (!same || keys.some((key) => JSON.stringify(hud[key]) !== JSON.stringify(result.hud[key]))) {
             fail(`Different direct draw on ${field} at ${hud.visual}s`);
             return;

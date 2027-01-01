@@ -134,6 +134,11 @@ impl Ui {
             (RingFlicks, model.menu_title(Action::Adjust(RingFlicks))),
             (RingDrags, model.menu_title(Action::Adjust(RingDrags))),
             (RingLanes, model.menu_title(Action::Adjust(RingLanes))),
+            (RingGrade, model.menu_title(Action::Adjust(RingGrade))),
+            (LineGrade, model.menu_title(Action::Adjust(LineGrade))),
+            (PerfectLabel, model.menu_title(Action::Adjust(PerfectLabel))),
+            (BreakLabel, model.menu_title(Action::Adjust(BreakLabel))),
+            (HoldLabel, model.menu_title(Action::Adjust(HoldLabel))),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
             (SlideStyle, model.menu_title(Action::Adjust(SlideStyle))),
         ];
@@ -288,7 +293,8 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
-            RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick => {
+            RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick | RingGrade | LineGrade
+            | PerfectLabel | BreakLabel | HoldLabel => {
                 let selected = model
                     .menu_choices(Action::Adjust(key))
                     .and_then(|(names, index)| names.into_iter().nth(index?));

@@ -71,6 +71,16 @@ pub struct Choices {
     pub path_flick: Vec<PreviewChoice<urg_library::local::PathFlick>>,
     /// Replace only part of an independent Drag sequence.
     pub drag_flick: Vec<PreviewChoice<urg_library::local::DragFlick>>,
+    /// Where ring judgments appear.
+    pub ring_grade: Vec<PreviewChoice<urg_library::local::GradePosition>>,
+    /// Where falling judgments appear.
+    pub line_grade: Vec<PreviewChoice<urg_library::local::GradePosition>>,
+    /// How to label a Critical Perfect on the ring.
+    pub perfect_label: Vec<PreviewChoice<urg_library::local::PerfectLabel>>,
+    /// What to show when a Break scores.
+    pub break_label: Vec<PreviewChoice<urg_library::local::BreakLabel>>,
+    /// Whether to label the start of a ring Hold.
+    pub hold_label: Vec<PreviewChoice<urg_library::local::HoldLabel>>,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.

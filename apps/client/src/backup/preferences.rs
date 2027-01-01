@@ -122,6 +122,21 @@ pub struct Preferences {
     /// Replace only part of an independent Drag sequence.
     #[serde(default, rename = "dragFlick", skip_serializing_if = "Option::is_none")]
     pub drag_flick: Option<urg_library::local::DragFlick>,
+    /// Where ring judgments appear.
+    #[serde(default, rename = "ringGrade", skip_serializing_if = "Option::is_none")]
+    pub ring_grade: Option<urg_library::local::GradePosition>,
+    /// Where falling judgments appear.
+    #[serde(default, rename = "lineGrade", skip_serializing_if = "Option::is_none")]
+    pub line_grade: Option<urg_library::local::GradePosition>,
+    /// How to label a Critical Perfect on the ring.
+    #[serde(default, rename = "perfectLabel", skip_serializing_if = "Option::is_none")]
+    pub perfect_label: Option<urg_library::local::PerfectLabel>,
+    /// What to show when a Break scores.
+    #[serde(default, rename = "breakLabel", skip_serializing_if = "Option::is_none")]
+    pub break_label: Option<urg_library::local::BreakLabel>,
+    /// Whether to label the start of a ring Hold.
+    #[serde(default, rename = "holdLabel", skip_serializing_if = "Option::is_none")]
+    pub hold_label: Option<urg_library::local::HoldLabel>,
     /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
     #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
     pub hud_layout: Option<crate::hud::HudLayout>,

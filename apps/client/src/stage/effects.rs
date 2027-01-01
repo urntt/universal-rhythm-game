@@ -19,7 +19,7 @@ impl Stage {
         self.batch
             .circle(point, r * (0.17 - t * 0.06), color.fade(alpha * 0.52).glow());
         self.batch.circle(point, r * 0.043 * flash, WHITE.fade(flash));
-        // The outermost Touch zone D is at 0.95. Keys are at 1.0, up to polar rounding.
+        // Only key hits land on the ring itself. Leave room for polar rounding.
         if (distance - r).abs() < r * 1e-6 {
             let angle = dy.atan2(dx).to_degrees();
             for side in [-1.0, 1.0] {

@@ -153,7 +153,8 @@ fn tab_reveals_offscreen_settings_in_both_directions() -> Result<()> {
         };
         let mut visited = Vec::new();
         app.ui.focus = None;
-        for _ in 0..40 {
+        // Walk the actual cycle. The available settings depend on the player and the open chart.
+        loop {
             app.key(KeyCode::Tab, false);
             app.ui.render(&mut app.model, SMALL)?;
             let focus = app.ui.focus.context("focus")?;
@@ -164,6 +165,8 @@ fn tab_reveals_offscreen_settings_in_both_directions() -> Result<()> {
             visited.push(focus);
         }
         assert!(visited.contains(&Action::Adjust(Setting::Density)));
+        assert!(visited.contains(&Action::Adjust(Setting::RingGrade)));
+        assert!(visited.contains(&Action::Adjust(Setting::LineGrade)));
         assert!(visited.contains(&Action::Adjust(Setting::Language)));
     }
     Ok(())

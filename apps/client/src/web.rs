@@ -451,6 +451,13 @@ impl WebPlayer {
         Some(json!(report).to_string())
     }
 
+    /// Update the resolved per-chart grade settings without changing layout or playback.
+    #[wasm_bindgen(js_name = gradeStyle)]
+    pub fn grade_style(&mut self, settings: &str) -> Result<(), JsError> {
+        self.stage.grade_style = serde_json::from_str(settings).map_err(error)?;
+        Ok(())
+    }
+
     /// Produce the instance data and retain the corresponding HUD and line labels.
     pub fn draw(
         &mut self,
@@ -476,8 +483,10 @@ impl WebPlayer {
             .stage
             .labels
             .iter()
-            .map(|label| {
+            .enumerate()
+            .map(|(index, label)| {
                 json!({
+                    "grade": index >= self.stage.line_labels,
                     "text": label.text,
                     "x":label.center.0, "y":label.center.1,
                     "angle": label.angle, "size":label.size, "scale":label.scale,
@@ -504,6 +513,7 @@ impl WebPlayer {
         hud["screen"] = self.screen_passes(sample.visual);
         hud["truncated"] = json!(self.stage.batch.is_truncated());
         hud["labels"] = Value::Array(labels);
+        hud["grade"] = json!(self.stage.combo_grade);
         // Parts of the HUD that lines carry (D808), moved by stage pixels of this frame.
         let carried: Vec<_> = crate::attach::carried(&self.player, sample.visual, [width, height])
             .into_iter()

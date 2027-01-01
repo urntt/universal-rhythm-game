@@ -8,6 +8,22 @@ import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
 
+test("judgment placement and ring details can inherit independently on each difficulty", () => {
+    const entry = freshEntry(record());
+    const custom = {
+        ringGrade: "hidden", lineGrade: "hit", perfectLabel: "critical", holdLabel: "both", breakLabel: "grade",
+    };
+    for (const [key, value] of Object.entries(custom)) {
+        changeOverride(entry, "hard", key, value);
+        assert.throws(() => changeOverride(entry, "hard", key, "unsupported"));
+    }
+    assert.deepEqual(chartOverrides(entry, "hard"), custom);
+    assert.deepEqual(chartOverrides(entry, "easy"), {});
+    changeOverride(entry, "hard", "lineGrade", undefined);
+    delete custom.lineGrade;
+    assert.deepEqual(chartOverrides(entry, "hard"), custom);
+});
+
 test("view scopes preserve explicit false, equal speeds and other levels across individual resets", () => {
     const entry = freshEntry(record());
     assert.deepEqual(chartOverrides(entry, "hard"), {});

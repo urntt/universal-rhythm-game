@@ -180,35 +180,40 @@ impl Ui {
                 };
                 let show_grade = combo.h >= 46.0 && combo.w >= GRADE_WIDTH;
                 let y = combo.cy() - if show_grade { 23.0 } else { 15.0 };
-                let grade = recent_grade(state, ring, sample.visual, model.settings.rate).filter(|_| show_grade);
+                let grade = self.scene.stage.combo_grade.as_ref().filter(|_| show_grade);
                 let rows = [
                     (
                         carry(UiElement::ComboNumber),
                         Rect::new(combo.x, y, combo.w, 18.0),
                         state.combo.to_string(),
-                        (16.0, WHITE, 800),
+                        (16.0, WHITE, 800, 1.0),
                     ),
                     (
                         carry(UiElement::Combo),
                         Rect::new(combo.x, y + 18.0, combo.w, 12.0),
                         "COMBO".to_owned(),
-                        (9.0, MUTED, 700),
+                        (9.0, MUTED, 700, 1.0),
                     ),
                 ];
                 let grade = grade.map(|grade| {
                     let row = Rect::new(combo.x, y + 30.0, combo.w, 16.0);
-                    (carry(UiElement::Combo), row, grade.to_owned(), (9.0, 0xffdd84, 800))
+                    (
+                        carry(UiElement::Combo),
+                        row,
+                        grade.text.clone(),
+                        (9.0, 0xffdd84, 800, grade.opacity as f32),
+                    )
                 });
-                for (part, row, text, (size, color, weight)) in rows.into_iter().chain(grade) {
+                for (part, row, text, style) in rows.into_iter().chain(grade) {
                     match part {
                         Some(part) => {
                             let (at, anchor) = match align {
                                 Align::Right => ((row.right(), row.cy()), 1.0),
                                 _ => ((row.cx(), row.cy()), 0.5),
                             };
-                            self.carried_text(part, at, anchor, at, &text, (size, color, weight, 1.0));
+                            self.carried_text(part, at, anchor, at, &text, style);
                         }
-                        None => self.scene.label(row, text, size, color, weight, align),
+                        None => self.scene.faded_label(row, text, style, align),
                     }
                 }
             }

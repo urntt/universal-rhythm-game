@@ -222,6 +222,48 @@ pub enum DragFlick {
     End,
 }
 
+/// Where the active view displays grade text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradePosition {
+    /// At the judged position.
+    Hit,
+    /// By the combo.
+    Combo,
+    /// Hide the text.
+    Hidden,
+}
+
+/// How to label a Critical Perfect on the ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PerfectLabel {
+    /// Shorten Critical Perfect to Perfect.
+    Perfect,
+    /// Spell out the full grade.
+    Critical,
+}
+
+/// What to show when a Break scores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakLabel {
+    /// Show the earned points.
+    Score,
+    /// Show the grade.
+    Grade,
+}
+
+/// Whether to label the start of a ring Hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldLabel {
+    /// Only at settlement.
+    End,
+    /// Include the initial press.
+    Both,
+}
+
 /// Explicit preferences for one difficulty. Each field belongs to a single playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -257,6 +299,21 @@ pub struct ViewOverrides {
     /// Replace only part of an independent Drag sequence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drag_flick: Option<DragFlick>,
+    /// Where ring judgments appear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_grade: Option<GradePosition>,
+    /// Where falling judgments appear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_grade: Option<GradePosition>,
+    /// How to label a Critical Perfect on the ring.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perfect_label: Option<PerfectLabel>,
+    /// What to show when a Break scores.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_label: Option<BreakLabel>,
+    /// Whether to label the start of a ring Hold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_label: Option<HoldLabel>,
 }
 
 impl ViewOverrides {
@@ -279,6 +336,11 @@ impl ViewOverrides {
         self.slide_style = self.slide_style.or(other.slide_style);
         self.path_flick = self.path_flick.or(other.path_flick);
         self.drag_flick = self.drag_flick.or(other.drag_flick);
+        self.ring_grade = self.ring_grade.or(other.ring_grade);
+        self.line_grade = self.line_grade.or(other.line_grade);
+        self.perfect_label = self.perfect_label.or(other.perfect_label);
+        self.break_label = self.break_label.or(other.break_label);
+        self.hold_label = self.hold_label.or(other.hold_label);
     }
 }
 

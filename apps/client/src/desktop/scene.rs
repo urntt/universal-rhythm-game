@@ -79,6 +79,7 @@ pub struct Text {
     pub area: Rect,
     pub size: f32,
     pub color: u32,
+    pub opacity: f32,
     pub weight: u16,
     pub align: Align,
     pub shorten_middle: bool,
@@ -320,7 +321,17 @@ impl Scene {
     }
 
     pub fn label(&mut self, area: Rect, text: impl Into<String>, size: f32, color: u32, weight: u16, align: Align) {
-        if area.w <= 1.0 || area.h <= 1.0 {
+        self.faded_label(area, text, (size, color, weight, 1.0), align);
+    }
+
+    pub fn faded_label(
+        &mut self,
+        area: Rect,
+        text: impl Into<String>,
+        (size, color, weight, opacity): (f32, u32, u16, f32),
+        align: Align,
+    ) {
+        if area.w <= 1.0 || area.h <= 1.0 || opacity <= 0.0 {
             return;
         }
         let value = text.into();
@@ -348,6 +359,7 @@ impl Scene {
             color,
             weight,
             align,
+            opacity,
             shorten_middle: false,
             selection: None,
         });

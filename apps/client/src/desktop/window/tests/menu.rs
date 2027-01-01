@@ -89,7 +89,8 @@ fn keys_move_through_the_list_and_escape_keeps_the_current_choice() -> Result<()
 #[test]
 fn a_switch_turns_on_and_off_without_a_list() -> Result<()> {
     let mut app = settings()?;
-    app.ui.render(&mut app.model, [960.0, 900.0])?;
+    app.ui.focus = Some(Action::Adjust(Setting::Monitor));
+    app.ui.render(&mut app.model, SMALL)?;
     let before = app.model.settings.monitor;
     tap(&mut app, 1, Action::Adjust(Setting::Monitor))?;
     assert_eq!(app.model.settings.monitor, !before);

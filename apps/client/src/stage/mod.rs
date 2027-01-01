@@ -2,6 +2,10 @@
 
 mod count;
 mod effects;
+mod grades;
+
+/// Bound the number of text overlays. Chart-authored line text takes priority over grade labels.
+pub const LABEL_LIMIT: usize = 64;
 mod lines;
 mod ring;
 mod slides;
@@ -87,6 +91,12 @@ pub struct Stage {
     pub fixed_instances: usize,
     /// Text events on judgment lines.
     pub labels: Vec<Label>,
+    /// Effective display settings, independent of the score and hit effects.
+    pub grade_style: crate::grades::GradeStyle,
+    /// Grade attached to the host's combo, if that presentation was selected.
+    pub combo_grade: Option<crate::grades::ComboGrade>,
+    /// Number of line text events preceding the overlaid grade labels.
+    pub line_labels: usize,
     live: Option<(Arc<()>, EffectClock)>,
 }
 
@@ -94,7 +104,11 @@ pub struct Stage {
 // arrive at exactly that frame with different playback histories.
 impl PartialEq for Stage {
     fn eq(&self, other: &Self) -> bool {
-        self.fixed_instances == other.fixed_instances && self.batch == other.batch && self.labels == other.labels
+        self.fixed_instances == other.fixed_instances
+            && self.batch == other.batch
+            && self.labels == other.labels
+            && self.combo_grade == other.combo_grade
+            && self.line_labels == other.line_labels
     }
 }
 
@@ -116,6 +130,8 @@ impl Stage {
         self.batch.clear();
         self.fixed_instances = 0;
         self.labels.clear();
+        self.combo_grade = None;
+        self.line_labels = 0;
     }
 
     /// Prepare a frame at `seconds` and return the HUD result, if auto play is enabled.
@@ -296,6 +312,10 @@ impl Stage {
             }
             // Both values are produced from one immutable view above.
             _ => unreachable!("frame and scene must use the same layout"),
+        }
+        self.line_labels = self.labels.len();
+        if frame.demo.is_some() {
+            self.grades(player, seconds, size);
         }
         if let Some(counter) = counter {
             counter.finish();

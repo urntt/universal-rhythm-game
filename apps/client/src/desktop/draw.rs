@@ -545,8 +545,15 @@ impl Painter {
                             });
                         }
                     }
-                    for label in scene.stage.labels.iter().take(64) {
-                        let image = fonts.caption(label, dpi, 500);
+                    for (index, label) in scene
+                        .stage
+                        .labels
+                        .iter()
+                        .take(urg_client::stage::LABEL_LIMIT)
+                        .enumerate()
+                    {
+                        let weight = if index < scene.stage.line_labels { 500 } else { 800 };
+                        let image = fonts.caption(label, dpi, weight);
                         let index = self.upload(device, queue, &image, false);
                         let (sin, cos) = label.angle.to_radians().sin_cos();
                         let [sx, sy] = label.scale;

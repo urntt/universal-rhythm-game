@@ -161,6 +161,7 @@ nav a[aria-current] svg { color: var(--action); }
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
+#labels .impact-grade { font-weight: 800; text-shadow: 0 1px 3px #100e26, 0 0 6px #100e2680; }
 /* The screen effects drew this text into the stage, under them (D807). */
 #stage .in-canvas { visibility: hidden; }
 /* A line carries the song name, which Phira draws as text alone (D808). */

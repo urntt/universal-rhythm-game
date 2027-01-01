@@ -177,6 +177,11 @@ const viewFields = {
     slideStyle: "slide_style",
     pathFlick: "path_flick",
     dragFlick: "drag_flick",
+    ringGrade: "ring_grade",
+    lineGrade: "line_grade",
+    perfectLabel: "perfect_label",
+    breakLabel: "break_label",
+    holdLabel: "hold_label",
 };
 
 function validateViewField(key, value) {

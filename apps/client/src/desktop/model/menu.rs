@@ -121,6 +121,11 @@ impl Model {
             Setting::SlideStyle => preview(&CHOICES.slide_style, self.view_settings().slide_style, s.language),
             Setting::PathFlick => preview(&CHOICES.path_flick, self.view_settings().path_flick, s.language),
             Setting::DragFlick => preview(&CHOICES.drag_flick, self.view_settings().drag_flick, s.language),
+            Setting::RingGrade => preview(&CHOICES.ring_grade, self.view_settings().ring_grade, s.language),
+            Setting::LineGrade => preview(&CHOICES.line_grade, self.view_settings().line_grade, s.language),
+            Setting::PerfectLabel => preview(&CHOICES.perfect_label, self.view_settings().perfect_label, s.language),
+            Setting::BreakLabel => preview(&CHOICES.break_label, self.view_settings().break_label, s.language),
+            Setting::HoldLabel => preview(&CHOICES.hold_label, self.view_settings().hold_label, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -207,6 +212,11 @@ impl Model {
             Action::Adjust(Setting::SlideStyle) => self.t("Slide → 下落", "Slide → Falling"),
             Action::Adjust(Setting::PathFlick) => self.t("整条转 Flick", "Replace path"),
             Action::Adjust(Setting::DragFlick) => self.t("局部转 Flick", "Replace part"),
+            Action::Adjust(Setting::RingGrade) => self.t("圆环判定", "Ring judgments"),
+            Action::Adjust(Setting::LineGrade) => self.t("下落判定", "Falling judgments"),
+            Action::Adjust(Setting::PerfectLabel) => self.t("最高判定", "Top ring grade"),
+            Action::Adjust(Setting::BreakLabel) => self.t("Break 判定", "Break judgment"),
+            Action::Adjust(Setting::HoldLabel) => self.t("圆环长按判定", "Ring hold labels"),
             Action::Unit => self.t("步进单位", "Step by"),
             Action::Browse(Browse::Filter) => self.t("显示", "Show"),
             Action::Browse(Browse::Order) => self.t("排序", "Sort by"),
