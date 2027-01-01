@@ -27,6 +27,7 @@ fn taps_and_touches_press_for_a_moment() {
     assert!(close(first[0].point, key(1)));
     assert_eq!(first[0].track, None);
     assert_eq!(fingers.at(PRESS_SECONDS).len(), 1);
+    assert_eq!(fingers.sustained(0.01).count(), 0);
     assert!(fingers.at(PRESS_SECONDS + 0.01).is_empty());
     let touch = fingers.at(0.55);
     assert!(close(
@@ -40,6 +41,11 @@ fn taps_and_touches_press_for_a_moment() {
 #[test]
 fn holds_stay_down_to_their_end() {
     let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}2h[2:1],Ch[4:1],E\n"));
+    let holding: Vec<_> = fingers.sustained(0.75).collect();
+    assert_eq!(holding.len(), 2);
+    assert!(close(holding[0].0.point, key(2)));
+    assert_eq!((holding[0].1, holding[1].1), (0.75, 0.25));
+    assert_eq!(fingers.sustained(1.0).count(), 0);
     // The hold lasts a half note, 1 s, and the touch hold starts while it is down.
     let both = fingers.at(0.75);
     assert_eq!(both.len(), 2);
@@ -61,6 +67,10 @@ fn slides_follow_their_path_after_the_wait() {
     assert_eq!(start[0].track, Some(0));
     assert!(close(start[0].point, key(1)));
     assert!(close(fingers.at(0.75)[0].point, Point::CENTER));
+    let (following, elapsed) = fingers.sustained(0.75).next().expect("moving slide");
+    assert!(close(following.point, Point::CENTER));
+    assert_eq!(following.track, Some(0));
+    assert_eq!(elapsed, 0.25);
     assert!(close(fingers.at(1.0)[0].point, key(5)));
     // The second slide has a hidden head, so its finger only comes down for the path.
     let hidden = fingers.at(1.5 - 1e-6);

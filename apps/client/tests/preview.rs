@@ -173,6 +173,40 @@ fn unary_pez_recovers_the_original_lines_and_media() -> Result {
 }
 
 #[test]
+fn sustained_ring_gestures_keep_their_own_feedback_without_the_finger_trail() -> Result {
+    let chart = b"&first=0\n&inote_5=(120){4}1h[4:2]/Ch[4:2],,,1-5[4:1],,,E\n";
+    let mut player = Player::read(chart, None, None)?;
+    let draw = |player: &Player, at, effects| {
+        let mut stage = Stage::default();
+        let hud = stage.draw(
+            player,
+            at,
+            [720.0, 720.0],
+            Layers {
+                effects,
+                contacts: false,
+            },
+        );
+        assert!(!stage.batch.is_truncated());
+        (stage, hud)
+    };
+    for at in [0.0, 0.67, 1.05, 1.54, 2.25, 2.53] {
+        let (lit, hud) = draw(&player, at, true);
+        let (plain, expected) = draw(&player, at, false);
+        assert_eq!(hud, expected);
+        assert!(lit.batch.instances() > plain.batch.instances(), "no effect at {at}");
+        player.seek(0.0, at)?;
+        assert_eq!(draw(&player, at, true).0, lit);
+    }
+    for at in [1.42, 1.93, 2.98] {
+        assert_eq!(draw(&player, at, true), draw(&player, at, false));
+    }
+    player.set_auto(false);
+    assert_eq!(draw(&player, 0.67, true), draw(&player, 0.67, false));
+    Ok(())
+}
+
+#[test]
 fn unary_falling_hold_tracks_live_updates_without_retriggering_audio_or_score() -> Result {
     use urg_client::Scene;
     use urg_renderer::lines::{EffectClock, EffectPhase};

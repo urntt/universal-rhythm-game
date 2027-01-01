@@ -1,6 +1,7 @@
 //! Shared, seekable drawing commands for the desktop and browser players.
 
 mod count;
+mod effects;
 mod lines;
 mod ring;
 mod slides;
@@ -276,7 +277,7 @@ impl Stage {
                                     .map_or(effect.y, |s| s.effect_y(effect.id, effect.y)),
                             ),
                         };
-                        self.flash(space.place(x, y), width * space.scale * 0.075, effect.progress, paint);
+                        self.falling_burst(space.place(x, y), width * space.scale * 0.064, &effect, paint);
                     }
                 }
                 for (note, piece) in touches {
@@ -300,24 +301,6 @@ impl Stage {
             counter.finish();
         }
         frame.demo
-    }
-
-    fn flash(&mut self, point: Point, radius: f64, progress: f64, paint: Paint) {
-        let life = (1.0 - progress).clamp(0.0, 1.0);
-        let reach = radius * (1.0 - 0.7 * life * life);
-        self.batch.circle(point, radius * 1.4, paint.fade(life * 0.72).glow());
-        self.batch
-            .circle(point, reach, WHITE.fade(life).stroke((radius * 0.07 * life).max(0.7)));
-        for i in 0..8 {
-            let turn = f64::from(i) * 45.0 + progress * 30.0;
-            let far = if i % 2 == 0 { 1.2 } else { 0.8 };
-            self.batch.line(
-                point.turned(turn, reach * far, 0.0),
-                point.turned(turn, (reach + radius * 0.35 * life) * far, 0.0),
-                radius * 0.055 * life,
-                paint.fade(life),
-            );
-        }
     }
 
     /// One corner of a Touch (D806): two arms from `apex` back toward the Touch at 45 degrees on each side of the

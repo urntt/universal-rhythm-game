@@ -164,23 +164,38 @@ impl AutoFingers {
     /// The fingers that are down at `seconds`, in the order their notes start. A finger is down from the start of
     /// its stroke to its end, both included.
     pub fn at(&self, seconds: f64) -> Vec<Finger> {
+        self.active(seconds)
+            .map(|stroke| Finger {
+                note: stroke.note,
+                track: stroke.track,
+                point: stroke.point(seconds),
+            })
+            .collect()
+    }
+
+    /// Fingers holding a key or Touch, or following a path, with the time since the press in song seconds.
+    /// A sustained gesture ends just before its release effect. A Tap's short visual trail is never a Hold.
+    pub fn sustained(&self, seconds: f64) -> impl Iterator<Item = (Finger, f64)> {
+        self.active(seconds)
+            .filter(move |stroke| !stroke.is_instant && seconds < stroke.end)
+            .map(move |stroke| {
+                (
+                    Finger {
+                        note: stroke.note,
+                        track: stroke.track,
+                        point: stroke.point(seconds),
+                    },
+                    seconds - stroke.start,
+                )
+            })
+    }
+
+    fn active(&self, seconds: f64) -> impl Iterator<Item = &Stroke> {
         let last = self.strokes.partition_point(|stroke| stroke.start <= seconds);
-        let mut fingers = Vec::new();
-        for index in (0..last).rev() {
-            if self.reach[index] < seconds {
-                break;
-            }
-            let stroke = &self.strokes[index];
-            if stroke.end >= seconds {
-                fingers.push(Finger {
-                    note: stroke.note,
-                    track: stroke.track,
-                    point: stroke.point(seconds),
-                });
-            }
-        }
-        fingers.reverse();
-        fingers
+        let first = self.reach[..last].partition_point(|end| *end < seconds);
+        self.strokes[first..last]
+            .iter()
+            .filter(move |stroke| stroke.end >= seconds)
     }
 
     /// When the last finger lifts, or `None` when there are no fingers.

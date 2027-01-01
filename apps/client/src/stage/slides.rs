@@ -41,14 +41,14 @@ impl Stage {
             }
             if layers.effects && player.is_auto() {
                 let duration = HIT_EFFECT_DURATION * rate;
+                for (finger, elapsed) in fingers.sustained(at) {
+                    if slides.sources.contains(&finger.note) {
+                        self.sustain(space, space.place(finger.point.x, finger.point.y), elapsed / rate, true);
+                    }
+                }
                 for hit in player.view().demo().settled(at - duration, at) {
                     if let Some(point) = slides.positions.get(&hit.id) {
-                        self.flash(
-                            space.place(point.x, point.y),
-                            space.scale * 0.14,
-                            (at - hit.at) / duration,
-                            GOLD,
-                        );
+                        self.ring_burst(space, space.place(point.x, point.y), (at - hit.at) / duration, SKY);
                     }
                 }
             }

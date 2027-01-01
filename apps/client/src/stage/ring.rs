@@ -286,6 +286,13 @@ impl Stage {
         let rate = player.transport().rate();
         if layers.effects {
             let duration = FLASH_SECONDS * rate;
+            for (finger, elapsed) in fingers.sustained(at) {
+                let point = space.place(finger.point.x, finger.point.y);
+                self.sustain(space, point, elapsed / rate, finger.track.is_some());
+                if self.batch.is_truncated() {
+                    return;
+                }
+            }
             for hit in player.view().demo().settled(at - duration, at) {
                 let track = match hit.target {
                     Target::Ring {
@@ -297,7 +304,8 @@ impl Stage {
                 for finger in fingers.at(hit.at) {
                     if finger.note == hit.id && finger.track == track {
                         let point = space.place(finger.point.x, finger.point.y);
-                        self.flash(point, space.scale * 0.14, (at - hit.at) / duration, GOLD);
+                        let paint = if track.is_some() { SKY } else { GOLD };
+                        self.ring_burst(space, point, (at - hit.at) / duration, paint);
                     }
                 }
                 if self.batch.is_truncated() {
