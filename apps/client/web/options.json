@@ -4,6 +4,20 @@
     "fps": [0, 30, 60, 90, 120, 144, 240],
     "ringSpeed": { "min": 1, "max": 10, "step": 0.25, "default": 7.5 },
     "scroll": { "min": 0.25, "max": 4, "step": 0.05, "default": 1 },
+    "ringFlicks": [
+        { "id": "break_ex", "zh": "Break EX Tap", "en": "Break EX Tap" },
+        { "id": "break", "zh": "Break Tap", "en": "Break Tap" },
+        { "id": "ex", "zh": "EX Tap", "en": "EX Tap" },
+        { "id": "tap", "zh": "普通 Tap", "en": "Plain Tap" }
+    ],
+    "ringDrags": [
+        { "id": "slide", "zh": "自动合并", "en": "Auto merge" },
+        { "id": "tap", "zh": "逐个 EX Tap", "en": "EX Tap each" }
+    ],
+    "ringLanes": [
+        { "id": "screen", "zh": "屏幕坐标", "en": "Screen" },
+        { "id": "line", "zh": "判定线坐标", "en": "Local to line" }
+    ],
     "syncSamples": 7200,
     "offsetLimitMs": 500,
     "calibrationTargets": [

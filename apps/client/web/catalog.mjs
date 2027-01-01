@@ -169,13 +169,21 @@ export function checkpoint(entry, id, visit, at) {
 }
 
 // The on-disk names match the native library. A false value is distinct from inheritance.
-const viewFields = { ringSpeed: "ring_speed", touchSpeed: "touch_speed", scroll: "scroll", touchLine: "touch_line" };
+const viewFields = {
+    ringSpeed: "ring_speed", touchSpeed: "touch_speed", scroll: "scroll", touchLine: "touch_line",
+    ringFlicks: "ring_flicks",
+    ringDrags: "ring_drags",
+    ringLanes: "ring_lanes",
+};
 
 function validateViewField(key, value) {
-    if (!Object.hasOwn(viewFields, key) ||
-        !(key === "touchLine" ? typeof value === "boolean" : containsSpeed(stepper(key), value))) {
-        throw Error("Invalid chart setting");
-    }
+    if (!Object.hasOwn(viewFields, key)) throw Error("Invalid chart setting");
+    if (key === "touchLine") {
+        if (typeof value === "boolean") return;
+    } else if (Array.isArray(options[key])) {
+        if (options[key].some(item => item.id === value)) return;
+    } else if (containsSpeed(stepper(key), value)) return;
+    throw Error("Invalid chart setting");
 }
 
 export function chartOverrides(entry, id) {

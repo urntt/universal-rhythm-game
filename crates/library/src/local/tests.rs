@@ -139,6 +139,31 @@ fn malformed_file_references_cannot_be_used_as_storage_keys() {
 }
 
 #[test]
+fn a_backup_fills_missing_ring_mappings_without_overwriting_the_local_choice() {
+    let mut entry = opened();
+    let mut incoming = opened();
+    entry
+        .edit_overrides(|row| row.ring_flicks = Some(RingFlicks::Tap))
+        .unwrap();
+    incoming
+        .edit_overrides(|row| {
+            row.ring_flicks = Some(RingFlicks::BreakEx);
+            row.ring_drags = Some(RingDrags::Tap);
+            row.ring_lanes = Some(RingLanes::Line);
+        })
+        .unwrap();
+    entry
+        .edit_overrides(|row| row.fill_missing(incoming.overrides()))
+        .unwrap();
+    let json = serde_json::to_string(&entry).unwrap();
+    let saved: Entry = serde_json::from_str(&json).unwrap();
+    assert_eq!(saved.overrides().ring_flicks, Some(RingFlicks::Tap));
+    assert_eq!(saved.overrides().ring_drags, Some(RingDrags::Tap));
+    assert_eq!(saved.overrides().ring_lanes, Some(RingLanes::Line));
+    assert!(serde_json::from_str::<ViewOverrides>(r#"{"ring_drags":"hold"}"#).is_err());
+}
+
+#[test]
 fn overriding_a_view_keeps_explicit_defaults_and_clearing_the_last_field_restores_inheritance() {
     let mut entry = opened();
     let original = entry.selected.clone();

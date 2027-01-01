@@ -33,6 +33,13 @@
 
 重新启动、临时曲库和跨端恢复各做一遍。写入期间切难度，确认未改动后来打开的谱面。恢复旧备份时缺字段保持原值。无历史值的项目才取初值。
 
+### 下落转圆环回归
+
+桌面与网页共用 `apps/client/web/options.json` 的预览选项顺序，首项为默认值。由下落谱生成圆环时，Flick 可选 Break EX Tap、Break Tap、EX Tap 或普通 Tap，Drag 可选自动合并或逐个 EX Tap。圆环落点可选判定时的屏幕坐标或判定线局部坐标。预览只改变缺少的目标布局。已有目标布局、谱面原件和导出设置保持原样。
+
+- 《Unary》Phira 第 22½ 拍的 Tap 与右移 Drag 默认合为一条 Slide。改为逐个 EX Tap 后，第 22¾、23、23½ 拍各有一次 EX Tap。第 53½ 拍默认 3 键普通 Tap 和 6 键 Break EX Tap 同时出现。
+- 桌面测试覆盖原谱恢复、位置、默认映射、切换覆盖后重新合并、非当前玩法设置不触发无关重建。离线浏览器测试检查该谱的演示连击、反复切换和单项继承。保留原动作及沿原判定线预览仍待实现。
+
 ## MajdataPlay 对照
 
 固定 [urntt/MajdataPlay dev 的 d8ebb343](https://github.com/urntt/MajdataPlay/tree/d8ebb343fad10378f9c795f699445baeb57eaa86)。已核对 [设置目录](https://github.com/urntt/MajdataPlay/tree/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings) 和 [分支说明](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/README.md)的入口。以下按入口跟踪，需要继续核对逐项默认值、显隐条件和实机操作。

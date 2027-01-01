@@ -150,6 +150,40 @@ impl Package {
     }
 }
 
+/// Which tap replaces each falling Flick in the ring preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RingFlicks {
+    /// Replace a Flick with a Break EX tap.
+    BreakEx,
+    /// Keep only the Break flag.
+    Break,
+    /// Keep only the EX flag.
+    Ex,
+    /// Use an ordinary tap.
+    Tap,
+}
+
+/// How consecutive falling Drags appear in the ring preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RingDrags {
+    /// Merge adjacent trails into one path, hold or tap where possible.
+    Slide,
+    /// Replace each Drag with an independent EX tap.
+    Tap,
+}
+
+/// Where the ring preview samples the position of a note on a moving line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RingLanes {
+    /// Use the on-screen position at judgment, including the line hierarchy.
+    Screen,
+    /// Ignore the movement of the line and its parents.
+    Line,
+}
+
 /// Explicit preferences for one difficulty. Each field belongs to a single playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -167,6 +201,15 @@ pub struct ViewOverrides {
     /// Map ring touches to the judgment line in the falling playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Which tap replaces each falling Flick in the ring preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_flicks: Option<RingFlicks>,
+    /// How consecutive falling Drags appear in the ring preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_drags: Option<RingDrags>,
+    /// Where the ring preview samples the position of a note on a moving line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_lanes: Option<RingLanes>,
 }
 
 impl ViewOverrides {
@@ -183,6 +226,9 @@ impl ViewOverrides {
         self.touch_speed = self.touch_speed.or(other.touch_speed);
         self.scroll = self.scroll.or(other.scroll);
         self.touch_line = self.touch_line.or(other.touch_line);
+        self.ring_flicks = self.ring_flicks.or(other.ring_flicks);
+        self.ring_drags = self.ring_drags.or(other.ring_drags);
+        self.ring_lanes = self.ring_lanes.or(other.ring_lanes);
     }
 }
 

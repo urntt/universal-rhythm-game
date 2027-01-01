@@ -411,11 +411,12 @@ async function exchange(call, directory, original) {
     assert.equal(preferences.vsync, false);
     assert.equal(preferences.offset, -31);
     assert.deepEqual(entries[0].visual_offsets_ms, { remaster: -18 });
-    assert.deepEqual(entries[0].view_overrides, { remaster: { touch_line: false } });
+    assert.deepEqual(entries[0].view_overrides, { remaster: { touch_line: false, ring_flicks: "break_ex" } });
     assert.deepEqual(await op("original", { hash: originals[0].hash }), new Uint8Array(original));
     marks.push({ position: 72, label: "Bridge" });
     entries[0].visual_offsets_ms = { remaster: 33, advanced: -5 };
     entries[0].view_overrides.remaster.scroll = 1.5;
+    entries[0].view_overrides.remaster.ring_drags = "tap";
     delete preferences.vsync;
     preferences.compatibility = true;
     preferences.offset = 22;

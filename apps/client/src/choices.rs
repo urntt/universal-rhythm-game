@@ -33,6 +33,18 @@ pub struct CalibrationTarget {
     pub en: String,
 }
 
+/// An option shared by the native and browser preview menus. The first item is the initial selection.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewChoice<T> {
+    /// Stable preference stored in the library.
+    pub id: T,
+    /// Simplified Chinese name.
+    pub zh: String,
+    /// English name.
+    pub en: String,
+}
+
 /// Application limits, independent of platform storage and user preferences.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,6 +59,12 @@ pub struct Choices {
     pub ring_speed: Stepper,
     /// The judgment-line view's note speed multiplier (D813).
     pub scroll: Stepper,
+    /// Which tap replaces each falling Flick in the ring preview.
+    pub ring_flicks: Vec<PreviewChoice<urg_library::local::RingFlicks>>,
+    /// How consecutive falling Drags appear in the ring preview.
+    pub ring_drags: Vec<PreviewChoice<urg_library::local::RingDrags>>,
+    /// Where the ring preview samples the position of a note on a moving line.
+    pub ring_lanes: Vec<PreviewChoice<urg_library::local::RingLanes>>,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.

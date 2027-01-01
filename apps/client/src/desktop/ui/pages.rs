@@ -131,17 +131,27 @@ impl Ui {
             (Density, model.t("音符密度", "Note density")),
             (Hide, model.t("播放时隐藏控件", "Hide controls during playback")),
             (ReduceMotion, model.t("减少界面动效", "Reduce interface motion")),
+            (RingFlicks, model.menu_title(Action::Adjust(RingFlicks))),
+            (RingDrags, model.menu_title(Action::Adjust(RingDrags))),
+            (RingLanes, model.menu_title(Action::Adjust(RingLanes))),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
         ];
         if model.library.active().is_none() {
             params.retain(|(setting, _)| *setting != ChartOffset);
         }
-        let rows = if wide { params.len().div_ceil(2) } else { params.len() };
-        // Two columns fit a 1280 × 800 window with rows a little closer than a touch target (D813).
+        // Allow 360 pixels per column, the width of the same controls in a quick panel.
+        let columns = if width >= 1120.0 {
+            3
+        } else if wide {
+            2
+        } else {
+            1
+        };
+        let rows = params.len().div_ceil(columns);
         let h = (available / rows as f32).clamp(if wide { 40.0 } else { 44.0 }, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
-        let w = if wide { width * 0.5 - 10.0 } else { width };
+        let w = (width + 20.0) / columns as f32 - 20.0;
         for (index, (setting, title)) in params.into_iter().enumerate() {
             let x = left + (index / rows) as f32 * (w + 20.0);
             let yy = top + (index % rows) as f32 * h - model.settings_scroll;
@@ -274,6 +284,12 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
+            RingFlicks | RingDrags | RingLanes => {
+                let selected = model
+                    .menu_choices(Action::Adjust(key))
+                    .and_then(|(names, index)| names.into_iter().nth(index?));
+                (selected.unwrap_or_default(), None)
+            }
             TouchLine => toggle(model.view_settings().touch_line),
             Hide => toggle(s.hide),
             ReduceMotion => toggle(s.reduce_motion),
@@ -425,7 +441,7 @@ impl Ui {
             };
             self.bind(area, action);
         } else {
-            let value_box = if matches!(key, OutputDevice | MusicLoading | MusicCache) {
+            let value_box = if scope.is_some() || matches!(key, OutputDevice | MusicLoading | MusicCache) {
                 Rect::new(r.x + 124.0, r.y, r.w - 159.0, r.h)
             } else {
                 r.inset(35.0, 0.0)
@@ -434,7 +450,14 @@ impl Ui {
             // The output device opens a page of its own; the others open a list.
             let icon = if key == OutputDevice { Icon::Right } else { Icon::Down };
             self.scene.icon(icon, r.right() - 18.0, r.cy(), 13.0, c.muted);
-            self.bind(r, action);
+            self.bind(
+                if scope.is_some() {
+                    Rect::new(r.x + 112.0, r.y, r.w - 112.0, r.h)
+                } else {
+                    r
+                },
+                action,
+            );
         }
         if let Some(local) = scope {
             self.scope_button(model, key, local, Rect::new(title.x, r.cy(), 88.0, r.h * 0.5));

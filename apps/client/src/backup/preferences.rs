@@ -104,6 +104,15 @@ pub struct Preferences {
     /// Draw falling Touch notes on the judgment line. Older backups leave it out.
     #[serde(default, rename = "touchLine", skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Which tap replaces each falling Flick in the ring preview.
+    #[serde(default, rename = "ringFlicks", skip_serializing_if = "Option::is_none")]
+    pub ring_flicks: Option<urg_library::local::RingFlicks>,
+    /// How consecutive falling Drags appear in the ring preview.
+    #[serde(default, rename = "ringDrags", skip_serializing_if = "Option::is_none")]
+    pub ring_drags: Option<urg_library::local::RingDrags>,
+    /// Where the ring preview samples the position of a note on a moving line.
+    #[serde(default, rename = "ringLanes", skip_serializing_if = "Option::is_none")]
+    pub ring_lanes: Option<urg_library::local::RingLanes>,
     /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
     #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
     pub hud_layout: Option<crate::hud::HudLayout>,

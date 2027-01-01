@@ -79,6 +79,9 @@ impl Model {
             touch_speed: prefs.touch_speed.unwrap_or(self.settings.touch_speed),
             scroll: prefs.scroll.unwrap_or(self.settings.scroll),
             touch_line: prefs.touch_line.unwrap_or(self.settings.touch_line),
+            ring_flicks: prefs.ring_flicks.unwrap_or(self.settings.ring_flicks),
+            ring_drags: prefs.ring_drags.unwrap_or(self.settings.ring_drags),
+            ring_lanes: prefs.ring_lanes.unwrap_or(self.settings.ring_lanes),
             ..self.settings
         }
     }
@@ -91,6 +94,9 @@ impl Model {
             Setting::TouchSpeed => prefs.touch_speed.is_some(),
             Setting::NoteSpeed => prefs.scroll.is_some(),
             Setting::TouchLine => prefs.touch_line.is_some(),
+            Setting::RingFlicks => prefs.ring_flicks.is_some(),
+            Setting::RingDrags => prefs.ring_drags.is_some(),
+            Setting::RingLanes => prefs.ring_lanes.is_some(),
             _ => return None,
         })
     }
@@ -114,9 +120,12 @@ impl Model {
             Setting::TouchSpeed => prefs.touch_speed = (!local).then_some(before.touch_speed),
             Setting::NoteSpeed => prefs.scroll = (!local).then_some(before.scroll),
             Setting::TouchLine => prefs.touch_line = (!local).then_some(before.touch_line),
+            Setting::RingFlicks => prefs.ring_flicks = (!local).then_some(before.ring_flicks),
+            Setting::RingDrags => prefs.ring_drags = (!local).then_some(before.ring_drags),
+            Setting::RingLanes => prefs.ring_lanes = (!local).then_some(before.ring_lanes),
             _ => {}
         })?;
-        if before.touch_line != self.view_settings().touch_line {
+        if before.mapping() != self.view_settings().mapping() {
             self.remap_layout();
         }
         self.apply_view_speeds()

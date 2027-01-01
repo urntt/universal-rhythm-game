@@ -234,7 +234,7 @@ export async function backups(player, library, refresh) {
             summary = undefined;
             Object.assign(selected, all);
             try {
-                const touches = player.viewValue("touchLine");
+                const before = JSON.stringify(player.mappingSettings());
                 info = await flow.load(library, player);
                 if (restored.prefs) await applySettings(player, restored.prefs);
                 else if (player.info) {
@@ -242,7 +242,7 @@ export async function backups(player, library, refresh) {
                     await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
                     player.onspeeds?.();
                 }
-                if (player.info?.mapping && touches !== player.viewValue("touchLine")) {
+                if (player.info?.mapping && before !== JSON.stringify(player.mappingSettings())) {
                     await player.layout(player.info.field);
                 }
                 await refresh();

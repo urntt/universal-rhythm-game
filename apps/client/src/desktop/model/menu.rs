@@ -71,6 +71,20 @@ impl Model {
     /// The names of a setting's choices and which is current, for a setting with more than two that is not a
     /// number.
     fn setting_choices(&self, key: Setting) -> Option<(Vec<String>, usize)> {
+        fn preview<T: PartialEq>(
+            items: &[urg_client::choices::PreviewChoice<T>],
+            current: T,
+            language: Language,
+        ) -> (Vec<String>, usize) {
+            let names = items
+                .iter()
+                .map(|item| match language {
+                    Language::Chinese => item.zh.clone(),
+                    Language::English => item.en.clone(),
+                })
+                .collect();
+            (names, items.iter().position(|item| item.id == current).unwrap_or(0))
+        }
         fn listed<T: PartialEq>(items: &[T], current: &T, name: impl Fn(&T) -> String) -> (Vec<String>, usize) {
             let index = items.iter().position(|item| item == current).unwrap_or(0);
             (items.iter().map(name).collect(), index)
@@ -101,6 +115,9 @@ impl Model {
             }),
             Setting::Vsync => listed(&VSYNC_MODES, &s.vsync.0, |&mode| self.vsync_name(mode).to_owned()),
             Setting::Renderer => listed(&Backend::options(), &s.renderer, |api| api.label(s.language).to_owned()),
+            Setting::RingFlicks => preview(&CHOICES.ring_flicks, self.view_settings().ring_flicks, s.language),
+            Setting::RingDrags => preview(&CHOICES.ring_drags, self.view_settings().ring_drags, s.language),
+            Setting::RingLanes => preview(&CHOICES.ring_lanes, self.view_settings().ring_lanes, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -181,6 +198,9 @@ impl Model {
             Action::Difficulty => self.t("难度", "Difficulty"),
             Action::Speed => self.t("播放速度", "Playback speed"),
             Action::Scroll => self.t("音符流速", "Note speed"),
+            Action::Adjust(Setting::RingFlicks) => self.t("Flick → 圆环", "Flick → Ring"),
+            Action::Adjust(Setting::RingDrags) => self.t("Drag → 圆环", "Drag → Ring"),
+            Action::Adjust(Setting::RingLanes) => self.t("圆环落点", "Ring keys"),
             Action::Unit => self.t("步进单位", "Step by"),
             Action::Browse(Browse::Filter) => self.t("显示", "Show"),
             Action::Browse(Browse::Order) => self.t("排序", "Sort by"),

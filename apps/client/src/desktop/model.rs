@@ -92,6 +92,9 @@ pub enum Setting {
     RingSpeed,
     TouchSpeed,
     TouchLine,
+    RingFlicks,
+    RingDrags,
+    RingLanes,
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -221,6 +224,9 @@ pub struct Settings {
     pub monitor: bool,
     /// Approximated falling views put hovering Touches on the judgment line (D800).
     pub touch_line: bool,
+    pub ring_flicks: urg_library::local::RingFlicks,
+    pub ring_drags: urg_library::local::RingDrags,
+    pub ring_lanes: urg_library::local::RingLanes,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
     pub reduce_motion: bool,
@@ -262,6 +268,9 @@ impl Default for Settings {
             compatibility: false,
             monitor: false,
             touch_line: false,
+            ring_flicks: CHOICES.ring_flicks[0].id,
+            ring_drags: CHOICES.ring_drags[0].id,
+            ring_lanes: CHOICES.ring_lanes[0].id,
             hide: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -275,6 +284,20 @@ impl Settings {
         // A Touch stays where it is and its corners close in on it, a firework shows as rainbow lines through it
         // (D806), and a mine shows as a gray note that is never judged (D828).
         let mut options = urg_converter::Options {
+            flicks: match self.ring_flicks {
+                urg_library::local::RingFlicks::BreakEx => urg_converter::FlickMapping::BreakEx,
+                urg_library::local::RingFlicks::Break => urg_converter::FlickMapping::Break,
+                urg_library::local::RingFlicks::Ex => urg_converter::FlickMapping::Ex,
+                urg_library::local::RingFlicks::Tap => urg_converter::FlickMapping::Tap,
+            },
+            drags: match self.ring_drags {
+                urg_library::local::RingDrags::Slide => urg_converter::DragMapping::Slide,
+                urg_library::local::RingDrags::Tap => urg_converter::DragMapping::Tap,
+            },
+            lanes: match self.ring_lanes {
+                urg_library::local::RingLanes::Screen => urg_converter::LaneSource::Screen,
+                urg_library::local::RingLanes::Line => urg_converter::LaneSource::Line,
+            },
             touches: urg_converter::TouchLayout::Converge,
             fireworks: urg_converter::FireworkLayout::Lines,
             mines: urg_converter::MineLayout::Fake,
@@ -951,12 +974,10 @@ impl Model {
         let view = self.view_settings();
         song.player.set_scroll_rate(view.scroll)?;
         song.player.set_ring_speeds([view.ring_speed, view.touch_speed])?;
-        song.player.set_mapping(view.mapping());
         self.song = Some(song);
-        if view.touch_line {
-            // A view chosen at startup was prepared with the default mapping.
-            self.remap_layout();
-        }
+        // A converted preview can arrive from a worker using different options. Check its actual mapping,
+        // even if this difficulty inherits every default and the previous difficulty had overrides.
+        self.remap_layout();
         Ok(())
     }
 
@@ -2050,6 +2071,39 @@ impl Model {
             }
             Setting::Hide => s.hide = !s.hide,
             Setting::ReduceMotion => s.reduce_motion = !s.reduce_motion,
+            Setting::RingFlicks => {
+                let local = self.library.overrides().ring_flicks;
+                let value = pick_preview(&CHOICES.ring_flicks, local.unwrap_or(s.ring_flicks), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.ring_flicks = Some(value))?;
+                } else {
+                    s.ring_flicks = value;
+                }
+                self.remap_layout();
+                return Ok(());
+            }
+            Setting::RingDrags => {
+                let local = self.library.overrides().ring_drags;
+                let value = pick_preview(&CHOICES.ring_drags, local.unwrap_or(s.ring_drags), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.ring_drags = Some(value))?;
+                } else {
+                    s.ring_drags = value;
+                }
+                self.remap_layout();
+                return Ok(());
+            }
+            Setting::RingLanes => {
+                let local = self.library.overrides().ring_lanes;
+                let value = pick_preview(&CHOICES.ring_lanes, local.unwrap_or(s.ring_lanes), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.ring_lanes = Some(value))?;
+                } else {
+                    s.ring_lanes = value;
+                }
+                self.remap_layout();
+                return Ok(());
+            }
             Setting::TouchLine => {
                 if let Some(local) = self.library.overrides().touch_line {
                     self.edit_view(|prefs| prefs.touch_line = Some(!local))?;
@@ -2091,6 +2145,19 @@ fn rebase(player: &mut urg_client::Player, audible: f64, wall: f64, output: Opti
             }
         }
     }
+}
+
+fn pick_preview<T: Copy + PartialEq>(
+    choices: &[urg_client::choices::PreviewChoice<T>],
+    current: T,
+    reverse: bool,
+    picked: Option<usize>,
+) -> T {
+    let index = choices.iter().position(|item| item.id == current).unwrap_or(0);
+    let next = picked
+        .filter(|&i| i < choices.len())
+        .unwrap_or_else(|| cycle(index, choices.len(), reverse));
+    choices[next].id
 }
 
 pub fn next<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool) -> T {

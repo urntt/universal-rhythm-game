@@ -58,19 +58,24 @@ impl Model {
         song.player.set_mapping(mapping);
         // The other layout is prepared again when it is next shown, since its options no longer match.
         self.layout.other = None;
-        if let Some(job) = &mut self.layout.job {
-            // That layout is being prepared with the options from before. Throw it away when it comes and prepare
-            // it again with these, or a quick second change would leave the first one on screen.
-            job.retired = true;
-            return;
-        }
-        if song.player.view().report().is_none() {
-            return;
-        }
-        let field = match song.player.view().field() {
+        let view = song.player.view();
+        let field = match view.field() {
             urg_urc::PlayfieldKind::Ring => Field::Ring,
             urg_urc::PlayfieldKind::Lines => Field::Lines,
         };
+        if let Some(job) = &mut self.layout.job {
+            // A cancelled job may still be winding down when the next chart arrives. Remember to
+            // check the new chart's effective preferences once that worker releases the slot.
+            job.retired = true;
+            if self.layout.requested.is_none() && view.report().is_some() {
+                self.layout.requested = Some(field);
+                self.layout.remapping = true;
+            }
+            return;
+        }
+        if view.report().is_none() {
+            return;
+        }
         let Some(request) = song.player.begin_switch(field.kind()) else {
             return;
         };
@@ -232,6 +237,90 @@ mod tests {
     use urg_urc::PlayfieldKind;
 
     use crate::{Language, Options};
+
+    #[test]
+    fn unary_flicks_and_drags_use_the_selected_ring_mapping_without_rewriting_the_source() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use anyhow::Context;
+        use urg_urc::ring::RingNoteKind;
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "pez", "--at", "18"])?;
+        let mut model = Model::new(&options)?;
+        let source = model.song.as_ref().context("source")?.player.view().demo().clone();
+        let ring = |model: &Model| -> Result<_> {
+            let player = &model.song.as_ref().context("preview")?.player;
+            assert_eq!(player.view().field(), PlayfieldKind::Ring);
+            assert!(player.view().report().is_some());
+            assert!(!player.is_playing(model.clock()));
+            assert_eq!(player.frame(model.clock()).seconds, 18.0);
+            let (converted, _) = player.source().convert(PlayfieldKind::Ring, player.mapping())?;
+            let notes = converted.document().charts[0]
+                .ring
+                .as_ref()
+                .context("ring")?
+                .notes
+                .clone();
+            Ok(notes)
+        };
+        model.request_layout(Field::Ring);
+        model.wait_for_layout();
+        let notes = ring(&model)?;
+        let pair = notes.iter().filter(|n| n.beat.to_f64() == 53.5).collect::<Vec<_>>();
+        assert_eq!(pair.len(), 2, "{pair:?}");
+        for (number, flags) in [(3, false), (6, true)] {
+            let note = pair
+                .iter()
+                .find(|n| matches!(n.kind, RingNoteKind::Tap { key, .. } if key.number() == number))
+                .context("simultaneous Tap and mapped Flick")?;
+            assert_eq!((note.modifiers.is_break, note.modifiers.is_ex), (flags, flags));
+        }
+        let head = notes.iter().find(|n| n.beat.to_f64() == 22.5).context("merged head")?;
+        assert!(
+            matches!(&head.kind, RingNoteKind::Slide { tracks, .. } if tracks.len() == 1),
+            "{head:?}"
+        );
+        let hits = |model: &Model| -> Result<usize> {
+            Ok(model.song.as_ref().context("demo")?.player.view().demo().hits().len())
+        };
+        let merged = hits(&model)?;
+        model.apply(Action::Adjust(Setting::TouchLine), false, None)?;
+        assert!(!model.layout_busy(), "Touch placement does not change a generated ring");
+        assert_eq!(hits(&model)?, merged);
+        for key in [Setting::RingDrags, Setting::RingFlicks] {
+            model.apply(Action::Scope(key), false, None)?;
+            assert_eq!(model.local_scope(key), Some(true));
+            model.apply(Action::Adjust(key), false, None)?;
+        }
+        model.wait_for_layout();
+        assert!(hits(&model)? > merged);
+        let split = ring(&model)?;
+        for beat in [22.75, 23.0, 23.5] {
+            assert!(
+                split.iter().any(|n| n.beat.to_f64() == beat
+                    && n.modifiers.is_ex
+                    && matches!(n.kind, RingNoteKind::Tap { .. })),
+                "{beat}"
+            );
+        }
+        assert!(
+            split
+                .iter()
+                .any(|n| n.beat.to_f64() == 53.5 && n.modifiers.is_break && !n.modifiers.is_ex)
+        );
+        assert_eq!(model.settings.mapping().drags, urg_converter::DragMapping::Slide);
+        for key in [Setting::RingDrags, Setting::RingFlicks] {
+            model.apply(Action::Scope(key), false, None)?;
+        }
+        model.wait_for_layout();
+        assert_eq!(ring(&model)?, notes);
+        assert_eq!(hits(&model)?, merged);
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        let native = &model.song.as_ref().context("source again")?.player;
+        assert!(native.view().report().is_none());
+        assert_eq!(native.view().demo(), &source);
+        Ok(())
+    }
 
     #[test]
     fn the_touch_line_setting_lands_converging_touches_on_the_line_of_the_shown_view() -> Result<()> {

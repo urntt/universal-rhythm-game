@@ -28,6 +28,9 @@
         "hide": true,
         "reduceMotion": true,
         "touchLine": true,
+        "ringFlicks": "break",
+        "ringDrags": "tap",
+        "ringLanes": "line",
         "hudLayout": {
             "title": [0.25, 0.75],
             "combo": { "side": "right", "at": 0.5 }

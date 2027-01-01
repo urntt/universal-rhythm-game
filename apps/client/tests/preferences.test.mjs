@@ -10,6 +10,18 @@ function read(input) {
     return preferences();
 }
 
+test("older profiles and unknown mappings use the first preview choice without changing export settings", () => {
+    const current = read({ ringLanes: "local", ringDrags: "touch", ringFlicks: false, strategy: "presentation" });
+    assert.equal(current.ringLanes, "screen");
+    assert.equal(current.ringDrags, "slide");
+    assert.equal(current.ringFlicks, "break_ex");
+    assert.equal(current.strategy, "presentation");
+    const saved = portablePreferences({ ringLanes: "line", ringDrags: "tap", ringFlicks: "ex" });
+    assert.equal(saved.ringLanes, "line");
+    assert.equal(saved.ringDrags, "tap");
+    assert.equal(saved.ringFlicks, "ex");
+});
+
 test("values not offered by the controls cannot survive a reload", () => {
     const result = read({
         fps: -1, rate: 2.123, scroll: 0.633, ringSpeed: 10.25, touchSpeed: "7", offset: 501, music: 130,

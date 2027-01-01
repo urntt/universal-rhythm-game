@@ -290,7 +290,32 @@ impl View {
     }
 
     pub(super) fn matches(&self, field: PlayfieldKind, options: &Options) -> bool {
-        self.field() == field && self.mapping.as_ref().is_none_or(|(used, _)| used == options)
+        // Do not rebuild a displayed Ring or restart its audio plan when only Falling preferences change.
+        // Conversely a choice of Ring keys cannot change the density or the cue list of a Falling view.
+        self.field() == field
+            && self.mapping.as_ref().is_none_or(|(used, _)| {
+                let relevant = |mapping: &Options| match field {
+                    PlayfieldKind::Ring => Options {
+                        strategy: mapping.strategy,
+                        lanes: mapping.lanes,
+                        lane_width: mapping.lane_width,
+                        drags: mapping.drags,
+                        flicks: mapping.flicks,
+                        ..Options::default()
+                    },
+                    PlayfieldKind::Lines => Options {
+                        strategy: mapping.strategy,
+                        touches: mapping.touches,
+                        stars: mapping.stars,
+                        fireworks: mapping.fireworks,
+                        breaks: mapping.breaks,
+                        slide_flicks: mapping.slide_flicks,
+                        mines: mapping.mines,
+                        ..Options::default()
+                    },
+                };
+                relevant(used) == relevant(options)
+            })
     }
 
     /// The piece of a converging Touch that note `id` of an approximated falling layout is, if it is one (D806).

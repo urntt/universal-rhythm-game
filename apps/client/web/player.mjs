@@ -300,14 +300,25 @@ export class Player {
         }
     }
 
+    // Keep the preview independent from the converter's export settings.
+    mappingSettings(strategy = this.prefs.strategy) {
+        return {
+            strategy,
+            touches: this.viewValue("touchLine") ? "line" : "converge",
+            fireworks: "lines", mines: "fake",
+            flicks: this.viewValue("ringFlicks"),
+            drags: this.viewValue("ringDrags"),
+            lanes: this.viewValue("ringLanes"),
+        };
+    }
+
     async layout(field, strategy = this.prefs.strategy) {
         if (!this.info || this.#busy) return;
         const revision = ++this.#revision;
         try {
             // A Touch stays where it is while its corners close in, or lands on the line when asked (D800, D806).
             // Fireworks always show, and mines show as gray notes that are never judged (D828).
-            const touches = this.viewValue("touchLine") ? "line" : "converge";
-            const settings = { strategy, touches, fireworks: "lines", mines: "fake" };
+            const settings = this.mappingSettings(strategy);
             this.#switchingViews = this.#client.call("layout", { field, settings });
             const { info } = await this.#switchingViews;
             // A longer track may already have supplied an updated grid for this same chart.

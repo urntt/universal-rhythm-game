@@ -30,6 +30,21 @@ test("view scopes preserve explicit false, equal speeds and other levels across 
     assert.ok(!Object.hasOwn(entry, "view_overrides"));
 });
 
+test("ring fallback choices are independent, survive JSON and reject unknown values", () => {
+    const entry = record();
+    changeOverride(entry, "hard", "ringLanes", "line");
+    changeOverride(entry, "hard", "ringFlicks", "break_ex");
+    changeOverride(entry, "hard", "ringDrags", "tap");
+    assert.deepEqual(chartOverrides(JSON.parse(JSON.stringify(entry)), "hard"), {
+        ringLanes: "line", ringFlicks: "break_ex", ringDrags: "tap",
+    });
+    for (const [key, value] of [["ringLanes", "world"], ["ringFlicks", 0], ["ringDrags", "break_ex"]]) {
+        assert.throws(() => changeOverride(entry, "hard", key, value));
+    }
+    changeOverride(entry, "hard", "ringFlicks", undefined);
+    assert.deepEqual(chartOverrides(entry, "hard"), { ringLanes: "line", ringDrags: "tap" });
+});
+
 function record() {
     return {
         card: { id: "key", favorite: false, levels: [{ name: "Hard" }, { level: "9" }] },

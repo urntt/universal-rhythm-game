@@ -23,6 +23,9 @@ const defaults = {
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
     video: true, touchLine: false, hudLayout: {},
+    ringFlicks: options.ringFlicks[0].id,
+    ringDrags: options.ringDrags[0].id,
+    ringLanes: options.ringLanes[0].id,
 };
 
 export function preferences(saved) {
@@ -38,6 +41,9 @@ export function preferences(saved) {
         if (!["dark", "light"].includes(result.theme)) result.theme = defaults.theme;
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
+        for (const key of Object.keys(previewChoices)) {
+            if (!options[key].some(item => item.id === result[key])) result[key] = defaults[key];
+        }
         // A typed rate can fall between the listed ones (D814).
         if (!containsSpeed(options.rate, result.rate)) result.rate = defaults.rate;
         for (const key of SPEED_KEYS) {
@@ -259,20 +265,26 @@ export function panels(player, library, refresh, offline, backups) {
         line.append(label, editor.root);
         return line;
     };
-    const touchMapping = () => {
+    const mapping = (key) => {
         const session = player.chartSession;
-        const key = "touchLine";
-        const line = toggle(touchTitle(), player.viewValue(key), async (yes) => {
+        const update = async (value) => {
             if (session !== player.chartSession || player.openingChart) return;
             try {
-                if (isLocal(player, key)) await player.setOverride(key, yes, session);
-                else set(key, yes);
-                if (session === player.chartSession && player.info?.mapping) await player.layout(player.info.field);
+                if (isLocal(player, key)) await player.setOverride(key, value, session);
+                else set(key, value);
+                if (session === player.chartSession) await refreshMapping(player, key);
             } finally {
                 sync();
             }
-        });
-        const sync = () => { line.querySelector("input").checked = player.viewValue(key); };
+        };
+        const touch = key === "touchLine";
+        const line = touch ? toggle(touchTitle(), player.viewValue(key), update)
+            : choice(t(...previewChoices[key]), options[key].map(item => [item.id, t(item.zh, item.en)]),
+                player.viewValue(key), update);
+        const sync = () => {
+            if (touch) line.querySelector("input").checked = player.viewValue(key);
+            else line.querySelector("select").value = player.viewValue(key);
+        };
         const group = el("div", undefined, "scope-toggle");
         group.append(line, scopeButton(player, key, sync));
         return group;
@@ -363,7 +375,8 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("音符密度", "Note density"), "density"),
         check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
             t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
-        touchMapping(),
+        ...Object.keys(previewChoices).map(mapping),
+        mapping("touchLine"),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],
@@ -464,12 +477,24 @@ export function panels(player, library, refresh, offline, backups) {
     };
 }
 
+const previewChoices = {
+    ringFlicks: ["Flick → 圆环", "Flick → Ring"],
+    ringDrags: ["Drag → 圆环", "Drag → Ring"],
+    ringLanes: ["圆环落点", "Ring keys"],
+};
+
+async function refreshMapping(player, key) {
+    const target = key === "touchLine" ? "lines" : "ring";
+    if (player.info?.mapping && player.info.field === target) await player.layout(target);
+}
+
 const touchTitle = () => t("Touch 落到判定线", "Touches on the line");
 const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
 
 function scopeButton(player, key, sync) {
     const session = player.chartSession;
-    const label = key === "touchLine" ? touchTitle() : speedTitle(key);
+    const label = key === "touchLine" ? touchTitle() :
+        previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
     const update = () => {
         const local = isLocal(player, key);
         control.hidden = !player.viewOverrides;
@@ -488,8 +513,8 @@ function scopeButton(player, key, sync) {
             if (session !== player.chartSession) return;
             update();
             sync();
-            if (key === "touchLine") {
-                if (player.info?.mapping && before !== player.viewValue(key)) await player.layout(player.info.field);
+            if (key === "touchLine" || Object.hasOwn(previewChoices, key)) {
+                if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);
         } finally {
             control.disabled = false;
