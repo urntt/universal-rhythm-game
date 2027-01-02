@@ -2991,3 +2991,41 @@ fn radius_sliders_extend_only_the_selected_group_and_rebuild_the_same_frame() ->
     assert_eq!(lit(Adjustment::ExtraB, None).0, ["B1", "C"]);
     Ok(())
 }
+
+#[test]
+fn line_numbers_keep_chart_indices_for_hidden_and_coincident_lines_through_mirroring() -> Result {
+    use urg_library::local::Mirror;
+
+    let chart = br#"{"BPMList":[{"bpm":60,"startTime":[0,0,1]}],"META":{"RPEVersion":150,"offset":0},
+        "judgeLineList":[
+            {"notes":[],"zOrder":5,"eventLayers":[{"alphaEvents":[
+                {"start":0,"end":0,"startTime":[0,0,1],"endTime":[1,0,1]}],
+                "moveXEvents":[{"start":200,"end":200,"startTime":[0,0,1],"endTime":[1,0,1]}]}]},
+            {"notes":[],"zOrder":4},{"notes":[],"zOrder":1},{"notes":[],"zOrder":0}
+        ]}"#;
+    let mut player = Player::read(chart, None, None)?;
+    player.set_auto(false);
+    let mut stage = Stage::default();
+    stage.draw(&player, 0.5, [1350.0, 900.0], Layers::default());
+    assert_eq!(stage.line_labels, 0);
+    stage.grade_style.feedback.line_numbers = Some(true);
+    for mirror in [Mirror::Off, Mirror::Both, Mirror::Off] {
+        stage.grade_style.line_mirror = mirror;
+        stage.draw(&player, 0.5, [1350.0, 900.0], Layers::default());
+        let labels = &stage.labels[..stage.line_labels];
+        assert_eq!(labels.len(), 2);
+        let moved = labels
+            .iter()
+            .find(|label| label.text == "0")
+            .ok_or("missing first line")?;
+        assert_eq!(moved.center.0, if mirror == Mirror::Off { 875.0 } else { 475.0 });
+        assert_eq!(moved.scale, [1.0; 2]);
+        assert_eq!(moved.angle, 0.0);
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.text == "1-3" && label.center.0 == 675.0)
+        );
+    }
+    Ok(())
+}

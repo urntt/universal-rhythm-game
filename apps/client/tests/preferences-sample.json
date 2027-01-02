@@ -114,6 +114,7 @@
             "line_size": 201,
             "lane_dividers": false,
             "lane_highlight": true,
+            "line_numbers": true,
             "follow_ring": true,
             "score_color": true,
             "difficulty_color": false,

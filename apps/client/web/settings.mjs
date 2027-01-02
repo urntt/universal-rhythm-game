@@ -796,6 +796,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "sensor_map" ? t(
             "查看 33 个触区。亮起的区域来自自动演示。",
             "Show 33 touch areas. Highlights follow the simulated fingers.",
+        ) : option.id === "line_numbers" ? t(
+            "按谱面顺序从 0 开始，透明线也显示。重合的线共用一组编号。",
+            "Show zero-based chart indices, including hidden lines. Coincident lines share a label.",
         ) : option.id === "lane_highlight" ? t(
             "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
             "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",

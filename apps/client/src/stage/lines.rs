@@ -77,6 +77,59 @@ impl Stage {
         )
     }
 
+    /// Use the chart index, independent of opacity, z-order and custom line graphics.
+    /// Anchor to the mirrored origin but keep the text upright, including on negative scales.
+    pub(super) fn line_numbers(
+        &mut self,
+        poses: &std::collections::HashMap<usize, LinePose>,
+        space: Space,
+        size: [f64; 2],
+        axes: [bool; 2],
+    ) {
+        if self.grade_style.feedback.line_numbers != Some(true) {
+            return;
+        }
+        let mut groups = std::collections::BTreeMap::<_, Vec<usize>>::new();
+        for (&index, pose) in poses {
+            let point = space.place(pose.x, pose.y).mirrored(size, axes);
+            if (0.0..=size[0]).contains(&point.0) && (0.0..=size[1]).contains(&point.1) {
+                groups
+                    .entry((point.0.round() as i32, point.1.round() as i32))
+                    .or_default()
+                    .push(index);
+            }
+        }
+        let font = (space.scale * 24.0).clamp(12.0, 24.0);
+        let height = font * 1.43;
+        for ((x, y), mut indices) in groups {
+            if self.batch.is_truncated() {
+                break;
+            }
+            indices.sort_unstable();
+            let text = index_label(&indices);
+            let width = font * (1.1 + 0.67 * text.len() as f64);
+            let anchor = Point(f64::from(x), f64::from(y));
+            let pad = (0.5 * width + 2.0).min(size[0] * 0.5);
+            let offset = if anchor.1 < height * 1.6 { height } else { -height };
+            let center = Point(anchor.0.clamp(pad, size[0] - pad), anchor.1 + offset);
+            self.batch.line(anchor, center, 1.0, MINT.fade(0.8));
+            self.batch.circle(anchor, font * 0.19, MINT);
+            self.batch
+                .rect(center, [width, height], 0.0, font * 0.37, DARK.fade(0.94));
+            self.batch
+                .rect(center, [width, height], 0.0, font * 0.37, MINT.fade(0.75).stroke(1.0));
+            self.labels.push(Label {
+                text,
+                center,
+                angle: 0.0,
+                scale: [1.0; 2],
+                size: font,
+                color: [255; 3],
+                opacity: 1.0,
+            });
+        }
+    }
+
     pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine, textures: &LineTextures, tint: [u8; 4]) {
         // A line that paints shows its picture in its place, whatever its own opacity (D815).
         if let Some(dots) = &line.paint {
@@ -384,6 +437,29 @@ impl Stage {
     }
 }
 
+// Co-located helper lines are common in converted charts. Keep the first ranges legible
+// even when an entire chart shares one origin.
+fn index_label(indices: &[usize]) -> String {
+    let mut label = String::new();
+    let mut count = 0;
+    for run in indices.chunk_by(|a, b| a.checked_add(1) == Some(*b)) {
+        if label.len() >= 14 {
+            label.push_str(&format!(" +{}", indices.len() - count));
+            break;
+        }
+        if !label.is_empty() {
+            label.push(',');
+        }
+        label.push_str(&run[0].to_string());
+        if run.len() > 1 {
+            label.push('-');
+            label.push_str(&run[run.len() - 1].to_string());
+        }
+        count += run.len();
+    }
+    label
+}
+
 /// The light along a protected Hold's body (D828).
 fn halo(opacity: f64, width: f64) -> Paint {
     WHITE.fade(0.55 * opacity).stroke(width * 0.05)
@@ -397,6 +473,15 @@ mod tests {
     use urg_resources::phira::Tint;
 
     use super::*;
+
+    #[test]
+    fn line_indices_compact_consecutive_runs_and_count_the_remainder() {
+        assert_eq!(super::index_label(&[0, 1, 2, 5, 7, 8]), "0-2,5,7-8");
+        assert_eq!(
+            super::index_label(&[11, 13, 15, 17, 19, 21, 22, 24]),
+            "11,13,15,17,19 +3"
+        );
+    }
 
     #[test]
     fn status_recolors_only_plain_lines_and_never_changes_the_judgment() {

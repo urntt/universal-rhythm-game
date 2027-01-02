@@ -76,6 +76,9 @@ test("grade filters restrict each family to the bands of its playfield", () => {
         assert.throws(() => changeOverride(entry, "hard", "lineFeedback.line_size", invalid));
     }
     assert.throws(() => changeOverride(entry, "hard", "ringFeedback.line_size", 201));
+    assert.throws(() => changeOverride(entry, "hard", "ringFeedback.line_numbers", true));
+    assert.throws(() => changeOverride(entry, "hard", "lineFeedback.line_numbers", 1));
+    changeOverride(entry, "hard", "lineFeedback.line_numbers", false);
     for (const id of ["tap_size", "hold_size", "touch_size", "slide_size"]) {
         const key = "ringFeedback." + id;
         for (const value of [0, 101, 200]) {
@@ -90,6 +93,7 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     changeOverride(entry, "hard", "lineFeedback.line_size", 201);
     const saved = chartOverrides(entry, "hard");
     assert.equal(saved["lineFeedback.line_size"], 201);
+    assert.equal(saved["lineFeedback.line_numbers"], false);
     assert.equal(saved.lineFilter, "below_good");
     assert.equal(saved.lineFade, "fade_out");
     assert.equal(saved.areaFeedback, "all");

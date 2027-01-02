@@ -48,6 +48,8 @@ pub enum Adjustment {
     LaneDividers,
     /// Light up active columns in a generated eight-lane preview.
     LaneHighlight,
+    /// Show zero-based judgment line indices in falling layouts.
+    LineNumbers,
     /// Outline ring touch areas and light up simulated contacts.
     SensorMap,
     /// Base opacity of the ring touch areas.
@@ -86,7 +88,7 @@ impl Adjustment {
     /// Whether a profile may store this setting for the selected playfield.
     pub const fn available(self, ring: bool) -> bool {
         match self {
-            Self::LineSize | Self::LaneDividers | Self::FollowRing | Self::LaneHighlight => !ring,
+            Self::LineSize | Self::LaneDividers | Self::FollowRing | Self::LineNumbers | Self::LaneHighlight => !ring,
             Self::TapSize
             | Self::HoldSize
             | Self::TouchSize
@@ -130,6 +132,7 @@ impl Adjustment {
             | Self::FollowRing
             | Self::ScoreColor
             | Self::SensorMap
+            | Self::LineNumbers
             | Self::LaneHighlight => Some(false),
             _ => None,
         }
@@ -188,6 +191,7 @@ impl Adjustment {
             | Self::ScoreColor
             | Self::StarRotation
             | Self::SensorMap
+            | Self::LineNumbers
             | Self::LaneHighlight => (0, 100),
         }
     }
@@ -258,6 +262,9 @@ pub struct Feedback {
     /// Light up active columns in a generated eight-lane preview.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane_highlight: Option<bool>,
+    /// Show zero-based judgment line indices in falling layouts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_numbers: Option<bool>,
     /// Outline ring touch areas and light up simulated contacts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sensor_map: Option<bool>,
@@ -298,7 +305,7 @@ pub struct Feedback {
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 32] = [
+    pub const ALL: [Adjustment; 33] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -331,6 +338,7 @@ impl Feedback {
         Adjustment::ExtraC,
         Adjustment::ExtraD,
         Adjustment::ExtraE,
+        Adjustment::LineNumbers,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -397,6 +405,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size,
             Adjustment::LaneDividers => self.lane_dividers.map(|on| if on { 100 } else { 0 }),
             Adjustment::LaneHighlight => self.lane_highlight.map(|on| if on { 100 } else { 0 }),
+            Adjustment::LineNumbers => self.line_numbers.map(|on| if on { 100 } else { 0 }),
             Adjustment::SensorOpacity => self.sensor_opacity,
             Adjustment::FingerRadius => self.finger_radius,
             Adjustment::ExtraA => self.extra_a,
@@ -435,6 +444,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size = value,
             Adjustment::LaneDividers => self.lane_dividers = value.map(|v| v != 0),
             Adjustment::LaneHighlight => self.lane_highlight = value.map(|v| v != 0),
+            Adjustment::LineNumbers => self.line_numbers = value.map(|v| v != 0),
             Adjustment::SensorOpacity => self.sensor_opacity = value,
             Adjustment::FingerRadius => self.finger_radius = value,
             Adjustment::ExtraA => self.extra_a = value,

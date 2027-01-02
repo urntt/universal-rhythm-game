@@ -426,6 +426,7 @@ impl Stage {
                     self.line_contacts(space, player, seconds, scene);
                 }
                 self.batch.mirror(front, size, axes);
+                self.line_numbers(&poses, space, size, axes);
             }
             // Both values are produced from one immutable view above.
             _ => unreachable!("frame and scene must use the same layout"),

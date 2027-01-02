@@ -1492,6 +1492,7 @@ def chart_view_scopes(page: Page):
     expect(page.locator("#scoreUnit")).to_be_empty()
     expect(content.get_by_role("heading", name="Ring contacts")).to_have_count(0)
     expect(page.locator("#panel option[value='contacts']")).to_have_count(0)
+    expect(content.get_by_role("switch", name="Line numbers", exact=True)).not_to_be_checked()
     boundaries = content.get_by_role("switch", name="Eight-lane dividers", exact=True)
     highlight = content.get_by_role("switch", name="Lane highlights", exact=True)
     lane_scope = content.locator(".view-scope[data-key='lineFeedback.lane_highlight']")

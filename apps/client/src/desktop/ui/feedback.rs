@@ -427,6 +427,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Show 33 touch areas. Highlights follow the simulated fingers.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::LineNumbers,
+            ..
+        }) => t(
+            "按谱面顺序从 0 开始，透明线也显示。重合的线共用一组编号。",
+            "Show zero-based chart indices, including hidden lines. Coincident lines share a label.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LaneHighlight,
             ..
         }) => t(
