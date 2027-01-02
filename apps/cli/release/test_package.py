@@ -53,6 +53,36 @@ class ReleasePackage(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "checksum"):
                         smoke.read_program(path)
 
+    def test_smoke_check_requires_one_regular_executable_even_when_the_last_entry_matches(self):
+        # Both archive readers otherwise return the last member with that name.
+        for path, binary in [(self.zip, "urg.exe"), (self.tar, "urg")]:
+            member = f"{self.name}/{binary}"
+            sidecar = path.with_name(path.name + ".sha256")
+            for issue in ("duplicate", "linked", "permissions", "empty", "missing"):
+                with self.subTest(path=path, issue=issue), warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message="Duplicate name:")
+                    body = b"" if issue == "empty" else b"program"
+                    sidecar.write_bytes(f"{package.digest(body)}  {member}\n".encode())
+                    entries = [b"other", body] if issue == "duplicate" else [] if issue == "missing" else [body]
+                    mode = 0o644 if issue == "permissions" else 0o755
+                    if path == self.zip:
+                        with zipfile.ZipFile(path, "w") as archive:
+                            for data in entries:
+                                entry = zipfile.ZipInfo(member)
+                                entry.create_system = 3
+                                kind = stat.S_IFLNK if issue == "linked" else stat.S_IFREG
+                                entry.external_attr = (kind | mode) << 16
+                                archive.writestr(entry, data)
+                    else:
+                        with tarfile.open(path, "w:gz") as archive:
+                            for data in entries:
+                                entry = tarfile.TarInfo(member)
+                                entry.type = tarfile.SYMTYPE if issue == "linked" else tarfile.REGTYPE
+                                entry.mode, entry.size = mode, len(data)
+                                archive.addfile(entry, io.BytesIO(data))
+                    with self.assertRaises(ValueError):
+                        smoke.read_program(path)
+
     def test_release_uses_only_the_cli_and_the_four_documentation_files(self):
         for target, binary in [("x86_64-pc-windows-msvc", "urg.exe"), ("aarch64-apple-darwin", "urg")]:
             with self.subTest(target=target):

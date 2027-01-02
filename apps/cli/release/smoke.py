@@ -4,28 +4,22 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tarfile
 import tempfile
-import zipfile
 
 from package import ROOT, digest
+from release_archive import read_executable
 
 
 def read_program(archive):
     """Verify the sidecar against the archived bytes. Do not extract any archive paths."""
     if archive.suffix == ".zip":
         name = archive.stem
-        member = f"{name}/urg.exe"
-        with zipfile.ZipFile(archive) as source:
-            data = source.read(member)
+        binary = "urg.exe"
     else:
         name = archive.name.removesuffix(".tar.gz")
-        member = f"{name}/urg"
-        with tarfile.open(archive, "r:gz") as source:
-            entry = source.getmember(member)
-            if not entry.isfile():
-                raise ValueError("Expected a regular executable")
-            data = source.extractfile(entry).read()
+        binary = "urg"
+    member = f"{name}/{binary}"
+    data = read_executable(archive, name, binary)
     checksum = archive.with_name(archive.name + ".sha256")
     if checksum.read_bytes() != f"{digest(data)}  {member}\n".encode():
         raise ValueError("Packaged program does not match its checksum")
