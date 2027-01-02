@@ -333,7 +333,7 @@ impl Tones {
             return;
         }
         let tempo = plan.transport.rate();
-        for cue in state.voices(position, true) {
+        for (cue, clip) in state.voices(position, true) {
             let since = (position - cue.start) / tempo;
             let tones = self.samples.get((since * rate).round() as usize);
             // A muted layer may be absent from the compensated voice schedule. Do
@@ -341,8 +341,7 @@ impl Tones {
             if controls.hits > 0.0
                 && let Some(hit) = cue.hit
             {
-                if let Some(index) = hit.checked_sub(CUSTOM) {
-                    let clip = plan.clips.get(usize::from(index)).and_then(Option::as_ref);
+                if hit >= CUSTOM {
                     if let Some(level) = clip.and_then(|clip| clip.at(since)) {
                         layers.hits += level * CLIP_GAIN;
                     }
@@ -364,7 +363,8 @@ struct Playing {
     plan: Plan,
     schedule: Arc<[Trigger]>,
     schedule_start: f64,
-    ringing: Vec<Trigger>,
+    // Only started voices retain a reference to their exact sample across bank changes.
+    ringing: Vec<(Trigger, Option<Clip>)>,
     sampler: Stretch,
     since: f64,
     written: u64,
@@ -376,7 +376,7 @@ struct Playing {
 
 impl Playing {
     /// Newest first, across all layout and mute changes since the current seek or lap.
-    fn voices(&self, position: f64, include_now: bool) -> impl Iterator<Item = &Trigger> {
+    fn voices(&self, position: f64, include_now: bool) -> impl Iterator<Item = (&Trigger, Option<&Clip>)> {
         let earliest = self
             .first
             .max(position - self.plan.longest * self.plan.transport.rate());
@@ -391,9 +391,17 @@ impl Playing {
             .iter()
             .rev()
             .take_while(|cue| cue.start >= self.schedule_start)
-            .chain(self.ringing.iter())
+            .map(|cue| {
+                let clip = cue
+                    .hit
+                    .and_then(|hit| hit.checked_sub(CUSTOM))
+                    .and_then(|index| self.plan.clips.get(usize::from(index)))
+                    .and_then(Option::as_ref);
+                (cue, clip)
+            })
+            .chain(self.ringing.iter().map(|(cue, clip)| (cue, clip.as_ref())))
             .take(usize::from(self.plan.max_voices))
-            .take_while(move |cue| cue.start >= earliest)
+            .take_while(move |(cue, _)| cue.start >= earliest)
     }
 
     fn carry_voices(&mut self, output: f64) {
@@ -407,14 +415,14 @@ impl Playing {
         let old = self.plan.controls;
         self.ringing = self
             .voices(head.position, false)
-            .copied()
-            .filter_map(|mut cue| {
+            .filter_map(|(&trigger, clip)| {
+                let mut cue = trigger;
                 // A simultaneous gain increase cannot start a previously muted layer retroactively.
                 if old.hits == 0.0 {
                     cue.hit = None;
                 }
                 cue.guide &= old.guide > 0.0;
-                (cue.hit.is_some() || cue.guide).then_some(cue)
+                (cue.hit.is_some() || cue.guide).then(|| (cue, clip.filter(|_| cue.hit.is_some()).cloned()))
             })
             .collect();
         self.schedule_start = head.position;
@@ -587,6 +595,13 @@ impl Mixer {
         state.plan.max_voices = plan.max_voices;
         if cues_changed {
             state.plan.cues = plan.cues;
+            state.plan.clips = plan.clips;
+            state.plan.longest = state
+                .ringing
+                .iter()
+                .filter_map(|(_, clip)| clip.as_ref())
+                .map(Clip::seconds)
+                .fold(plan.longest, f64::max);
             state.schedule = state.plan.schedule(state.first);
         }
         Ok(())

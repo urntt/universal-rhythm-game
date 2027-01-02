@@ -814,3 +814,33 @@ fn a_hit_sound_that_cant_be_decoded_is_listed_and_its_note_plays_its_own_sound()
     assert_eq!(player.view().cues()[3].custom, None);
     Ok(())
 }
+
+#[test]
+fn a_live_sound_change_keeps_one_voice_tail_and_starts_the_new_clip_at_the_next_note() -> Result<()> {
+    let mut first = sounding(Some(steady(-8192, 1024)))?;
+    let mut second = sounding(Some(steady(16_384, 4096)))?;
+    first.play(0.0);
+    second.play(0.0);
+    let controls = Controls {
+        music: 0.0,
+        hits: 1.0,
+        guide: 0.0,
+        ..Controls::default()
+    };
+    let mut mixer = Mixer::new(None, 8192)?;
+    mixer.apply(Plan::new(&first, controls), 0.0)?;
+    let mut lead = vec![Layers::default(); 8192 * 4];
+    mixer.render_layers(&mut lead)?;
+    let clock = mixer.next_time();
+    mixer.update_mix(Plan::new(&second, controls))?;
+    assert_eq!(clock, mixer.next_time());
+    let mut hit = vec![Layers::default(); 512];
+    mixer.render_layers(&mut hit)?;
+    assert!(hit.iter().all(|layer| layer.hits > 0.20));
+    mixer.update_mix(Plan::new(&first, controls))?;
+    let mut tail = vec![Layers::default(); 4096];
+    mixer.render_layers(&mut tail)?;
+    assert!(tail[..3584].iter().all(|layer| layer.hits > 0.20));
+    assert!(tail[3584..].iter().all(|layer| layer.hits == 0.0));
+    Ok(())
+}
