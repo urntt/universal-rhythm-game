@@ -179,6 +179,15 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Main ring reading in the score area.
+    #[serde(default, rename = "ringPrimary", skip_serializing_if = "Option::is_none")]
+    pub ring_primary: Option<urg_library::local::RingMeter>,
+    /// Optional second ring reading in the score area.
+    #[serde(default, rename = "ringSecondary", skip_serializing_if = "Option::is_none")]
+    pub ring_secondary: Option<urg_library::local::RingMeter>,
+    /// Reading behind the notes in the middle of the ring.
+    #[serde(default, rename = "ringCenter", skip_serializing_if = "Option::is_none")]
+    pub ring_center: Option<urg_library::local::RingMeter>,
     /// Arrow placement at joints on a chained ring Slide.
     #[serde(default, rename = "slideSpacing", skip_serializing_if = "Option::is_none")]
     pub slide_spacing: Option<urg_library::local::SlideSpacing>,

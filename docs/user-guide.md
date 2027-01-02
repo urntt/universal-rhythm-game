@@ -70,7 +70,13 @@
 
 在“画面与控件”调节“下落音符尺寸”。默认 100%，可在 80% 至 120% 之间按 0.5 个百分点调整。音符、长按宽度和打击效果随之变化，落点和长按起止位置不变。如果皮肤预设还调过尺寸，就在预设结果上再乘一次此倍率。单谱覆盖只影响当前难度。
 
-在“打击反馈”里打开“下落实时准确率”或“圆环剩余达成率”，可以在分数旁查看已结算音符的准确率或当前还能达到的最高达成率。默认关闭，可为单个难度开启。主分数关闭时也能单独显示。完美演示里，准确率从开始就是 100%，圆环可达上限通常为 101%，没有 Break 的非空谱面为 100%。
+在“打击反馈”里打开“下落实时准确率”，可以在下落谱分数旁查看已结算音符的准确率。完美演示从 100% 开始。主分数关闭时也能单独显示。
+
+圆环的“圆环主项”“圆环副项”和“圆环中央”各自选内容、开关和保存范围。默认右上显示达成率，中央显示连击。打开“显示圆环副项”就能同时看到剩余达成率。可只为一个难度修改任一项。
+
+- 剩余达成率假定余下的音符都拿满分，通常从 101% 开始，没有 Break 的非空谱面从 100% 开始。选择“100% 起算”时只加上已结算的 Break 奖励。旧版达成率按旧版权重计算，保留两位小数。
+- DX 失分以负数显示。DX 星级余量是掉星前还能损失的点数。S、SS、SSS 余量分别从剩余达成率减去 97%、99%、100%。没有星级或达不到目标时显示横线。
+- 普通、Perfect 和 CP 连击都从首次结算开始显示。完美演示中这三种数值相同。
 
 在“下落映射”中用“判定线颜色”选择 AP / FC（默认）、白色、跟随达成率或跟随判定。自动演示全程按 Perfect 处理。AP / FC 使用皮肤的 Perfect 色，后两种跟随选项都显示金色。关闭自动演示后普通线为白色。谱面指定的颜色、图片、文字和绘画保留各自的样式。悬浮 Slide 的副线使用状态色，透明度为主线的 45%。可单独给某个难度设置线色。
 
@@ -1068,7 +1074,13 @@ Switch a ring chart to Falling for an eight-lane preview. Under Display & contro
 
 Adjust Falling note size under Display & controls, from 80% to 120% in steps of 0.5 percentage points. The default is 100%. This scales notes, Hold width and impacts relative to the selected skin preset. Landings and Hold endpoints stay fixed. A chart override applies only to this difficulty.
 
-Enable Live accuracy or Max achievement under Hit feedback to see the accuracy of settled notes or the highest ring achievement still possible. Both default to off, can be enabled per difficulty, and work even with the main score hidden. In a perfect demonstration, accuracy starts at 100%. The ring maximum is normally 101%, or 100% on a nonempty chart without Breaks.
+Enable Live accuracy under Hit feedback to see the accuracy of settled notes beside the falling score. A perfect demonstration starts at 100%. You can hide the main score and still see accuracy.
+
+Under Hit feedback, choose Primary ring stat, Secondary ring stat and Center ring stat separately. Each has its own visibility switch. By default you see achievement at the top right and combo in the middle. Enable Show secondary ring stat to see Max achievement as well. You can override each setting for one difficulty.
+
+- Max achievement assumes full marks on all remaining notes. It usually starts at 101%, or 100% on a nonempty chart without Breaks. The options starting from 100% add only earned Break bonuses. Classic achievement uses classic weights and two decimal places.
+- DX loss shows lost points as a negative number. DX star margin shows how many points you can lose without dropping a star. S, SS and SSS margins subtract 97%, 99% and 100% from Max achievement. A dash means there are no stars or the target is out of reach.
+- Combo, Perfect combo and Critical combo appear after the first hit. All three counts agree during perfect auto play.
 
 Use Line color under Falling mapping to choose AP / FC (default), White, Achievement or Judgment. Auto plays every note perfectly. AP / FC uses your skin’s Perfect color, and both Achievement and Judgment show gold. With Auto off, plain lines are white. Chart colors, images, text and paint retain their own appearance. Floating Slides use the status color at 45% of the main line’s opacity. Each difficulty can override this setting.
 

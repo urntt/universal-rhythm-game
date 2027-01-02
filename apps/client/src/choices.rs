@@ -63,6 +63,8 @@ pub struct PreviewChoice<T> {
     pub zh: String,
     /// English name.
     pub en: String,
+    /// Optional explanation of the selected value, in Chinese and English.
+    pub help: Option<[String; 2]>,
 }
 
 /// Matching controls in the two preview menus. Limits must match the library's portable format.
@@ -138,6 +140,8 @@ pub struct Choices {
     pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
     /// Visibility as falling notes approach their onset.
     pub line_fade: Vec<PreviewChoice<urg_library::local::LineFade>>,
+    /// Options for all three ring readings. The first three are their defaults.
+    pub ring_meters: Vec<PreviewChoice<urg_library::local::RingMeter>>,
     /// Arrow placement at joints on a chained ring Slide.
     pub slide_spacing: Vec<PreviewChoice<urg_library::local::SlideSpacing>>,
     /// Fallback color of a plain judgment line.

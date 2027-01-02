@@ -1126,3 +1126,23 @@ fn held_areas_come_back_after_a_pause() {
     let grade = judge.judgments()[0].grade;
     assert!(grade < Grade::Good, "{grade:?}");
 }
+
+#[test]
+fn seeking_recovers_each_ring_meter_at_a_break_chord() {
+    use crate::demo::Demo;
+    use urg_urc::PlayfieldKind;
+
+    let demo = Demo::new(&chart("1,2b/3b,4b,5"), PlayfieldKind::Ring).unwrap();
+    let before = demo.at(0.5_f64.next_down()).ring.unwrap();
+    assert_eq!(before.from_base, 100.0);
+    assert_eq!(before.classic_from_base, 100.0);
+    let after = demo.at(0.5).ring.unwrap();
+    assert!((after.from_base - (100.0 + 2.0 / 3.0)).abs() < 1e-9);
+    assert!((after.classic - 5700.0 / 8500.0 * 100.0).abs() < 1e-9);
+    assert!((after.classic_from_base - 8700.0 / 8500.0 * 100.0).abs() < 1e-9);
+    assert_eq!(after.dx_rank.unwrap().stars, 5);
+    assert_eq!(after.dx_loss, 0);
+    assert_eq!(demo.at(2.0).ring.unwrap().from_base, 101.0);
+    assert_eq!(demo.at(0.5).ring.unwrap(), after);
+    assert_eq!(demo.at(0.0).ring.unwrap(), before);
+}

@@ -51,28 +51,23 @@ const FIELD_ICON_WIDTH: f32 = 38.0;
 const FIELD_HEIGHT: f32 = 32.0;
 const FIELD_PADDING: f32 = 3.0;
 
-fn score_text(
-    model: &Model,
-    state: State,
-    feedback: urg_library::local::Feedback,
-) -> (&'static str, String, Option<String>) {
-    let detail = || match state.score {
-        Value::Achievement(_) => (model.t("上限", "MAX"), format!("{:.4}%", state.progress)),
-        Value::Points(_) => (model.t("准确率", "ACC"), format!("{:.2}%", state.progress)),
-    };
-    if !feedback.show_score.unwrap_or(true) {
-        let (heading, value) = detail();
-        return (heading, value, None);
+fn score_text(model: &Model, state: State, style: urg_client::grades::GradeStyle) -> (String, String, Option<String>) {
+    let [primary, secondary] = style.scores(state);
+    let caption = |item: &urg_client::hud::Reading| model.t(item.zh, item.en).to_ascii_uppercase();
+    if !style.feedback.show_score.unwrap_or(true) {
+        return (caption(&secondary), secondary.text(), None);
     }
-    let (heading, value) = match state.score {
-        Value::Achievement(value) => (model.t("达成率", "ACHIEVEMENT"), format!("{value:.4}%")),
-        Value::Points(value) => (model.t("分数", "SCORE"), format!("{value:07}")),
-    };
-    let secondary = feedback.show_progress.unwrap_or(false).then(|| {
-        let (caption, value) = detail();
-        format!("{caption} {value}")
-    });
-    (heading, value, secondary)
+    let detail = style
+        .feedback
+        .show_progress
+        .unwrap_or(false)
+        .then(|| format!("{} {}", caption(&secondary), secondary.text()));
+    (caption(&primary), primary.text(), detail)
+}
+
+fn center_text(model: &Model, state: State, style: urg_client::grades::GradeStyle) -> (String, String) {
+    let item = style.center(state);
+    (item.text(), model.t(item.zh, item.en).to_ascii_uppercase())
 }
 
 /// A frame's screen effects: chart time, the passes and the desktop text of each package shader (D796, D802).
@@ -344,6 +339,7 @@ impl Ui {
         let sample = State {
             combo: 123,
             progress: 100.0,
+            ring: None,
             score: if ring {
                 Value::Achievement(0.0)
             } else {
@@ -359,7 +355,8 @@ impl Ui {
         .filter(|state| {
             compact.is_none()
                 && settings.hud
-                && ((feedback.show_combo.unwrap_or(true) && state.combo > 0) || self.scene.stage.combo_grade.is_some())
+                && ((feedback.show_combo.unwrap_or(true) && self.scene.stage.grade_style.center_ready(*state))
+                    || self.scene.stage.combo_grade.is_some())
         });
         let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
         let canvas = chart_canvas(player, game);
@@ -372,7 +369,7 @@ impl Ui {
         };
         let combo_shift = movable(self, Part::Combo, combo_box(ring, game));
         if let Some(state) = combo.filter(|_| place != Place::Over) {
-            self.combo(state, ring, game, parts, (place, combo_shift));
+            self.combo(model, state, ring, game, parts, (place, combo_shift));
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
@@ -399,7 +396,7 @@ impl Ui {
             self.scene.screen_effects(r, time, passes, programs, false);
         }
         if let Some(state) = combo.filter(|_| place == Place::Over) {
-            self.combo(state, ring, game, parts, (place, combo_shift));
+            self.combo(model, state, ring, game, parts, (place, combo_shift));
         }
 
         if let Some(layout) = compact {
@@ -472,7 +469,7 @@ impl Ui {
             let (dx, dy) = movable(self, Part::Score, score_box);
             let side = score_box.x + dx;
             let top = top_edge + dy;
-            let (heading, score, secondary) = score_text(model, state, feedback);
+            let (heading, score, secondary) = score_text(model, state, self.scene.stage.grade_style);
             // Drawn from the part's right edge, with room for a value wider than its part.
             let room = (r.w * 0.45).min(265.0);
             let start = side + score_width - room;
@@ -492,7 +489,7 @@ impl Ui {
                     (caption.right(), caption.cy()),
                     1.0,
                     pivot,
-                    heading,
+                    &heading,
                     (11.0, MUTED, 700, 1.0),
                 );
                 self.carried_text(
@@ -780,6 +777,7 @@ impl Ui {
     /// (D808).
     fn combo(
         &mut self,
+        model: &Model,
         state: State,
         ring: bool,
         game: Rect,
@@ -795,21 +793,30 @@ impl Ui {
         let x = game.cx() + dx;
         // Draw the combo in full over the lines, but always respect the grade's own fade.
         let alpha = if place == Place::Over { 1.0 } else { COMBO_OPACITY };
+        let style = self.scene.stage.grade_style;
+        let (value, caption) = center_text(model, state, style);
+        let digits = value.chars().count().max(6) as f32;
+        let number_size = font * 6.0 / digits;
+        let caption = if caption == "COMBO" {
+            "C O M B O".to_owned()
+        } else {
+            caption
+        };
         let parts = [
             (
                 count,
                 (x, center - font * 0.07),
-                state.combo.to_string(),
-                (font, WHITE, 800, alpha),
+                value,
+                (number_size, WHITE, 800, alpha),
             ),
             (
                 word,
                 (x, center + font * 0.48 + 8.5),
-                "C O M B O".to_owned(),
+                caption,
                 (12.0, MUTED, 700, alpha),
             ),
         ];
-        let show_count = self.scene.stage.grade_style.feedback.show_combo.unwrap_or(true) && state.combo > 0;
+        let show_count = style.feedback.show_combo.unwrap_or(true) && style.center_ready(state);
         let grade = self.scene.stage.combo_grade.as_ref().map(|grade| {
             let at = (
                 x,

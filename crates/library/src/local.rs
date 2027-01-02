@@ -334,6 +334,39 @@ pub enum SlideSpacing {
     Continuous,
 }
 
+/// Statistic shown at a selected ring HUD position.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RingMeter {
+    /// Current achievement.
+    #[default]
+    Achievement,
+    /// Maximum achievement still possible including future Break bonuses.
+    Maximum,
+    /// All consecutive hits.
+    Combo,
+    /// Remaining base points plus earned Break bonuses.
+    FromBase,
+    /// Earned classic achievement.
+    Classic,
+    /// Remaining base points plus earned classic bonuses.
+    ClassicBase,
+    /// Points already lost from the maximum DX score.
+    DxLoss,
+    /// Points available to lose before a star is lost.
+    DxRank,
+    /// Margin above 97%.
+    SBorder,
+    /// Margin above 99%.
+    SsBorder,
+    /// Margin above 100%.
+    SssBorder,
+    /// Consecutive Perfect or better hits.
+    PerfectCombo,
+    /// Consecutive Critical Perfect hits.
+    CriticalCombo,
+}
+
 /// Song-time visibility of falling notes, independent of scroll speed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -486,6 +519,15 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Main ring reading in the score area.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_primary: Option<RingMeter>,
+    /// Optional second ring reading in the score area.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_secondary: Option<RingMeter>,
+    /// Reading behind the notes in the middle of the ring.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_center: Option<RingMeter>,
     /// Arrow placement at joints on a chained ring Slide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slide_spacing: Option<SlideSpacing>,
@@ -556,6 +598,9 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.ring_primary = self.ring_primary.or(other.ring_primary);
+        self.ring_secondary = self.ring_secondary.or(other.ring_secondary);
+        self.ring_center = self.ring_center.or(other.ring_center);
         self.slide_spacing = self.slide_spacing.or(other.slide_spacing);
         self.line_indicator = self.line_indicator.or(other.line_indicator);
         self.ring_rotation = self.ring_rotation.or(other.ring_rotation);

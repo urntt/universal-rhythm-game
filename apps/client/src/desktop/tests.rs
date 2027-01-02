@@ -368,6 +368,32 @@ fn progress_uses_the_score_group_even_when_the_score_itself_is_hidden() -> Resul
 }
 
 #[test]
+fn ring_readings_follow_seeks_and_keep_a_zero_dx_loss_before_the_first_hit() -> Result<()> {
+    use urg_library::local::RingMeter;
+
+    let mut ui = Ui::default();
+    let mut model = model()?;
+    model.settings.ring_primary = RingMeter::SssBorder;
+    model.settings.ring_secondary = RingMeter::Classic;
+    model.settings.ring_center = RingMeter::DxLoss;
+    model.settings.ring_feedback.show_progress = Some(true);
+    for size in [[320.0, 589.0], [1280.0, 720.0]] {
+        for at in [68.25, 0.0, 68.25] {
+            let now = model.clock();
+            model.song.as_mut().context("song")?.player.seek(now, at)?;
+            ui.render(&mut model, size)?;
+            let shown = |label: &str| {
+                ui.scene.words.iter().any(|word| word.value == label)
+                    || ui.scene.floor.iter().any(|(word, _, _)| word.text == label)
+            };
+            assert!(shown("1.0000%") && shown("DX LOSS") && shown("0"), "{size:?} at {at}");
+            assert_eq!(shown("CLASSIC 0.00%"), at == 0.0, "{size:?} at {at}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn hidden_readouts_keep_the_grade_in_its_own_slot_on_compact_and_full_players() -> Result<()> {
     use urg_library::local::{Adjustment, GradePosition};
     let mut model = model()?;

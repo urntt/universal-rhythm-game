@@ -459,8 +459,8 @@ impl Ui {
             Density => toggle(s.density),
             RingFlicks | RingDrags | RingLanes | RingMirror | RingRotation | SlideSpacing | SlideStyle | PathFlick
             | DragFlick | RingGrade | LineGrade | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter
-            | SlideFilter | BreakFilter | FastLate | BreakFastLate | LineFilter | LineFade | LineIndicator
-            | LineMirror => {
+            | SlideFilter | BreakFilter | FastLate | BreakFastLate | LineFilter | RingPrimary | RingSecondary
+            | RingCenter | LineFade | LineIndicator | LineMirror => {
                 let selected = model
                     .menu_choices(Action::Adjust(key))
                     .and_then(|(names, index)| names.into_iter().nth(index?));

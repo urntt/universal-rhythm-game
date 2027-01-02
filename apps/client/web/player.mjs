@@ -450,7 +450,6 @@ export class Player {
         $("stage").classList.toggle("written", info.field === "lines" && !info.mapping);
         this.#placeGrade();
         $("mapped").hidden = !info.mapping;
-        $("scoreLabel").textContent = info.field === "ring" ? t("达成率", "Achievement") : t("分数", "Score");
         this.onspeeds?.();
         this.invalidate();
     }
@@ -475,6 +474,9 @@ export class Player {
             breakFastLate: this.viewValue("breakFastLate"),
             lineFilter: this.viewValue("lineFilter"),
             lineFade: this.viewValue("lineFade"),
+            ringPrimary: this.viewValue("ringPrimary"),
+            ringSecondary: this.viewValue("ringSecondary"),
+            ringCenter: this.viewValue("ringCenter"),
             slideSpacing: this.viewValue("slideSpacing"),
             lineIndicator: this.viewValue("lineIndicator"),
             lineMirror: this.viewValue("lineMirror"),
@@ -1088,25 +1090,32 @@ export class Player {
         // A compact ring layout can host the grade in either group. Keep its anchor even when
         // the host's own numeric readout is hidden, including on a Hold before the first combo.
         $("result").hidden = hud.score == null;
-        $("streak").hidden = !hud.combo && !(hud.grade && grade.parentElement === $("streak"));
+        const ready = Boolean(hud.readings?.ready);
+        $("streak").hidden = !ready && !(hud.grade && grade.parentElement === $("streak"));
         for (const id of ["scoreLabel", "score"]) {
             if ($(id).hidden === score) $(id).hidden = !score;
         }
         const secondary = $("scoreProgress");
         if (secondary.hidden === progress) secondary.hidden = !progress;
-        const count = combo && (editing || Boolean(hud.combo));
+        const count = combo && (editing || ready);
         for (const id of ["combo", "comboLabel"]) {
             if ($(id).hidden === count) $(id).hidden = !count;
         }
-        const ring = this.info.field === "ring";
-        if (hud.score != null) {
-            updateText($("combo"), hud.combo);
-            updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
-            updateText($("scoreUnit"), ring ? "%" : "");
+        if (hud.readings) {
+            const { center, scores: [primary, detail] } = hud.readings;
+            updateText($("combo"), center.number + center.unit);
+            $("combo").classList.toggle("long-reading", center.number.length + center.unit.length > 6);
+            updateText($("comboLabel"), t(center.zh, center.en).toUpperCase());
+            updateText($("scoreLabel"), t(primary.zh, primary.en));
+            updateText($("scoreValue"), primary.number);
+            updateText($("scoreUnit"), primary.unit);
             if (progress) {
-                const value = hud.progress.toFixed(ring ? 4 : 2) + "%";
-                updateText(secondary, (ring ? t("上限 ", "MAX ") : t("准确率 ", "ACC ")) + value);
-                tip(secondary, (ring ? t("剩余达成率 ", "Max achievement ") : t("实时准确率 ", "Live accuracy ")) + value);
+                const value = detail.number + detail.unit;
+                const label = t(detail.zh, detail.en);
+                updateText(secondary, label.toUpperCase() + " " + value);
+                const accessible = this.info.field !== "ring" ? t("实时准确率", "Live accuracy")
+                    : this.viewValue("ringSecondary") === "maximum" ? t("剩余达成率", "Max achievement") : label;
+                tip(secondary, accessible + " " + value);
             }
             this.#gradePainter.update(grade, hud.grade, this.skins?.sheet);
             const opacity = hud.grade?.opacity ?? 0;
@@ -1124,7 +1133,7 @@ export class Player {
         const description = describe && [
             score && "scoreLabel scoreValue scoreUnit",
             progress && "scoreProgress",
-            combo && hud.combo && "combo comboLabel",
+            combo && ready && "combo comboLabel",
         ].filter(Boolean).join(" ") || null;
         if (stage.getAttribute("aria-describedby") !== description) {
             if (description) stage.setAttribute("aria-describedby", description);

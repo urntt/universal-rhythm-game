@@ -46,6 +46,15 @@ pub struct GradeStyle {
     /// Optional song-time fade on approaching notes, including Holds.
     #[serde(default)]
     pub line_fade: urg_library::local::LineFade,
+    /// Main ring reading in the score area.
+    #[serde(default)]
+    pub ring_primary: urg_library::local::RingMeter,
+    /// Optional second ring reading in the score area.
+    #[serde(default = "default_ring_secondary")]
+    pub ring_secondary: urg_library::local::RingMeter,
+    /// Reading behind the notes in the middle of the ring.
+    #[serde(default = "default_ring_center")]
+    pub ring_center: urg_library::local::RingMeter,
     /// Arrow placement at joints on a chained ring Slide.
     #[serde(default)]
     pub slide_spacing: urg_library::local::SlideSpacing,
@@ -62,6 +71,14 @@ pub struct GradeStyle {
     /// Visual multipliers resolved for the active playfield.
     #[serde(default)]
     pub feedback: Feedback,
+}
+
+fn default_ring_secondary() -> urg_library::local::RingMeter {
+    crate::choices::CHOICES.ring_meters[1].id
+}
+
+fn default_ring_center() -> urg_library::local::RingMeter {
+    crate::choices::CHOICES.ring_meters[2].id
 }
 
 impl Default for GradeStyle {
@@ -82,6 +99,9 @@ impl Default for GradeStyle {
             break_fast_late: choices.timing_default,
             line_filter: choices.line_filter[0].id,
             line_fade: choices.line_fade[0].id,
+            ring_primary: choices.ring_meters[0].id,
+            ring_secondary: choices.ring_meters[1].id,
+            ring_center: choices.ring_meters[2].id,
             slide_spacing: choices.slide_spacing[0].id,
             line_indicator: choices.line_indicator[0].id,
             line_mirror: choices.mirror[0].id,

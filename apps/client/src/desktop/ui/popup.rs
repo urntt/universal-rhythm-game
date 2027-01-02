@@ -166,6 +166,13 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
         if model.page == Page::Player && active != ring {
             continue;
         }
+        if ring && section == ViewSection::Feedback {
+            rows.extend([
+                Row(RingPrimary, "圆环主项", "Primary ring stat"),
+                Row(RingSecondary, "圆环副项", "Secondary ring stat"),
+                Row(RingCenter, "圆环中央", "Center ring stat"),
+            ]);
+        }
         for option in &CHOICES.feedback {
             if option.section.unwrap_or(ViewSection::Feedback) != section {
                 continue;

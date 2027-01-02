@@ -482,6 +482,35 @@ impl Combo {
     }
 }
 
+/// A DX star level and how many more DX points may be lost without dropping below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DxRank {
+    /// One to five stars.
+    pub stars: u8,
+    /// Distance to the lowest integer score that still earns this star level.
+    pub margin: u64,
+}
+
+impl DxRank {
+    /// MajdataPlay's DXScoreRank uses strict percentage thresholds. Exactly 97% earns
+    /// four stars. Use integer arithmetic so the first point over a boundary is stable.
+    pub fn of(score: u64, maximum: u64) -> Option<Self> {
+        if maximum == 0 || score > maximum {
+            return None;
+        }
+        for (stars, percent) in [(5, 97_u128), (4, 95), (3, 93), (2, 90), (1, 85)] {
+            let lower = (u128::from(maximum) * percent / 100) as u64;
+            if score > lower {
+                return Some(Self {
+                    stars,
+                    margin: score - lower - 1,
+                });
+            }
+        }
+        None
+    }
+}
+
 /// Achievement, DX score and combo from judgments, as MajdataPlay counts them.
 ///
 /// Integer points are kept, so the order of the judgments never changes the result.
@@ -629,13 +658,28 @@ impl Score {
         )
     }
 
+    /// MajdataPlay's Achievement_100. Start with the remaining base points and add
+    /// only the Break bonuses actually earned, excluding future bonuses.
+    pub fn achievement_from_base(&self) -> f64 {
+        self.percent(self.total_base.saturating_sub(self.lost_base), self.bonus)
+    }
+
     /// The classic achievement in percent, where a Break's bonus is 100 for a Critical Perfect, 50 for a Perfect in
     /// its 2nd band and nothing otherwise, and counts in the main score, so the highest is above 100.
     pub fn classic_achievement(&self) -> f64 {
+        self.classic_percent(self.base)
+    }
+
+    /// MajdataPlay's AchievementClassical_100, with classic bonuses earned so far.
+    pub fn classic_from_base(&self) -> f64 {
+        self.classic_percent(self.total_base.saturating_sub(self.lost_base))
+    }
+
+    fn classic_percent(&self, base: u64) -> f64 {
         if self.total_base == 0 {
             return 0.0;
         }
-        (self.base + self.classic_bonus) as f64 / self.total_base as f64 * 100.0
+        (base + self.classic_bonus) as f64 / self.total_base as f64 * 100.0
     }
 
     fn percent(&self, base: u64, bonus: u64) -> f64 {
@@ -652,6 +696,16 @@ impl Score {
     /// 3 for a Good or Miss.
     pub fn dx_score(&self) -> u64 {
         (self.notes * 3).saturating_sub(self.lost_dx)
+    }
+
+    /// Number of DX points lost so far, after weighting any split check points.
+    pub fn dx_loss(&self) -> u64 {
+        self.max_dx_score() - self.dx_score()
+    }
+
+    /// Highest DX star level still within reach, if any.
+    pub fn dx_rank(&self) -> Option<DxRank> {
+        DxRank::of(self.dx_score(), self.max_dx_score())
     }
 
     /// The highest DX score of the chart.
@@ -805,6 +859,49 @@ mod tests {
         let score = Score::of_chart(&chart);
         assert_eq!(score.max_dx_score(), 30);
         assert_eq!(score.total_base, 500 * 3 + 1000 * 2 + 1500 * 2 + 2500 * 3);
+    }
+
+    #[test]
+    fn dx_star_thresholds_are_exclusive_and_margin_ends_at_the_first_qualifying_point() {
+        for (stars, threshold) in [(1, 85), (2, 90), (3, 93), (4, 95), (5, 97)] {
+            let before = stars - 1;
+            for value in [threshold - 1, threshold] {
+                assert_eq!(DxRank::of(value, 100).map_or(0, |rank| rank.stars), before);
+            }
+            assert_eq!(DxRank::of(threshold + 1, 100), Some(DxRank { stars, margin: 0 }));
+        }
+        assert_eq!(DxRank::of(100, 100), Some(DxRank { stars: 5, margin: 2 }));
+        assert_eq!(DxRank::of(0, 0), None);
+        assert_eq!(DxRank::of(211, 210), None);
+        assert_eq!(DxRank::of(u64::MAX, u64::MAX).unwrap().stars, 5);
+        let mut score = Score::new(&[Kind::Tap; 100]);
+        assert_eq!(score.dx_rank(), Some(DxRank { stars: 5, margin: 8 }));
+        for _ in 0..3 {
+            score.add(Kind::Tap, Grade::Miss, None);
+        }
+        assert_eq!(score.dx_loss(), 9);
+        assert_eq!(score.dx_rank(), Some(DxRank { stars: 4, margin: 5 }));
+    }
+
+    #[test]
+    fn remaining_base_counts_only_earned_break_bonuses_in_each_system() {
+        let mut score = Score::new(&[Kind::Break, Kind::Break]);
+        assert_eq!(score.achievement_from_base(), 100.0);
+        assert_eq!(score.classic_from_base(), 100.0);
+        assert_eq!(score.achievement_left(), 101.0);
+        score.add(Kind::Break, Grade::Perfect2, None);
+        assert!(close(score.achievement_from_base(), 100.375));
+        assert!(close(score.classic_from_base(), 101.0));
+        assert!(close(score.achievement_left(), 100.875));
+        score.add(Kind::Break, Grade::Miss, None);
+        assert!(close(score.achievement_from_base(), score.achievement()));
+        assert!(close(score.classic_from_base(), score.classic_achievement()));
+        for (kinds, expected) in [(&[][..], 0.0), (&[Kind::Hold][..], 100.0)] {
+            let score = Score::new(kinds);
+            assert_eq!(score.achievement_left(), expected);
+            assert_eq!(score.achievement_from_base(), expected);
+            assert_eq!(score.classic_from_base(), expected);
+        }
     }
 
     #[test]

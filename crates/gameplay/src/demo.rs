@@ -50,6 +50,21 @@ pub enum Value {
     Points(u32),
 }
 
+/// Alternative ring readings from the same settled notes as [`State::score`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RingDetails {
+    /// Base points still achievable plus only the Break bonuses earned so far.
+    pub from_base: f64,
+    /// Classic achievement earned so far.
+    pub classic: f64,
+    /// Remaining base points plus the classic bonus already earned.
+    pub classic_from_base: f64,
+    /// DX points lost. A perfect demonstration loses none.
+    pub dx_loss: u64,
+    /// Highest DX star level still available.
+    pub dx_rank: Option<ring::DxRank>,
+}
+
 /// A snapshot for the preview display.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct State {
@@ -59,8 +74,41 @@ pub struct State {
     pub score: Value,
     /// Remaining achievable percentage on the ring, live accuracy percentage on lines.
     pub progress: f64,
+    /// Additional achievement and DX readings, absent on a falling playfield.
+    pub ring: Option<RingDetails>,
     /// The last judgment so far, for timing the grade display.
     pub last: Option<Hit>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Achievement {
+    current: f64,
+    from_base: f64,
+    classic: f64,
+    classic_from_base: f64,
+}
+
+impl From<&ring::Score> for Achievement {
+    fn from(score: &ring::Score) -> Self {
+        Self {
+            current: score.achievement(),
+            from_base: score.achievement_from_base(),
+            classic: score.classic_achievement(),
+            classic_from_base: score.classic_from_base(),
+        }
+    }
+}
+
+// Keep falling scores compact. A perfect run never loses a DX point, so a single DX
+// reading per chart is sufficient even when seeking between thousands of notes.
+#[derive(Debug, Clone, PartialEq)]
+enum Scores {
+    Ring {
+        prefix: Vec<Achievement>,
+        dx_loss: u64,
+        dx_rank: Option<ring::DxRank>,
+    },
+    Lines(Vec<u32>),
 }
 
 /// Results in settlement order and the score after each one.
@@ -68,7 +116,7 @@ pub struct State {
 pub struct Demo {
     hits: Vec<Hit>,
     // prefix[0] is the initial value, prefix[i] includes exactly the first i hits.
-    prefix: Vec<Value>,
+    scores: Scores,
     // Both additional readings stay constant throughout a perfect demonstration. Avoid a copy per note.
     progress: f64,
 }
@@ -107,34 +155,40 @@ impl Demo {
             }));
         }
         hits.sort_by(|a, b| a.at.total_cmp(&b.at));
-        let mut prefix = Vec::with_capacity(hits.len() + 1);
-        let progress = match field {
+        let (scores, progress) = match field {
             PlayfieldKind::Ring => {
                 let mut kinds = ring::Kind::of_chart(chart);
                 kinds.extend(std::iter::repeat_n(ring::Kind::Tap, hits.len() - ring_count));
                 let mut score = ring::Score::new(&kinds);
-                prefix.push(Value::Achievement(0.0));
+                let mut prefix = Vec::with_capacity(hits.len() + 1);
+                prefix.push(Achievement::from(&score));
                 for hit in &hits {
                     let kind = match hit.target {
                         Target::Ring { kind, .. } => kind,
                         Target::Line { .. } => ring::Kind::Tap,
                     };
                     score.add(kind, ring::Grade::CriticalPerfect, None);
-                    prefix.push(Value::Achievement(score.achievement()));
+                    prefix.push(Achievement::from(&score));
                 }
-                score.achievement_left()
+                let scores = Scores::Ring {
+                    prefix,
+                    dx_loss: score.dx_loss(),
+                    dx_rank: score.dx_rank(),
+                };
+                (scores, score.achievement_left())
             }
             PlayfieldKind::Lines => {
                 let mut score = falling::Score::new(hits.len());
-                prefix.push(Value::Points(0));
+                let mut prefix = Vec::with_capacity(hits.len() + 1);
+                prefix.push(0);
                 for _ in &hits {
                     score.add_grade(falling::Grade::Perfect, None);
-                    prefix.push(Value::Points(score.score()));
+                    prefix.push(score.score());
                 }
-                score.live_accuracy() * 100.0
+                (Scores::Lines(prefix), score.live_accuracy() * 100.0)
             }
         };
-        Some(Self { hits, prefix, progress })
+        Some(Self { hits, scores, progress })
     }
 
     /// Account for gestures that begin before the note that represents their settlement.
@@ -157,9 +211,28 @@ impl Demo {
     /// Look up the score in logarithmic time, without allocating.
     pub fn at(&self, seconds: f64) -> State {
         let combo = self.hits.partition_point(|hit| hit.at <= seconds);
+        let (score, ring) = match &self.scores {
+            Scores::Ring {
+                prefix,
+                dx_loss,
+                dx_rank,
+            } => {
+                let value = prefix[combo];
+                let details = RingDetails {
+                    from_base: value.from_base,
+                    classic: value.classic,
+                    classic_from_base: value.classic_from_base,
+                    dx_loss: *dx_loss,
+                    dx_rank: *dx_rank,
+                };
+                (Value::Achievement(value.current), Some(details))
+            }
+            Scores::Lines(prefix) => (Value::Points(prefix[combo]), None),
+        };
         State {
             combo,
-            score: self.prefix[combo],
+            score,
+            ring,
             progress: self.progress,
             last: self.hits[..combo].last().copied(),
         }

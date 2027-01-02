@@ -18,6 +18,9 @@
 //! assert_eq!(layout.place(Part::Score, [190.0, 60.0], panel), Some(moved.area));
 //! ```
 
+mod readings;
+
+pub use readings::Reading;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

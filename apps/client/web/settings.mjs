@@ -4,7 +4,7 @@ import {
     tip, translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
-import { feedbackFields, gradeDistances, mappingSwitches, validFeedback, viewChoices } from "./catalog.mjs";
+import { feedbackFields, gradeDistances, mappingSwitches, ringMeters, validFeedback, viewChoices } from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
@@ -52,6 +52,9 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
+    ringPrimary: options.ringMeters[0].id,
+    ringSecondary: options.ringMeters[1].id,
+    ringCenter: options.ringMeters[2].id,
     slideSpacing: options.slideSpacing[0].id,
     lineIndicator: options.lineIndicator[0].id,
     lineMirror: options.mirror[0].id,
@@ -368,6 +371,12 @@ export function panels(player, library, refresh, offline, backups) {
             "改变圆环连锁轨迹接点的箭头排列，引导星和判定时刻不变",
             "Space arrows across ring Slide joints. Guide motion and timing stay unchanged.",
         );
+        const explainStat = () => {
+            if (!ringMeters.includes(key)) return;
+            const item = viewChoices(key).find(item => item.id === player.viewValue(key));
+            if (item?.help) line.dataset.help = t(...item.help);
+        };
+        explainStat();
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -375,6 +384,7 @@ export function panels(player, library, refresh, offline, backups) {
         const sync = () => {
             if (binary) line.querySelector("input").checked = player.viewValue(key);
             else line.querySelector("select").value = player.viewValue(key);
+            explainStat();
             afterSync?.();
         };
         const group = el("div", undefined, "scope-toggle");
@@ -535,6 +545,7 @@ export function panels(player, library, refresh, offline, backups) {
                 ...gradeDistances.map(adjustment),
             ],
             feedback: [
+                ...(all || field === "ring" ? ringMeters.map(key => mapping(key)) : []),
                 ...adjustments("feedback"),
                 el("p", t("贴图内的粒子无法单独关闭。", "Particles painted into an image stay visible."), "hint"),
             ],
@@ -680,13 +691,16 @@ const previewChoices = {
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
     lineFade: ["下落音符淡化", "Falling note fade"],
+    ringPrimary: ["圆环主项", "Primary ring stat"],
+    ringSecondary: ["圆环副项", "Secondary ring stat"],
+    ringCenter: ["圆环中央", "Center ring stat"],
     slideSpacing: ["连锁 Slide 箭头", "Chained Slide arrows"],
     lineIndicator: ["判定线颜色", "Line color"],
     lineMirror: ["下落镜像", "Falling mirror"],
 };
 
 async function refreshMapping(player, key) {
-    if (gradeKeys.includes(key) || lineVisuals.includes(key) || key === "slideSpacing") {
+    if (gradeKeys.includes(key) || lineVisuals.includes(key) || ringMeters.includes(key) || key === "slideSpacing") {
         player.invalidate();
         return;
     }
@@ -718,7 +732,7 @@ function adjustmentEditor(player, option, title, value, update) {
             "控制轨迹和扇形箭头，不影响独立 Drag、Flick 或触摸轨迹",
             "Show paths and fan arrows. Independent Drags, Flicks and touch trails stay unchanged.",
         ) : option.id === "show_progress" ? (option.field === "ring"
-            ? t("显示目前还能达到的最高达成率", "Show the highest achievement still possible.")
+            ? t("可隐藏主项，只保留副项", "You can hide the primary stat and keep only the secondary one.")
             : t("只计算已经结算的音符。尚未结算时为 100%", "Accuracy counts settled notes only and starts at 100%.")
         ) : option.id === "rainbow" ? t(
             "按谱面时间每两秒循环变色。兼容绘制近似显示。",

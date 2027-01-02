@@ -266,6 +266,20 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "改变圆环连锁轨迹接点的箭头排列，引导星和判定时刻不变",
             "Space arrows across ring Slide joints. Guide motion and timing stay unchanged.",
         ),
+        Action::Adjust(slot @ (Setting::RingPrimary | Setting::RingSecondary | Setting::RingCenter)) => {
+            let view = model.view_settings();
+            let id = match slot {
+                Setting::RingPrimary => view.ring_primary,
+                Setting::RingSecondary => view.ring_secondary,
+                _ => view.ring_center,
+            };
+            let stat = urg_client::choices::CHOICES
+                .ring_meters
+                .iter()
+                .find(|item| item.id == id)?;
+            let [zh, en] = stat.help.as_ref()?;
+            model.t(zh, en)
+        }
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -290,8 +304,8 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         }) => {
             if ring {
                 t(
-                    "显示目前还能达到的最高达成率",
-                    "Show the highest achievement still possible.",
+                    "可隐藏主项，只保留副项",
+                    "You can hide the primary stat and keep only the secondary one.",
                 )
             } else {
                 t(

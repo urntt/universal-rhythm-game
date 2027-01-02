@@ -191,6 +191,99 @@
         { "id": "arc_fill", "zh": "圆弧补齐", "en": "Fill arc joints" },
         { "id": "continuous", "zh": "整条均布", "en": "Space continuously" }
     ],
+    "ringMeters": [
+        {
+            "id": "achievement", "zh": "达成率", "en": "Achievement",
+            "help": [
+                "按新计分规则显示已获得的达成率，计入已结算的 Break 奖励",
+                "Show earned achievement including earned Break bonuses."
+            ]
+        },
+        {
+            "id": "maximum", "zh": "剩余达成率", "en": "Max achievement",
+            "help": [
+                "如果余下的音符全拿满分，最后能达到的达成率",
+                "Final achievement if all remaining notes earn full marks."
+            ]
+        },
+        {
+            "id": "combo", "zh": "连击", "en": "Combo",
+            "help": [
+                "连击从第一次结算开始显示",
+                "Show the streak from the first settled hit."
+            ]
+        },
+        {
+            "id": "from_base", "zh": "达成率（100% 起算）", "en": "Achievement from 100%",
+            "help": [
+                "从 100% 扣去已失基础分，只加上已拿到的 Break 奖励",
+                "Start at 100%, subtract base losses and add earned Break bonuses."
+            ]
+        },
+        {
+            "id": "classic", "zh": "旧版达成率", "en": "Classic achievement",
+            "help": [
+                "按旧版分值计算已获得的达成率，保留两位小数",
+                "Use classic weights for earned achievement, with two decimal places."
+            ]
+        },
+        {
+            "id": "classic_base", "zh": "旧版（100% 起算）", "en": "Classic from 100%",
+            "help": [
+                "按旧版规则从 100% 起算，扣除失分并加上已获奖励",
+                "Start at 100% with classic weights. Subtract base losses and add earned bonuses."
+            ]
+        },
+        {
+            "id": "dx_loss", "zh": "DX 失分", "en": "DX loss",
+            "help": [
+                "满分演示为 0，有失分时以负数显示",
+                "Show lost DX points as a negative number. Perfect play shows zero."
+            ]
+        },
+        {
+            "id": "dx_rank", "zh": "DX 星级余量", "en": "DX star margin",
+            "help": [
+                "显示当前可达星级和掉星前还能损失的 DX 分",
+                "Show available stars and the DX points you can lose without dropping a star."
+            ]
+        },
+        {
+            "id": "s_border", "zh": "S 余量", "en": "S margin",
+            "help": [
+                "剩余达成率超过 97% 的部分，低于目标时显示横线",
+                "Show the margin above 97% or a dash if the target is out of reach."
+            ]
+        },
+        {
+            "id": "ss_border", "zh": "SS 余量", "en": "SS margin",
+            "help": [
+                "剩余达成率超过 99% 的部分，低于目标时显示横线",
+                "Show the margin above 99% or a dash if the target is out of reach."
+            ]
+        },
+        {
+            "id": "sss_border", "zh": "SSS 余量", "en": "SSS margin",
+            "help": [
+                "剩余达成率超过 100% 的部分，低于目标时显示横线",
+                "Show the margin above 100% or a dash if the target is out of reach."
+            ]
+        },
+        {
+            "id": "perfect_combo", "zh": "Perfect 连击", "en": "Perfect combo",
+            "help": [
+                "只计 Perfect 及以上的连击，满分演示中等同普通连击",
+                "Count Perfect or better. Matches combo in perfect auto play."
+            ]
+        },
+        {
+            "id": "critical_combo", "zh": "CP 连击", "en": "Critical combo",
+            "help": [
+                "只计 Critical Perfect 的连击，满分演示中等同普通连击",
+                "Count Critical Perfect only. Matches combo in perfect auto play."
+            ]
+        }
+    ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },
         { "id": "fade_in", "zh": "渐显", "en": "Fade in" },
@@ -247,17 +340,17 @@
         },
         {
             "id": "show_score", "range": [0, 100], "initial": true,
-            "ring": ["圆环达成率", "Ring achievement"],
+            "ring": ["显示圆环主项", "Show primary ring stat"],
             "line": ["下落分数", "Line score"]
         },
         {
             "id": "show_progress", "range": [0, 100], "initial": false,
-            "ring": ["圆环剩余达成率", "Max achievement"],
+            "ring": ["显示圆环副项", "Show secondary ring stat"],
             "line": ["下落实时准确率", "Live accuracy"]
         },
         {
             "id": "show_combo", "range": [0, 100], "initial": true,
-            "ring": ["圆环连击", "Ring combo"],
+            "ring": ["显示圆环中央", "Show center ring stat"],
             "line": ["下落连击", "Line combo"]
         },
         {

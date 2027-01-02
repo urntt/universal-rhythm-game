@@ -295,6 +295,8 @@ option { color: CanvasText; background: Canvas; }
     letter-spacing: -.05em;
     font-weight: 800;
 }
+#combo.long-reading { font-size: calc(var(--combo-size) * .68); }
+#combo.long-reading + #comboLabel { letter-spacing: .08em; }
 /* The same solid gray and upright weight as the desktop's caption and grade (D817). */
 #streak span { font-size: clamp(9px, 1vw, 13px); font-weight: 700; letter-spacing: .25em; color: #b8bace; }
 #grade {

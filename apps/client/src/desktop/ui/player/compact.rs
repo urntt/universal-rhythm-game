@@ -147,9 +147,9 @@ impl Ui {
         let feedback = self.scene.stage.grade_style.feedback;
         let hud = result.filter(|_| model.settings.hud);
         if let Some(state) = hud.filter(|_| feedback.shows_result()) {
-            let (heading, value, secondary) = score_text(model, state, feedback);
+            let (heading, value, secondary) = score_text(model, state, self.scene.stage.grade_style);
             // Reserve the same two rows even beside a compact ring or a carried score.
-            let heading = secondary.as_deref().unwrap_or(heading);
+            let heading = secondary.as_deref().unwrap_or(&heading);
             let caption = Rect { h: 13.0, ..score };
             let points = Rect::new(score.x, score.y + 13.0, score.w, score.h - 13.0);
             let size = (score.w / 6.0).min(18.0);
@@ -178,7 +178,8 @@ impl Ui {
             }
         }
         if let Some(state) = hud {
-            let show_count = state.combo > 0 && feedback.show_combo.unwrap_or(true);
+            let style = self.scene.stage.grade_style;
+            let show_count = style.center_ready(state) && feedback.show_combo.unwrap_or(true);
             if show_count || self.scene.stage.combo_grade.is_some() {
                 let align = if combo.x > layout.game.cx() {
                     Align::Right
@@ -189,17 +190,18 @@ impl Ui {
                 let show_grade = combo.h >= height && combo.w >= GRADE_WIDTH;
                 let y = combo.cy() - if show_grade { 23.0 } else { 15.0 };
                 let grade = self.scene.stage.combo_grade.as_ref().filter(|_| show_grade);
+                let (value, caption) = center_text(model, state, style);
                 let rows = [
                     (
                         carry(UiElement::ComboNumber),
                         Rect::new(combo.x, y, combo.w, 18.0),
-                        state.combo.to_string(),
+                        value,
                         (16.0, WHITE, 800, 1.0),
                     ),
                     (
                         carry(UiElement::Combo),
                         Rect::new(combo.x, y + 18.0, combo.w, 12.0),
-                        "COMBO".to_owned(),
+                        caption,
                         (9.0, MUTED, 700, 1.0),
                     ),
                 ];

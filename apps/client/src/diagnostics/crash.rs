@@ -188,6 +188,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "gestures.rs",
     "grades.rs",
     "hud.rs",
+    "hud/readings.rs",
     "lib.rs",
     "performance.rs",
     "performance/sync.rs",

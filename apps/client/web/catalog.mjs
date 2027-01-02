@@ -196,6 +196,9 @@ const viewFields = {
     breakFastLate: "break_fast_late",
     lineFilter: "line_filter",
     lineFade: "line_fade",
+    ringPrimary: "ring_primary",
+    ringSecondary: "ring_secondary",
+    ringCenter: "ring_center",
     slideSpacing: "slide_spacing",
     lineIndicator: "line_indicator",
     lineMirror: "line_mirror",
@@ -237,7 +240,10 @@ export function activeFeedback(player) {
 
 export const mappingSwitches = ["touchLine", "breakFlick", "allBreak", "allEx", "allTouch"];
 
+export const ringMeters = ["ringPrimary", "ringSecondary", "ringCenter"];
+
 export function viewChoices(key) {
+    if (ringMeters.includes(key)) return options.ringMeters;
     if (key === "lineMirror" || key === "ringMirror") return options.mirror;
     return ringFilters.has(key) ? options.ringFilter : options[key];
 }
