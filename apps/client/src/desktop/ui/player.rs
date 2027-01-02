@@ -300,22 +300,8 @@ impl Ui {
         }
         self.scene.stage.skin = model.skins.ready();
         self.scene.stage.grade_style = urg_client::grades::GradeStyle {
-            hud: view.hud,
-            ring_grade: view.ring_grade,
-            line_grade: view.line_grade,
-            perfect_label: view.perfect_label,
-            break_label: view.break_label,
-            hold_label: view.hold_label,
-            note_filter: view.note_filter,
-            touch_filter: view.touch_filter,
-            slide_filter: view.slide_filter,
-            break_filter: view.break_filter,
-            fast_late: view.fast_late,
-            break_fast_late: view.break_fast_late,
-            line_filter: view.line_filter,
-            outer_distance: view.outer_distance,
-            inner_distance: view.inner_distance,
             feedback,
+            ..view.grade_style(ring)
         };
         let result = self.scene.stage.draw_with_notes(
             player,

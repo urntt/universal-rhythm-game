@@ -150,6 +150,7 @@ pub struct View {
     marks: crate::grades::RingMarks,
     pub(crate) skin_counts: crate::skins::Counts,
     pub(crate) touch_counts: crate::skins::TouchCounts,
+    pub(crate) grade_counts: std::sync::OnceLock<crate::skins::GradeCounts>,
     line_textures: crate::skins::LineTextures,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
@@ -313,6 +314,7 @@ impl View {
         };
         let mut view = Self {
             touch_counts: crate::skins::TouchCounts::default(),
+            grade_counts: std::sync::OnceLock::new(),
             skin_counts: crate::skins::counts(
                 chart,
                 &scene,
@@ -363,6 +365,7 @@ impl View {
             view.skin_counts.record(&[crate::skins::LineTextures::SLOT], lines);
         }
         view.count_sound_slots();
+        view.count_impacts();
         Ok(view)
     }
 

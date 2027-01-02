@@ -241,6 +241,14 @@ fn unary_skin_choices_count_exact_cross_line_variants_before_replacing_them() ->
     let player = Player::read(&unary("Unary.pez")?, None, None)?;
     let view = player.view();
     let counts = view.skin_counts();
+    let style = urg_client::grades::GradeStyle {
+        line_grade: urg_library::local::GradePosition::Hit,
+        ..Default::default()
+    };
+    let labels = view.play_skin_counts(style);
+    assert_eq!(labels.uses(Scope::Part(Part::JudgementText)), 1024);
+    assert_eq!(labels.uses(Scope::Part(Part::HitEffect)), 1024);
+    assert_eq!(counts.uses(Scope::Part(Part::JudgementText)), 0);
     let notes = Scope::Component(Component::Notes);
     let flick = Scope::Part(Part::Flick);
     let multi = Scope::Variant(Slot::note(Part::Flick, true));

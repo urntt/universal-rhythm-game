@@ -2,11 +2,13 @@
 
 use std::collections::HashMap;
 
+use urg_library::local::{GradePosition, PerfectLabel};
 use urg_resources::mix::{Part, Scope, Slot, Variant};
 use urg_urc::line::LineNoteKind;
 use urg_urc::ring::{NoteModifiers, RingNoteKind, SlideHead, TapStyle};
 use urg_urc::{Chart, ObjectId};
 
+use crate::grades::{Award, Family, GradeStyle, Landing, Mark};
 use crate::{Scene, TouchPiece, View};
 
 mod atlas;
@@ -44,7 +46,87 @@ impl TouchCounts {
     }
 }
 
+/// Compress the chart once. Label choices and filters can then change without another scan.
+pub(crate) struct GradeCounts {
+    ring: Vec<(Mark, usize)>,
+    lines: usize,
+}
+
+impl GradeCounts {
+    fn prepare(view: &View) -> Self {
+        let mut ring = Vec::<(Mark, usize)>::new();
+        for &mark in view.ring_marks().between(f64::NEG_INFINITY, f64::MAX) {
+            // These are the only event properties that affect the label or its visibility.
+            let key = |m: Mark| (m.family, m.is_press, matches!(m.landing, Landing::Key(_)));
+            if let Some((_, count)) = ring.iter_mut().find(|(first, _)| key(*first) == key(mark)) {
+                *count += 1;
+            } else {
+                ring.push((mark, 1));
+            }
+        }
+        let lines = view
+            .demo()
+            .hits()
+            .iter()
+            .filter(|hit| matches!(hit.target, urg_gameplay::demo::Target::Line { .. }))
+            .count();
+        Self { ring, lines }
+    }
+}
+
 impl View {
+    /// One possible impact per target. Repeated Hold bursts do not dependably map to
+    /// objects because their emission rate can depend on display updates.
+    pub(crate) fn count_impacts(&mut self) {
+        self.skin_counts
+            .record(&[Slot::normal(Part::HitEffect)], self.demo().hits().len());
+    }
+
+    /// Counts for the current grade configuration, before simultaneous labels coalesce
+    /// at the same position. Each grade includes the base and optional shine only once.
+    pub fn play_skin_counts(&self, style: GradeStyle) -> Counts {
+        let mut result = self.skin_counts().clone();
+        let ring = self.is_ring();
+        let position = style.placement(ring);
+        if position == GradePosition::Hidden || style.feedback.grade_opacity == Some(0) {
+            return result;
+        }
+        let counts = self.grade_counts.get_or_init(|| GradeCounts::prepare(self));
+        let mut record = |award: Award, count| {
+            if let Some((base, overlay)) = award.art() {
+                if let Some(overlay) = overlay {
+                    result.record(&[base, overlay], count);
+                } else {
+                    result.record(&[base], count);
+                }
+            }
+        };
+        let visible = |distance| position == GradePosition::Combo || distance != 0;
+        for &(mark, count) in &counts.ring {
+            let distance = match mark.landing {
+                Landing::Key(_) => style.outer_distance,
+                Landing::Touch(_) => style.inner_distance,
+            };
+            if visible(distance) && style.accepts(&mark) {
+                record(style.award(mark), count);
+            }
+        }
+        if ring {
+            // Retained Flicks and Drags on the original lines follow the ring's key settings.
+            if visible(style.outer_distance)
+                && style.shows_ring(Family::Key, urg_gameplay::ring::Grade::CriticalPerfect)
+            {
+                record(
+                    Award::plain(style.perfect_label == PerfectLabel::Critical),
+                    counts.lines,
+                );
+            }
+        } else if style.shows_line(urg_gameplay::falling::Grade::Perfect) {
+            record(Award::plain(false), counts.lines);
+        }
+        result
+    }
+
     // Count sound slots before host decoding and same-onset voice merging. A temporarily masked
     // choice still belongs to the preset and must be included in a replacement prompt.
     pub(crate) fn count_sound_slots(&mut self) {

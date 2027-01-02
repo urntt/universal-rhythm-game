@@ -347,6 +347,27 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn grade_style(self, ring: bool) -> urg_client::grades::GradeStyle {
+        urg_client::grades::GradeStyle {
+            hud: self.hud,
+            ring_grade: self.ring_grade,
+            line_grade: self.line_grade,
+            perfect_label: self.perfect_label,
+            break_label: self.break_label,
+            hold_label: self.hold_label,
+            note_filter: self.note_filter,
+            touch_filter: self.touch_filter,
+            slide_filter: self.slide_filter,
+            break_filter: self.break_filter,
+            fast_late: self.fast_late,
+            break_fast_late: self.break_fast_late,
+            line_filter: self.line_filter,
+            outer_distance: self.outer_distance,
+            inner_distance: self.inner_distance,
+            feedback: if ring { self.ring_feedback } else { self.line_feedback },
+        }
+    }
+
     pub fn slide_preview(self) -> urg_client::SlidePreview {
         urg_client::SlidePreview::resolve(self.slide_style, self.path_flick)
     }

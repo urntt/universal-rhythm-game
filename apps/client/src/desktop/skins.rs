@@ -222,20 +222,21 @@ impl Model {
     }
 
     pub(super) fn update_skin_rows(&mut self) {
-        let skins = &mut self.skins;
         let Some(song) = &self.song else { return };
+        let view = song.player.view();
+        let counts = view.play_skin_counts(self.view_settings().grade_style(view.is_ring()));
+        let skins = &mut self.skins;
         let profile = skins.store.book().profile(&skins.context);
         skins.lines = song.player.view().line_textures().usage(skins.store.ready.as_deref());
         if skins.tab == Tab::Sources {
             skins.sound_usage(song.player.view());
         }
-        skins.usage = skins.store.ready.as_ref().map_or_else(Vec::new, |skin| {
-            skin.usage(song.player.view().skin_counts(), skins.lines.builtin)
-        });
-        skins.selections = skins
+        skins.usage = skins
             .store
-            .catalog
-            .selections(&profile, song.player.view().skin_counts());
+            .ready
+            .as_ref()
+            .map_or_else(Vec::new, |skin| skin.usage(&counts, skins.lines.builtin));
+        skins.selections = skins.store.catalog.selections(&profile, &counts);
         if !skins.selections.iter().any(|row| Some(row.scope) == skins.selected) {
             skins.selected = None;
         }
@@ -327,12 +328,10 @@ impl Model {
 
     fn change_skin(&mut self, edit: Edit) {
         let Some(song) = &self.song else { return };
+        let view = song.player.view();
+        let counts = view.play_skin_counts(self.view_settings().grade_style(view.is_ring()));
         let skins = &mut self.skins;
-        match skins
-            .store
-            .book()
-            .edited(&skins.context, song.player.view().skin_counts(), edit.clone())
-        {
+        match skins.store.book().edited(&skins.context, &counts, edit.clone()) {
             Ok(book) => {
                 skins.pending = None;
                 skins.begin(Change::Edit(book));

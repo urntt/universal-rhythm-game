@@ -93,11 +93,12 @@ impl WebPlayer {
     pub fn play_skin(&mut self, library: &mut WebSkins, saved: &str, edit: Option<String>) -> Result<String, JsError> {
         let key = self.inventory().ok().and_then(|p| p.key().ok());
         let view = self.player.view();
+        let uses = view.play_skin_counts(self.stage.grade_style);
         let context = Context::new(view.field(), key.as_deref(), self.player.id());
         let mut book: Book = serde_json::from_str(saved).map_err(|_| error("skin-settings"))?;
         if let Some(action) = edit {
             let edit: Edit = serde_json::from_str(&action).map_err(|_| error("skin-settings"))?;
-            match book.edited(&context, view.skin_counts(), edit) {
+            match book.edited(&context, &uses, edit) {
                 Ok(next) => book = next,
                 Err(EditError::Conflicts(conflict)) => return Ok(json!({ "conflict": conflict }).to_string()),
                 Err(EditError::Name) => return Err(error("skin-name")),
@@ -120,7 +121,7 @@ impl WebPlayer {
             .is_none_or(|previous| !Arc::ptr_eq(previous, &skin));
         let (name, target) = book.current(&context);
         let lines = view.line_textures().usage(Some(&skin));
-        let counts = skin.usage(view.skin_counts(), lines.builtin);
+        let counts = skin.usage(&uses, lines.builtin);
         let size = skin.pixels().map(|image| image.dimensions());
         let sounds: Vec<_> = crate::skins::SKIN_SOUNDS
             .into_iter()
@@ -146,7 +147,7 @@ impl WebPlayer {
             },
             "canAssignChart": context.chart.is_some(),
             "packs": library.catalog.entries().collect::<Vec<_>>(),
-            "selections": library.catalog.selections(&profile, view.skin_counts()),
+            "selections": library.catalog.selections(&profile, &uses),
             "counts": counts,
             "lines": lines,
             "sounds": sounds,

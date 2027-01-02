@@ -572,3 +572,75 @@ fn combo_art_keeps_the_accessible_score_and_rebuilds_both_layers_on_seek() -> Re
     assert_eq!(adjusted.art, first.art);
     Ok(())
 }
+
+#[test]
+fn feedback_counts_follow_filters_and_never_multiply_one_label_by_its_highlight() -> Result {
+    use urg_client::grades::GradeStyle;
+    use urg_library::local::{BreakLabel, GradePosition, HoldLabel, PerfectLabel, RingFilter};
+    use urg_resources::skin::Component;
+
+    let player = chart("1bh[4:2],,,2,Cb")?;
+    let view = player.view();
+    let grades = Scope::Component(Component::JudgementText);
+    let points = Scope::Part(Part::Break2600);
+    let shine = Scope::Variant(Slot {
+        part: Part::Break2600,
+        variant: Variant::Shine,
+    });
+    let mut style = GradeStyle::default();
+    let counts = view.play_skin_counts(style);
+    assert_eq!(counts.uses(Scope::Part(Part::HitEffect)), 3);
+    assert_eq!(counts.uses(grades), 3);
+    assert_eq!(counts.uses(points), 2);
+    assert_eq!(counts.uses(shine), 2);
+    let mut mix = Mix::whole("one");
+    for scope in [Scope::Variant(Slot::normal(Part::Break2600)), shine] {
+        mix.assign(scope, "two", Decision::Replace, &counts)?;
+    }
+    assert_eq!(mix.conflicts(grades, "three", &counts).affected, 2);
+    style.hold_label = HoldLabel::Both;
+    style.outer_distance = 0;
+    assert_eq!(view.play_skin_counts(style).uses(grades), 1);
+    style.ring_grade = GradePosition::Combo;
+    assert_eq!(view.play_skin_counts(style).uses(grades), 4);
+    style.perfect_label = PerfectLabel::Critical;
+    style.break_label = BreakLabel::Grade;
+    let counts = view.play_skin_counts(style);
+    assert_eq!(counts.uses(points), 0);
+    assert_eq!(counts.uses(grades), 4);
+    let glow = Scope::Variant(Slot {
+        part: Part::JudgementText,
+        variant: Variant::CriticalPerfectShine,
+    });
+    assert_eq!(counts.uses(glow), 2);
+    style.break_filter = RingFilter::Off;
+    assert_eq!(view.play_skin_counts(style).uses(grades), 1);
+    style.hud = false;
+    assert_eq!(view.play_skin_counts(style).uses(grades), 0);
+    Ok(())
+}
+
+#[test]
+fn a_plain_score_needs_no_highlight_and_reports_the_base_if_a_pinned_one_is_missing() -> Result {
+    let player = chart("1b")?;
+    let counts = player.view().play_skin_counts(Default::default());
+    let packs = BTreeMap::from([(
+        "one".to_owned(),
+        pack(&[("JudgeTextSkins/judge_text_break_2600.png", 1)])?,
+    )]);
+    let shine = Slot {
+        part: Part::Break2600,
+        variant: Variant::Shine,
+    };
+    let mut mix = Mix::whole("one");
+    let plain = Skin::build(&mix, &packs)?;
+    assert!(plain.usage(&counts, 0).iter().all(|use_| use_.slot != shine));
+    mix.assign(Scope::Variant(shine), "deleted", Decision::Keep, &counts)?;
+    let lost = Skin::build(&mix, &packs)?;
+    let usage = lost.usage(&counts, 0);
+    let fallback = usage.iter().find(|row| row.slot == shine).ok_or("missing highlight")?;
+    assert_eq!(fallback.problem, Some(urg_resources::mix::Problem::Uninstalled));
+    assert_eq!(fallback.replacement, Some(Slot::normal(Part::Break2600)));
+    assert_eq!(fallback.count, 1);
+    Ok(())
+}

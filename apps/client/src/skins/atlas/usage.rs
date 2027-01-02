@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
-use urg_resources::mix::{Counts, Part, Problem, Scope, Slot};
+use urg_resources::mix::{Counts, Part, Problem, Scope, Slot, Variant};
 
 use super::Skin;
 use crate::skins::LineTextures;
@@ -55,7 +55,24 @@ impl Skin {
                 if slot.part.is_sound() || group[..index].contains(&slot) || detailed == Some(slot.part) {
                     continue;
                 }
-                let replacement = if let Some(part) = underlying(slot.part) {
+                let shine = matches!(
+                    slot.variant,
+                    Variant::Shine | Variant::PerfectShine | Variant::CriticalPerfectShine
+                );
+                let replacement = if shine {
+                    // A plain label is complete without an optional highlight. An explicitly
+                    // chosen but broken highlight falls back to the very same label without it.
+                    if !self.sprites.contains_key(&slot) && self.mix.explicit(Scope::Variant(slot)).is_none() {
+                        continue;
+                    }
+                    let base = group[0];
+                    let actual = self.sprite(base).ok().map(|_| base).or_else(|| self.replacement(base));
+                    if actual.is_none() && self.sprite(slot).is_ok() {
+                        // The missing base is already reported and the overlay cannot draw by itself.
+                        continue;
+                    }
+                    actual.filter(|_| self.sprite(slot).is_err())
+                } else if let Some(part) = underlying(slot.part) {
                     if detailed != Some(part) {
                         continue;
                     }

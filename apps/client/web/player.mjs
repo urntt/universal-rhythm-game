@@ -307,7 +307,7 @@ export class Player {
                 this.mixer.skinAudio = current.audio;
                 this.#painter?.skin(current.sheet, this.#chartSheet);
                 this.invalidate();
-            });
+            }, () => JSON.stringify(this.#grades()));
             try {
                 await skins.restore(signal);
             } catch (error) {
@@ -431,6 +431,27 @@ export class Player {
 
     get #playing() {
         return this.#intent?.pending ?? this.state.playing;
+    }
+
+    #grades() {
+        return {
+            hud: this.prefs.hud,
+            ringGrade: this.viewValue("ringGrade"),
+            lineGrade: this.viewValue("lineGrade"),
+            perfectLabel: this.viewValue("perfectLabel"),
+            breakLabel: this.viewValue("breakLabel"),
+            holdLabel: this.viewValue("holdLabel"),
+            noteFilter: this.viewValue("noteFilter"),
+            touchFilter: this.viewValue("touchFilter"),
+            slideFilter: this.viewValue("slideFilter"),
+            breakFilter: this.viewValue("breakFilter"),
+            fastLate: this.viewValue("fastLate"),
+            breakFastLate: this.viewValue("breakFastLate"),
+            lineFilter: this.viewValue("lineFilter"),
+            outerDistance: this.viewValue("outerDistance"),
+            innerDistance: this.viewValue("innerDistance"),
+            feedback: activeFeedback(this),
+        };
     }
 
     async suspend() {
@@ -775,24 +796,7 @@ export class Player {
             if (this.#holdExpiredLoop(now)) return;
             const offset = this.#offset();
             const laps = this.state.laps;
-            const grades = {
-                hud: this.prefs.hud,
-                ringGrade: this.viewValue("ringGrade"),
-                lineGrade: this.viewValue("lineGrade"),
-                perfectLabel: this.viewValue("perfectLabel"),
-                breakLabel: this.viewValue("breakLabel"),
-                holdLabel: this.viewValue("holdLabel"),
-                noteFilter: this.viewValue("noteFilter"),
-                touchFilter: this.viewValue("touchFilter"),
-                slideFilter: this.viewValue("slideFilter"),
-                breakFilter: this.viewValue("breakFilter"),
-                fastLate: this.viewValue("fastLate"),
-                breakFastLate: this.viewValue("breakFastLate"),
-                lineFilter: this.viewValue("lineFilter"),
-                outerDistance: this.viewValue("outerDistance"),
-                innerDistance: this.viewValue("innerDistance"),
-                feedback: activeFeedback(this),
-            };
+            const grades = this.#grades();
             const request = { now, audible, offset, laps, size: viewport, grades: JSON.stringify(grades) };
             // What the page knows of the package's videos, once it changes (D810).
             if (this.#extras.changed) request.clips = this.#extras.clips(this.info.videos);

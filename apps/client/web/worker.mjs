@@ -119,6 +119,14 @@ function read({ files, format, level, restore = false }, catalog = false) {
 
 const gradeStyles = new WeakMap();
 
+// Opening Skins can beat the first redraw after changing a filter or label.
+function applyGrades(player, grades) {
+    if (grades && gradeStyles.get(player) !== grades) {
+        player.gradeStyle(grades);
+        gradeStyles.set(player, grades);
+    }
+}
+
 // The files of an unpacked Phira package open as the package itself (D804).
 function gathered(files) {
     if (files.length < 2 || !LoosePackage.isLoose(files.map((file) => file.name).join("\n"))) return files;
@@ -144,6 +152,7 @@ function run(request, memory) {
             skinLibrary?.remove(id);
             return [null];
         case "skin": {
+            applyGrades(player, request.grades);
             const transfer = [];
             return [playSkin(player, transfer, request), transfer];
         }
@@ -270,10 +279,7 @@ function run(request, memory) {
         case "control":
             return [JSON.parse(player.control(command, now, a, b, request.offset))];
         case "draw": {
-            if (request.grades && gradeStyles.get(player) !== request.grades) {
-                player.gradeStyle(request.grades);
-                gradeStyles.set(player, request.grades);
-            }
+            applyGrades(player, request.grades);
             // The previous successful frame decides whether to sample this draw.
             let timing;
             if (request.frame !== undefined) {

@@ -325,3 +325,34 @@ fn compact_and_regular_combo_replace_the_text_without_hiding_the_earned_grade() 
     }
     Ok(())
 }
+
+#[test]
+fn choosing_grade_text_or_points_recounts_breaks_without_reopening_the_song() -> Result<()> {
+    use urg_library::local::{BreakLabel, GradePosition};
+    let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    model.settings.ring_grade = GradePosition::Combo;
+    model.settings.break_label = BreakLabel::Score;
+    model.update_skin_rows();
+    let count = |model: &Model, part| {
+        model
+            .skins
+            .selections
+            .iter()
+            .find(|row| row.scope == Scope::Part(part))
+            .map_or(0, |row| row.count)
+    };
+    let points = count(&model, Part::Break2600);
+    let labels = count(&model, Part::JudgementText);
+    assert!(points > 0 && labels > 0);
+    model.settings.break_label = BreakLabel::Grade;
+    model.update_skin_rows();
+    assert_eq!(count(&model, Part::Break2600), 0);
+    assert_eq!(count(&model, Part::JudgementText), labels + points);
+    let targets = count(&model, Part::HitEffect);
+    model.settings.ring_grade = GradePosition::Hidden;
+    model.update_skin_rows();
+    assert_eq!(count(&model, Part::JudgementText), 0);
+    assert_eq!(count(&model, Part::HitEffect), targets);
+    Ok(())
+}

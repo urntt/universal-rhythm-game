@@ -22,12 +22,14 @@ export class LocalSkins {
     #revision = 0;
     #busy = false;
     #change;
+    #grades;
     status;
     sheet;
     audio = new SkinAudio();
     missing = [];
 
-    constructor(client, change) {
+    constructor(client, change, grades) {
+        this.#grades = grades;
         this.#client = client;
         this.#change = change;
     }
@@ -87,7 +89,7 @@ export class LocalSkins {
     }
 
     async #apply(params) {
-        const result = await this.#client.call("skin", params);
+        const result = await this.#client.call("skin", { ...params, grades: this.#grades?.() });
         if (result.conflict) return result.conflict;
         const ready = this.accept(result);
         this.#change(this);
