@@ -143,9 +143,40 @@ pub struct TouchPiece {
     pub tint: Option<[u8; 3]>,
 }
 
+impl crate::RingPreview {
+    fn apply(self, chart: &urg_urc::Chart) -> std::borrow::Cow<'_, urg_urc::Chart> {
+        use urg_converter::transform::{Transform, transform_ring_note};
+
+        let [x, y] = self.mirror.axes();
+        let steps = i32::from(self.rotation.steps());
+        let mut chart = std::borrow::Cow::Borrowed(chart);
+        if (x || y || steps != 0)
+            && let Some(ring) = &mut chart.to_mut().ring
+        {
+            // MajdataPlay mirrors the source first and then rotates the parsed keys. Only ring
+            // objects move. A retained Flick or Drag still on its own line keeps the authored motion.
+            for transform in [
+                x.then_some(Transform::MirrorLeftRight),
+                y.then_some(Transform::MirrorUpDown),
+                (steps != 0).then_some(Transform::Rotate { steps }),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                for note in &mut ring.notes {
+                    // Raw extension notes without a known position are left untouched.
+                    transform_ring_note(note, transform);
+                }
+            }
+        }
+        chart
+    }
+}
+
 /// One native or derived layout for the selected difficulty.
 pub struct View {
     scene: Scene,
+    ring: crate::RingPreview,
     demo: Demo,
     marks: crate::grades::RingMarks,
     pub(crate) skin_counts: crate::skins::Counts,
@@ -173,10 +204,11 @@ impl View {
         source: &Chart,
         id: &str,
         field: PlayfieldKind,
-        options: &Options,
-        slides: SlidePreview,
-        keep: urg_converter::RingGestures,
+        layout: &crate::PreviewLayout,
     ) -> Result<Self, PlayerError> {
+        let options = &layout.mapping;
+        let slides = layout.slides;
+        let keep = layout.gestures;
         let converted;
         let mut gestures = crate::gestures::Gestures::default();
         let (file, mapping, mut slides) = if source.chart(Some(id))?.has_playfield(field) {
@@ -195,7 +227,13 @@ impl View {
             converted = file;
             (&converted, Some((*options, report)), None)
         };
-        let chart = file.chart(Some(id))?;
+        let ring = if field == PlayfieldKind::Ring {
+            layout.ring
+        } else {
+            Default::default()
+        };
+        let prepared = ring.apply(file.chart(Some(id))?);
+        let chart = prepared.as_ref();
         let missing = || PlayerError::NoPlayfield(id.to_owned());
         let mut demo = if gestures.lines.is_some() {
             Demo::ring_with_line_gestures(chart)
@@ -215,7 +253,7 @@ impl View {
         .ok_or_else(missing)?;
         let scene = match field {
             PlayfieldKind::Ring => {
-                let mut scene = file.ring_scene(Some(id), None, None)?;
+                let mut scene = RingScene::new(chart, Default::default()).ok_or_else(missing)?;
                 if gestures.lines.is_some() {
                     scene = scene.with_other_heads(
                         demo.hits()
@@ -331,6 +369,7 @@ impl View {
             },
             gestures,
             scene,
+            ring,
             marks: if field == PlayfieldKind::Ring {
                 crate::grades::RingMarks::prepare(chart, &demo)
             } else {
@@ -403,16 +442,14 @@ impl View {
         &self.hitsounds
     }
 
-    pub(super) fn matches(
-        &self,
-        field: PlayfieldKind,
-        options: &Options,
-        slides: SlidePreview,
-        keep: urg_converter::RingGestures,
-    ) -> bool {
+    pub(super) fn matches(&self, field: PlayfieldKind, layout: &crate::PreviewLayout) -> bool {
+        let options = &layout.mapping;
+        let slides = layout.slides;
+        let keep = layout.gestures;
         // Do not rebuild a displayed Ring or restart its audio plan when only Falling preferences change.
         // Conversely a choice of Ring keys cannot change the density or the cue list of a Falling view.
         self.field() == field
+            && (field != PlayfieldKind::Ring || self.ring == layout.ring)
             && self.mapping.as_ref().is_none_or(|(used, _)| {
                 if field == PlayfieldKind::Ring && self.gestures.choices != keep {
                     return false;

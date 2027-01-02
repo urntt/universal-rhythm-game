@@ -47,7 +47,10 @@
 
 “圆环多押高亮”和“下落多押高亮”默认开启。关闭后，多押使用单押外观，圆环也隐藏同拍连接弧。Break、EX、地雷和共头双星仍有各自的标记。多押皮肤的单独指定会保留，重新开启后恢复使用。
 
+“圆环镜像”和“圆环旋转”默认关闭。可先左右或上下翻转，再顺时针（正数）或逆时针（负数）转 1 到 7 键，每键 45°。例如左右翻转后再转 +2 键，1 键会落到 2 键。键位、Touch、Slide 轨迹和判定落点同步变化。下落谱转到圆环也可用，保留在原判定线上的 Flick 和 Drag 不动。
+
 “下落镜像”默认关闭。选“左右”“上下”或“上下左右”，音符、判定线及其文字与打击位置会一起翻转。判定结果仍正向显示，背景、视频和控件不动。播放中也能切换，不会修改原谱。
+
 “下落音符淡化”默认关闭。选“渐显”，音符从命中前 440 毫秒开始出现，到命中前 220 毫秒恢复原有透明度。“渐隐”方向相反。长按整条都按起点计算。这里使用谱面时间，流速不影响渐变区间。每项都能单独切换“仅此谱面”，设为 100% 仍保留覆盖，切回“跟随全局”才会取消。
 - **判定距离。** 圆环选择“落点”时，“外圈距离”调整按键和 Slide 终点，“内圈距离”调整 Touch 和 Touch Hold。两项初始均为 100%。往下调，文字离打击点更远。设为 0% 隐藏该组文字。“连击数旁”不受这两项影响。可以按难度分别保存。
 - **筛选判定。** 圆环里分别设置普通、Touch、Slide 和 Break。星星头跟随普通，滑条路径跟随 Slide，带 Break 的部分优先跟随 Break。四项都默认显示全部，也可选低于 Critical Perfect、低于 Perfect、低于 Great、仅失误或关闭。筛选按真实等级计算，简写为 Perfect 的最高判定仍是 Critical Perfect。下落式可选全部、低于 Perfect、低于 Good、仅失误或关闭。选“全部”不会取消隐藏。普通与 Break 的快慢提示分别保存，初始都关闭。自动演示只产生最高判定，没有偏早或偏晚提示。
@@ -1016,7 +1019,10 @@ Both players open a chart paused at its start. If you pause partway through a so
 
 Ring and Line multi-note highlights are on by default. Turn them off to use single-note appearances and hide the ring’s connecting arcs. Breaks, EX notes, mines and shared double stars keep their markings. Your multi-note skin choices return when you turn highlights back on.
 
+Ring mirror and Ring rotation start off. Reflect the chart left to right, top to bottom or both, then turn it by 1 to 7 keys clockwise (positive) or counterclockwise (negative). Each step is 45°. For example, reflecting left to right and turning +2 takes key 1 to key 2. Keys, Touches, Slide paths and hit positions move together. This also works on a ring converted from a falling chart. Flicks and Drags kept on their original judgment lines stay in place.
+
 Falling mirror starts off. Choose Left / right, Up / down or Both axes to flip notes, lines, line text and hit positions together. Grade labels stay readable. Backgrounds, videos and controls stay in place. You can change this during playback without editing the source chart.
+
 Falling note fade is off by default. Fade in reveals the note from 440 to 220 ms before it starts, up to the original opacity. Fade out reverses the transition. The entire Hold follows its starting time. The interval uses song time and stays the same at every scroll speed. Each control has its own This chart setting. An explicit 100% keeps the override until you switch it back to Global.
 - **Judgment distance.** With At impact selected for ring grades, Key distance moves labels for keys and Slide ends. Touch distance moves labels for Touch and Touch Hold. Both start at 100%. Lower a slider to move the labels farther from the hit, or set it to 0% to hide that group. These settings leave With combo unchanged. Each difficulty can override them separately.
 - **Grade filters.** On the ring, choose separate filters for keys, Touch, Slide and Break. Star heads use the key filter and paths use Slide. Break takes precedence on any marked part. Each starts at All. Other choices are Below Critical Perfect, Below Perfect, Below Great, Miss only and Off. A Critical Perfect shortened to Perfect still counts as Critical Perfect. Falling grades offer All, Below Perfect, Below Good, Miss only and Off. Choosing All keeps hidden labels hidden. Fast / Late and Break Fast / Late are saved separately and start off. Autoplay earns the highest grade and has no early or late input.

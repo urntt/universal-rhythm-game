@@ -119,6 +119,8 @@ impl Model {
             Setting::RingFlicks => preview(&CHOICES.ring_flicks, self.view_settings().ring_flicks, s.language),
             Setting::RingDrags => preview(&CHOICES.ring_drags, self.view_settings().ring_drags, s.language),
             Setting::RingLanes => preview(&CHOICES.ring_lanes, self.view_settings().ring_lanes, s.language),
+            Setting::RingRotation => preview(&CHOICES.ring_rotation, self.view_settings().ring_rotation, s.language),
+            Setting::RingMirror => preview(&CHOICES.mirror, self.view_settings().ring_mirror, s.language),
             Setting::SlideStyle => preview(&CHOICES.slide_style, self.view_settings().slide_style, s.language),
             Setting::PathFlick => preview(&CHOICES.path_flick, self.view_settings().path_flick, s.language),
             Setting::DragFlick => preview(&CHOICES.drag_flick, self.view_settings().drag_flick, s.language),
@@ -135,7 +137,7 @@ impl Model {
             Setting::BreakFastLate => preview(&CHOICES.ring_filter, self.view_settings().break_fast_late, s.language),
             Setting::LineFilter => preview(&CHOICES.line_filter, self.view_settings().line_filter, s.language),
             Setting::LineFade => preview(&CHOICES.line_fade, self.view_settings().line_fade, s.language),
-            Setting::LineMirror => preview(&CHOICES.line_mirror, self.view_settings().line_mirror, s.language),
+            Setting::LineMirror => preview(&CHOICES.mirror, self.view_settings().line_mirror, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -220,6 +222,8 @@ impl Model {
             Action::Adjust(Setting::RingFlicks) => self.t("Flick → 圆环", "Flick → Ring"),
             Action::Adjust(Setting::RingDrags) => self.t("Drag → 圆环", "Drag → Ring"),
             Action::Adjust(Setting::RingLanes) => self.t("圆环落点", "Ring keys"),
+            Action::Adjust(Setting::RingRotation) => self.t("圆环旋转", "Ring rotation"),
+            Action::Adjust(Setting::RingMirror) => self.t("圆环镜像", "Ring mirror"),
             Action::Adjust(Setting::SlideStyle) => self.t("Slide → 下落", "Slide → Falling"),
             Action::Adjust(Setting::PathFlick) => self.t("整条转 Flick", "Replace path"),
             Action::Adjust(Setting::DragFlick) => self.t("局部转 Flick", "Replace part"),

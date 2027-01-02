@@ -48,6 +48,8 @@
         "breakFastLate": "below_cp",
         "lineFilter": "below_good",
         "lineFade": "fade_in",
+        "ringRotation": 3,
+        "ringMirror": "vertical",
         "lineMirror": "horizontal",
         "outerDistance": 70,
         "innerDistance": 0,

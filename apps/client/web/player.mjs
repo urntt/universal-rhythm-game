@@ -265,6 +265,12 @@ export class Player {
             this.invalidate();
         }, retained);
         await this.onopen?.();
+        // Per-difficulty settings become available only after the library opens the visit.
+        // The initial worker view is native or a default conversion from a preview link.
+        const settings = this.mappingSettings();
+        if (info.mapping || (info.field === "ring" && (settings.ring.mirror !== "off" || settings.ring.rotation))) {
+            await this.#loadLayout(info.field, settings);
+        }
         for (const key of PLAYBACK_OPTIONS) {
             if (key === "ringSpeeds") {
                 await this.control(key, this.viewValue("ringSpeed"), this.viewValue("touchSpeed"));
@@ -341,11 +347,12 @@ export class Player {
             flicks: this.viewValue("ringFlicks"),
             drags: this.viewValue("ringDrags"),
             lanes: this.viewValue("ringLanes"),
+            ring: { mirror: this.viewValue("ringMirror"), rotation: this.viewValue("ringRotation") },
         };
     }
 
-    async refreshMapping(target) {
-        const field = this.#layoutIntent?.field ?? (this.info?.mapping && this.info.field);
+    async refreshMapping(target, native = false) {
+        const field = this.#layoutIntent?.field ?? ((native || this.info?.mapping) && this.info?.field);
         if (field === target) await this.layout(field);
     }
 
@@ -362,11 +369,22 @@ export class Player {
                 return;
             }
         }
+        try {
+            await this.#loadLayout(field, this.mappingSettings(strategy));
+            logEvent("layout");
+            if (this.info.mapping) logEvent("approximation");
+            this.mixer.cancel();
+            if (this.#playing && !this.mixer.starting) this.#readHead();
+            this.details();
+        } finally {
+            if (this.#layoutIntent === intent) this.#layoutIntent = undefined;
+            this.invalidate();
+        }
+    }
+
+    async #loadLayout(field, settings) {
         const revision = ++this.#revision;
         try {
-            // A Touch stays where it is while its corners close in, or lands on the line when asked (D800, D806).
-            // Fireworks always show, and mines show as gray notes that are never judged (D828).
-            const settings = this.mappingSettings(strategy);
             this.#switchingViews = this.#client.call("layout", { field, settings });
             const { info } = await this.#switchingViews;
             // A longer track may already have supplied an updated grid for this same chart.
@@ -378,15 +396,8 @@ export class Player {
             }
             this.#acceptView(info);
             this.timeline.info = info;
-            logEvent("layout");
-            if (info.mapping) logEvent("approximation");
-            this.mixer.cancel();
-            if (this.#playing && !this.mixer.starting) this.#readHead();
-            this.details();
         } finally {
             this.#switchingViews = undefined;
-            if (this.#layoutIntent === intent) this.#layoutIntent = undefined;
-            this.invalidate();
         }
     }
 

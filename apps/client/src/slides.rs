@@ -15,7 +15,7 @@ use urg_wasm::{ApiError, Chart};
 use crate::PlayerError;
 
 /// The effective slide policy after resolving a mode and its own Flick preference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SlidePreview {
     /// Follow the whole path on the main judgment line.
     Track,
@@ -24,6 +24,7 @@ pub enum SlidePreview {
     /// Show slides on the original ring.
     Original,
     /// Convert the path into separate Drags using the ordinary converter options.
+    #[default]
     Independent,
     /// Replace each track with a Flick where it starts moving, leaving its head intact.
     StartFlick,

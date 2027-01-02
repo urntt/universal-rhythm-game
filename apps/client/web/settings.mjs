@@ -29,6 +29,8 @@ const defaults = {
     ringFlicks: options.ringFlicks[0].id,
     ringDrags: options.ringDrags[0].id,
     ringLanes: options.ringLanes[0].id,
+    ringRotation: options.ringRotation[0].id,
+    ringMirror: options.mirror[0].id,
     slideStyle: options.slideStyle[0].id,
     pathFlick: options.pathFlick[0].id,
     dragFlick: options.dragFlick[0].id,
@@ -45,7 +47,7 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
-    lineMirror: options.lineMirror[0].id,
+    lineMirror: options.mirror[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
     ...Object.fromEntries(Object.entries(feedbackFields).map(([key, option]) => [key, option.initial])),
@@ -337,10 +339,18 @@ export function panels(player, library, refresh, offline, backups) {
         const touch = key === "touchLine";
         const line = touch ? toggle(touchTitle(), player.viewValue(key), update)
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
-                player.viewValue(key), update);
+                player.viewValue(key), value => update(key === "ringRotation" ? Number(value) : value));
         if (key === "lineMirror") line.dataset.help = t(
             "只翻转谱面和落点，背景、计分和控件保持原样",
             "Mirror the chart and hit positions. Keep the background, score and controls in place.",
+        );
+        if (key === "ringMirror") line.dataset.help = t(
+            "先翻转圆环键位、Touch 和 Slide，再按键位旋转",
+            "Reflect keys, Touches and Slides before rotating the ring.",
+        );
+        if (key === "ringRotation") line.dataset.help = t(
+            "每键 45°，正数顺时针，负数逆时针",
+            "Each key is 45°. Positive steps turn clockwise and negative steps turn counterclockwise.",
         );
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
@@ -458,7 +468,7 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("音符密度", "Note density"), "density"),
         check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
             t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
-        ...["ringFlicks", "ringDrags", "ringLanes"].map(key => mapping(key)),
+        ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation"].map(key => mapping(key)),
         mapping("touchLine"),
         ...slideOptions(),
         ...gradeKeys.map(key => mapping(key)),
@@ -579,6 +589,8 @@ const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
     ringLanes: ["圆环落点", "Ring keys"],
+    ringRotation: ["圆环旋转", "Ring rotation"],
+    ringMirror: ["圆环镜像", "Ring mirror"],
     slideStyle: ["Slide → 下落", "Slide → Falling"],
     pathFlick: ["整条转 Flick", "Replace path"],
     dragFlick: ["局部转 Flick", "Replace part"],
@@ -604,7 +616,7 @@ async function refreshMapping(player, key) {
         return;
     }
     const target = key.startsWith("ring") ? "ring" : "lines";
-    await player.refreshMapping(target);
+    await player.refreshMapping(target, key === "ringMirror" || key === "ringRotation");
 }
 
 const distanceTitle = key => key === "outerDistance" ? t("外圈距离", "Key distance") : t("内圈距离", "Touch distance");

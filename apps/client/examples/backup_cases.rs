@@ -123,6 +123,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     skin_exchange(&dir, false)?;
     preferences.offset = 22;
     entry.set_visual_offset_ms(33)?;
+    let turn = urg_library::local::RingRotation::try_from(-5)?;
     entry.edit_overrides(|prefs| {
         prefs.scroll = Some(1.5);
         prefs.ring_drags = Some(urg_library::local::RingDrags::Tap);
@@ -132,6 +133,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.break_label = Some(urg_library::local::BreakLabel::Grade);
         prefs.line_filter = Some(urg_library::local::LineFilter::BelowGood);
         prefs.line_fade = Some(urg_library::local::LineFade::FadeOut);
+        prefs.ring_rotation = Some(turn);
+        prefs.ring_mirror = Some(urg_library::local::Mirror::Horizontal);
         prefs.line_mirror = Some(urg_library::local::Mirror::Both);
         prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
         prefs.inner_distance = Some(37);

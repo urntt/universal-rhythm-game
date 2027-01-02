@@ -76,7 +76,7 @@ impl Default for GradeStyle {
             break_fast_late: choices.timing_default,
             line_filter: choices.line_filter[0].id,
             line_fade: choices.line_fade[0].id,
-            line_mirror: choices.line_mirror[0].id,
+            line_mirror: choices.mirror[0].id,
             outer_distance: choices.grade_distance,
             inner_distance: choices.grade_distance,
             feedback: Feedback::default(),

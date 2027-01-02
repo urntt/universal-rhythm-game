@@ -135,6 +135,8 @@ impl Ui {
             (RingFlicks, model.menu_title(Action::Adjust(RingFlicks))),
             (RingDrags, model.menu_title(Action::Adjust(RingDrags))),
             (RingLanes, model.menu_title(Action::Adjust(RingLanes))),
+            (RingRotation, model.menu_title(Action::Adjust(RingRotation))),
+            (RingMirror, model.menu_title(Action::Adjust(RingMirror))),
             (RingGrade, model.menu_title(Action::Adjust(RingGrade))),
             (LineGrade, model.menu_title(Action::Adjust(LineGrade))),
             (PerfectLabel, model.menu_title(Action::Adjust(PerfectLabel))),
@@ -371,9 +373,9 @@ impl Ui {
             }
             Wave => toggle(s.wave),
             Density => toggle(s.density),
-            RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick | RingGrade | LineGrade
-            | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter | SlideFilter | BreakFilter
-            | FastLate | BreakFastLate | LineFilter | LineFade | LineMirror => {
+            RingFlicks | RingDrags | RingLanes | RingMirror | RingRotation | SlideStyle | PathFlick | DragFlick
+            | RingGrade | LineGrade | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter
+            | SlideFilter | BreakFilter | FastLate | BreakFastLate | LineFilter | LineFade | LineMirror => {
                 let selected = model
                     .menu_choices(Action::Adjust(key))
                     .and_then(|(names, index)| names.into_iter().nth(index?));

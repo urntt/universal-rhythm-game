@@ -246,7 +246,7 @@ export async function backups(player, library, refresh) {
             summary = undefined;
             Object.assign(selected, defaults);
             try {
-                const before = JSON.stringify(player.mappingSettings());
+                const before = player.mappingSettings();
                 info = await flow.load(library, player);
                 if (restored.skins) await player.skins?.reload();
                 if (restored.prefs) await applySettings(player, restored.prefs);
@@ -255,7 +255,10 @@ export async function backups(player, library, refresh) {
                     await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
                     player.onspeeds?.();
                 }
-                if (player.info?.mapping && before !== JSON.stringify(player.mappingSettings())) {
+                const after = player.mappingSettings();
+                const ringChanged = player.info?.field === "ring" &&
+                    JSON.stringify(before.ring) !== JSON.stringify(after.ring);
+                if (ringChanged || (player.info?.mapping && JSON.stringify(before) !== JSON.stringify(after))) {
                     await player.layout(player.info.field);
                 }
                 await refresh();

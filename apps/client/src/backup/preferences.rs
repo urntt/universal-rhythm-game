@@ -164,6 +164,12 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Signed rotation in steps of one ring key.
+    #[serde(default, rename = "ringRotation", skip_serializing_if = "Option::is_none")]
+    pub ring_rotation: Option<urg_library::local::RingRotation>,
+    /// Axes to reflect before turning ring keys.
+    #[serde(default, rename = "ringMirror", skip_serializing_if = "Option::is_none")]
+    pub ring_mirror: Option<urg_library::local::Mirror>,
     /// Axes to reflect in the falling playfield.
     #[serde(default, rename = "lineMirror", skip_serializing_if = "Option::is_none")]
     pub line_mirror: Option<urg_library::local::Mirror>,

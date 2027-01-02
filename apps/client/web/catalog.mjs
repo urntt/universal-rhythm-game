@@ -174,6 +174,8 @@ const viewFields = {
     ringFlicks: "ring_flicks",
     ringDrags: "ring_drags",
     ringLanes: "ring_lanes",
+    ringRotation: "ring_rotation",
+    ringMirror: "ring_mirror",
     slideStyle: "slide_style",
     pathFlick: "path_flick",
     dragFlick: "drag_flick",
@@ -219,6 +221,7 @@ export function activeFeedback(player) {
 }
 
 export function viewChoices(key) {
+    if (key === "lineMirror" || key === "ringMirror") return options.mirror;
     return ringFilters.has(key) ? options.ringFilter : options[key];
 }
 

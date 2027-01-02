@@ -245,6 +245,14 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "只翻转谱面和落点，背景、计分和控件保持原样",
             "Mirror the chart and hit positions. Keep the background, score and controls in place.",
         ),
+        Action::Adjust(Setting::RingMirror) => t(
+            "先翻转圆环键位、Touch 和 Slide，再按键位旋转",
+            "Reflect keys, Touches and Slides before rotating the ring.",
+        ),
+        Action::Adjust(Setting::RingRotation) => t(
+            "每键 45°，正数顺时针，负数逆时针",
+            "Each key is 45°. Positive steps turn clockwise and negative steps turn counterclockwise.",
+        ),
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",

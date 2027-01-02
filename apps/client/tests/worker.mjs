@@ -82,6 +82,20 @@ async function exercise(offline = false, compiled) {
         await assert.rejects(call("open", { files: [{ data: new Uint8Array(2) }] }));
         await assert.rejects(call("open", { files: [...files, { name: "../bad", data: new Uint8Array() }] }));
         assert.deepEqual(await draw(), before);
+        const orient = ring => call("layout", { field: "ring", settings: { ring } });
+        await orient({ mirror: "horizontal", rotation: 2 });
+        const turned = await draw();
+        assert.notDeepEqual(turned.data, before.data);
+        const { labels: oldLabels, ...oldHud } = before.hud;
+        const { labels: newLabels, ...newHud } = turned.hud;
+        assert.deepEqual(newHud, oldHud);
+        assert.notDeepEqual(newLabels, oldLabels);
+        const style = ({ x, y, ...rest }) => rest;
+        assert.deepEqual(newLabels.map(style), oldLabels.map(style));
+        await assert.rejects(orient({ rotation: 8 }));
+        assert.deepEqual(await draw(), turned);
+        await orient({});
+        assert.deepEqual(await draw(), before);
         const consecutive = await Promise.all(Array.from({ length: 12 }, draw));
         for (const frame of consecutive) assert.deepEqual(frame, before);
 
@@ -462,6 +476,8 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.break_label = "grade";
     entries[0].view_overrides.remaster.line_filter = "below_good";
     entries[0].view_overrides.remaster.line_fade = "fade_out";
+    entries[0].view_overrides.remaster.ring_rotation = -5;
+    entries[0].view_overrides.remaster.ring_mirror = "horizontal";
     entries[0].view_overrides.remaster.line_mirror = "both";
     entries[0].view_overrides.remaster.break_filter = "miss";
     entries[0].view_overrides.remaster.inner_distance = 37;

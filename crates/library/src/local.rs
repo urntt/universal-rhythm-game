@@ -345,6 +345,30 @@ impl Mirror {
     }
 }
 
+/// Rotation in whole keys. Both turn directions are kept for the settings menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "i8")]
+pub struct RingRotation(i8);
+
+impl TryFrom<i8> for RingRotation {
+    type Error = &'static str;
+
+    fn try_from(steps: i8) -> Result<Self, Self::Error> {
+        (-7..=7)
+            .contains(&steps)
+            .then_some(Self(steps))
+            .ok_or("ring rotation must be between -7 and 7")
+    }
+}
+
+impl RingRotation {
+    /// Signed clockwise steps of 45 degrees each.
+    #[must_use]
+    pub fn steps(self) -> i8 {
+        self.0
+    }
+}
+
 mod feedback;
 pub use feedback::{Adjustment, Feedback};
 
@@ -422,6 +446,12 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Signed rotation in steps of one ring key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_rotation: Option<RingRotation>,
+    /// Axes to reflect before turning ring keys.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_mirror: Option<Mirror>,
     /// Axes to reflect in the falling playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_mirror: Option<Mirror>,
@@ -476,6 +506,8 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.ring_rotation = self.ring_rotation.or(other.ring_rotation);
+        self.ring_mirror = self.ring_mirror.or(other.ring_mirror);
         self.line_mirror = self.line_mirror.or(other.line_mirror);
         self.outer_distance = self.outer_distance.or(other.outer_distance);
         self.inner_distance = self.inner_distance.or(other.inner_distance);

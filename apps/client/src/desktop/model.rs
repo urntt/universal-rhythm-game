@@ -96,6 +96,8 @@ pub enum Setting {
     RingFlicks,
     RingDrags,
     RingLanes,
+    RingRotation,
+    RingMirror,
     SlideStyle,
     PathFlick,
     DragFlick,
@@ -258,6 +260,8 @@ pub struct Settings {
     pub ring_flicks: urg_library::local::RingFlicks,
     pub ring_drags: urg_library::local::RingDrags,
     pub ring_lanes: urg_library::local::RingLanes,
+    pub ring_rotation: urg_library::local::RingRotation,
+    pub ring_mirror: urg_library::local::Mirror,
     pub slide_style: urg_library::local::SlideStyle,
     pub path_flick: urg_library::local::PathFlick,
     pub drag_flick: urg_library::local::DragFlick,
@@ -324,6 +328,8 @@ impl Default for Settings {
             ring_flicks: CHOICES.ring_flicks[0].id,
             ring_drags: CHOICES.ring_drags[0].id,
             ring_lanes: CHOICES.ring_lanes[0].id,
+            ring_rotation: CHOICES.ring_rotation[0].id,
+            ring_mirror: CHOICES.mirror[0].id,
             slide_style: CHOICES.slide_style[0].id,
             path_flick: CHOICES.path_flick[0].id,
             drag_flick: CHOICES.drag_flick[0].id,
@@ -340,7 +346,7 @@ impl Default for Settings {
             break_fast_late: CHOICES.timing_default,
             line_filter: CHOICES.line_filter[0].id,
             line_fade: CHOICES.line_fade[0].id,
-            line_mirror: CHOICES.line_mirror[0].id,
+            line_mirror: CHOICES.mirror[0].id,
             outer_distance: CHOICES.grade_distance,
             inner_distance: CHOICES.grade_distance,
             ring_feedback: Default::default(),
@@ -380,13 +386,7 @@ impl Settings {
         urg_client::SlidePreview::resolve(self.slide_style, self.path_flick)
     }
 
-    pub fn layout_choices(
-        self,
-    ) -> (
-        urg_converter::Options,
-        urg_client::SlidePreview,
-        urg_converter::RingGestures,
-    ) {
+    pub fn layout_choices(self) -> urg_client::PreviewLayout {
         // A Touch stays where it is and its corners close in on it, a firework shows as rainbow lines through it
         // (D806), and a mine shows as a gray note that is never judged (D828).
         let mut options = urg_converter::Options {
@@ -410,7 +410,15 @@ impl Settings {
             options.touches = urg_converter::TouchLayout::Line;
         }
         let gestures = urg_client::map_ring_gestures(&mut options, Some(self.ring_flicks), Some(self.ring_drags));
-        (options, self.slide_preview(), gestures)
+        urg_client::PreviewLayout {
+            mapping: options,
+            slides: self.slide_preview(),
+            gestures,
+            ring: urg_client::RingPreview {
+                mirror: self.ring_mirror,
+                rotation: self.ring_rotation,
+            },
+        }
     }
 
     pub fn video_enabled(self) -> bool {
@@ -2258,6 +2266,8 @@ impl Model {
             Setting::RingFlicks => view_choice!(ring_flicks, ring_flicks, remap_layout),
             Setting::RingDrags => view_choice!(ring_drags, ring_drags, remap_layout),
             Setting::RingLanes => view_choice!(ring_lanes, ring_lanes, remap_layout),
+            Setting::RingRotation => view_choice!(ring_rotation, ring_rotation, remap_layout),
+            Setting::RingMirror => view_choice!(ring_mirror, mirror, remap_layout),
             Setting::SlideStyle => view_choice!(slide_style, slide_style, remap_layout),
             Setting::PathFlick => view_choice!(path_flick, path_flick, remap_layout),
             Setting::DragFlick => view_choice!(drag_flick, drag_flick, remap_layout),
@@ -2274,7 +2284,7 @@ impl Model {
             Setting::BreakFastLate => view_choice!(break_fast_late, ring_filter),
             Setting::LineFilter => view_choice!(line_filter, line_filter),
             Setting::LineFade => view_choice!(line_fade, line_fade),
-            Setting::LineMirror => view_choice!(line_mirror, line_mirror),
+            Setting::LineMirror => view_choice!(line_mirror, mirror),
             Setting::Feedback { ring, key } => {
                 let prefs = self.library.overrides();
                 let (local, global) = if ring {

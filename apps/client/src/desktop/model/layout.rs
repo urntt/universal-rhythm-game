@@ -9,6 +9,7 @@ use crate::Field;
 use crate::worker::{Wake, Worker};
 
 struct Job {
+    field: Field,
     handle: Worker<(PreparedView, Vec<u32>)>,
     retired: bool,
 }
@@ -26,8 +27,6 @@ pub(super) struct Layout {
     job: Option<Job>,
     requested: Option<Field>,
     other: Option<Cached>,
-    // The pending job prepares the shown layout again with new mapping options (D800).
-    remapping: bool,
 }
 
 impl Layout {
@@ -40,7 +39,6 @@ impl Layout {
     pub(super) fn retire(&mut self) {
         self.other = None;
         self.requested = None;
-        self.remapping = false;
         if let Some(job) = &mut self.job {
             job.retired = true;
         }
@@ -57,56 +55,31 @@ impl Model {
         self.layout.job.is_some()
     }
 
-    /// Use the mapping options of the settings, and prepare the shown layout again if it is approximated.
+    /// Prepare the active view again if its effective layout settings changed.
     pub(crate) fn remap_layout(&mut self) {
-        let (mapping, slides, gestures) = self.view_settings().layout_choices();
+        let options = self.view_settings().layout_choices();
         let Some(song) = &mut self.song else { return };
-        song.player.set_mapping(mapping);
-        song.player.set_slide_preview(slides);
-        song.player.set_ring_gestures(gestures);
+        song.player.set_layout(options);
         // The other layout is prepared again when it is next shown, since its options no longer match.
         self.layout.other = None;
-        let view = song.player.view();
-        let field = match view.field() {
-            urg_urc::PlayfieldKind::Ring => Field::Ring,
-            urg_urc::PlayfieldKind::Lines => Field::Lines,
-        };
         if let Some(job) = &mut self.layout.job {
-            // A cancelled job may still be winding down when the next chart arrives. Remember to
-            // check the new chart's effective preferences once that worker releases the slot.
             job.retired = true;
-            if self.layout.requested.is_none() && view.report().is_some() {
-                self.layout.requested = Some(field);
-                self.layout.remapping = true;
-            }
-            return;
         }
-        if view.report().is_none() {
-            return;
-        }
-        let Some(request) = song.player.begin_switch(field.kind()) else {
-            return;
-        };
-        self.layout.requested = Some(field);
-        self.layout.remapping = true;
-        let bucket = song.bucket;
-        let result = self.layout.wake.spawn("urg-layout", move || {
-            let ready = request.prepare()?;
-            let density = ready.view().notes().density(bucket);
-            Ok((ready, density))
-        });
-        match result {
-            Ok(handle) => self.layout.job = Some(Job { handle, retired: false }),
-            Err(error) => {
-                self.layout.remapping = false;
-                self.layout_failed(error.into());
-            }
-        }
+        // Preserve a pending switch, including when it is waiting on a superseded worker.
+        let target = self
+            .layout
+            .requested
+            .take()
+            .unwrap_or_else(|| match song.player.view().field() {
+                urg_urc::PlayfieldKind::Ring => Field::Ring,
+                urg_urc::PlayfieldKind::Lines => Field::Lines,
+            });
+        self.request_layout(target);
     }
 
     pub(super) fn request_layout(&mut self, field: Field) {
         let Some(song) = &mut self.song else { return };
-        if song.player.view().field() == field.kind() {
+        if song.player.view().field() == field.kind() && !song.player.needs_remap() {
             self.layout.requested = None;
             return;
         }
@@ -124,8 +97,8 @@ impl Model {
             return;
         };
         self.layout.requested = Some(field);
-        // There are two layouts. Until another song is installed, a pending job can only
-        // be for this same target. A cancelled request may be wanted again.
+        // A job can be rebuilding this field or preparing the other one. Keep one worker
+        // and resolve the newest target as soon as it returns.
         if self.layout.job.is_some() {
             return;
         }
@@ -136,7 +109,13 @@ impl Model {
             Ok((ready, density))
         });
         match result {
-            Ok(handle) => self.layout.job = Some(Job { handle, retired: false }),
+            Ok(handle) => {
+                self.layout.job = Some(Job {
+                    field,
+                    handle,
+                    retired: false,
+                })
+            }
             Err(error) => self.layout_failed(error.into()),
         }
     }
@@ -151,24 +130,17 @@ impl Model {
         let Some(field) = self.layout.requested.take() else {
             return false;
         };
-        let remapping = std::mem::take(&mut self.layout.remapping);
-        if job.retired {
-            // A new song was installed or the mapping changed. Only now may the next request start a worker.
-            if remapping {
-                self.remap_layout();
-            } else {
-                self.request_layout(field);
-            }
+        if job.retired || job.field != field {
+            // Retry the latest intent. The old job cannot report an error for another field.
+            self.request_layout(field);
             return true;
         }
+        let remapping = self
+            .song
+            .as_ref()
+            .is_some_and(|song| song.player.view().field() == field.kind());
         match result {
             Ok((ready, density)) if remapping => {
-                let shown = self.song.as_ref().map(|song| song.player.view().field());
-                if shown != Some(field.kind()) {
-                    // The other layout was asked for while the shown one was being prepared again.
-                    self.request_layout(field);
-                    return true;
-                }
                 if let Some(song) = &mut self.song
                     && song.player.finish_switch(ready)
                 {
@@ -346,6 +318,52 @@ mod tests {
     }
 
     #[test]
+    fn a_later_layout_request_preserves_the_latest_native_ring_orientation_and_position() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use anyhow::Context;
+        use urg_library::local::Mirror;
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx", "--at", "28.21"])?;
+        let mut model = Model::new(&options)?;
+        let check = |model: &Model, field| -> Result<_> {
+            let player = &model.song.as_ref().context("preview")?.player;
+            assert_eq!(player.view().field(), field);
+            assert!(
+                !player.needs_remap(),
+                "the visible field must use the latest preferences"
+            );
+            assert_eq!(player.frame(model.clock()).seconds, 28.21);
+            Ok(player.frame_at(28.21))
+        };
+        let before = check(&model, PlayfieldKind::Ring)?;
+        let mirror = Setting::RingMirror;
+        model.apply(Action::Scope(mirror), false, None)?;
+        model.apply(Action::Adjust(mirror), false, None)?;
+        assert!(model.layout_busy());
+        model.apply(Action::Adjust(Setting::RingRotation), false, None)?;
+        // Clicking the already visible field must not discard its pending orientation.
+        model.request_layout(Field::Ring);
+        model.wait_for_layout();
+        assert_eq!(model.settings.ring_mirror, Mirror::Off);
+        assert_eq!(model.view_settings().ring_mirror, Mirror::Horizontal);
+        assert_eq!(model.settings.ring_rotation.steps(), 1);
+        let after = check(&model, PlayfieldKind::Ring)?;
+        assert_ne!(after.picture, before.picture);
+        assert_eq!(after.demo, before.demo);
+
+        // A new target arriving after a superseded job must win over that job's original purpose.
+        model.apply(Action::Scope(mirror), false, None)?;
+        model.apply(Action::Adjust(Setting::RingRotation), true, None)?;
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        check(&model, PlayfieldKind::Lines)?;
+        model.request_layout(Field::Ring);
+        model.wait_for_layout();
+        assert!(check(&model, PlayfieldKind::Ring)? == before);
+        Ok(())
+    }
+
+    #[test]
     fn switching_slide_styles_keeps_each_flick_choice_and_the_same_playback_position() -> Result<()> {
         use crate::model::{Action, Setting};
         use anyhow::Context;
@@ -471,7 +489,7 @@ mod tests {
                 .any(|n| n.beat.to_f64() == 53.5 && n.modifiers.is_break && !n.modifiers.is_ex)
         );
         assert_eq!(
-            model.settings.layout_choices().0.drags,
+            model.settings.layout_choices().mapping.drags,
             urg_converter::DragMapping::Slide
         );
         // Cycle past EX and ordinary Taps to keep a Flick on a key, and then on its original line.
@@ -689,6 +707,7 @@ mod tests {
             model.notice = None;
             model.layout.requested = Some(Field::Lines);
             model.layout.job = Some(Job {
+                field: Field::Lines,
                 handle: model.layout.wake.spawn("layout-error", move || {
                     if interrupted {
                         Err(anyhow!("worker interrupted"))

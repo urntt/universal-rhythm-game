@@ -2085,3 +2085,84 @@ fn unary_retained_actions_have_one_visual_sound_and_judgment_and_keep_cross_line
     }
     Ok(())
 }
+
+#[test]
+fn ring_preview_reflects_then_turns_notes_tracks_and_auto_contacts_without_editing_the_source() -> Result {
+    use urg_client::{PreviewLayout, RingPreview};
+    use urg_library::local::{Mirror, RingRotation};
+    use urg_urc::ring::RingNoteKind;
+    let chart = |notes: &str| {
+        let data = format!("&first=1\n&inote_5=(120){{4}}{notes},,,,,E\n");
+        Player::read(data.as_bytes(), None, None)
+    };
+    let mut player = chart("1,2h[8:1],B3,4-8[4:2],,,,6bx")?;
+    let expected = chart("2,1h[8:1],B8,7-3[4:2],,,,5bx")?;
+    let original = player.frame_at(0.93);
+    player.seek(0.0, 2.84)?;
+    player.set_layout(PreviewLayout {
+        ring: RingPreview {
+            mirror: Mirror::Horizontal,
+            rotation: RingRotation::try_from(2)?,
+        },
+        ..Default::default()
+    });
+    assert!(player.needs_remap());
+    let ready = player
+        .begin_switch(Ring)
+        .ok_or("a native chart also needs its new orientation")?
+        .prepare()?;
+    assert!(player.frame_at(0.93) == original);
+    assert!(player.finish_switch(ready));
+    assert!(!player.needs_remap());
+    assert!(player.begin_switch(Ring).is_none());
+    assert!(player.view().report().is_none());
+    assert_eq!(player.frame(10.0).seconds, 2.84);
+    for at in [0.93, 1.02, 1.65, 1.94, 2.15, 2.84, 3.39, 3.68, 4.01, 4.5, 1.02] {
+        assert!(player.frame_at(at) == expected.frame_at(at), "frame at {at}");
+        let mut actual = Stage::default();
+        let mut reference = Stage::default();
+        actual.draw(&player, at, [1080.0, 720.0], Layers::default());
+        reference.draw(&expected, at, [1080.0, 720.0], Layers::default());
+        assert!(actual == reference, "drawing at {at}");
+    }
+    let ring = player.source().chart(None)?.ring.as_ref().ok_or("ring")?;
+    assert!(matches!(ring.notes[0].kind, RingNoteKind::Tap { key, .. } if key.number() == 1));
+    player.switch(Lines)?;
+    let lines = player.frame_at(2.84);
+    player.set_layout(PreviewLayout::default());
+    assert!(!player.needs_remap());
+    assert!(player.begin_switch(Lines).is_none());
+    assert!(player.frame_at(2.84) == lines);
+    player.switch(Ring)?;
+    assert!(player.frame_at(0.93) == original);
+    Ok(())
+}
+
+#[test]
+fn turning_an_approximated_ring_preserves_time_and_score_and_keeps_the_native_view() -> Result {
+    use urg_client::{PreviewLayout, RingPreview};
+    use urg_library::local::{Mirror, RingRotation};
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let native = player.frame_at(26.66);
+    player.switch(Ring)?;
+    let plain = player.frame_at(26.66);
+    for mirror in [Mirror::Vertical, Mirror::Both, Mirror::Off] {
+        for step in [-7, -1, 0, 3, 7] {
+            player.set_layout(PreviewLayout {
+                ring: RingPreview {
+                    mirror,
+                    rotation: RingRotation::try_from(step)?,
+                },
+                ..Default::default()
+            });
+            player.switch(Ring)?;
+            let turned = player.frame_at(26.66);
+            assert_eq!(turned.demo, plain.demo);
+            assert_eq!(turned.picture == plain.picture, mirror == Mirror::Off && step == 0);
+            assert!(player.view().report().is_some());
+        }
+    }
+    assert!(player.begin_switch(Lines).is_none());
+    assert!(player.frame_at(26.66) == native);
+    Ok(())
+}

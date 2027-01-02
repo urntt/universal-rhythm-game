@@ -296,6 +296,8 @@ impl WebPlayer {
             drags: Option<urg_library::local::RingDrags>,
             slide_style: Option<urg_library::local::SlideStyle>,
             path_flick: Option<urg_library::local::PathFlick>,
+            #[serde(default)]
+            ring: crate::RingPreview,
         }
         let mut layout: Layout = serde_json::from_str(settings).map_err(error)?;
         let gestures = crate::map_ring_gestures(&mut layout.options, layout.flicks, layout.drags);
@@ -304,9 +306,12 @@ impl WebPlayer {
         });
         let target = urg_wasm::parse_target(field).map_err(error)?;
         // Keep the options for later difficulties and switches, as the desktop player does (D800).
-        self.player.set_mapping(layout.options);
-        self.player.set_ring_gestures(gestures);
-        self.player.set_slide_preview(slides);
+        self.player.set_layout(crate::PreviewLayout {
+            mapping: layout.options,
+            slides,
+            gestures,
+            ring: layout.ring,
+        });
         self.player.switch(target).map_err(error)
     }
 
