@@ -134,6 +134,7 @@ impl Model {
             Setting::FastLate => preview(&CHOICES.ring_filter, self.view_settings().fast_late, s.language),
             Setting::BreakFastLate => preview(&CHOICES.ring_filter, self.view_settings().break_fast_late, s.language),
             Setting::LineFilter => preview(&CHOICES.line_filter, self.view_settings().line_filter, s.language),
+            Setting::LineFade => preview(&CHOICES.line_fade, self.view_settings().line_fade, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -233,6 +234,7 @@ impl Model {
             Action::Adjust(Setting::FastLate) => self.t("普通快慢", "Fast / Late"),
             Action::Adjust(Setting::BreakFastLate) => self.t("Break 快慢", "Break Fast / Late"),
             Action::Adjust(Setting::LineFilter) => self.t("下落筛选", "Falling grades"),
+            Action::Adjust(Setting::LineFade) => self.t("下落音符淡化", "Falling note fade"),
             Action::Unit => self.t("步进单位", "Step by"),
             Action::Browse(Browse::Filter) => self.t("显示", "Show"),
             Action::Browse(Browse::Order) => self.t("排序", "Sort by"),

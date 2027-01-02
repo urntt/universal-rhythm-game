@@ -131,6 +131,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.line_grade = Some(urg_library::local::GradePosition::Combo);
         prefs.break_label = Some(urg_library::local::BreakLabel::Grade);
         prefs.line_filter = Some(urg_library::local::LineFilter::BelowGood);
+        prefs.line_fade = Some(urg_library::local::LineFade::FadeOut);
         prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
         prefs.inner_distance = Some(37);
         prefs.ring_feedback.hit_duration = Some(100);

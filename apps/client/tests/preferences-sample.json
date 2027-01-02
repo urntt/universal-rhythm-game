@@ -47,6 +47,7 @@
         "fastLate": "all",
         "breakFastLate": "below_cp",
         "lineFilter": "below_good",
+        "lineFade": "fade_in",
         "outerDistance": 70,
         "innerDistance": 0,
         "ringFeedback": {

@@ -8,6 +8,20 @@ use super::*;
 use crate::skins::LineTextures;
 use crate::view::TouchPiece;
 
+/// Phira 0.8.3 fades between two and one Bad windows before the onset. This window
+/// stays in song seconds even on stationary or reversed lines, including during a Hold.
+pub(super) fn visibility(fade: urg_library::local::LineFade, until: f64) -> f64 {
+    use urg_library::local::LineFade;
+
+    let window = urg_gameplay::falling::Limits::PHIRA.bad;
+    let early = ((until - window) / window).clamp(0.0, 1.0);
+    match fade {
+        LineFade::Off => 1.0,
+        LineFade::FadeIn => 1.0 - early,
+        LineFade::FadeOut => early,
+    }
+}
+
 impl Stage {
     pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine, textures: &LineTextures) {
         // A line that paints shows its picture in its place, whatever its own opacity (D815).

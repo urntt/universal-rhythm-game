@@ -111,6 +111,7 @@ pub enum Setting {
     FastLate,
     BreakFastLate,
     LineFilter,
+    LineFade,
     OuterDistance,
     InnerDistance,
     Feedback {
@@ -271,6 +272,7 @@ pub struct Settings {
     pub fast_late: urg_library::local::RingFilter,
     pub break_fast_late: urg_library::local::RingFilter,
     pub line_filter: urg_library::local::LineFilter,
+    pub line_fade: urg_library::local::LineFade,
     pub outer_distance: u8,
     pub inner_distance: u8,
     pub ring_feedback: urg_library::local::Feedback,
@@ -335,6 +337,7 @@ impl Default for Settings {
             fast_late: CHOICES.timing_default,
             break_fast_late: CHOICES.timing_default,
             line_filter: CHOICES.line_filter[0].id,
+            line_fade: CHOICES.line_fade[0].id,
             outer_distance: CHOICES.grade_distance,
             inner_distance: CHOICES.grade_distance,
             ring_feedback: Default::default(),
@@ -362,6 +365,7 @@ impl Settings {
             fast_late: self.fast_late,
             break_fast_late: self.break_fast_late,
             line_filter: self.line_filter,
+            line_fade: self.line_fade,
             outer_distance: self.outer_distance,
             inner_distance: self.inner_distance,
             feedback: if ring { self.ring_feedback } else { self.line_feedback },
@@ -2265,6 +2269,7 @@ impl Model {
             Setting::FastLate => view_choice!(fast_late, ring_filter),
             Setting::BreakFastLate => view_choice!(break_fast_late, ring_filter),
             Setting::LineFilter => view_choice!(line_filter, line_filter),
+            Setting::LineFade => view_choice!(line_fade, line_fade),
             Setting::Feedback { ring, key } => {
                 let prefs = self.library.overrides();
                 let (local, global) = if ring {

@@ -306,6 +306,19 @@ pub enum LineFilter {
     Off,
 }
 
+/// Song-time visibility of falling notes, independent of scroll speed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineFade {
+    /// Follow the chart's own opacity.
+    #[default]
+    Off,
+    /// Appear shortly before the onset.
+    FadeIn,
+    /// Disappear shortly before the onset.
+    FadeOut,
+}
+
 mod feedback;
 pub use feedback::{Adjustment, Feedback};
 
@@ -380,6 +393,9 @@ pub struct ViewOverrides {
     /// Which falling grades to show.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_filter: Option<LineFilter>,
+    /// Visibility as falling notes approach their onset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_fade: Option<LineFade>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,
@@ -430,6 +446,7 @@ impl ViewOverrides {
         self.fast_late = self.fast_late.or(other.fast_late);
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
+        self.line_fade = self.line_fade.or(other.line_fade);
         self.outer_distance = self.outer_distance.or(other.outer_distance);
         self.inner_distance = self.inner_distance.or(other.inner_distance);
         self.ring_feedback = self.ring_feedback.over(other.ring_feedback);

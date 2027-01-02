@@ -161,6 +161,9 @@ pub struct Preferences {
     /// Which falling grades to show.
     #[serde(default, rename = "lineFilter", skip_serializing_if = "Option::is_none")]
     pub line_filter: Option<urg_library::local::LineFilter>,
+    /// Visibility as falling notes approach their onset.
+    #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
+    pub line_fade: Option<urg_library::local::LineFade>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(default, rename = "outerDistance", skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,

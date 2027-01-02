@@ -43,6 +43,9 @@ pub struct GradeStyle {
     pub break_fast_late: RingFilter,
     /// Which falling grades to show.
     pub line_filter: LineFilter,
+    /// Optional song-time fade on approaching notes, including Holds.
+    #[serde(default)]
+    pub line_fade: urg_library::local::LineFade,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     pub outer_distance: u8,
     /// Placement of Touch grades, in percent. Zero hides them.
@@ -69,6 +72,7 @@ impl Default for GradeStyle {
             fast_late: choices.timing_default,
             break_fast_late: choices.timing_default,
             line_filter: choices.line_filter[0].id,
+            line_fade: choices.line_fade[0].id,
             outer_distance: choices.grade_distance,
             inner_distance: choices.grade_distance,
             feedback: Feedback::default(),

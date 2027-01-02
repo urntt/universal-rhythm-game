@@ -44,6 +44,7 @@ const defaults = {
     fastLate: options.timingDefault,
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
+    lineFade: options.lineFade[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
     ...Object.fromEntries(Object.entries(feedbackFields).map(([key, option]) => [key, option.initial])),
@@ -336,6 +337,10 @@ export function panels(player, library, refresh, offline, backups) {
         const line = touch ? toggle(touchTitle(), player.viewValue(key), update)
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
                 player.viewValue(key), update);
+        if (key === "lineFade") line.dataset.help = t(
+            "命中前 440 到 220 毫秒渐变，长按按起点计算",
+            "Fade 440 to 220 ms before each note starts, including Holds.",
+        );
         const sync = () => {
             if (touch) line.querySelector("input").checked = player.viewValue(key);
             else line.querySelector("select").value = player.viewValue(key);
@@ -562,6 +567,7 @@ export function panels(player, library, refresh, offline, backups) {
 const gradeKeys = [
     "ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel",
     "noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate", "lineFilter",
+    "lineFade",
 ];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
@@ -582,6 +588,7 @@ const previewChoices = {
     fastLate: ["普通快慢", "Fast / Late"],
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
+    lineFade: ["下落音符淡化", "Falling note fade"],
 };
 
 async function refreshMapping(player, key) {
@@ -600,6 +607,9 @@ function adjustmentEditor(player, option, title, value, update) {
         const help = option.id === "particles" ? t(
             "只影响程序绘制的附加粒子，贴图中的粒子会保留",
             "Affects extra particles only. Particles in the image stay visible.",
+        ) : option.id === "multi_hint" ? t(
+            "关闭后多押使用单押外观，保留单独指定的皮肤",
+            "Use single-note art when off. Keeps your multi-note skin choices.",
         ) : t("隐藏数值不影响判定与计分", "Hiding the value keeps judgments and scoring unchanged.");
         const root = toggle(title, value, update, help);
         return { root, update: yes => { root.querySelector("input").checked = yes; } };

@@ -272,6 +272,8 @@ fn gif_clock(spans: &[GifSpan], at: f64) -> GifClock {
 pub struct DrawnNote {
     /// The note's line, as a place in the chart's lines.
     pub line: usize,
+    /// The onset in song seconds, shared by all visible parts of a Hold.
+    pub onset: f64,
     /// The note's ID.
     pub id: ObjectId,
     /// The kind of note.
@@ -1133,6 +1135,7 @@ impl NoteContext<'_> {
         let size = note.size * control(&controls.size, at_distance);
         Some(DrawnNote {
             line: self.line_index,
+            onset: scene.time,
             id: note.id,
             kind: note.kind,
             along,

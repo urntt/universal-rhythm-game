@@ -705,3 +705,56 @@ fn multi_hint_switch_changes_the_converging_corners_in_both_views() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn falling_fades_use_the_same_song_time_for_skin_heads_and_bodies_at_every_scroll_speed() -> Result {
+    use urg_library::local::LineFade;
+
+    let mut stage = stage(&[("TapSkins/tap.png", 1), ("HoldSkins/hold.png", 2)])?;
+    let alpha = |stage: &mut Stage, player: &Player, at, fade| {
+        stage.grade_style.line_fade = fade;
+        stage.draw(player, at, [1080.0, 720.0], Layers::default());
+        stage
+            .batch
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .filter(|row| row[6] <= -4.0)
+            .map(|row| row[11])
+            .collect::<Vec<_>>()
+    };
+    for notes in ["1", "1h[4:3]"] {
+        let mut player = chart(notes)?;
+        player.switch(super::Lines)?;
+        for speed in [0.5, 1.0, 1.5] {
+            player.set_scroll_rate(speed)?;
+            for (until, visibility) in [(0.44, 0.0), (0.33, 0.5), (0.22, 1.0), (0.05, 1.0), (0.33, 0.5)] {
+                let at = 1.0 - until;
+                let all = alpha(&mut stage, &player, at, LineFade::Off);
+                assert!(!all.is_empty(), "{notes} {at} {speed}");
+                for (fade, factor) in [(LineFade::FadeIn, visibility), (LineFade::FadeOut, 1.0 - visibility)] {
+                    let faded = alpha(&mut stage, &player, at, fade);
+                    if factor == 0.0 {
+                        assert!(faded.iter().all(|&a| a < 0.00001));
+                    } else {
+                        assert_eq!(faded.len(), all.len());
+                        assert!(faded.iter().zip(&all).all(|(a, b)| (a - b * factor).abs() < 0.00001));
+                    }
+                }
+            }
+        }
+        if notes.contains('h') {
+            let held = alpha(&mut stage, &player, 1.2, LineFade::FadeIn);
+            assert!(!held.is_empty());
+            assert_eq!(held, alpha(&mut stage, &player, 1.2, LineFade::Off));
+            assert!(alpha(&mut stage, &player, 1.2, LineFade::FadeOut).is_empty());
+        }
+        player.switch(super::Ring)?;
+        assert_eq!(
+            alpha(&mut stage, &player, 0.93, LineFade::Off),
+            alpha(&mut stage, &player, 0.93, LineFade::FadeOut)
+        );
+    }
+    Ok(())
+}

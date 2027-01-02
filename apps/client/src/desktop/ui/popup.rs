@@ -90,6 +90,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(FastLate, "普通快慢", "Fast / Late"),
                 Row(BreakFastLate, "Break 快慢", "Break Fast / Late"),
                 Row(LineFilter, "下落筛选", "Falling grades"),
+                Row(LineFade, "下落音符淡化", "Falling note fade"),
                 Row(OuterDistance, "外圈距离", "Key distance"),
                 Row(InnerDistance, "内圈距离", "Touch distance"),
             ];

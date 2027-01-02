@@ -147,6 +147,7 @@ impl Ui {
             (FastLate, model.menu_title(Action::Adjust(FastLate))),
             (BreakFastLate, model.menu_title(Action::Adjust(BreakFastLate))),
             (LineFilter, model.menu_title(Action::Adjust(LineFilter))),
+            (LineFade, model.menu_title(Action::Adjust(LineFade))),
             (OuterDistance, model.t("外圈距离", "Key distance")),
             (InnerDistance, model.t("内圈距离", "Touch distance")),
         ];
@@ -371,7 +372,7 @@ impl Ui {
             Density => toggle(s.density),
             RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick | RingGrade | LineGrade
             | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter | SlideFilter | BreakFilter
-            | FastLate | BreakFastLate | LineFilter => {
+            | FastLate | BreakFastLate | LineFilter | LineFade => {
                 let selected = model
                     .menu_choices(Action::Adjust(key))
                     .and_then(|(names, index)| names.into_iter().nth(index?));

@@ -324,6 +324,7 @@ mod tests {
             Setting::FastLate,
             Setting::BreakFastLate,
             Setting::LineFilter,
+            Setting::LineFade,
         ] {
             let action = Action::Adjust(key);
             let original = model.menu_choices(action);

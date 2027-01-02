@@ -241,6 +241,17 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "兼容模式下暂时停用。关闭兼容模式后沿用原设置",
             "Paused in compatibility mode. Turn it off to use this setting.",
         ),
+        Action::Adjust(Setting::LineFade) => t(
+            "命中前 440 到 220 毫秒渐变，长按按起点计算",
+            "Fade 440 to 220 ms before each note starts, including Holds.",
+        ),
+        Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::MultiHint,
+            ..
+        }) => t(
+            "关闭后多押使用单押外观，保留单独指定的皮肤",
+            "Use single-note art when off. Keeps your multi-note skin choices.",
+        ),
         Action::Adjust(Setting::TouchLine) => t(
             "下落式中将 Touch 和 Touch Hold 落到判定线，圆环原谱不变",
             "Map Touch and Touch Hold to the line in Falling. Ring stays unchanged.",

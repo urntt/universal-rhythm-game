@@ -155,6 +155,11 @@
         { "id": "miss", "zh": "仅失误", "en": "Miss only" },
         { "id": "off", "zh": "关闭", "en": "Off" }
     ],
+    "lineFade": [
+        { "id": "off", "zh": "关闭", "en": "Off" },
+        { "id": "fade_in", "zh": "渐显", "en": "Fade in" },
+        { "id": "fade_out", "zh": "渐隐", "en": "Fade out" }
+    ],
     "lineFilter": [
         { "id": "all", "zh": "全部", "en": "All" },
         { "id": "below_perfect", "zh": "低于 Perfect", "en": "Below Perfect" },

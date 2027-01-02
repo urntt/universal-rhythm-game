@@ -189,6 +189,7 @@ const viewFields = {
     fastLate: "fast_late",
     breakFastLate: "break_fast_late",
     lineFilter: "line_filter",
+    lineFade: "line_fade",
     outerDistance: "outer_distance",
     innerDistance: "inner_distance",
 };

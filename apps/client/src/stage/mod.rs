@@ -275,7 +275,7 @@ impl Stage {
                     self.ring_contacts(space, player, seconds, fingers, layers);
                 }
             }
-            (Scene::Lines(scene), Picture::Lines { field, effects }) => {
+            (Scene::Lines(scene), Picture::Lines { mut field, effects }) => {
                 let (width, height) = scene.canvas_size();
                 let space = Space {
                     center,
@@ -299,8 +299,12 @@ impl Stage {
                 }
                 // Converged Touches go over the hit effects, so a held one stays readable under its repeated flashes.
                 let mut touches = Vec::new();
-                for note in &field.notes {
+                for note in &mut field.notes {
                     if view.slides.as_ref().is_some_and(|slides| slides.hides(note.id)) {
+                        continue;
+                    }
+                    note.opacity *= lines::visibility(self.grade_style.line_fade, note.onset - seconds);
+                    if note.opacity <= 0.0 {
                         continue;
                     }
                     if let Some(piece) = view.touch_piece(note.id) {
