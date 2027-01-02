@@ -211,6 +211,18 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "跟随全局。点击只为这个难度保存当前值",
             "Global. Keep a separate value for this difficulty.",
         ),
+        Action::Adjust(Setting::AppearRate) | Action::EditSpeed(Speed::Growth) | Action::SlideSpeed(Speed::Growth) => {
+            t(
+                "调小会更早出现。Tap、Hold 和星星头的落点时间不变",
+                "Lower values show Taps, Holds and star heads earlier. Hit times stay fixed.",
+            )
+        }
+        Action::Adjust(Setting::SlideFadeMs)
+        | Action::EditSpeed(Speed::SlideFade)
+        | Action::SlideSpeed(Speed::SlideFade) => t(
+            "按毫秒调整圆环箭头，负值提前，正值延后。引导星不变",
+            "Move ring arrows earlier (negative ms) or later (positive ms). Guides keep their timing.",
+        ),
         Action::SpeedPopup
         | Action::Scroll
         | Action::EditSpeed(_)

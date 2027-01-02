@@ -40,6 +40,8 @@ impl Settings {
             scroll: self.scroll,
             ring_speed: Some(self.ring_speed),
             touch_speed: Some(self.touch_speed),
+            appear_rate: Some(self.appear_rate),
+            slide_fade_ms: Some(self.slide_fade_ms),
             unit: unit_name(UNITS[self.unit]).to_owned(),
             music: percent(self.controls.music),
             hits: percent(self.controls.hits),
@@ -119,6 +121,8 @@ impl Settings {
             scroll: source.scroll,
             ring_speed: source.ring_speed.unwrap_or(self.ring_speed),
             touch_speed: source.touch_speed.unwrap_or(self.touch_speed),
+            appear_rate: source.appear_rate.unwrap_or(self.appear_rate),
+            slide_fade_ms: source.slide_fade_ms.unwrap_or(self.slide_fade_ms),
             unit,
             controls: Controls {
                 music: (source.music / 100.0) as f32,

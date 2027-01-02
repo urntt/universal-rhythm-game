@@ -14,7 +14,7 @@ import { diagnostics } from "./diagnostics.mjs";
 import { ZOOM_LEVELS } from "./timeline.mjs";
 import {
     SPEED_KEYS, clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedEditor, speedLabel, speedTitle,
-    playbackRate, stepper,
+    MOTION_KEYS, playbackRate, stepper,
 } from "./speed.mjs";
 import { bindHudLayout, checkedLayout } from "./hud-layout.mjs";
 import { skinPanel } from "./skins.mjs";
@@ -24,6 +24,7 @@ const defaults = {
     lang: navigator.language.startsWith("zh") ? "zh-CN" : "en",
     theme: "dark", strategy: "best_effort", rate: 1, unit: "seconds",
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
+    appearRate: options.appearRate.default, slideFadeMs: options.slideFadeMs.default,
     music: 75, hits: 28, guide: 0, pitch: true, nightcore: false, ...readOffsets(),
     brightness: options.backgroundPercent,
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
@@ -308,8 +309,22 @@ export function panels(player, library, refresh, offline, backups) {
                 report(error);
             });
         });
+        if (MOTION_KEYS.includes(key)) {
+            const help = key === "appearRate" ? t(
+                "调小会更早出现。Tap、Hold 和星星头的落点时间不变",
+                "Lower values show Taps, Holds and star heads earlier. Hit times stay fixed.",
+            ) : t(
+                "按毫秒调整圆环箭头，负值提前，正值延后。引导星不变",
+                "Move ring arrows earlier (negative ms) or later (positive ms). Guides keep their timing.",
+            );
+            for (const control of [editor.range, editor.input]) {
+                control.dataset.help = help;
+                control.setAttribute("aria-description", help);
+            }
+        }
         const line = el("div", undefined, "row speed-row");
-        const label = el("span", speedTitle(key), "scope-label");
+        const title = speedTitle(key) + (key === "slideFadeMs" ? " (ms)" : "");
+        const label = el("span", title, "scope-label");
         label.append(scopeButton(player, key, () => editor.update(player.viewValue(key))));
         line.append(label, editor.root);
         return line;
@@ -867,6 +882,10 @@ function scopeButton(player, key, sync) {
 }
 
 async function applySpeed(player, key) {
+    if (MOTION_KEYS.includes(key)) {
+        player.invalidate();
+        return;
+    }
     if (key === "scroll") await player.control("scroll", player.viewValue("scroll"));
     else await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
     player.onspeeds?.();

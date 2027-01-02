@@ -7,6 +7,8 @@
         "rate": 0.75,
         "scroll": 1.5,
         "ringSpeed": 8.25,
+        "appearRate": 0.337,
+        "slideFadeMs": -149,
         "touchSpeed": 6.5,
         "unit": "beats",
         "music": 60,

@@ -490,6 +490,48 @@ fn the_touch_line_setting_travels_in_preferences_and_older_backups_leave_it_unse
 }
 
 #[test]
+fn ring_motion_validates_both_preferences_and_individual_difficulty_records() {
+    let mut shared = full_preferences();
+    assert_eq!((shared.appear_rate, shared.slide_fade_ms), (Some(0.337), Some(-149)));
+    let mut legacy = serde_json::to_value(&shared).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| !matches!(key.as_str(), "appearRate" | "slideFadeMs"));
+    let legacy: Preferences = serde_json::from_value(legacy).unwrap();
+    assert!(legacy.valid());
+    assert_eq!((legacy.appear_rate, legacy.slide_fade_ms), (None, None));
+
+    let mut source = entry("name.txt");
+    for (growth, offset, valid) in [
+        (0.001, -5000, true),
+        (1.0, 5000, true),
+        (0.337, 0, true),
+        (0.3371, 0, false),
+        (1.001, -100, false),
+        (0.265, 5001, false),
+        (0.265, -5001, false),
+    ] {
+        shared.appear_rate = Some(growth);
+        shared.slide_fade_ms = Some(offset);
+        assert_eq!(shared.valid(), valid);
+        source
+            .edit_overrides(|local| {
+                local.appear_rate = Some(growth);
+                local.slide_fade_ms = Some(offset);
+            })
+            .unwrap();
+        assert_eq!(encode_entry(&source).is_ok(), valid);
+    }
+    let mut target = entry("name.txt");
+    target.edit_overrides(|local| local.slide_fade_ms = Some(0)).unwrap();
+    source.edit_overrides(|local| local.slide_fade_ms = Some(-149)).unwrap();
+    let combined = merge(&[target], &[source], &[]).unwrap();
+    let restored = combined.entries[0].overrides();
+    assert_eq!((restored.appear_rate, restored.slide_fade_ms), (Some(0.265), Some(0)));
+}
+
+#[test]
 fn note_speeds_travel_in_preferences_typed_values_finer_than_a_step_included() {
     let shared = preferences();
     assert_eq!(
@@ -536,6 +578,8 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         scroll: _,
         ring_speed,
         touch_speed,
+        appear_rate,
+        slide_fade_ms,
         unit: _,
         music: _,
         hits: _,
@@ -596,6 +640,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         hud_layout,
     } = sample.clone();
     assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
+    assert_eq!((appear_rate, slide_fade_ms), (Some(0.337), Some(-149)));
     assert!(vsync.is_some() && compatibility.is_some() && hide.is_some() && touch_line.is_some());
     assert_eq!(reduce_motion, Some(true));
     assert_eq!(ring_flicks, Some(urg_library::local::RingFlicks::Break));

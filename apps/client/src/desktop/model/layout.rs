@@ -336,6 +336,46 @@ mod tests {
     }
 
     #[test]
+    fn typed_ring_motion_uses_signed_offsets_and_does_not_reopen_the_view() -> Result<()> {
+        use crate::editor::Edit;
+        use crate::model::{Action, Setting, Speed};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let original = model.song.as_ref().unwrap().player.frame_at(68.25);
+        let defaults = urg_renderer::ring::RingSettings::default();
+        assert_eq!(model.speed(Speed::Growth), defaults.appear_rate);
+        assert_eq!(model.speed(Speed::SlideFade), 1000.0 * defaults.slide_fade_in_offset);
+        for (which, text, expected) in [(Speed::Growth, "0,337", 0.337), (Speed::SlideFade, "-148.5", -149.0)] {
+            model.apply(Action::Scope(which.setting().unwrap()), false, None)?;
+            model.edit_speed(which, false);
+            model.edit_speed_text(Edit::Insert(text));
+            assert_eq!(model.shown_speed(which), expected);
+            model.commit_speed()?;
+            assert_eq!(model.speed(which), expected);
+            model.edit_speed(which, false);
+            model.step_speed(-1)?;
+            assert_eq!(model.speed(which), which.moved(expected, -1));
+            model.cancel_speed()?;
+            assert_eq!(model.speed(which), expected);
+        }
+        let style = model.view_settings().grade_style(true);
+        assert_eq!(style.appear_rate, Some(0.337));
+        assert_eq!(style.slide_fade_ms, Some(-149));
+        model.apply(Action::Adjust(Setting::SlideFadeMs), false, Some(0.0))?;
+        assert_eq!(model.speed(Speed::SlideFade), -5000.0);
+        model.apply(Action::Adjust(Setting::SlideFadeMs), false, Some(1.0))?;
+        assert_eq!(model.speed(Speed::SlideFade), 5000.0);
+        model.apply(Action::Scope(Setting::SlideFadeMs), false, None)?;
+        assert_eq!(model.speed(Speed::SlideFade), 0.0);
+        assert_eq!(model.speed(Speed::Growth), 0.337);
+        model.apply(Action::Scope(Setting::AppearRate), false, None)?;
+        assert_eq!(model.speed(Speed::Growth), defaults.appear_rate);
+        assert_eq!(model.song.as_ref().unwrap().player.frame_at(68.25), original);
+        Ok(())
+    }
+
+    #[test]
     fn ring_grade_sliders_restore_the_effective_value_after_dropping_an_override() -> Result<()> {
         use crate::model::{Action, Setting};
 

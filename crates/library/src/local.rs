@@ -444,6 +444,12 @@ pub struct ViewOverrides {
     /// Ring touch and touch hold speed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_speed: Option<f64>,
+    /// Ring note growth per unit of travel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appear_rate: Option<f64>,
+    /// Signed Slide arrow fade-in offset in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_fade_ms: Option<i16>,
     /// Falling scroll multiplier.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scroll: Option<f64>,
@@ -559,7 +565,7 @@ pub struct ViewOverrides {
 
 impl ViewOverrides {
     fn valid(self) -> bool {
-        [self.ring_speed, self.touch_speed, self.scroll]
+        [self.ring_speed, self.touch_speed, self.scroll, self.appear_rate]
             .into_iter()
             .flatten()
             .all(|speed| speed.is_finite() && speed > 0.0)
@@ -573,6 +579,8 @@ impl ViewOverrides {
     pub fn fill_missing(&mut self, other: Self) {
         self.ring_speed = self.ring_speed.or(other.ring_speed);
         self.touch_speed = self.touch_speed.or(other.touch_speed);
+        self.appear_rate = self.appear_rate.or(other.appear_rate);
+        self.slide_fade_ms = self.slide_fade_ms.or(other.slide_fade_ms);
         self.scroll = self.scroll.or(other.scroll);
         self.touch_line = self.touch_line.or(other.touch_line);
         self.break_flick = self.break_flick.or(other.break_flick);

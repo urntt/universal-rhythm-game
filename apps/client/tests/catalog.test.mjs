@@ -470,3 +470,20 @@ test("only original Slides borrow ring-only motion and sizes over generated lane
     changeOverride(entry, "hard", spin, undefined);
     assert.equal(Object.hasOwn(chartOverrides(entry, "hard"), spin), false);
 });
+
+
+test("ring motion rejects excess precision and keeps zero distinct from inheritance", () => {
+    const entry = freshEntry(record());
+    for (const [key, values] of [
+        ["appearRate", [0, -1, 0.4001, 1.001, false, "0.5"]],
+        ["slideFadeMs", [-5001, 5001, -0.01, true, "-1"]],
+    ]) {
+        for (const value of values) assert.throws(() => changeOverride(entry, "hard", key, value));
+    }
+    changeOverride(entry, "hard", "appearRate", 0.001);
+    changeOverride(entry, "hard", "slideFadeMs", 0);
+    assert.deepEqual(chartOverrides(entry, "hard"), { appearRate: 0.001, slideFadeMs: 0 });
+    changeOverride(entry, "hard", "slideFadeMs", undefined);
+    assert.deepEqual(chartOverrides(entry, "hard"), { appearRate: 0.001 });
+    assert.deepEqual(chartOverrides(entry, "easy"), {});
+});

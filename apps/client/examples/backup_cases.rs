@@ -90,6 +90,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.note_filter = Some(urg_library::local::RingFilter::BelowCp);
         prefs.fast_late = Some(urg_library::local::RingFilter::Off);
         prefs.outer_distance = Some(0);
+        prefs.appear_rate = Some(0.337);
+        prefs.slide_fade_ms = Some(-149);
     })?;
     entry.marks.insert(
         entry.selected.clone(),
@@ -147,6 +149,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.line_mirror = Some(urg_library::local::Mirror::Both);
         prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
         prefs.inner_distance = Some(37);
+        prefs.appear_rate = Some(0.001);
+        prefs.slide_fade_ms = Some(5000);
         prefs.ring_feedback.hit_duration = Some(100);
         prefs.line_feedback.particles = Some(false);
         prefs.perfect_label = Some(urg_library::local::PerfectLabel::Critical);

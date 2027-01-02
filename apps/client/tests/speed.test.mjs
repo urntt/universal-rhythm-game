@@ -81,3 +81,33 @@ test("a typed music speed moves to the listed rates next to it, as on the deskto
     assert.equal(clampSpeed(options.rate, readSpeed("9")), 4);
     assert.ok(options.rates.every((rate) => containsSpeed(options.rate, rate)));
 });
+
+
+test("ring motion keeps thousandths and signed whole milliseconds in the shared editor", () => {
+    const growth = stepper("appearRate");
+    assert.equal(speedLabel("appearRate", growth.default), "0.265");
+    assert.equal(movedSpeed(growth, 0.265, -1), 0.264);
+    assert.equal(clampSpeed(growth, 0.0004), 0.001);
+    assert.equal(clampSpeed(growth, 1.1), 1);
+    assert.equal(containsSpeed(growth, 0.2651), false);
+    const fade = stepper("slideFadeMs");
+    assert.equal(readSpeed("-150", true), -150);
+    assert.equal(readSpeed("1-50", true), undefined);
+    assert.equal(readSpeed("-,5", true), -0.5);
+    assert.equal(readSpeed("-150"), undefined);
+    assert.equal(clampSpeed(fade, -0.5), -1);
+    assert.equal(clampSpeed(fade, 0.5), 1);
+    assert.equal(movedSpeed(fade, 0, -5001), -5000);
+    assert.equal(movedSpeed(fade, -149, 1), -148);
+    assert.equal(speedLabel("slideFadeMs", -149), "-149 ms");
+    assert.equal(speedLabel("slideFadeMs", 149), "+149 ms");
+    for (const step of [growth, fade]) {
+        const count = Math.round((step.max - step.min) / step.step);
+        for (let i = 0; i <= count; i++) {
+            const value = movedSpeed(step, step.min, i);
+            assert.equal(containsSpeed(step, value), true);
+            assert.equal(clampSpeed(step, value), value);
+            assert.equal(movedSpeed(step, value, 0), value);
+        }
+    }
+});

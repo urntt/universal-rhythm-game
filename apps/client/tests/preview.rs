@@ -2705,3 +2705,32 @@ fn turning_star_heads_can_be_frozen_without_rotating_the_guide_on_either_ring() 
     }
     Ok(())
 }
+
+#[test]
+fn typed_motion_reaches_heads_and_paths_in_both_preview_layouts() -> Result {
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1-5[4:2],,,,E\n", None, None)?;
+    player.set_slide_preview(SlidePreview::Original);
+    let mut stage = Stage::default();
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        let mut render = |at, growth, ms, track| {
+            stage.grade_style.appear_rate = Some(growth);
+            stage.grade_style.slide_fade_ms = Some(ms);
+            stage.grade_style.feedback.slide_track = Some(track);
+            let score = stage.draw(&player, at, [1000.0, 720.0], Layers::default());
+            (score, stage.batch.data().to_owned())
+        };
+        let (score, plain) = render(0.2, 0.265, 0, true);
+        let (early, growing) = render(0.2, 0.025, 0, true);
+        assert_eq!(early, score);
+        assert!(growing.len() > plain.len());
+        assert!(render(0.2, 0.265, -1000, true).1.len() > plain.len());
+        let all = render(1.75, 0.265, 0, true);
+        let late = render(1.75, 0.265, 2000, true);
+        assert_eq!(late.0, all.0);
+        assert!(late.1.len() < all.1.len());
+        assert_eq!(late, render(1.75, 0.265, 0, false));
+        assert_eq!(render(0.2, 0.265, 0, true).1, plain);
+    }
+    Ok(())
+}

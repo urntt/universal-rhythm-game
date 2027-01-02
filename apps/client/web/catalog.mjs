@@ -175,6 +175,7 @@ const viewFields = {
     allEx: "all_ex",
     allTouch: "all_touch",
     ringSpeed: "ring_speed", touchSpeed: "touch_speed", scroll: "scroll", touchLine: "touch_line",
+    appearRate: "appear_rate", slideFadeMs: "slide_fade_ms",
     ringFlicks: "ring_flicks",
     ringDrags: "ring_drags",
     ringLanes: "ring_lanes",

@@ -392,6 +392,8 @@ impl Ui {
         let title = match which {
             Speed::Ring => model.t("圆环流速", "Ring speed"),
             Speed::Touch => model.t("Touch 速度", "Touch speed"),
+            Speed::Growth => model.t("圆环音符出现速度", "Ring note growth"),
+            Speed::SlideFade => model.t("Slide 淡入偏移", "Slide fade offset"),
             Speed::Lines => model.t("下落流速", "Falling speed"),
             Speed::Rate => model.t("播放速度", "Playback speed"),
         };

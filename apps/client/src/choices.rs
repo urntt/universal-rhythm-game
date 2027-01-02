@@ -106,6 +106,10 @@ pub struct Choices {
     pub fps: Vec<u32>,
     /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
     pub ring_speed: Stepper,
+    /// Ring heads' growth per unit before they start approaching the rim.
+    pub appear_rate: Stepper,
+    /// Offset in milliseconds for the start of Slide arrow fade-in.
+    pub slide_fade_ms: Stepper,
     /// The judgment-line view's note speed multiplier (D813).
     pub scroll: Stepper,
     /// Bilingual names of individual replaceable parts, including optional layers.
@@ -183,21 +187,37 @@ pub struct Stepper {
     pub step: f64,
     /// The value to start from.
     pub default: f64,
+    /// Decimal places kept for typed values and for rounding steps.
+    #[serde(default = "speed_decimals")]
+    pub decimals: u8,
+}
+
+fn speed_decimals() -> u8 {
+    2
 }
 
 impl Stepper {
-    /// Whether `value` can be set: within the limits and in hundredths, as a typed value may be finer than a step.
+    fn units(&self) -> f64 {
+        10.0_f64.powi(i32::from(self.decimals))
+    }
+
+    fn rounded(&self, value: f64) -> f64 {
+        let units = self.units();
+        (value * units).round() / units
+    }
+
+    /// Whether the value fits the range and precision. Typed values can be finer than a slider step.
     pub fn contains(&self, value: f64) -> bool {
         value.is_finite()
             && (self.min..=self.max).contains(&value)
-            && (value * 100.0 - (value * 100.0).round()).abs() < 1e-6
+            && ((value - self.rounded(value)) * self.units()).abs() < 1e-6
     }
 
-    /// `value` kept within the limits and rounded to hundredths, or `None` when it is not a number.
+    /// `value` kept within the limits and rounded to its configured precision, or `None` when it is not a number.
     pub fn clamp(&self, value: f64) -> Option<f64> {
         value
             .is_finite()
-            .then(|| ((value.clamp(self.min, self.max) * 100.0).round() / 100.0).clamp(self.min, self.max))
+            .then(|| self.rounded(value.clamp(self.min, self.max)).clamp(self.min, self.max))
     }
 
     /// The value `steps` steps from `value`, on a step and within the limits. A value between two steps moves to
@@ -220,8 +240,8 @@ impl Stepper {
             near
         };
         let index = (start + f64::from(steps)).clamp(0.0, last);
-        // Round to hundredths, so 0.05 steps read back as 1.15 and not 1.1500000000000001.
-        ((self.min + index * self.step) * 100.0).round() / 100.0
+        // Keep round trips stable for controls such as the 0.001 growth step.
+        self.rounded(self.min + index * self.step)
     }
 
     /// Where `value` is between the limits, from 0 to 1, as a slider shows it.
@@ -288,6 +308,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn live_motion_preserves_every_step_and_rounds_signed_halves_away_from_zero() {
+        for steps in [CHOICES.appear_rate, CHOICES.slide_fade_ms] {
+            let count = ((steps.max - steps.min) / steps.step).round() as i32;
+            for index in 0..=count {
+                let value = steps.moved(steps.min, index);
+                assert!(steps.contains(value));
+                assert_eq!(steps.clamp(value), Some(value));
+                assert_eq!(steps.at_share(steps.share(value)), value);
+            }
+        }
+        assert_eq!(CHOICES.slide_fade_ms.clamp(-0.5), Some(-1.0));
+        assert_eq!(CHOICES.slide_fade_ms.clamp(0.5), Some(1.0));
+        assert!(!CHOICES.slide_fade_ms.contains(0.5));
+        assert!(!CHOICES.appear_rate.contains(0.3371));
+    }
+
+    #[test]
     fn choices_include_defaults_and_are_ordered() {
         assert!(CHOICES.rates.contains(&1.0));
         let (first, last) = (CHOICES.rates[0], *CHOICES.rates.last().unwrap());
@@ -308,7 +345,12 @@ mod tests {
         assert_eq!(CHOICES.moved_rate(3.9, 1, true), 4.0);
         assert!(CHOICES.rates.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.fps.contains(&0));
-        for stepper in [CHOICES.ring_speed, CHOICES.scroll] {
+        for stepper in [
+            CHOICES.ring_speed,
+            CHOICES.scroll,
+            CHOICES.appear_rate,
+            CHOICES.slide_fade_ms,
+        ] {
             assert!(
                 stepper.contains(stepper.default) && stepper.contains(stepper.min) && stepper.contains(stepper.max)
             );

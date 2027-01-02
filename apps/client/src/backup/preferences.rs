@@ -58,6 +58,12 @@ pub struct Preferences {
     /// The ring's touch speed, as MajdataPlay's setting (D813). Older backups leave it out.
     #[serde(default, rename = "touchSpeed", skip_serializing_if = "Option::is_none")]
     pub touch_speed: Option<f64>,
+    /// Growth of approaching ring heads. Older backups leave this choice alone.
+    #[serde(default, rename = "appearRate", skip_serializing_if = "Option::is_none")]
+    pub appear_rate: Option<f64>,
+    /// Signed Slide arrow fade-in offset in milliseconds.
+    #[serde(default, rename = "slideFadeMs", skip_serializing_if = "Option::is_none")]
+    pub slide_fade_ms: Option<i16>,
     /// Timeline step unit.
     pub unit: String,
     /// Music gain.
@@ -233,6 +239,10 @@ impl Preferences {
             )
             && CHOICES.rate.contains(self.rate)
             && CHOICES.scroll.contains(self.scroll)
+            && self.appear_rate.is_none_or(|v| CHOICES.appear_rate.contains(v))
+            && self
+                .slide_fade_ms
+                .is_none_or(|v| CHOICES.slide_fade_ms.contains(f64::from(v)))
             && [self.ring_speed, self.touch_speed]
                 .into_iter()
                 .all(|speed| speed.is_none_or(|speed| CHOICES.ring_speed.contains(speed)))

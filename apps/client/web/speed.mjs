@@ -13,37 +13,46 @@ export function keepPitch(prefs) {
     return prefs.pitch && !prefs.nightcore;
 }
 
-export const SPEED_KEYS = ["ringSpeed", "touchSpeed", "scroll"];
+export const MOTION_KEYS = ["appearRate", "slideFadeMs"];
+export const SPEED_KEYS = ["ringSpeed", "touchSpeed", "scroll", ...MOTION_KEYS];
 
 // The longest typed value: four digits, a point and two decimals.
 const MAX_CHARS = 7;
-const hundredths = (value) => Math.round(value * 100) / 100;
+// Match Rust's round-to-nearest with halves away from zero for signed offsets.
+function rounded(s, value) {
+    const units = 10 ** (s.decimals ?? 2);
+    const absolute = Math.round(Math.abs(value) * units);
+    return (value < 0 && absolute ? -absolute : absolute) / units;
+}
 
 export function stepper(key) {
-    return key === "scroll" ? options.scroll : options.ringSpeed;
+    return MOTION_KEYS.includes(key) || key === "scroll" ? options[key] : options.ringSpeed;
 }
 
 export function speedTitle(key) {
     if (key === "ringSpeed") return t("圆环流速", "Ring speed");
     if (key === "touchSpeed") return t("Touch 速度", "Touch speed");
+    if (key === "appearRate") return t("圆环音符出现速度", "Ring note growth");
+    if (key === "slideFadeMs") return t("Slide 淡入偏移", "Slide fade offset");
     return t("下落流速", "Falling speed");
 }
 
 // The ring's speeds read as numbers, the multiplier with a times sign.
 export function speedLabel(key, value) {
-    return (key === "scroll" ? "×" : "") + value.toFixed(2);
+    if (key === "slideFadeMs") return (value >= 0 ? "+" : "") + value + " ms";
+    return (key === "scroll" ? "×" : "") + value.toFixed(stepper(key).decimals ?? 2);
 }
 
-// Whether a saved value can be set: within the limits and in hundredths, as a typed value may be finer than a step.
+// Whether a saved value can be set: within the limits and at this control's precision.
 export function containsSpeed(s, value) {
     return typeof value === "number" && Number.isFinite(value) && value >= s.min && value <= s.max
-        && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+        && Math.abs(value - rounded(s, value)) * 10 ** (s.decimals ?? 2) < 1e-6;
 }
 
-// The value within the limits and rounded to hundredths, or undefined when it is not a number.
+// The value within the limits and rounded to the editor's precision, or undefined when it is not a number.
 export function clampSpeed(s, value) {
     if (!Number.isFinite(value)) return undefined;
-    return Math.min(s.max, Math.max(s.min, hundredths(Math.min(s.max, Math.max(s.min, value)))));
+    return Math.min(s.max, Math.max(s.min, rounded(s, Math.min(s.max, Math.max(s.min, value)))));
 }
 
 // The value `steps` steps away, on a step. A value between two steps moves to the next one that way first.
@@ -54,7 +63,7 @@ export function movedSpeed(s, value, steps) {
     let start = near;
     if (Math.abs(at - near) >= 1e-6) start = steps > 0 ? Math.floor(at) : steps < 0 ? Math.ceil(at) : near;
     const index = Math.min(last, Math.max(0, start + steps));
-    return hundredths(s.min + index * s.step);
+    return rounded(s, s.min + index * s.step);
 }
 
 // The listed rate `steps` entries from `rate`. A rate between two listed ones moves to the next one that way first,
@@ -73,14 +82,16 @@ export function movedRate(rate, steps, wrap = false) {
 }
 
 // A typed value: digits and one point, a comma read as a point. Anything else is not a number.
-export function readSpeed(text) {
+export function readSpeed(text, signed = false) {
     const value = text.trim().replace(",", ".");
-    return /^(\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : undefined;
+    if (!signed && value.startsWith("-")) return undefined;
+    return /^-?(\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : undefined;
 }
 
 // Keep only what a speed can hold, so letters and spaces typed into it never reach the value.
-function filterTyped(text) {
-    return text.replace(/,/g, ".").replace(/[^\d.]/g, "").slice(0, MAX_CHARS);
+function filterTyped(text, signed) {
+    const disallowed = signed ? /[^\d.-]/g : /[^\d.]/g;
+    return text.replace(/,/g, ".").replace(disallowed, "").slice(0, MAX_CHARS);
 }
 
 // A slider and a typed value for one speed. Dragging sets the value at once. Typing moves the slider, and Enter,
@@ -94,13 +105,16 @@ export function speedEditor(key, value, change) {
     range.min = s.min;
     range.max = s.max;
     // A typed value may sit between steps. Snap only what the slider itself sets.
-    range.step = "any";
+    range.step = MOTION_KEYS.includes(key) ? s.step : "any";
     range.setAttribute("aria-label", speedTitle(key));
     const field = el("span", undefined, "speed-field");
     if (key === "scroll") field.append(el("span", "×", "speed-prefix"));
     const input = el("input");
     input.type = "text";
-    input.inputMode = "decimal";
+    const signed = s.min < 0;
+    // Some mobile decimal keyboards provide no minus key.
+    input.inputMode = signed ? "text" : "decimal";
+    const read = () => readSpeed(input.value, signed);
     input.enterKeyHint = "done";
     input.autocomplete = "off";
     input.spellcheck = false;
@@ -113,7 +127,7 @@ export function speedEditor(key, value, change) {
     const show = (next, typed = false) => {
         range.value = next;
         range.setAttribute("aria-valuetext", speedLabel(key, next));
-        if (!typed) input.value = next.toFixed(2);
+        if (!typed) input.value = next.toFixed(s.decimals ?? 2);
     };
     const set = (next) => {
         if (next === undefined) return;
@@ -129,13 +143,13 @@ export function speedEditor(key, value, change) {
         input.select();
     };
     input.oninput = () => {
-        const filtered = filterTyped(input.value);
+        const filtered = filterTyped(input.value, signed);
         if (filtered !== input.value) input.value = filtered;
-        const typed = clampSpeed(s, readSpeed(input.value));
+        const typed = clampSpeed(s, read());
         if (typed !== undefined) show(typed, true);
     };
     const commit = () => {
-        const typed = clampSpeed(s, readSpeed(input.value));
+        const typed = clampSpeed(s, read());
         if (typed === undefined) show(current);
         else if (typed !== current) set(typed);
         else show(current);
@@ -158,7 +172,7 @@ export function speedEditor(key, value, change) {
             event.target.dispatchEvent(new CustomEvent("speeddone", { bubbles: true }));
         } else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && event.target === input) {
             event.preventDefault();
-            const from = readSpeed(input.value) ?? current;
+            const from = read() ?? current;
             set(movedSpeed(s, from, event.key === "ArrowUp" ? 1 : -1));
             input.select();
         }

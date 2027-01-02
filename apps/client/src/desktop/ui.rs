@@ -99,6 +99,8 @@ impl Hit {
                         | Setting::NoteSpeed
                         | Setting::RingSpeed
                         | Setting::TouchSpeed
+                        | Setting::AppearRate
+                        | Setting::SlideFadeMs
                 )
                 | Action::SlideSpeed(_)
         ) || matches!(self.action, Action::Adjust(Setting::Feedback { key, .. })

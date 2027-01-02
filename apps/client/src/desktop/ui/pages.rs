@@ -377,10 +377,12 @@ impl Ui {
                 None,
             ),
             Auto => toggle(s.auto),
-            NoteSpeed | RingSpeed | TouchSpeed => {
+            NoteSpeed | RingSpeed | TouchSpeed | AppearRate | SlideFadeMs => {
                 let which = match key {
                     RingSpeed => Speed::Ring,
                     TouchSpeed => Speed::Touch,
+                    AppearRate => Speed::Growth,
+                    SlideFadeMs => Speed::SlideFade,
                     _ => Speed::Lines,
                 };
                 let value = model.shown_speed(which);
@@ -567,6 +569,8 @@ impl Ui {
             let speed = match key {
                 RingSpeed => Some(Speed::Ring),
                 TouchSpeed => Some(Speed::Touch),
+                AppearRate => Some(Speed::Growth),
+                SlideFadeMs => Some(Speed::SlideFade),
                 NoteSpeed => Some(Speed::Lines),
                 _ => None,
             };

@@ -101,6 +101,8 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             Row(RingSpeed, "圆环流速", "Ring speed"),
             Row(TouchSpeed, "Touch 速度", "Touch speed"),
             Row(NoteSpeed, "下落流速", "Falling speed"),
+            Row(AppearRate, "圆环音符出现速度", "Ring note growth"),
+            Row(SlideFadeMs, "Slide 淡入偏移", "Slide fade offset"),
         ]),
         ViewSection::Display => rows.extend([
             Row(Hud, "判定和分数", "Judgment and score"),

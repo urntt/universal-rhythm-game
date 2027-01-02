@@ -103,6 +103,8 @@ pub enum Setting {
     NoteSpeed,
     RingSpeed,
     TouchSpeed,
+    AppearRate,
+    SlideFadeMs,
     TouchLine,
     BreakFlick,
     AllBreak,
@@ -276,6 +278,8 @@ pub struct Settings {
     /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
     pub ring_speed: f64,
     pub touch_speed: f64,
+    pub appear_rate: f64,
+    pub slide_fade_ms: i16,
     pub fps: u32,
     pub vsync: VerticalSync,
     pub renderer: Backend,
@@ -355,6 +359,8 @@ impl Default for Settings {
             scroll: CHOICES.scroll.default,
             ring_speed: CHOICES.ring_speed.default,
             touch_speed: CHOICES.ring_speed.default,
+            appear_rate: CHOICES.appear_rate.default,
+            slide_fade_ms: CHOICES.slide_fade_ms.default as i16,
             fps: 0,
             vsync: VerticalSync::default(),
             renderer: Backend::Auto,
@@ -447,6 +453,8 @@ impl Settings {
             line_mirror: self.line_mirror,
             outer_distance: self.outer_distance,
             inner_distance: self.inner_distance,
+            appear_rate: Some(self.appear_rate),
+            slide_fade_ms: Some(self.slide_fade_ms),
             feedback,
         }
     }
@@ -537,6 +545,8 @@ impl Settings {
             && CHOICES.scroll.contains(self.scroll)
             && CHOICES.ring_speed.contains(self.ring_speed)
             && CHOICES.ring_speed.contains(self.touch_speed)
+            && CHOICES.appear_rate.contains(self.appear_rate)
+            && CHOICES.slide_fade_ms.contains(f64::from(self.slide_fade_ms))
             && CHOICES.fps.contains(&self.fps)
     }
 }
@@ -2300,11 +2310,17 @@ impl Model {
         match key {
             Setting::Language => s.language = choose(&LANGUAGES, s.language, reverse, picked),
             Setting::Theme => s.light = choose(&[false, true], s.light, reverse, picked),
-            Setting::NoteSpeed | Setting::RingSpeed | Setting::TouchSpeed => {
+            Setting::NoteSpeed
+            | Setting::RingSpeed
+            | Setting::TouchSpeed
+            | Setting::AppearRate
+            | Setting::SlideFadeMs => {
                 // A slider gives a share of the range; a press or a key moves one step (D813).
                 let which = match key {
                     Setting::NoteSpeed => Speed::Lines,
                     Setting::RingSpeed => Speed::Ring,
+                    Setting::AppearRate => Speed::Growth,
+                    Setting::SlideFadeMs => Speed::SlideFade,
                     _ => Speed::Touch,
                 };
                 let stepper = which.stepper();

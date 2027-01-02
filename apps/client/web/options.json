@@ -5,6 +5,8 @@
     "fps": [0, 30, 60, 90, 120, 144, 240],
     "ringSpeed": { "min": 1, "max": 10, "step": 0.25, "default": 7.5 },
     "scroll": { "min": 0.25, "max": 4, "step": 0.05, "default": 1 },
+    "appearRate": { "min": 0.001, "max": 1, "step": 0.001, "default": 0.265, "decimals": 3 },
+    "slideFadeMs": { "min": -5000, "max": 5000, "step": 1, "default": 0, "decimals": 0 },
     "skinParts": {
         "tap": ["Tap", "Tap"],
         "hold": ["Hold", "Hold"],

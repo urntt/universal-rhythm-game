@@ -276,6 +276,10 @@ pub fn encode_entry(entry: &Entry) -> Result<String, Error> {
             !p.ring_speed.is_none_or(|v| CHOICES.ring_speed.contains(v))
                 || !p.touch_speed.is_none_or(|v| CHOICES.ring_speed.contains(v))
                 || !p.scroll.is_none_or(|v| CHOICES.scroll.contains(v))
+                || !p.appear_rate.is_none_or(|v| CHOICES.appear_rate.contains(v))
+                || !p
+                    .slide_fade_ms
+                    .is_none_or(|v| CHOICES.slide_fade_ms.contains(f64::from(v)))
         })
     {
         return Err(Error::Index);

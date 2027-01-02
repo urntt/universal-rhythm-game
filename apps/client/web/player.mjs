@@ -494,6 +494,8 @@ export class Player {
             lineMirror: this.viewValue("lineMirror"),
             outerDistance: this.viewValue("outerDistance"),
             innerDistance: this.viewValue("innerDistance"),
+            appearRate: this.viewValue("appearRate"),
+            slideFadeMs: this.viewValue("slideFadeMs"),
             feedback: activeFeedback(this),
         };
     }

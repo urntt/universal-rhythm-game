@@ -14,7 +14,7 @@ use urg_urc::ring::{Key, RingNoteKind, TouchArea};
 use urg_urc::{Chart, ObjectId};
 
 /// Player display settings after resolving global and per-difficulty preferences.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GradeStyle {
     /// Keep the previous HUD opt-out when restoring preferences.
@@ -68,6 +68,12 @@ pub struct GradeStyle {
     pub outer_distance: u8,
     /// Placement of Touch grades, in percent. Zero hides them.
     pub inner_distance: u8,
+    /// Live ring growth override, independent of the approach speed.
+    #[serde(default)]
+    pub appear_rate: Option<f64>,
+    /// Live ring path fade-in offset in milliseconds.
+    #[serde(default)]
+    pub slide_fade_ms: Option<i16>,
     /// Visual multipliers resolved for the active playfield.
     #[serde(default)]
     pub feedback: Feedback,
@@ -107,6 +113,8 @@ impl Default for GradeStyle {
             line_mirror: choices.mirror[0].id,
             outer_distance: choices.grade_distance,
             inner_distance: choices.grade_distance,
+            appear_rate: None,
+            slide_fade_ms: None,
             feedback: Feedback::default(),
         }
     }
@@ -116,7 +124,8 @@ impl GradeStyle {
     pub(crate) fn ring_motion(self) -> urg_renderer::ring::RingMotion {
         urg_renderer::ring::RingMotion {
             is_star_rotation: self.feedback.star_rotation,
-            ..Default::default()
+            appear_rate: self.appear_rate,
+            slide_fade_in_offset: self.slide_fade_ms.map(|ms| f64::from(ms) / 1000.0),
         }
     }
 

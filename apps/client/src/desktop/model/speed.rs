@@ -8,7 +8,7 @@ use urg_library::local::ViewOverrides;
 use super::{Action, Model, Setting, Settings};
 use crate::editor::{Change, Edit, Editor};
 
-/// Which note speed.
+/// Numeric playback and note motion controls that share the typed speed editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Speed {
     /// The ring's tap speed, as MajdataPlay's setting.
@@ -17,6 +17,10 @@ pub enum Speed {
     Touch,
     /// The falling view's multiplier.
     Lines,
+    /// Growth per unit of travel before a ring head leaves the center.
+    Growth,
+    /// Milliseconds to delay the start of the ring path's fade.
+    SlideFade,
     /// The music speed, picked from a list or typed.
     Rate,
 }
@@ -27,6 +31,8 @@ impl Speed {
             Self::Ring => Some(Setting::RingSpeed),
             Self::Touch => Some(Setting::TouchSpeed),
             Self::Lines => Some(Setting::NoteSpeed),
+            Self::Growth => Some(Setting::AppearRate),
+            Self::SlideFade => Some(Setting::SlideFadeMs),
             Self::Rate => None,
         }
     }
@@ -35,6 +41,8 @@ impl Speed {
         match self {
             Self::Ring | Self::Touch => CHOICES.ring_speed,
             Self::Lines => CHOICES.scroll,
+            Self::Growth => CHOICES.appear_rate,
+            Self::SlideFade => CHOICES.slide_fade_ms,
             Self::Rate => CHOICES.rate,
         }
     }
@@ -52,7 +60,8 @@ impl Speed {
         match self {
             Self::Lines => format!("×{value:.2}"),
             Self::Rate => super::menu::rate_label(value),
-            _ => format!("{value:.2}"),
+            Self::SlideFade => format!("{value:+.0} ms"),
+            _ => value_text(self, value),
         }
     }
 }
@@ -78,6 +87,8 @@ impl Model {
             ring_speed: prefs.ring_speed.unwrap_or(self.settings.ring_speed),
             touch_speed: prefs.touch_speed.unwrap_or(self.settings.touch_speed),
             scroll: prefs.scroll.unwrap_or(self.settings.scroll),
+            appear_rate: prefs.appear_rate.unwrap_or(self.settings.appear_rate),
+            slide_fade_ms: prefs.slide_fade_ms.unwrap_or(self.settings.slide_fade_ms),
             touch_line: prefs.touch_line.unwrap_or(self.settings.touch_line),
             break_flick: prefs.break_flick.unwrap_or(self.settings.break_flick),
             all_break: prefs.all_break.unwrap_or(self.settings.all_break),
@@ -125,6 +136,8 @@ impl Model {
             Setting::RingSpeed => prefs.ring_speed.is_some(),
             Setting::TouchSpeed => prefs.touch_speed.is_some(),
             Setting::NoteSpeed => prefs.scroll.is_some(),
+            Setting::AppearRate => prefs.appear_rate.is_some(),
+            Setting::SlideFadeMs => prefs.slide_fade_ms.is_some(),
             Setting::TouchLine => prefs.touch_line.is_some(),
             Setting::BreakFlick => prefs.break_flick.is_some(),
             Setting::AllBreak => prefs.all_break.is_some(),
@@ -193,6 +206,8 @@ impl Model {
             Setting::RingSpeed => prefs.ring_speed = (!local).then_some(before.ring_speed),
             Setting::TouchSpeed => prefs.touch_speed = (!local).then_some(before.touch_speed),
             Setting::NoteSpeed => prefs.scroll = (!local).then_some(before.scroll),
+            Setting::AppearRate => prefs.appear_rate = (!local).then_some(before.appear_rate),
+            Setting::SlideFadeMs => prefs.slide_fade_ms = (!local).then_some(before.slide_fade_ms),
             Setting::TouchLine => prefs.touch_line = (!local).then_some(before.touch_line),
             Setting::BreakFlick => prefs.break_flick = (!local).then_some(before.break_flick),
             Setting::AllBreak => prefs.all_break = (!local).then_some(before.all_break),
@@ -237,7 +252,10 @@ impl Model {
             }
             _ => {}
         })?;
-        if matches!(key, Setting::Feedback { .. }) {
+        if matches!(
+            key,
+            Setting::Feedback { .. } | Setting::AppearRate | Setting::SlideFadeMs
+        ) {
             return Ok(());
         }
         if before.layout_choices() != self.view_settings().layout_choices() {
@@ -261,6 +279,8 @@ impl Model {
             Speed::Ring => view.ring_speed,
             Speed::Touch => view.touch_speed,
             Speed::Lines => view.scroll,
+            Speed::Growth => view.appear_rate,
+            Speed::SlideFade => f64::from(view.slide_fade_ms),
             Speed::Rate => self.settings.rate,
         }
     }
@@ -285,7 +305,7 @@ impl Model {
         }
     }
 
-    /// Set a speed, kept within its limits and in hundredths, and give it to the player.
+    /// Apply a typed number or slider value at this control's precision.
     pub fn set_speed(&mut self, which: Speed, value: f64) -> Result<()> {
         let Some(value) = which.stepper().clamp(value) else {
             return Ok(());
@@ -314,6 +334,8 @@ impl Model {
                     Speed::Ring => prefs.ring_speed = Some(value),
                     Speed::Touch => prefs.touch_speed = Some(value),
                     Speed::Lines => prefs.scroll = Some(value),
+                    Speed::Growth => prefs.appear_rate = Some(value),
+                    Speed::SlideFade => prefs.slide_fade_ms = Some(value as i16),
                     Speed::Rate => {}
                 })?;
             }
@@ -322,10 +344,14 @@ impl Model {
                 Speed::Ring => self.settings.ring_speed = value,
                 Speed::Touch => self.settings.touch_speed = value,
                 Speed::Lines => self.settings.scroll = value,
+                Speed::Growth => self.settings.appear_rate = value,
+                Speed::SlideFade => self.settings.slide_fade_ms = value as i16,
                 Speed::Rate => unreachable!("set above"),
             }
         }
-        self.apply_view_speeds()?;
+        if !matches!(which, Speed::Growth | Speed::SlideFade) {
+            self.apply_view_speeds()?;
+        }
         if let Some(edit) = &mut self.speed_edit
             && edit.which == which
         {
@@ -357,7 +383,7 @@ impl Model {
         });
     }
 
-    /// Type into the speed: digits and one decimal point, a comma read as a point.
+    /// Accept decimal commas and allow a minus sign only for controls with a negative range.
     pub fn edit_speed_text(&mut self, edit: Edit<'_>) -> Change {
         let Some(speed) = &mut self.speed_edit else {
             return Change::Unchanged;
@@ -368,7 +394,7 @@ impl Model {
                 filtered = text
                     .chars()
                     .map(|c| if c == ',' { '.' } else { c })
-                    .filter(|c| c.is_ascii_digit() || *c == '.')
+                    .filter(|c| c.is_ascii_digit() || *c == '.' || (*c == '-' && speed.which.stepper().min < 0.0))
                     .collect::<String>();
                 if filtered.is_empty() {
                     return Change::Unchanged;
@@ -427,10 +453,10 @@ impl Model {
     }
 }
 
-/// How a value reads while it is typed: the music speed as briefly as the list shows it, the others in hundredths.
+/// The list uses a short rate. Other controls retain their configured number of decimal places.
 fn value_text(which: Speed, value: f64) -> String {
     match which {
         Speed::Rate => format!("{value}"),
-        _ => format!("{value:.2}"),
+        _ => format!("{value:.*}", usize::from(which.stepper().decimals)),
     }
 }
