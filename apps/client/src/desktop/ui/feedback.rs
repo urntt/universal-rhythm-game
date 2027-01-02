@@ -193,6 +193,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         ),
         Action::Difficulty => t("选择难度 · D", "Difficulty · D"),
         Action::Switch(_) => t("切换视图，保留进度 · V", "Switch view at this position · V"),
+        Action::Speed | Action::EditSpeed(Speed::Rate) if model.settings.nightcore => t(
+            "Nightcore 显示实际倍速，点按编辑基础倍速 · R",
+            "Nightcore shows the final speed. Edit the base speed · R",
+        ),
         Action::Speed | Action::EditSpeed(Speed::Rate) => t("音乐倍速 · R", "Playback rate · R"),
         Action::Fullscreen => t("全屏 · F", "Fullscreen · F"),
         Action::EditLayout => t("调整画面布局", "Arrange the HUD"),
@@ -315,6 +319,14 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         Action::Adjust(Setting::ReduceMotion) => t(
             "界面直接切换，谱面特效保持原设置",
             "Skip interface transitions. Chart effects stay unchanged.",
+        ),
+        Action::Adjust(Setting::Nightcore) => t(
+            "基础倍速乘以 1.5，最高 4×，音高随速度变化",
+            "Multiply the base speed by 1.5, up to 4×. Pitch follows speed.",
+        ),
+        Action::Adjust(Setting::Pitch) if model.settings.nightcore => t(
+            "关闭 Nightcore 后使用此设置",
+            "This preference applies when Nightcore is off.",
         ),
         Action::Adjust(Setting::Pitch) => t("变速时保持原音高", "Keep pitch when changing the playback rate"),
         Action::Adjust(Setting::Auto) => t("演示分数不记入成绩", "Auto play does not save a score"),

@@ -3,6 +3,16 @@
 import options from "./options.mjs";
 import { el, t } from "./ui.mjs";
 
+// The base is always a hundredth-step editor value. Nightcore can land halfway between two steps (D885).
+export function playbackRate(prefs, base = prefs.rate) {
+    if (!prefs.nightcore) return base;
+    return Math.min(options.rate.max, Math.round(base * options.nightcoreFactor * 1000) / 1000);
+}
+
+export function keepPitch(prefs) {
+    return prefs.pitch && !prefs.nightcore;
+}
+
 export const SPEED_KEYS = ["ringSpeed", "touchSpeed", "scroll"];
 
 // The longest typed value: four digits, a point and two decimals.

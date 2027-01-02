@@ -47,7 +47,7 @@ impl Model {
     pub fn observe_audio(&mut self, image: Option<StageTime>, submitted: Instant) {
         let frame = self.frame_audio(image, submitted);
         self.audio_reading = frame;
-        let rate = self.settings.rate;
+        let rate = self.settings.playback_rate();
         let offset = self.visual_offset_ms();
         let lead = frame
             .and_then(|reading| reading.lead_ms)

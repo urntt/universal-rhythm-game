@@ -541,6 +541,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         hits: _,
         guide: _,
         pitch: _,
+        nightcore: _,
         offset: _,
         brightness,
         auto: _,

@@ -13,6 +13,7 @@
         "hits": 40,
         "guide": 20,
         "pitch": false,
+        "nightcore": true,
         "offset": -31,
         "brightness": 40,
         "auto": false,

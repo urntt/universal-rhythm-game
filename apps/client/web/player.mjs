@@ -4,6 +4,7 @@ import { createGradePainter, createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
 import { activeFeedback } from "./catalog.mjs";
 import { screenFilter } from "./screen-effects.mjs";
+import { playbackRate } from "./speed.mjs";
 import { Mixer } from "./media.mjs";
 import { ExtraVideos } from "./extra-videos.mjs";
 import { tintFilter } from "./tint.mjs";
@@ -59,6 +60,7 @@ export class Player {
     #chartSheet;
 
     viewValue(key) {
+        if (key === "rate") return playbackRate(this.prefs);
         return this.viewOverrides?.[key] ?? this.prefs[key];
     }
     state = INITIAL;
@@ -771,7 +773,7 @@ export class Player {
         tip($("play"), state.playing ? t("暂停 空格", "Pause Space") : t("播放 空格", "Play Space"));
         $("autoFlag").hidden = !state.auto;
         $("loop").setAttribute("aria-pressed", String(Boolean(state.loop) || this.timeline.pending != null));
-        this.onrate?.(state.rate);
+        this.onrate?.();
         if (!state.playing) this.reveal();
     }
 

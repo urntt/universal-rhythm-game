@@ -6,6 +6,7 @@ import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, previewLayout, temporaryPcm, verifiedLayout } from "./pcm.mjs";
 import { MAX_HITSOUND_SECONDS, SkinAudio } from "./skin-audio.mjs";
+import { keepPitch } from "./speed.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, MEDIA_TICK, pausedVideoTime, VideoSync, videoWindow } from "./video-sync.mjs";
 
@@ -323,7 +324,7 @@ export class Mixer extends EventTarget {
 
     volume() {
         music.volume = this.prefs.music / 100;
-        music.preservesPitch = this.prefs.pitch;
+        music.preservesPitch = keepPitch(this.prefs);
         this.#loop.volume = music.volume;
         if (!this.#hasMusic) {
             this.#stopLoop();
@@ -1228,7 +1229,7 @@ export class Mixer extends EventTarget {
         const asset = this.#assets.get("music");
         if (!this.#hasMusic || !window.AudioContext || !this.#state?.loop ||
             asset?.copying || asset?.pendingPcm || asset?.reopening) return this.#loop.clear();
-        const clip = this.#loop.select(asset, this.#state, this.prefs.pitch);
+        const clip = this.#loop.select(asset, this.#state, keepPitch(this.prefs));
         // A late pause reply or waveform can trigger preparation after the player was hidden.
         if (clip?.pending && (document.hidden || $("player").hidden)) this.releasePitchWorker();
         return clip;

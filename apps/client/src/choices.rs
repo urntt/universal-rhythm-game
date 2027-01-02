@@ -93,6 +93,8 @@ pub struct Choices {
     pub rates: Vec<f64>,
     /// The limits of a typed music speed, which can fall between the listed ones (D814).
     pub rate: Stepper,
+    /// Multiplier applied to the saved music rate when Nightcore is enabled (D885).
+    pub nightcore_factor: f64,
     /// Selectable display frame limits. Zero follows the display.
     pub fps: Vec<u32>,
     /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
@@ -221,6 +223,15 @@ impl Stepper {
 }
 
 impl Choices {
+    /// Keep a hundredth-step base speed unchanged and preserve its half steps after multiplication.
+    pub fn playback_rate(&self, base: f64, nightcore: bool) -> f64 {
+        if nightcore {
+            ((base * self.nightcore_factor * 1000.0).round() / 1000.0).min(self.rate.max)
+        } else {
+            base
+        }
+    }
+
     /// The listed rate `steps` entries from `rate`. A rate between two listed ones moves to the next one that way
     /// first, so a typed 1.37 goes up to 1.5 and down to 1.25. With `wrap`, moving past either end comes round to
     /// the other, as the R key does.

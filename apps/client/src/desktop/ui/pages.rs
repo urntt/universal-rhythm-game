@@ -24,7 +24,15 @@ impl SettingsBlock {
                 (ReduceMotion, model.t("减少界面动效", "Reduce interface motion")),
             ],
             SettingsSection::Audio => vec![
-                (Pitch, model.t("保持音高", "Keep pitch")),
+                (Nightcore, "Nightcore"),
+                (
+                    Pitch,
+                    if model.settings.nightcore {
+                        model.t("常规保调", "Keep pitch (normal)")
+                    } else {
+                        model.t("保持音高", "Keep pitch")
+                    },
+                ),
                 (Music, model.t("音乐", "Music")),
                 (Hits, model.t("打击音", "Hit sounds")),
                 (Guide, model.t("正解音", "Timing guide")),
@@ -378,6 +386,7 @@ impl Ui {
                 let value = model.shown_speed(which);
                 (which.label(value), Some(share(which.stepper(), value)))
             }
+            Nightcore => toggle(s.nightcore),
             Pitch => toggle(s.controls.pitch == PitchMode::Keep),
             Music => number(s.controls.music),
             Hits => number(s.controls.hits),
@@ -467,6 +476,7 @@ impl Ui {
         };
         let switch = match key {
             Auto => Some(s.auto),
+            Nightcore => Some(s.nightcore),
             Pitch => Some(s.controls.pitch == PitchMode::Keep),
             Compatibility => Some(s.compatibility),
             Monitor => Some(s.monitor),

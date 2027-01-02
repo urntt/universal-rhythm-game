@@ -165,6 +165,55 @@ fn the_note_speed_opens_a_slider_and_takes_a_typed_value_for_each_view_on_its_ow
 }
 
 #[test]
+fn nightcore_multiplies_only_the_base_rate_and_preserves_loop_and_position() -> Result<()> {
+    use urg_audio::speed::Pitch;
+    let model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--language",
+        "en",
+    ])?)?;
+    let mut app = App::new(model, [960, 640]);
+    app.model.set_speed(Speed::Rate, 1.37)?;
+    let player = &mut app.model.song.as_mut().context("song")?.player;
+    player.set_loop(0.0, Some((3.0, 8.0)))?;
+    player.seek(0.0, 5.0)?;
+    let bounds = player.transport().loop_range();
+    assert!(bounds.is_some());
+    let toggle = Action::Adjust(Setting::Nightcore);
+    app.model.apply(toggle, false, None)?;
+    let rate = |app: &App| -> Result<f64> {
+        let transport = app.model.song.as_ref().context("song")?.player.transport();
+        assert_eq!(transport.loop_range(), bounds);
+        assert_eq!(transport.position(app.model.audible()).position, 5.0);
+        Ok(transport.rate())
+    };
+    assert_eq!(rate(&app)?, 2.055);
+    app.ui.render(&mut app.model, [960.0, 640.0])?;
+    assert!(app.ui.scene.words.iter().any(|w| w.value == "2.055×"));
+    tap(&mut app, 1, Action::Speed)?;
+    assert_eq!(
+        app.model.speed_edit.as_ref().map(|edit| edit.text.as_str()),
+        Some("1.37")
+    );
+    app.keyboard(KeyCode::ArrowUp, None, false);
+    assert_eq!(rate(&app)?, 2.25);
+    app.keyboard(KeyCode::Escape, None, false);
+    assert_eq!(rate(&app)?, 2.055);
+    app.model.set_speed(Speed::Rate, 3.0)?;
+    assert_eq!(rate(&app)?, 4.0);
+    app.model.apply(toggle, false, None)?;
+    assert_eq!(rate(&app)?, 3.0);
+    assert_eq!(app.model.settings.playback_controls().pitch, Pitch::Keep);
+    app.model.set_speed(Speed::Rate, 4.0)?;
+    app.model.apply(toggle, false, None)?;
+    assert_eq!(rate(&app)?, 4.0);
+    assert_eq!(app.model.settings.playback_controls().pitch, Pitch::FollowSpeed);
+    Ok(())
+}
+
+#[test]
 fn the_music_speed_list_also_takes_a_typed_rate_and_marks_no_listed_one_for_it() -> Result<()> {
     let model = Model::new(&Options::try_parse_from([
         "urg-player",

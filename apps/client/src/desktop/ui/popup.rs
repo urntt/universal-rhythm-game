@@ -37,7 +37,12 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(Music, "音乐", "Music"),
                 Row(Hits, "打击音", "Hit sounds"),
                 Row(Guide, "正解音", "Timing guide"),
-                Row(Pitch, "保持音高", "Keep pitch"),
+                Row(Nightcore, "Nightcore", "Nightcore"),
+                if model.settings.nightcore {
+                    Row(Pitch, "常规保调", "Keep pitch (normal)")
+                } else {
+                    Row(Pitch, "保持音高", "Keep pitch")
+                },
                 Row(CalibrationTarget, "校正方案", "Calibration"),
                 Row(Offset, "画面偏移", "Visual offset"),
             ];

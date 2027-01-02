@@ -2,7 +2,26 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import options from "../web/options.mjs";
-import { clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedLabel, stepper } from "../web/speed.mjs";
+import {
+    clampSpeed, containsSpeed, keepPitch, movedRate, movedSpeed, playbackRate, readSpeed, speedLabel, stepper,
+} from "../web/speed.mjs";
+
+test("Nightcore applies only once, preserves half steps, and leaves the original pitch choice intact", () => {
+    for (const [rate, speed] of [[0.25, 0.375], [1, 1.5], [1.37, 2.055], [2.67, 4], [4, 4]]) {
+        for (const pitch of [true, false]) {
+            const prefs = { pitch, rate };
+            assert.equal(playbackRate(prefs), rate);
+            assert.equal(keepPitch(prefs), pitch);
+            prefs.nightcore = true;
+            assert.equal(playbackRate(prefs), speed);
+            assert.equal(keepPitch(prefs), false);
+            assert.equal(playbackRate(prefs), speed);
+            prefs.nightcore = false;
+            assert.equal(playbackRate(prefs), rate);
+            assert.equal(keepPitch(prefs), pitch);
+        }
+    }
+});
 
 test("a typed speed is kept within its limits in hundredths and an unreadable one is not a number", () => {
     const ring = stepper("ringSpeed");

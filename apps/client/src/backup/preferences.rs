@@ -68,6 +68,9 @@ pub struct Preferences {
     pub guide: f64,
     /// Keep pitch while changing speed.
     pub pitch: bool,
+    /// Apply a speed multiplier with pitch following speed. Older backups always play at the base rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nightcore: Option<bool>,
     /// Visual offset in milliseconds.
     pub offset: i32,
     /// Background brightness in percent.

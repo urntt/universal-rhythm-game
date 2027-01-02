@@ -1,7 +1,7 @@
 import { logEvent } from "./journal.mjs";
 import {
     $, act, button, choice, el, format, icon, notice, onPanelClose, panel, report, row, slider, sliderEditor, t, toggle,
-    translate,
+    tip, translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
 import { feedbackFields, gradeDistances, mappingSwitches, validFeedback, viewChoices } from "./catalog.mjs";
@@ -12,7 +12,7 @@ import { diagnostics } from "./diagnostics.mjs";
 import { ZOOM_LEVELS } from "./timeline.mjs";
 import {
     SPEED_KEYS, clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedEditor, speedLabel, speedTitle,
-    stepper,
+    playbackRate, stepper,
 } from "./speed.mjs";
 import { bindHudLayout, checkedLayout } from "./hud-layout.mjs";
 import { skinPanel } from "./skins.mjs";
@@ -22,7 +22,8 @@ const defaults = {
     lang: navigator.language.startsWith("zh") ? "zh-CN" : "en",
     theme: "dark", strategy: "best_effort", rate: 1, unit: "seconds",
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
-    music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
+    music: 75, hits: 28, guide: 0, pitch: true, nightcore: false, ...readOffsets(),
+    brightness: options.backgroundPercent,
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
     video: true, touchLine: false, hudLayout: {},
@@ -175,7 +176,7 @@ export async function applySettings(player, next) {
     Object.assign(player.prefs, baseline);
     appearance(player.prefs);
     player.onlanguage?.();
-    player.onrate?.(baseline.rate);
+    player.onrate?.();
     if (previous.compatibility !== baseline.compatibility) player.createPainter();
     for (const key of ["rate", "scroll", "auto", "effects", "screenEffects", "contacts"]) {
         await player.control(key, Number(player.viewValue(key)));
@@ -411,12 +412,39 @@ export function panels(player, library, refresh, offline, backups) {
             if (Number.isInteger(adjustment)) sum();
         };
         updateOutput();
+        const pitchName = () => prefs.nightcore
+            ? t("常规保调", "Keep pitch (normal)") : t("保持音高", "Keep pitch");
+        const pitch = check(pitchName(), "pitch", t(
+            "关闭 Nightcore 后，变速时保持原音高",
+            "Keep the original pitch at different speeds when Nightcore is off.",
+        ));
+        const nightcore = toggle("Nightcore", prefs.nightcore, async enabled => {
+            prefs.nightcore = enabled;
+            pitch.firstElementChild.textContent = pitchName();
+            player.onrate?.();
+            try {
+                await player.control("rate", playbackRate(prefs));
+            } catch (error) {
+                if (prefs.nightcore === enabled) {
+                    prefs.nightcore = !enabled;
+                    nightcore.querySelector("input").checked = prefs.nightcore;
+                    pitch.firstElementChild.textContent = pitchName();
+                    player.onrate?.();
+                    player.appearance();
+                }
+                throw error;
+            }
+            if (prefs.nightcore === enabled) set("nightcore", enabled);
+        }, t(
+            "基础倍速乘以 1.5，最高 4×，音高随速度变化",
+            "Multiply the base speed by 1.5, up to 4×. Pitch follows speed.",
+        ));
         const targets = options.calibrationTargets.map(({ id, zh, en }) => [id, t(zh, en)]);
         const controls = [
             range(t("音乐", "Music"), "music"),
             range(t("打击音", "Hit sounds"), "hits"),
             range(t("正解音", "Timing guide"), "guide"),
-            check(t("保持音高", "Keep pitch"), "pitch"),
+            nightcore, pitch,
             choice(t("校正方案", "Calibration"), targets, prefs.calibrationTarget, (id) => {
                 set("calibrationTarget", id);
                 updateOutput();
@@ -818,14 +846,34 @@ function rateButton(player) {
     });
     pop.replaceChildren(...choices);
     const show = (rate, typed = false) => {
-        if (!typed) input.value = String(rate);
+        const nightcore = player.prefs.nightcore;
+        const label = !nightcore ? "音乐倍速|Playback rate" : pop.hidden
+            ? "Nightcore 实际倍速，点按编辑基础倍速|Nightcore speed. Click to edit the base speed"
+            : "Nightcore 基础倍速|Nightcore base speed";
+        if (input.dataset.tip !== label) {
+            input.dataset.tip = chip.dataset.tip = label;
+            tip(input, t(...label.split("|")));
+            tip(chip, t(...label.split("|")));
+        }
+        chip.classList.toggle("nightcore", Boolean(nightcore));
+        if (!typed) input.value = String(pop.hidden ? playbackRate(player.prefs, rate) : rate);
         for (const item of choices) item.setAttribute("aria-selected", String(Number(item.dataset.rate) === rate));
     };
     const apply = async (rate) => {
         if (rate === undefined) return;
         if (rate !== player.prefs.rate) {
-            await player.control("rate", rate);
+            const previous = player.prefs.rate;
             player.prefs.rate = rate;
+            try {
+                await player.control("rate", playbackRate(player.prefs));
+            } catch (error) {
+                if (player.prefs.rate === rate) {
+                    player.prefs.rate = previous;
+                    show(previous);
+                }
+                throw error;
+            }
+            if (player.prefs.rate !== rate) return;
             save(player.prefs);
         }
         show(rate);
@@ -847,6 +895,7 @@ function rateButton(player) {
     const done = () => {
         close();
         input.blur();
+        show(player.prefs.rate);
     };
     const commit = () => {
         const typed = clampSpeed(limits, readSpeed(input.value));
@@ -856,6 +905,7 @@ function rateButton(player) {
     input.onfocus = () => {
         original = player.prefs.rate;
         open();
+        show(original);
         input.select();
     };
     input.oninput = () => {
@@ -884,14 +934,14 @@ function rateButton(player) {
         if (event.target !== input && !input.disabled) input.focus();
     };
     input.addEventListener("focusout", (event) => {
-        if (pop.contains(event.relatedTarget)) return;
+        if (pop.hidden || pop.contains(event.relatedTarget)) return;
         close();
         commit().catch(report);
     });
     window.addEventListener("resize", () => placePopover(chip, pop, 120));
     window.visualViewport?.addEventListener("resize", () => placePopover(chip, pop, 120));
-    player.onrate = (rate) => {
-        if (document.activeElement !== input) show(rate);
+    player.onrate = () => {
+        if (document.activeElement !== input) show(player.prefs.rate);
     };
     show(player.prefs.rate);
     // R moves to the next listed rate and past the last back to the first, as on the desktop (D814, D817).

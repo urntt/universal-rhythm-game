@@ -77,6 +77,7 @@ pub enum Setting {
     Theme,
     Auto,
     Pitch,
+    Nightcore,
     Music,
     Hits,
     Guide,
@@ -262,7 +263,9 @@ pub struct Settings {
     pub wave: bool,
     pub density: bool,
     pub unit: usize,
+    /// Base speed before Nightcore. Never save a multiplied or clamped result as a preference.
     pub rate: f64,
+    pub nightcore: bool,
     /// The judgment-line view's note speed multiplier (D813).
     pub scroll: f64,
     /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).
@@ -338,6 +341,7 @@ impl Default for Settings {
             density: true,
             unit: 0,
             rate: 1.0,
+            nightcore: false,
             scroll: CHOICES.scroll.default,
             ring_speed: CHOICES.ring_speed.default,
             touch_speed: CHOICES.ring_speed.default,
@@ -385,6 +389,18 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn playback_rate(&self) -> f64 {
+        CHOICES.playback_rate(self.rate, self.nightcore)
+    }
+
+    pub fn playback_controls(&self) -> Controls {
+        let mut controls = self.controls;
+        if self.nightcore {
+            controls.pitch = Pitch::FollowSpeed;
+        }
+        controls
+    }
+
     pub fn grade_style(self, ring: bool) -> urg_client::grades::GradeStyle {
         urg_client::grades::GradeStyle {
             hud: self.hud,
@@ -1103,7 +1119,7 @@ impl Model {
             song.reuse_media(previous)?;
         }
         let player = &mut song.player;
-        player.set_rate(0.0, self.settings.rate)?;
+        player.set_rate(0.0, self.settings.playback_rate())?;
         player.set_auto(self.settings.auto);
         if let Some(at) = at {
             player.seek(0.0, at)?;
@@ -1587,7 +1603,7 @@ impl Model {
             self.audio_reading = None;
             rebase(&mut song.player, at, now, NonZeroU32::new(output.rate()));
         }
-        let controls = self.settings.controls;
+        let controls = self.settings.playback_controls();
         let plan = self.plan.get_or_insert_with(|| match self.skins.ready() {
             Some(skin) => Plan::with_hit_sounds(&song.player, controls, &skin.sounds),
             None => Plan::new(&song.player, controls),
@@ -1969,7 +1985,12 @@ impl Model {
                 result?;
                 if !matches!(
                     key,
-                    Setting::Pitch | Setting::Auto | Setting::Music | Setting::Hits | Setting::Guide
+                    Setting::Pitch
+                        | Setting::Nightcore
+                        | Setting::Auto
+                        | Setting::Music
+                        | Setting::Hits
+                        | Setting::Guide
                 ) {
                     return Ok(());
                 }
@@ -2116,8 +2137,12 @@ impl Model {
                     .or_else(|| picked.and_then(|index| CHOICES.rates.get(index).copied()))
                     .unwrap_or_else(|| CHOICES.moved_rate(self.settings.rate, if reverse { -1 } else { 1 }, true));
                 player.seek(at, position)?;
-                player.set_rate(at, rate)?;
+                player.set_rate(at, CHOICES.playback_rate(rate, self.settings.nightcore))?;
                 self.settings.rate = rate;
+            }
+            Action::Adjust(Setting::Nightcore) => {
+                player.seek(at, position)?;
+                player.set_rate(at, self.settings.playback_rate())?;
             }
             Action::Adjust(_) => player.set_auto(self.settings.auto),
             _ => return Ok(()),
@@ -2136,7 +2161,7 @@ impl Model {
             Action::Toggle if playing => Some(Event::Pause),
             Action::Toggle | Action::Resume => Some(Event::Play),
             Action::Loop => Some(Event::Loop),
-            Action::Speed => Some(Event::Speed),
+            Action::Speed | Action::Adjust(Setting::Nightcore) => Some(Event::Speed),
             Action::Seek | Action::Step(_) | Action::Frame(_) | Action::Start | Action::End | Action::NextMark => {
                 Some(Event::Seek)
             }
@@ -2158,7 +2183,7 @@ impl Model {
             let visual = song.player.sample(at, None, offset).visual;
             let _ = self.movie_frame(visual, true);
         }
-        let mix_only = matches!(action, Action::Adjust(_));
+        let mix_only = matches!(action, Action::Adjust(key) if key != Setting::Nightcore);
         if let Err(error) = self.sync(at, start, mix_only) {
             self.output_failure(at, error);
         }
@@ -2266,6 +2291,7 @@ impl Model {
                 return self.set_speed(which, value);
             }
             Setting::Auto => s.auto = !s.auto,
+            Setting::Nightcore => s.nightcore = !s.nightcore,
             Setting::Pitch => {
                 s.controls.pitch = if s.controls.pitch == Pitch::Keep {
                     Pitch::FollowSpeed

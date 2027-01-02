@@ -134,10 +134,15 @@ impl Ui {
             let r = Rect::new(x, row - 17.0, w, 34.0);
             self.scene.panel(r, 9.0, Paint::hex(c.surface));
             self.scene.panel(r, 9.0, Paint::hex(c.muted).fade(0.22).stroke(1.0));
-            self.scene.icon(Icon::Speed, r.x + 16.0, r.cy(), 17.0, c.muted);
+            // Nightcore can add a third decimal. On compact layouts keep the full number and the menu arrow.
+            let compact_rate = small && model.settings.nightcore;
+            if !compact_rate {
+                self.scene.icon(Icon::Speed, r.x + 16.0, r.cy(), 17.0, c.muted);
+            }
             // A chevron shows that the button opens a list (D794).
             self.scene.icon(Icon::Down, r.right() - 13.0, r.cy(), 12.0, c.muted);
-            let text = Rect::new(r.x + 26.0, r.y, w - 46.0, r.h);
+            let left = if compact_rate { 6.0 } else { 26.0 };
+            let text = Rect::new(r.x + left, r.y, w - left - 20.0, r.h);
             // The list opens with the rate ready to type, which may fall between the listed ones (D814).
             match model.speed_edit.as_ref().filter(|edit| edit.which == Speed::Rate) {
                 Some(edit) => {
@@ -156,9 +161,9 @@ impl Ui {
                 }
                 None => self.scene.label(
                     text,
-                    crate::model::rate_label(model.settings.rate),
-                    14.0,
-                    c.text,
+                    crate::model::rate_label(model.settings.playback_rate()),
+                    if model.settings.nightcore { 12.0 } else { 14.0 },
+                    if model.settings.nightcore { c.accent } else { c.text },
                     600,
                     Align::Center,
                 ),

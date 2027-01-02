@@ -36,6 +36,7 @@ impl Settings {
             .to_owned(),
             theme: if self.light { "light" } else { "dark" }.to_owned(),
             rate: self.rate,
+            nightcore: Some(self.nightcore),
             scroll: self.scroll,
             ring_speed: Some(self.ring_speed),
             touch_speed: Some(self.touch_speed),
@@ -109,6 +110,7 @@ impl Settings {
             },
             light: source.theme == "light",
             rate: source.rate,
+            nightcore: source.nightcore.unwrap_or(false),
             scroll: source.scroll,
             ring_speed: source.ring_speed.unwrap_or(self.ring_speed),
             touch_speed: source.touch_speed.unwrap_or(self.touch_speed),
@@ -258,6 +260,28 @@ mod tests {
             Settings::default().hud_layout
         );
         assert_eq!(sender.importing(&portable)?.hud_layout, sender.hud_layout);
+        Ok(())
+    }
+
+    #[test]
+    fn nightcore_keeps_the_unmodified_rate_and_pitch_in_profiles_and_portable_backups() -> Result<()> {
+        use crate::profile;
+        let settings = Settings {
+            rate: 1.37,
+            nightcore: true,
+            ..Settings::default()
+        };
+        let encoded = profile::encode(settings).map_err(|_| anyhow::anyhow!("encode"))?;
+        assert_eq!(profile::decode(&encoded).ok(), Some(settings));
+        let mut backup = settings.portable()?;
+        assert_eq!((backup.rate, backup.pitch, backup.nightcore), (1.37, true, Some(true)));
+        let imported = Settings::default().importing(&backup)?;
+        assert_eq!(imported.playback_rate(), 2.055);
+        assert_eq!(imported.playback_controls().pitch, Pitch::FollowSpeed);
+        backup.nightcore = None;
+        let old = settings.importing(&backup)?;
+        assert_eq!(old.playback_rate(), 1.37);
+        assert_eq!(old.playback_controls().pitch, Pitch::Keep);
         Ok(())
     }
 

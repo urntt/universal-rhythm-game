@@ -1107,6 +1107,54 @@ def rapid_difficulties(page: Page):
     print("Verified rapid difficulty changes with delayed library writes, keyboard input and a view switch.")
 
 
+def nightcore_speed(page: Page):
+    rate = page.locator("#rate")
+    panel = page.locator("#panel")
+    nightcore = panel.get_by_label("Nightcore", exact=True)
+    pitch = panel.get_by_label("Keep pitch (normal)", exact=True)
+    set_rate(page, "1.37")
+    page.locator("#audio").tap()
+    expect(nightcore).not_to_be_checked()
+    nightcore.check()
+    expect(rate).to_have_value("2.055")
+    expect(pitch).to_be_checked()
+    page.locator("#close").tap()
+    rate.click()
+    expect(rate).to_have_value("1.37")
+    rate.press("ArrowUp")
+    expect(rate).to_have_value("1.5")
+    rate.press("Escape")
+    expect(rate).to_have_value("2.055")
+    assert rate.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    for difficulty in ("master", "remaster"):
+        page.locator("#chart").select_option(difficulty)
+        wait_for_player(page)
+        expect(rate).to_have_value("2.055")
+        expect(page.locator("#seek")).to_have_value("0")
+    seek_music(page, 12)
+    play = page.locator("#play")
+    play.tap()
+    expect(play).to_have_attribute("data-icon", "pause")
+    page.wait_for_function("""() => {
+        const music = document.getElementById("music");
+        return Math.abs(music.playbackRate - 2.055) < 0.001 && !music.preservesPitch && music.currentTime > 12;
+    }""")
+    page.locator("#audio").tap()
+    nightcore.uncheck()
+    expect(rate).to_have_value("1.37")
+    expect(panel.get_by_label("Keep pitch", exact=True)).to_be_checked()
+    page.wait_for_function("""() => {
+        const music = document.getElementById("music");
+        return Math.abs(music.playbackRate - 1.37) < 0.001 && music.preservesPitch && !music.paused;
+    }""")
+    expect(play).to_have_attribute("data-icon", "pause")
+    page.locator("#close").tap()
+    play.tap()
+    expect(play).to_have_attribute("data-icon", "play")
+    set_rate(page, "1")
+    print("Verified Nightcore playback, base-rate editing, difficulty changes and pitch restoration.")
+
+
 def leave_preview(page: Page):
     seek_music(page, 42)
     play_button = page.locator("#play")
@@ -4935,6 +4983,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             difficulties(page)
             chart_panels(page)
             rapid_difficulties(page)
+            nightcore_speed(page)
             leave_preview(page)
             resume_preview(page)
             view_sections(page)
