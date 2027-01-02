@@ -802,7 +802,7 @@ export class Player {
             const measure = msg.timing && hud.playing && this.#monitor.current(session);
             // The page's text over the stage is current before the screen effects copy it (D807).
             const scale = hud.labels.length ? $("labels").clientWidth / size[0] : 1;
-            this.#hud(hud, size, scale);
+            this.#hud(hud, size, scale, grades.feedback);
             this.#extras.render(hud.videos, this.info.videos, ($("graphics")?.clientWidth || size[0]) / size[0], hud);
             let covered = [];
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure, hud.screen,
@@ -1039,17 +1039,30 @@ export class Player {
         }
     }
 
-    #hud(hud, [width, height], scale) {
+    #hud(hud, [width, height], scale, feedback) {
+        const stage = $("stage");
+        const editing = stage.classList.contains("editing-layout");
+        const score = editing || feedback.show_score !== false;
+        const combo = editing || feedback.show_combo !== false;
+        const grade = $("grade");
+        // A compact ring layout can host the grade in either group. Keep its anchor even when
+        // the host's own numeric readout is hidden, including on a Hold before the first combo.
         $("result").hidden = hud.score == null;
-        $("streak").hidden = !hud.combo;
+        $("streak").hidden = !hud.combo && !(hud.grade && grade.parentElement === $("streak"));
+        for (const id of ["scoreLabel", "score"]) {
+            if ($(id).hidden === score) $(id).hidden = !score;
+        }
+        const count = combo && (editing || Boolean(hud.combo));
+        for (const id of ["combo", "comboLabel"]) {
+            if ($(id).hidden === count) $(id).hidden = !count;
+        }
         const ring = this.info.field === "ring";
         if (hud.score != null) {
             updateText($("combo"), hud.combo);
             updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
             updateText($("scoreUnit"), ring ? "%" : "");
-            const grade = $("grade");
             updateText(grade, hud.grade?.text ?? "");
-            const opacity = hud.combo ? hud.grade?.opacity ?? 0 : 0;
+            const opacity = hud.grade?.opacity ?? 0;
             // Opacity alone leaves a faded judgment in the accessibility tree.
             if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
             this.#gradeOpacity = opacity;
@@ -1060,9 +1073,11 @@ export class Player {
         }
         // A paused stage can describe the last drawn score on focus. Never reference hidden
         // values: aria-describedby follows its targets even when CSS hides their ancestors.
-        const stage = $("stage");
-        const score = !hud.playing && this.prefs.hud && hud.score != null;
-        const description = score ? "scoreLabel scoreValue scoreUnit" + (hud.combo ? " combo comboLabel" : "") : null;
+        const describe = !hud.playing && this.prefs.hud && hud.score != null;
+        const description = describe && [
+            score && "scoreLabel scoreValue scoreUnit",
+            combo && hud.combo && "combo comboLabel",
+        ].filter(Boolean).join(" ") || null;
         if (stage.getAttribute("aria-describedby") !== description) {
             if (description) stage.setAttribute("aria-describedby", description);
             else stage.removeAttribute("aria-describedby");

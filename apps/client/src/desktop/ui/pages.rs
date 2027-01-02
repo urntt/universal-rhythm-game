@@ -341,7 +341,7 @@ impl Ui {
                 let view = model.view_settings();
                 let settings = if ring { view.ring_feedback } else { view.line_feedback };
                 let percent = settings.get(key).unwrap_or(100);
-                if key == Adjustment::Particles {
+                if key.is_switch() {
                     toggle(percent != 0)
                 } else {
                     let (min, max) = key.range();
@@ -395,16 +395,10 @@ impl Ui {
             Wave => Some(s.wave),
             Density => Some(s.density),
             TouchLine => Some(model.view_settings().touch_line),
-            Feedback {
-                ring,
-                key: urg_library::local::Adjustment::Particles,
-            } => {
+            Feedback { ring, key } if key.is_switch() => {
                 let view = model.view_settings();
-                Some(
-                    (if ring { view.ring_feedback } else { view.line_feedback })
-                        .particles
-                        .unwrap_or(true),
-                )
+                let settings = if ring { view.ring_feedback } else { view.line_feedback };
+                Some(settings.get(key).unwrap_or(100) != 0)
             }
             Hide => Some(s.hide),
             ReduceMotion => Some(s.reduce_motion),

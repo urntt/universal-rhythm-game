@@ -239,14 +239,26 @@ impl Ui {
         // layout.
         let layout = settings.hud_layout;
         let editing = model.editing_layout && compact.is_none();
+        let view = model.view_settings();
+        let mut feedback = if ring { view.ring_feedback } else { view.line_feedback };
+        if editing {
+            feedback.show_score = Some(true);
+            feedback.show_combo = Some(true);
+        }
+        let show_score = settings.hud && feedback.show_score.unwrap_or(true);
         let boxes = hud_defaults(model, song, r, ring);
         let game = match &compact {
             Some(compact) => compact.game,
             None => {
                 let mut shown = boxes.map(Some);
                 shown[Part::Combo as usize] = Some(combo_box(ring, r));
-                if !settings.hud {
+                if !show_score {
                     shown[Part::Score as usize] = None;
+                }
+                let grade = if ring { view.ring_grade } else { view.line_grade };
+                if !settings.hud
+                    || (feedback.show_combo == Some(false) && grade != urg_library::local::GradePosition::Combo)
+                {
                     shown[Part::Combo as usize] = None;
                 }
                 let sizes = shown.map(|area| area.map(|area| [f64::from(area.w), f64::from(area.h)]));
@@ -286,7 +298,6 @@ impl Ui {
         {
             self.scene.drawn_visual = Some(sampled.visual);
         }
-        let view = model.view_settings();
         self.scene.stage.skin = model.skins.ready();
         self.scene.stage.grade_style = urg_client::grades::GradeStyle {
             hud: view.hud,
@@ -304,11 +315,7 @@ impl Ui {
             line_filter: view.line_filter,
             outer_distance: view.outer_distance,
             inner_distance: view.inner_distance,
-            feedback: if player.view().is_ring() {
-                view.ring_feedback
-            } else {
-                view.line_feedback
-            },
+            feedback,
         };
         let result = self.scene.stage.draw_with_notes(
             player,
@@ -344,7 +351,11 @@ impl Ui {
             None if editing => Some(sample),
             other => other,
         }
-        .filter(|state| compact.is_none() && settings.hud && state.combo > 0);
+        .filter(|state| {
+            compact.is_none()
+                && settings.hud
+                && ((feedback.show_combo.unwrap_or(true) && state.combo > 0) || self.scene.stage.combo_grade.is_some())
+        });
         let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
         let canvas = chart_canvas(player, game);
         let movable = |ui: &mut Self, part, default| {
@@ -447,7 +458,7 @@ impl Ui {
                 self.heart(model, text_x + words + 6.0, title.cy() + 1.0, HEART);
             }
         }
-        if let Some(state) = result.filter(|_| settings.hud) {
+        if let Some(state) = result.filter(|_| show_score) {
             let score_box = boxes[Part::Score as usize];
             let score_width = score_box.w;
             let (dx, dy) = movable(self, Part::Score, score_box);
@@ -771,8 +782,16 @@ impl Ui {
                 (12.0, MUTED, 700, alpha),
             ),
         ];
+        let show_count = self.scene.stage.grade_style.feedback.show_combo.unwrap_or(true) && state.combo > 0;
         let grade = self.scene.stage.combo_grade.as_ref().map(|grade| {
-            let at = (x, center + font * 0.48 + 28.0);
+            let at = (
+                x,
+                if show_count {
+                    center + font * 0.48 + 28.0
+                } else {
+                    center
+                },
+            );
             (
                 word,
                 at,
@@ -780,7 +799,7 @@ impl Ui {
                 (12.0 * grade.scale as f32, 0xffdd84, 800, alpha * grade.opacity as f32),
             )
         });
-        for (part, at, text, (size, color, weight, opacity)) in parts.into_iter().chain(grade) {
+        for (part, at, text, (size, color, weight, opacity)) in parts.into_iter().filter(|_| show_count).chain(grade) {
             if let Some(part) = part {
                 self.carried_text(part, at, 0.5, at, &text, (size, color, weight, opacity));
                 continue;

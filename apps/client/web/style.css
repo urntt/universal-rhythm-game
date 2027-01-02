@@ -301,6 +301,7 @@ option { color: CanvasText; background: Canvas; }
     color: #ffdd84;
 }
 #streak #grade { left: 50%; top: 122%; transform: translateX(-50%); }
+#streak:has(#combo[hidden]) #grade { top: 50%; transform: translate(-50%, -50%); }
 #result:has(#grade) small { display: block; line-height: 1.1; }
 #result #grade { top: calc(100% + 2px); right: 0; font-size: calc(12px * var(--grade-scale, 1)); }
 @media (max-width: 600px), (orientation: portrait) {

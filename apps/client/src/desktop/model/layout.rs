@@ -257,6 +257,7 @@ mod tests {
         assert_eq!(CHOICES.feedback.len(), Feedback::ALL.len());
         for (control, expected) in CHOICES.feedback.iter().zip(Feedback::ALL) {
             assert_eq!(control.id, expected);
+            assert_eq!(control.toggle, expected.is_switch());
             let (min, max) = expected.range();
             assert_eq!(control.range, [min, max]);
         }

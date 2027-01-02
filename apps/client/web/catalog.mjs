@@ -200,14 +200,14 @@ export const gradeDistances = ["outerDistance", "innerDistance"];
 // IndexedDB saves deltas per setting, so two tabs editing different sliders must never write
 // a whole playfield over each other. Group them only in portable backups and library entries.
 export const feedbackFields = Object.fromEntries(["ring", "line"].flatMap(field =>
-    options.feedback.map(({ id, range, ...names }) => [field + "Feedback." + id, {
+    options.feedback.map(({ id, range, toggle, ...names }) => [field + "Feedback." + id, {
         field, id, range, names: names[field], group: field + "_feedback", portable: field + "Feedback",
-        initial: id === "particles" ? true : 100,
+        initial: toggle ? true : 100,
     }]),
 ));
 
 export function validFeedback(option, value) {
-    if (option.id === "particles") return typeof value === "boolean";
+    if (typeof option.initial === "boolean") return typeof value === "boolean";
     return Number.isInteger(value) && value >= option.range[0] && value <= option.range[1];
 }
 

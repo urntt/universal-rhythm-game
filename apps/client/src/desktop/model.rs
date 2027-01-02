@@ -2250,7 +2250,7 @@ impl Model {
                 };
                 let old = local.get(key).or_else(|| global.get(key)).unwrap_or(100);
                 let (min, max) = key.range();
-                let value = if key == urg_library::local::Adjustment::Particles {
+                let value = if key.is_switch() {
                     if old == 0 { 100 } else { 0 }
                 } else if let Some(at) = fraction {
                     min + (at.clamp(0.0, 1.0) * f64::from(max - min)).round() as u8

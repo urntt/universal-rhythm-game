@@ -51,6 +51,9 @@ pub struct PreviewChoice<T> {
 pub struct FeedbackControl {
     /// Relative adjustment or switch.
     pub id: urg_library::local::Adjustment,
+    /// True for switches, whose stored values are booleans.
+    #[serde(default)]
+    pub toggle: bool,
     /// Inclusive percentage limits for HTML input controls.
     pub range: [u8; 2],
     /// Ring setting label, in Simplified Chinese and English.

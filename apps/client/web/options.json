@@ -134,9 +134,19 @@
             "line": ["下落打击强度", "Line hit strength"]
         },
         {
-            "id": "particles", "range": [0, 100],
+            "id": "particles", "range": [0, 100], "toggle": true,
             "ring": ["圆环附加粒子", "Ring particles"],
             "line": ["下落附加粒子", "Line particles"]
+        },
+        {
+            "id": "show_score", "range": [0, 100], "toggle": true,
+            "ring": ["圆环达成率", "Ring achievement"],
+            "line": ["下落分数", "Line score"]
+        },
+        {
+            "id": "show_combo", "range": [0, 100], "toggle": true,
+            "ring": ["圆环连击", "Ring combo"],
+            "line": ["下落连击", "Line combo"]
         }
     ],
     "syncSamples": 7200,

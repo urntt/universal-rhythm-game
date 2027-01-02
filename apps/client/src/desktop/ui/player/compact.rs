@@ -144,7 +144,9 @@ impl Ui {
                 self.scene.name(byline, artist, 11.0, MUTED, 500, Align::Left);
             }
         }
-        if let Some(state) = result.filter(|_| model.settings.hud) {
+        let feedback = self.scene.stage.grade_style.feedback;
+        let hud = result.filter(|_| model.settings.hud);
+        if let Some(state) = hud.filter(|_| feedback.show_score.unwrap_or(true)) {
             let (heading, value) = score_text(model, state.score);
             let caption = Rect { h: 13.0, ..score };
             let points = Rect::new(score.x, score.y + 13.0, score.w, score.h - 13.0);
@@ -172,13 +174,17 @@ impl Ui {
                 self.scene.label(caption, heading, 10.0, MUTED, 700, Align::Right);
                 self.scene.label(points, value, size, WHITE, 800, Align::Right);
             }
-            if state.combo > 0 {
+        }
+        if let Some(state) = hud {
+            let show_count = state.combo > 0 && feedback.show_combo.unwrap_or(true);
+            if show_count || self.scene.stage.combo_grade.is_some() {
                 let align = if combo.x > layout.game.cx() {
                     Align::Right
                 } else {
                     Align::Center
                 };
-                let show_grade = combo.h >= 46.0 && combo.w >= GRADE_WIDTH;
+                let height = if show_count { 46.0 } else { 16.0 };
+                let show_grade = combo.h >= height && combo.w >= GRADE_WIDTH;
                 let y = combo.cy() - if show_grade { 23.0 } else { 15.0 };
                 let grade = self.scene.stage.combo_grade.as_ref().filter(|_| show_grade);
                 let rows = [
@@ -196,7 +202,8 @@ impl Ui {
                     ),
                 ];
                 let grade = grade.map(|grade| {
-                    let row = Rect::new(combo.x, y + 30.0, combo.w, 16.0);
+                    let row_y = if show_count { y + 30.0 } else { combo.cy() - 8.0 };
+                    let row = Rect::new(combo.x, row_y, combo.w, 16.0);
                     (
                         carry(UiElement::Combo),
                         row,
@@ -204,7 +211,7 @@ impl Ui {
                         (9.0 * grade.scale as f32, 0xffdd84, 800, grade.opacity as f32),
                     )
                 });
-                for (part, row, text, style) in rows.into_iter().chain(grade) {
+                for (part, row, text, style) in rows.into_iter().filter(|_| show_count).chain(grade) {
                     match part {
                         Some(part) => {
                             let (at, anchor) = match align {

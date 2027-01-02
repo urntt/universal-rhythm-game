@@ -338,6 +338,33 @@ fn the_frame_summary_preserves_the_ring_diameter_in_a_short_window() -> Result<(
 }
 
 #[test]
+fn hidden_readouts_keep_the_grade_in_its_own_slot_on_compact_and_full_players() -> Result<()> {
+    use urg_library::local::{Adjustment, GradePosition};
+    let mut model = model()?;
+    model.settings.ring_grade = GradePosition::Combo;
+    let mut ui = Ui::default();
+    for size in [[320.0, 589.0], [1280.0, 720.0]] {
+        for (score, count) in [(true, true), (true, false), (false, false), (false, true)] {
+            model
+                .settings
+                .ring_feedback
+                .set(Adjustment::ShowScore, Some(if score { 100 } else { 0 }));
+            model.settings.ring_feedback.show_combo = Some(count);
+            ui.render(&mut model, size)?;
+            let visible = |label: &str| {
+                ui.scene.words.iter().any(|word| word.value == label)
+                    || ui.scene.floor.iter().any(|(word, _, _)| word.text == label)
+            };
+            assert_eq!(visible("38.5466%"), score, "{size:?}");
+            assert_eq!(visible("COMBO") || visible("C O M B O"), count, "{size:?}");
+            let grade = ui.scene.stage.combo_grade.as_ref().context("combo grade")?;
+            assert!(visible(&grade.text), "{size:?} {}", grade.text);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn small_previews_keep_the_stage_clear_and_all_layout_buttons_reachable() -> Result<()> {
     let mut model = model()?;
     // Exercise the longest optional grade in the compact combo slot.

@@ -102,7 +102,7 @@ impl Hit {
                 )
                 | Action::SlideSpeed(_)
         ) || matches!(self.action, Action::Adjust(Setting::Feedback { key, .. })
-            if key != urg_library::local::Adjustment::Particles);
+            if !key.is_switch());
         slider.then(|| f64::from(((x - self.area.x) / self.area.w).clamp(0.0, 1.0)))
     }
 }

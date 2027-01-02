@@ -596,11 +596,12 @@ async function refreshMapping(player, key) {
 const distanceTitle = key => key === "outerDistance" ? t("外圈距离", "Key distance") : t("内圈距离", "Touch distance");
 
 function adjustmentEditor(player, option, title, value, update) {
-    if (option?.id === "particles") {
-        const root = toggle(title, value, update, t(
+    if (typeof option?.initial === "boolean") {
+        const help = option.id === "particles" ? t(
             "只影响程序绘制的附加粒子，贴图中的粒子会保留",
             "Affects extra particles only. Particles in the image stay visible.",
-        ));
+        ) : t("隐藏数值不影响判定与计分", "Hiding the value keeps judgments and scoring unchanged.");
+        const root = toggle(title, value, update, help);
         return { root, update: yes => { root.querySelector("input").checked = yes; } };
     }
     const [min, max] = option?.range ?? [0, 100];

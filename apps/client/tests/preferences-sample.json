@@ -55,6 +55,8 @@
             "grade_duration": 75,
             "hit_duration": 80,
             "hit_strength": 45,
+            "show_combo": false,
+            "show_score": true,
             "particles": false
         },
         "lineFeedback": {
@@ -63,6 +65,8 @@
             "grade_duration": 150,
             "hit_duration": 120,
             "hit_strength": 40,
+            "show_combo": true,
+            "show_score": false,
             "particles": false
         },
         "hudLayout": {
