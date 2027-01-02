@@ -4938,22 +4938,16 @@ def extra_video_controls(page: Page, url: str, clip: Path):
 def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = False):
     open_video(page, url, clip)
     mp4 = clip.suffix == ".mp4"
-    page.evaluate("""mp4 => {
+    page.evaluate("""async () => {
+        const { frameNumber } = await import("./video-frames.mjs");
         const movie = document.getElementById("movie");
         const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
         window.sparsePicture = () => {
             const held = document.querySelector("#movie ~ canvas:not([hidden])");
             if (!held && (movie.hidden || movie.seeking || movie.readyState < 2)) return;
-            context.clearRect(0, 0, 64, 36);
-            context.drawImage(held ?? movie, 0, 0);
-            if (!mp4) return Array.from(context.getImageData(32, 18, 1, 1).data);
-            const row = context.getImageData(0, 18, 64, 1).data;
-            if (!row[3]) return;
-            let frame = 0;
-            for (let bit = 0; bit < 8; bit++) if (row[4 * (bit * 8 + 4)] > 127) frame |= 1 << bit;
-            return frame;
+            return frameNumber(context, held ?? movie);
         };
-    }""", mp4)
+    }""")
     # Three seconds of pictures with a four-second WAV and nine seconds of muted Opus or AAC.
     # Start in the tail so a decoder retaining the *previous* picture cannot pass.
     samples = [(3.6, 179), (1.3, 67), (0.75, 42), (2.966, 174), (2.997, 179), (1.5, 87)]
@@ -4994,12 +4988,7 @@ def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = Fals
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             return sparsePicture();
         }""")
-        assert pixel is not None, (seconds, expected)
-        if mp4:
-            assert pixel == expected, (seconds, expected, pixel)
-        else:
-            color = [expected, 250 - expected, 65 + 16 * (expected % 4), 255]
-            assert all(abs(a - b) <= 1 for a, b in zip(pixel, color, strict=True)), (seconds, expected, pixel)
+        assert pixel == expected, (seconds, expected, pixel)
     page.evaluate("() => window.stopSeekWatch()")
     kind = "MP4 with a leading wait" if delayed else "MP4" if mp4 else "WebM"
     print(f"Verified {len(samples)} paused seeks in variable-rate {kind}, including the embedded audio tail.")
@@ -5027,12 +5016,7 @@ def sparse_video_loop(page: Page, *, delayed: bool = False):
     }""", delayed)
     expect(page.locator("#notice")).to_have_text("Loop enabled")
     movie = page.locator("#movie")
-    page.wait_for_function("""delayed => {
-        const picture = sparsePicture();
-        if (delayed) return picture === 67;
-        const [r, g, b] = picture ?? [];
-        return Math.abs(r - 67) <= 1 && Math.abs(g - 183) <= 1 && Math.abs(b - 113) <= 1;
-    }""", arg=delayed)
+    page.wait_for_function("() => sparsePicture() === 67")
     movie.evaluate("""node => {
         node.addEventListener("play", () => ++stillLoop.starts);
         node.addEventListener("seeking", () => ++stillLoop.seeks);
@@ -5122,13 +5106,12 @@ def video_seeks(page: Page, url: str, clip: Path):
         assert values and all(abs(value - 2.2) < 0.01 for value in values), targets
     expect(seek).to_have_value("2.2")
     expect(page.locator("#movie")).to_be_visible()
-    page.wait_for_function("""() => {
-        const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d");
-        context.drawImage(document.getElementById("movie"), 0, 0);
-        const [r, g, b] = context.getImageData(32, 18, 1, 1).data;
-        return Math.abs(r - 52) <= 1 && Math.abs(g - 198) <= 1 && Math.abs(b - 65) <= 1;
+    page.evaluate("""async () => {
+        const { frameNumber } = await import("./video-frames.mjs");
+        const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        window.seekPicture = () => frameNumber(context, document.getElementById("movie"));
     }""")
+    page.wait_for_function("() => seekPicture() === 52")
     print("Verified a burst of 32 seeks sends only the final target to music and video and shows frame 52.")
 
 

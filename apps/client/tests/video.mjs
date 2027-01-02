@@ -1,5 +1,6 @@
 // Browser-only. Mounted by storage_server.py --video next to a fresh static player build.
 import { Mixer } from "./media.mjs";
+import { frameNumber } from "./video-frames.mjs";
 import { $, el } from "./ui.mjs";
 
 const movie = $("movie");
@@ -56,14 +57,8 @@ async function read(seconds, expected) {
     // WebKit can leave drawImage untouched until the first paint after removing hidden.
     // Cross that paint before taking a single pixel sample, regardless of its value.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    context.clearRect(0, 0, 64, 36);
-    context.drawImage(movie, 0, 0);
-    const [red, green, blue] = context.getImageData(32, 18, 1, 1).data;
-    // A browser can convert through YUV on presentation. Allow one 8-bit step per component.
-    const close = (a, b) => Math.abs(a - b) <= 1;
-    if (!close(red, expected) || !close(green, 250 - expected) || !close(blue, 65 + 16 * (expected % 4))) {
-        throw Error(`At ${seconds}s expected frame ${expected}, decoded RGB (${red}, ${green}, ${blue})`);
-    }
+    const actual = frameNumber(context, movie);
+    if (actual !== expected) throw Error(`At ${seconds}s expected frame ${expected}, decoded ${actual}`);
     check(movie.paused && !movie.seeking && !movie.hidden && still.hidden,
         `At ${seconds}s the video holds frame ${expected} above the cover`);
 }

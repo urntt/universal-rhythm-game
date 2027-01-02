@@ -52,17 +52,16 @@ def video_case(output: Path, *, sparse: bool = False) -> None:
         raise ValueError("Provide an absolute URG_FFMPEG path for the video test.")
 
     def encode(filename, rate, frames, *options):
+        # Both encoders carry the same counter. VP9 profile 1 (gbrp) can expose dimensions but never produce a
+        # picture in WebKit on macOS. Use profile 0 and avoid per-channel rounding when checking the frame number.
+        data = b"".join(
+            bytes(255 if frame & (1 << bit) else 0 for bit in range(8) for _ in range(8 * 3)) * 36
+            for frame in range(frames)
+        )
         if filename.endswith(".mp4"):
-            # Read a binary counter rather than depend on the decoder's YUV matrix.
-            data = b"".join(
-                bytes(255 if frame & (1 << bit) else 0 for bit in range(8) for _ in range(8 * 3)) * 36
-                for frame in range(frames)
-            )
             codec = ["-c:v", "libx264", "-crf", "8", "-bf", "2", "-x264-params", "b-adapt=0", "-pix_fmt", "yuv420p"]
         else:
-            # Separate adjacent frames by more than the YUV rounding tolerance in the browser.
-            data = b"".join(bytes((frame, 250 - frame, 65 + 16 * (frame % 4))) * 64 * 36 for frame in range(frames))
-            codec = ["-c:v", "libvpx-vp9", "-lossless", "1", "-pix_fmt", "gbrp"]
+            codec = ["-c:v", "libvpx-vp9", "-lossless", "1", "-pix_fmt", "yuv420p"]
         subprocess.run(
             [
                 str(program), "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", str(rate), "-pix_fmt", "rgb24",
@@ -91,7 +90,7 @@ def video_case(output: Path, *, sparse: bool = False) -> None:
                 name, 60, 180, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=9", "-c:a", audio,
                 "-vf", select_frames, "-fps_mode", "passthrough",
             )
-    for name in ("video.html", "video.mjs"):
+    for name in ("video.html", "video.mjs", "video-frames.mjs"):
         shutil.copyfile(Path(__file__).with_name(name), output / name)
 
 
