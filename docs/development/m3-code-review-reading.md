@@ -24,7 +24,7 @@
 | 其余代码中的 Python 构建和发布工具 | 16 | 16 | 0 | 0 | 0 |
 | 其余代码中的网页端和 Python 测试 | 82 | 47 | 2 | 2 | 0 |
 
-2026-12-31 按用户要求停在提交 `c462d821`，之后交给其他人接着读。全部 Rust 测试代码已读完；55 个网页端测试脚本读了 47 个，还没读的 8 个是 `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`，`crates/wasm/tests/smoke.mjs`，以及 `tests/player-checks/viewer/` 下的 `app.js` 和 `reviews.js`；27 个 Python 测试文件一个也没读，清单见[项目交接](../handoff.md#接手须知2026-12-31)。
+2026-12-31 按用户要求停在提交 `c462d821`，之后交给其他人接着读。全部 Rust 测试代码已读完；55 个网页端测试脚本读了 47 个，还没读的 8 个是 `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`，`crates/wasm/tests/smoke.mjs`，以及 `tests/player-checks/viewer/` 下的 `app.js` 和 `reviews.js`；27 个 Python 测试文件一个也没读，清单见[项目交接](../handoff.md#接手须知)。
 
 ## D828 到 D833
 

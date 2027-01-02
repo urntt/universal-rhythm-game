@@ -51,6 +51,7 @@ function checkView(player, view, name) {
 }
 
 let looped = 0;
+let changedLabels = 0;
 function checkLoop(player, view, frame, direct, data, where) {
     // Form B with the same operation used by the transport. The first return is exact
     // even for a hit whose chart time cannot be expressed in binary fractions.
@@ -70,23 +71,27 @@ function checkLoop(player, view, frame, direct, data, where) {
         assert.equal(result.playing, true, atStep);
         assert.equal(result.ended, false, atStep);
         assert.equal(result.resync, audible !== undefined, atStep);
-        const keys = ["at", "visual", "measure", "beat", "combo", "last", "score", "labels", "fixed", "truncated"];
+        const keys = ["at", "visual", "measure", "beat", "combo", "last", "score", "fixed", "truncated"];
         for (const key of keys) {
             assert.deepEqual(result[key], direct[key], atStep + " " + key);
         }
-        assert.ok(isDeepStrictEqual(returned, reference), atStep + " geometry");
+        assert.equal(reference.hud.rate, speed, atStep);
+        assert.deepEqual(result.labels, reference.hud.labels, atStep + " labels");
+        assert.deepEqual(result.grade, reference.hud.grade, atStep + " combo grade");
+        assert.ok(isDeepStrictEqual(returned, reference.data), atStep + " geometry");
     };
 
-    // Flashes and contact trails use real-time durations. Compare geometry only at matching speeds.
+    // Labels, flashes and trails use real-time durations. Keep the whole frame at each reference speed.
     player.control("rate", 0, 2 * rate, 0);
-    const faster = player.draw(0, undefined, ...size);
+    const faster = { data: player.draw(0, undefined, ...size), hud: JSON.parse(player.hud()) };
+    if (!isDeepStrictEqual(faster.hud.labels, direct.labels)) changedLabels++;
     player.control("rate", 0, rate, 0);
     // Set B first. An output cursor from the preceding lap must not advance the demo.
     player.control("beginLoop", 0, end, at);
     player.control("play", 0, 0, 0);
     player.draw(dt / 2, undefined, ...size);
     const middle = (at + end) / 2;
-    checkReturn(dt, rate, middle, data, "after wrapping");
+    checkReturn(dt, rate, middle, { data, hud: direct }, "after wrapping");
     // The same cursor tagged with the current lap can drive playback once audio has started.
     player.draw(dt, middle, ...size, 1, 0);
     const current = JSON.parse(player.hud());
@@ -158,6 +163,7 @@ function checkFrame(player, view, frame, name) {
     assert.equal(playing.combo, hud.combo, where);
     assert.equal(playing.score, hud.score, where);
     assert.deepEqual(playing.labels, hud.labels, where);
+    assert.deepEqual(playing.grade, hud.grade, where);
     assert.ok(isDeepStrictEqual(later, data), where + " after advancing");
     player.control("pause", dt, 0, 0);
     moving++;
@@ -214,6 +220,7 @@ for (const view of tempoCases) {
         }
     }
 }
+assert.ok(changedLabels > 0, "need a loop with rate-dependent judgment labels");
 assert.ok(moving > frames / 2 && looped > frames / 2 && shapes > 0);
 console.log(looped + " frames match after looping, seeking back and changing rate");
 console.log(`${frames} frames and ${shapes} shapes match across native and Wasm, ${moving} also after live switching`);
