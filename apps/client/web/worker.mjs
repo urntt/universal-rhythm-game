@@ -309,18 +309,22 @@ function run(request, memory) {
     }
 }
 
+// A receiver-side clone failure has no serial. The host must release all callers on this channel.
+self.onmessageerror = () => self.postMessage({ deliveryFailed: true });
+
 self.onmessage = async ({ data }) => {
     const { serial } = data;
     let memory;
+    let recording;
     try {
         ready ??= data.compiled ? init({ module_or_path: data.compiled }) : init();
         memory = (await ready).memory;
+        // Recording configuration is part of startup. A failed read must still settle the first call.
+        if (data.requestLogOptions) recording = JSON.parse(logOptions());
     } catch {
         self.postMessage({ serial, unavailable: true });
         return;
     }
-    // Do not start the chart engine solely to log a visit to the library shell.
-    const recording = data.requestLogOptions ? JSON.parse(logOptions()) : undefined;
     if (data.requestModule) {
         try {
             self.postMessage({ compiled: playerModule() });
@@ -336,8 +340,8 @@ self.onmessage = async ({ data }) => {
         if (error instanceof WebAssembly.RuntimeError) {
             self.postMessage({ serial, trap: true, recording });
         } else {
-            const strictCode = data.type === "write" ? error.strictCode : undefined;
-            self.postMessage({ serial, error: error.message || String(error), strictCode, recording });
+            const strictCode = data.type === "write" ? error?.strictCode : undefined;
+            self.postMessage({ serial, error: error?.message || String(error), strictCode, recording });
         }
     }
 };

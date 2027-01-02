@@ -53,9 +53,8 @@
 
 ### 未查清的 WebKit 失败
 
-- **现象。** `11d0f358` 的 CI 在 “Check offline media and conversion in WebKit” 一步失败，位置是 `apps/client/tests/browser_check.py` 的 `chart_selection`（约第 3120 行）：在没有歌曲时点导航里的“播放器”，会打开文件选择框；转换页已选 `Convert.txt`，这时选择 `Preview.txt`，30 秒内 `#player` 一直没有显示，“打开文件”按钮保持禁用。这说明 `apps/client/web/app.mjs` 的 `open()` 已调用 `player.open`，却一直没有返回。
-- **已知情况。** 上一次推送 `af4ae23a` 的同一检查通过，用时约 3 秒。`af4ae23a` 到 `11d0f358` 之间没改网页代码、Wasm 代码和这个检查脚本，只改了 Rust 测试和文档。所以可能是 WebKit 偶尔卡住，也可能是本来就有、偶尔才出现的问题，**还没查清**。前一位助手所在的云端机器不能下载 Playwright 浏览器，没在本机复现过。
-- **下一步。** 先看之后提交的 CI 结果。再失败就当作真问题，从 `app.mjs` 的 `open()` 查到 `apps/client/web/player.mjs` 的 `open`，再查 `#replace`、`#read`、`#present`，重点看 `mixer.load`、`onopen` 和 `library.opened` 有没有在转换页已有文件时等不到结果。修好后在 [M3 分支检查记录](development/m3-review.md#分支检查记录)记一笔。
+- `11d0f358` 在转换页已选文件后打开播放器，`f8f0bec7` 在连续打开两份 WebM 再选 MP4 时停在加载中。后一轮 Wasm 请求用时不足 0.4 秒，30 秒后标题仍未更新。Windows WebKit 同一配置连续 64 次本地选谱通过，只核对到控件可用。
+- D916 修复了两个可单独复现的故障。接收方无法读取消息时释放等待中的请求，启动时读取日志配置失败也会答复。还没有证据表明原超时也出在这里。现在两处浏览器测试都逐段记录耗时。若再现，先看 [分支检查记录](development/m3-review.md#分支检查记录)，再核对 CI 最后收到的阶段及下一步，勿扩大超时或用重跑遮盖。
 
 ### 没读完的代码审查
 

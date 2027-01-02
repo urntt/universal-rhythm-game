@@ -4235,9 +4235,12 @@ def chart_selection(page: Page, url: str):
     expect(checked).to_have_text("Convert")
     with page.expect_file_chooser() as picker:
         player.tap()
-    picker.value.set_files(chart("Preview"))
-    expect(page.locator("#player")).to_be_visible()
-    expect(page.locator("#song")).to_have_text("Preview")
+    with chart_startup(page, "Converter preview") as mark:
+        picker.value.set_files(chart("Preview"))
+        mark("files set")
+        expect(page.locator("#player")).to_be_visible()
+        expect(page.locator("#song")).to_have_text("Preview")
+        mark("ready")
     page.evaluate("""() => {
         const read = File.prototype.arrayBuffer;
         window.restoreRead = () => { File.prototype.arrayBuffer = read; };
@@ -4487,16 +4490,71 @@ def wait_for_paused_seek(page: Page, seconds: float, music_only: bool = False):
 
 
 @contextmanager
-def video_startup(page: Page):
+def chart_startup(page: Page, source: str):
     # Keep the last completed step even when the page stops responding.
     # Only report fixed labels and elapsed time, never URLs or browser error messages.
+    # Observe the promises without replacing them or queueing any extra worker operations.
+    page.evaluate("""async () => {
+        const restore = [];
+        const report = label => console.debug("urg-start " + label);
+        window.stopStartupTrace = () => {
+            for (const clean of restore) clean();
+            delete window.stopStartupTrace;
+        };
+        const patch = (target, key, observe) => {
+            const original = target[key];
+            target[key] = function(...args) {
+                return observe.call(this, original, args);
+            };
+            restore.push(() => { target[key] = original; });
+        };
+        patch(Worker.prototype, "postMessage", function(post, args) {
+            if (args[0]?.type === "open") {
+                report("open sent");
+                const serial = args[0].serial;
+                const reply = ({ data }) => {
+                    if (data.compiled) report("module");
+                    if (data.serial === serial) report("open reply");
+                };
+                this.addEventListener("message", reply, true);
+                restore.push(() => this.removeEventListener("message", reply, true));
+            }
+            return post.apply(this, args);
+        });
+        for (const [file, name, methods] of [
+            ["player", "Player", ["open"]],
+            ["library", "Library", ["preferred", "opened"]],
+            ["skins", "LocalSkins", ["restore"]],
+            ["media", "Mixer", ["load"]],
+        ]) {
+            const module = await import(new URL("./" + file + ".mjs", document.baseURI).href);
+            for (const method of methods) {
+                patch(module[name].prototype, method, function(original, args) {
+                    report(method + " start");
+                    const result = original.apply(this, args);
+                    result.then(() => report(method + " done"), () => report(method + " failed"));
+                    return result;
+                });
+            }
+        }
+    }""")
     start = time.monotonic()
     steps = []
 
     def mark(label):
         steps.append(f"{label} +{time.monotonic() - start:.3f}s")
 
+    def trace(message):
+        match = re.fullmatch(
+            r"urg-start (open sent|module|open reply|(?:open|preferred|opened|restore|load) (?:start|done|failed))",
+            message.text,
+        )
+        if match:
+            mark(match[1])
+
     listeners = {
+        "console": trace,
+        "pageerror": lambda _: mark("page error"),
         "worker": lambda _: mark("worker"),
         "request": lambda request: mark("wasm requested") if request.url.endswith(".wasm") else None,
         "requestfinished": lambda request: mark("wasm downloaded") if request.url.endswith(".wasm") else None,
@@ -4509,9 +4567,10 @@ def video_startup(page: Page):
         yield mark
     finally:
         elapsed = time.monotonic() - start
-        print(f"Video startup from file selection ({elapsed:.3f}s):", ", ".join(steps), flush=True)
+        print(f"{source} startup from file selection ({elapsed:.3f}s):", ", ".join(steps), flush=True)
         for event, callback in listeners.items():
             page.remove_listener(event, callback)
+    page.evaluate("() => window.stopStartupTrace()")
 
 
 def open_video(page: Page, url: str, clip: Path):
@@ -4528,7 +4587,7 @@ def open_video(page: Page, url: str, clip: Path):
     if clip.suffix == ".mp4":
         # Give the second difficulty the same video and music.
         data += b"\n&lv_5=8\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n"
-    with video_startup(page) as mark:
+    with chart_startup(page, "Video") as mark:
         page.locator("#files").set_input_files([
             {"name": chart.name, "buffer": data, "mimeType": "text/plain"},
             {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},

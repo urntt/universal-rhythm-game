@@ -1,8 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cancelSelection, localChart, localFiles, selectChart, trackPicker } from "../web/client.mjs";
+import { Client, cancelSelection, localChart, localFiles, selectChart, trackPicker } from "../web/client.mjs";
 
 globalThis.document = { documentElement: { lang: "en" } };
+
+test("failed delivery in either direction releases every pending chart request", async (t) => {
+    let worker;
+    globalThis.Worker = class {
+        constructor() { worker = this; }
+        postMessage() {}
+        terminate() { this.terminated = true; }
+    };
+    t.after(() => { delete globalThis.Worker; });
+    for (const direction of ["input", "reply"]) {
+        const client = new Client();
+        const stopped = /Reopen the chart/;
+        const open = assert.rejects(client.call("open"), stopped);
+        const pending = assert.rejects(client.call("control"), stopped);
+        if (direction === "input") worker.onmessage({ data: { deliveryFailed: true } });
+        else worker.onmessageerror();
+        assert.equal(worker.terminated, true);
+        await Promise.all([open, pending, assert.rejects(client.call("draw"), stopped)]);
+    }
+});
 
 test("a loose chart precedes attachments sorted like Rust, including non-BMP names", async () => {
     const names = ["🌙.png", "é.ogg", "谱面.PGR", "\uE123.png", "a.wav", "a.wave"];

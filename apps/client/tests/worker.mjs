@@ -16,7 +16,30 @@ if (!isMainThread) {
         postMessage: (reply, transfer) => parentPort.postMessage(reply, transfer),
     };
     await import(pathToFileURL(resolve(workerData.site, "worker.mjs")));
-    parentPort.on("message", (data) => self.onmessage({ data }));
+    if (workerData.checkDelivery) {
+        // A failed structured clone never delivers a serial number to the receiver.
+        self.onmessageerror();
+        const parse = JSON.parse;
+        JSON.parse = (value, ...args) => {
+            if (typeof value === "string" && value.includes('"maxAttached"')) throw Error("damaged log options");
+            return parse(value, ...args);
+        };
+        await self.onmessage({ data: { serial: 1, type: "open", requestLogOptions: true } });
+    } else {
+        parentPort.on("message", (data) => self.onmessage({ data }));
+    }
+}
+
+async function checkDelivery() {
+    const workerData = { site: resolve(process.argv[2]), checkDelivery: true };
+    const thread = new Worker(new URL(import.meta.url), { workerData });
+    const replies = [];
+    thread.on("message", (reply) => replies.push(reply));
+    await new Promise((resolve, reject) => {
+        thread.on("error", reject);
+        thread.on("exit", (code) => code ? reject(Error("worker exited " + code)) : resolve());
+    });
+    assert.deepEqual(replies, [{ deliveryFailed: true }, { serial: 1, unavailable: true }]);
 }
 
 async function exercise(offline = false, compiled) {
@@ -557,6 +580,7 @@ async function exchange(call, directory, original) {
 }
 
 if (isMainThread) {
+    await checkDelivery();
     await exercise(true);
     await exercise();
     console.log("Worker failure, transfer and readback checks passed");

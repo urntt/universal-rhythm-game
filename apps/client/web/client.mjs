@@ -37,6 +37,10 @@ export class Client {
     #start() {
         this.#worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
         this.#worker.onmessage = ({ data }) => {
+            if (data.deliveryFailed) {
+                this.dispose(stopped());
+                return;
+            }
             if (data.compiled) {
                 compiled = data.compiled;
                 return;
@@ -58,7 +62,7 @@ export class Client {
             journal.fault("worker", event);
             this.dispose(event.filename ? stopped() : unavailable());
         };
-        this.#worker.onmessageerror = () => this.dispose(Error("Worker message"));
+        this.#worker.onmessageerror = () => this.dispose(stopped());
     }
 
     call(type, params = {}, transfer = []) {
