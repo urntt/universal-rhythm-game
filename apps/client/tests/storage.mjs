@@ -792,6 +792,57 @@ async function blobChecks() {
     }
 }
 
+async function skinBlobChecks() {
+    const initial = await db.skinState();
+    const book = initial?.book ?? {};
+    let revision = initial?.revision ?? 0;
+    const put = IDBObjectStore.prototype.put;
+    let reason = "QuotaExceededError";
+    let attempts = 0;
+    const first = new Blob([new Uint8Array([9, 2, 7, 8]).subarray(1, 3)]);
+    const add = { id: "test-one", file: first };
+    const contents = async id => Array.from(new Uint8Array(await (await db.skinFile(id)).arrayBuffer())).join();
+    IDBObjectStore.prototype.put = function (value, key) {
+        if (this.name === "meta" && key.startsWith("skin:test-")) {
+            ++attempts;
+            if (value instanceof Blob) throw new DOMException("Cannot store Blob", reason);
+        }
+        return put.apply(this, arguments);
+    };
+    try {
+        await rejects(() => db.saveSkins(revision, book, add), "Storage quota is reported", reason);
+        check(attempts === 1 && !await db.skinFile(add.id), "Quota failures do not retry or publish a skin");
+        reason = "UnknownError";
+        revision = await db.saveSkins(revision, book, add);
+        check(attempts === 3 && await contents(add.id) === "2,7", "Binary fallback preserves one skin installation");
+        const other = new Blob([new Uint8Array([5])]);
+        const files = [[add.id, other], ["test-two", first]];
+        const expected = { ...await db.snapshot(), skins: await db.skinState() };
+        const prefs = expected.prefs?.data ?? {};
+        reason = "DataCloneError";
+        const copy = other.arrayBuffer.bind(other);
+        other.arrayBuffer = async () => {
+            revision = await db.saveSkins(revision, book);
+            return copy();
+        };
+        await rejects(() => db.restore(expected, null, prefs, { files }),
+            "Delayed skin restore rechecks the revision after copying");
+        check(!await db.skinFile("test-two") && await contents(add.id) === "2,7" &&
+            (await db.settings())?.revision === expected.prefs?.revision,
+            "A skin conflict prevents partial media or settings writes");
+        delete other.arrayBuffer;
+        await db.restore({ skins: await db.skinState() }, null, null, { files });
+        check(await contents(add.id) === "5" && await contents("test-two") === "2,7",
+            "All restored skin archives survive one retry");
+        const state = await db.skinState();
+        check(state.revision === revision + 1, "Restored archives share one new version");
+        revision = await db.saveSkins(state.revision, book, null, add.id);
+        await db.saveSkins(revision, book, null, "test-two");
+    } finally {
+        IDBObjectStore.prototype.put = put;
+    }
+}
+
 async function damagedChecks() {
     const data = new Uint8Array([4, 5, 6]);
     const file = { bytes: data.length, hash: await digest(data) };
@@ -1085,6 +1136,7 @@ async function run() {
     await failedVisit(tolerance);
     await failedSwitch(adx, tolerance);
     await blobChecks();
+    await skinBlobChecks();
     await damagedChecks();
     await diagnosticChecks();
     await temporaryBackup();

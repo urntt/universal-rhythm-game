@@ -88,17 +88,42 @@ export const settings = () => get("meta", "settings");
 // Play skins stay out of the chart object store. Deleting a chart or clearing its history must
 // not remove shared media. A stale tab cannot overwrite another tab's presets or installations.
 export const skinState = () => get("meta", "skin-state");
-export const skinFile = (id) => get("meta", "skin:" + id);
+export async function skinFile(id) {
+    const value = await get("meta", "skin:" + id);
+    return value instanceof ArrayBuffer ? new Blob([value]) : value;
+}
+
+const rejectsBlob = error => ["UnknownError", "DataCloneError"].includes(error.name);
+
+// Ephemeral WebKit can accept Blobs in memory but abort the transaction while storing
+// them. Convert only after that abort, outside IndexedDB, then repeat all version checks.
+async function writeSkinFiles(files, commit) {
+    let writing = false;
+    try {
+        return await commit((store, id, file) => {
+            writing = true;
+            store.put(file, "skin:" + id);
+        });
+    } catch (error) {
+        if (!writing || !rejectsBlob(error)) throw error;
+        const copies = new Map();
+        for (const [id, file] of files) {
+            if (!(file instanceof Blob)) throw error;
+            copies.set(id, await file.arrayBuffer());
+        }
+        return commit((store, id) => store.put(copies.get(id), "skin:" + id));
+    }
+}
 
 export function saveSkins(revision, book, add, remove) {
-    return atomic(["meta"], "readwrite", (s) => [s.meta.get("skin-state")], (s, previous) => {
+    const commit = write => atomic(["meta"], "readwrite", (s) => [s.meta.get("skin-state")], (s, previous) => {
         if ((previous?.revision ?? 0) !== revision) {
             throw Error(t("皮肤设置已在其他页面更改，请重新打开谱面",
                 "Skin settings changed in another tab. Reopen the chart."));
         }
         const ids = new Set(previous?.ids);
         if (add) {
-            s.meta.put(add.file, "skin:" + add.id);
+            write(s.meta, add.id, add.file);
             ids.add(add.id);
         }
         if (remove) {
@@ -109,6 +134,7 @@ export function saveSkins(revision, book, add, remove) {
         s.meta.put(value, "skin-state");
         return value.revision;
     });
+    return writeSkinFiles(add ? [[add.id, add.file]] : [], commit);
 }
 
 // Replace a damaged mapping only if it is still the one we verified. Early v2 blobs did not
@@ -131,7 +157,7 @@ export async function publish(hash, value, previous) {
     } catch (error) {
         // Ephemeral WebKit can reject Blob writes even when IndexedDB accepts ArrayBuffers.
         // Retry once in a new transaction, checking the old mapping again after the copy.
-        if (!writing || !(value.blob instanceof Blob) || !["UnknownError", "DataCloneError"].includes(error.name)) {
+        if (!writing || !(value.blob instanceof Blob) || !rejectsBlob(error)) {
             throw error;
         }
         return commit({ buffer: await value.blob.arrayBuffer(), token: value.token });
@@ -288,13 +314,13 @@ export function checkExport(expected, selected) {
 }
 
 export function restore(expected, entries, preferences, skins) {
-    return transaction(["records", "meta"], "readwrite", (s, after) => {
+    const commit = putSkin => transaction(["records", "meta"], "readwrite", (s, after) => {
         after(backupMeta(s, skins), (revision = 0, settings, previous) => {
             checkVersions(expected, entries, preferences, revision, settings, skins, previous);
             if (skins) {
                 const ids = new Set(previous?.ids);
                 for (const [id, file] of skins.files) {
-                    s.meta.put(file, "skin:" + id);
+                    putSkin(s.meta, id, file);
                     ids.add(id);
                 }
                 s.meta.put({
@@ -321,4 +347,5 @@ export function restore(expected, entries, preferences, skins) {
             write();
         });
     });
+    return writeSkinFiles(skins?.files ?? [], commit);
 }
