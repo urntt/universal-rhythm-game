@@ -13,14 +13,14 @@ from zipfile import ZipFile
 from playwright.sync_api import Page, expect
 
 
-def swatch(color):
+def swatch(color, height=20):
     """A deliberately flat swatch distinguishes an actual sprite from every procedural note."""
 
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 56, 20, 8, 6, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress((b"\x00" + bytes(color) * 56) * 20)) + chunk(b"IEND", b"")
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 56, height, 8, 6, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress((b"\x00" + bytes(color) * 56) * height)) + chunk(b"IEND", b"")
     return png
 
 
@@ -107,7 +107,7 @@ def check_skins(page: Page, url: str, preview, seek_music):
     expect(content).to_contain_text("Pinned · Rose")
     press("Rose · 8")
     press("Remove local copy")
-    expect(content).to_contain_text("Using built-in assets")
+    expect(content).to_contain_text("Fallback assets")
     install(rose, "Rose")
     scope("Flick · Multi · 46")
     expect(content).to_contain_text("Pinned · Rose")
@@ -201,6 +201,67 @@ def check_skins(page: Page, url: str, preview, seek_music):
     expect(page.locator("#combo")).to_have_text("120")
     expect(page.locator("#seek")).to_have_value("26.66")
     print("Verified isolated play skin edits, conflict decisions, reinstall and chart inheritance offline.")
+
+def check_ring_skin(page: Page, url: str, wait_for_player):
+    """Use a partial and a complete set of states on the same EX Hold."""
+    page.goto(url + "#convert")
+    page.reload()
+    with page.expect_file_chooser() as picker:
+        page.locator('nav a[href="#player"]').tap()
+    picker.value.set_files({
+        "name": "maidata.txt", "mimeType": "text/plain",
+        "buffer": b"&title=Skin layers\n&inote_5=(120){4},,1xh[4:3],,,,1-5[4:1]*-3[4:1],,,,E\n",
+    })
+    expect(page.locator("#song")).to_have_text("Skin layers")
+    wait_for_player(page)
+    content = page.locator("#panelContent")
+
+    def press(name):
+        content.get_by_role("button", name=name, exact=True).tap()
+
+    def install(name, states):
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            for index, state in enumerate(states):
+                archive.writestr(f"{name}/HoldSkins/hold{state}.png", swatch([255, index, 55, 255], height=140))
+        page.locator("#skinFile").set_input_files({
+            "name": name + ".zip", "mimeType": "application/zip", "buffer": data.getvalue(),
+        })
+        # EX and Break EX share the same source file, with independent choices.
+        expect(content.get_by_role("button", name=f"{name} · {len(states) + 1}", exact=True)).to_be_visible()
+
+    def select(label, name):
+        page.locator("#skinScope").select_option(label=label + " · 1")
+        page.locator("#skinSource").select_option(label=name)
+        page.locator("#applySkin").tap()
+
+    page.locator("#display").tap()
+    press("Play skins")
+    install("Dawn", ["", "_ex"])
+    select("Part · Hold", "Dawn")
+    expect(content).to_contain_text("Pinned · Dawn")
+    detail = content.locator("details.skin-details")
+    expect(detail).to_contain_text("Hold · Held × 1")
+    expect(detail).to_contain_text("→ Hold · Normal")
+    expect(page.locator("#skinScope")).to_contain_text("Star · Double star · 1")
+    for variant in ["Normal", "EX"]:
+        select("Hold · " + variant, "Dawn")
+        expect(content).to_contain_text("Pinned · Dawn")
+    install("Dusk", ["", "_ex", "_on"])
+    select("Part · Hold", "Dusk")
+    expect(content).to_contain_text("2 custom choices affect 1 object")
+    press("Replace together")
+    expect(content).to_contain_text("Pinned · Dusk")
+    expect(detail).to_have_count(0)
+    press("Follow parent")
+    expect(content).to_contain_text("Inherited · Built in")
+    for name in ["Dawn · 3", "Dusk · 4"]:
+        press(name)
+        press("Remove local copy")
+        expect(content.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    page.locator("#close").tap()
+    print("Verified layered EX masks, per-note conflict counts and the actual held sprite fallback.")
+
 
 def check_line_sources(page: Page, url: str, wait_for_player):
     """One real texture, one plain line and one broken reference in the same RPE preview."""

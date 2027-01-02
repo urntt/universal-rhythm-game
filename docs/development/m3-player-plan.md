@@ -108,8 +108,8 @@
 | --- | --- | --- |
 | URG `.urs` | `pack.json` 中的署名、授权、部件，含横向帧数、倍率、锚点、颜色与透明度 | 多押、Break 等通用部件与实际音符的关系，HUD 布局 |
 | [Phira 0.8.3](https://github.com/TeamFlos/phira/tree/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/prpr) | `info.yml`、四类普通与多押图、三种击打音、打击动画及 Hold 分片参数 | 同图裁切、颗粒、色调、重复纹理、实际设备的试听输出 |
-| [MajdataPlay dev](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Scenes/Game/Misc/Notes/Skins/CustomSkin.cs) | 核对 nightly 默认目录和 dev 读取路径。区分 Tap、Hold、Touch、星形头、轨迹箭头、外圈和七类基础判定或时机文字。[EX 叠层](../decisions/801-900.md#d856)可与各类底图分开选包 | 双星、扇形分段、长按状态、Touch 子图、分数与组合文字等 |
-| [AstroDX 2.1 起的皮肤](https://wiki.astrodx.com/en/skin-creation) | [清单](https://wiki.astrodx.com/en/skin-creation/manifest) 中的设计者、默认及指定图片、圆环、上述五种音符和箭头的适用变体，保留 PPU 和切边，纵向锚点翻转 | 参照授权样包验证实际尺寸、扇形、长按状态和导引颜色 |
+| [MajdataPlay dev](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Scenes/Game/Misc/Notes/Skins/CustomSkin.cs) | 核对 nightly 默认目录和 dev 读取路径。区分 Tap、Hold、Touch、星形头、轨迹箭头、外圈和七类基础判定或时机文字。[EX 叠层](../decisions/801-900.md#d856)可与各类底图分开选包。[双星、地雷与 Hold 状态](../decisions/801-900.md#d857)按实际部件分开处理 | 扇形分段、Touch 子图、分数与组合文字、实际输入的中途松开和地雷触发 |
+| [AstroDX 2.1 起的皮肤](https://wiki.astrodx.com/en/skin-creation) | [清单](https://wiki.astrodx.com/en/skin-creation/manifest) 中的设计者、默认及指定图片、圆环、上述五种音符和箭头的适用变体，保留 PPU 和切边，纵向锚点翻转。另读地雷和 Hold 按住图 | 参照授权样包验证实际尺寸、扇形、滑动 Hold 和导引颜色 |
 
 ## 记录方法
 

@@ -211,11 +211,9 @@ impl Stage {
             RingPart::SlidePath { .. } => Asset::SlidePath,
             RingPart::Touch { .. } => Asset::Touch,
         };
-        let art = crate::skins::RingArt::new(asset, note.modifiers, note.is_each);
-        let ex = art
-            .ex
-            .and_then(|slot| self.stamp(slot))
-            .filter(|_| !note.modifiers.is_mine);
+        let double = matches!(note.part, RingPart::Tap { .. }) && scene.is_double_star(note.id);
+        let art = crate::skins::RingArt::new(asset, note.modifiers, note.is_each, double);
+        let ex = art.ex.and_then(|slot| self.stamp(slot));
         // MajdataPlay's EX image is a separate, tinted layer above the note (D856).
         // The ordinary, simultaneous or Break image underneath has its own source.
         let overlay = ex.filter(|stamp| stamp.is_majdata()).map(|stamp| {
@@ -228,11 +226,24 @@ impl Stage {
             };
             stamp.tinted(Some(tint))
         });
-        let sprite = if note.modifiers.is_mine {
-            None
-        } else {
-            ex.filter(|stamp| !stamp.is_majdata()).or_else(|| self.stamp(art.base))
+        let state = match note.part {
+            RingPart::Hold {
+                played: urg_renderer::Played::Holding,
+                ..
+            } => art.base.held(),
+            RingPart::Hold {
+                played: urg_renderer::Played::Missed,
+                ..
+            } => Some(Slot {
+                part: asset,
+                variant: urg_resources::mix::Variant::Released,
+            }),
+            _ => None,
         };
+        let sprite = state
+            .and_then(|slot| self.stamp(slot))
+            .or_else(|| ex.filter(|stamp| !stamp.is_majdata()))
+            .or_else(|| self.stamp(art.base));
         let draw_sprite = |batch: &mut Batch, sprite: sprites::Stamp| {
             if let RingPart::Hold { tail_x, tail_y, .. } = note.part {
                 sprite.hold(
@@ -349,6 +360,10 @@ impl Stage {
                 batch.star(point, r * 1.36, turn, dark);
                 batch.star(point, r * 1.2, turn, color);
                 batch.star(point, r * 1.2, turn, white.stroke(r * 0.16));
+                if double {
+                    batch.star(point, r * 0.72, turn + 36.0, dark);
+                    batch.star(point, r * 0.55, turn + 36.0, white);
+                }
                 if let RingPart::Tap {
                     style: TapStyle::RotatingStar,
                     ..

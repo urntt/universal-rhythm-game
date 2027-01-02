@@ -28,7 +28,7 @@ pub(super) fn title(model: &Model) -> &'static str {
     match model.skins.tab {
         Tab::Mix => model.t("游玩皮肤", "Play skins"),
         Tab::Sources => model.t("素材来源", "Asset sources"),
-        Tab::Fallback => model.t("使用内置素材", "Using built-in assets"),
+        Tab::Fallback => model.t("替代素材", "Fallback assets"),
         Tab::Packs => model.t("本地资源包", "Local packs"),
         Tab::Presets => model.t("管理预设", "Presets"),
         Tab::Confirm => model.t("移除本地副本？", "Remove local copy?"),
@@ -225,10 +225,14 @@ pub(super) fn rows(model: &Model) -> Vec<Line> {
             rows.push(back());
         }
         Tab::Fallback => {
-            for (slot, count, problem) in skins.fallbacks() {
+            for (slot, count, problem, replacement) in skins.fallbacks() {
                 let note = model.skin_scope_name(Scope::Variant(slot));
                 let reason = problem_label(model, problem);
-                rows.push(info(format!("{note} × {count} · {reason}")));
+                let used = replacement.map_or_else(
+                    || model.t("内置", "Built-in").to_owned(),
+                    |slot| model.skin_scope_name(Scope::Variant(slot)),
+                );
+                rows.push(info(format!("{note} × {count} · {reason} → {used}")));
             }
             rows.push(back());
         }
@@ -298,8 +302,8 @@ pub(super) fn rows(model: &Model) -> Vec<Line> {
             if skins.fallbacks().next().is_some() {
                 rows.push(button(
                     Icon::Search,
-                    "使用内置素材",
-                    "Using built-in assets",
+                    "替代素材",
+                    "Fallback assets",
                     Command::Show(Tab::Fallback),
                 ));
             }

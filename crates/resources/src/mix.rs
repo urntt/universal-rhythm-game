@@ -28,6 +28,36 @@ pub enum Variant {
     Break,
     /// A protected high-value note.
     BreakEx,
+    /// A note to avoid.
+    Mine,
+    /// A high-value mine.
+    BreakMine,
+    /// A star head shared by several real paths.
+    Double,
+    /// A shared star head at the same time as another head.
+    DoubleEach,
+    /// A high-value shared star head.
+    DoubleBreak,
+    /// A shared star head to avoid.
+    DoubleMine,
+    /// A high-value shared star head to avoid.
+    DoubleBreakMine,
+    /// The protected layer over a shared star head.
+    DoubleEx,
+    /// The protected layer over a high-value shared star head.
+    DoubleBreakEx,
+    /// A Hold while pressed.
+    Active,
+    /// A simultaneous Hold while pressed.
+    ActiveEach,
+    /// A high-value Hold while pressed.
+    ActiveBreak,
+    /// A mine Hold while pressed.
+    ActiveMine,
+    /// A high-value mine Hold while pressed.
+    ActiveBreakMine,
+    /// A Hold released before its tail.
+    Released,
     /// Critical Perfect feedback.
     CriticalPerfect,
     /// Perfect feedback.
@@ -58,6 +88,34 @@ pub struct Slot {
 }
 
 impl Slot {
+    const HOLD_STATES: [(Variant, Variant); 5] = [
+        (Variant::Normal, Variant::Active),
+        (Variant::Simultaneous, Variant::ActiveEach),
+        (Variant::Break, Variant::ActiveBreak),
+        (Variant::Mine, Variant::ActiveMine),
+        (Variant::BreakMine, Variant::ActiveBreakMine),
+    ];
+
+    /// The held state of a resting Hold, keeping simultaneous, Break and mine flags.
+    pub fn held(self) -> Option<Self> {
+        if self.part != Part::Hold {
+            return None;
+        }
+        Self::HOLD_STATES
+            .into_iter()
+            .find_map(|(body, variant)| (body == self.variant).then_some(Self { variant, ..self }))
+    }
+
+    /// The resting sprite of a held variant, also the fallback when that state has no image.
+    pub fn resting(self) -> Option<Self> {
+        if self.part != Part::Hold {
+            return None;
+        }
+        Self::HOLD_STATES
+            .into_iter()
+            .find_map(|(variant, state)| (state == self.variant).then_some(Self { variant, ..self }))
+    }
+
     /// The ordinary asset for a part.
     pub const fn normal(part: Part) -> Self {
         Self {

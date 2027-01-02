@@ -133,3 +133,87 @@ fn partial_ex_packs_leave_the_other_layer_visible_and_stretch_to_the_hold() -> R
     }
     Ok(())
 }
+
+#[test]
+fn hold_state_keeps_each_or_break_priority_when_pausing_rewinding_and_disabling_auto() -> Result {
+    let mut drawing = stage(&[
+        ("HoldSkins/hold.png", 1),
+        ("HoldSkins/hold_each.png", 2),
+        ("HoldSkins/hold_break.png", 3),
+        ("HoldSkins/hold_on.png", 4),
+        ("HoldSkins/hold_each_on.png", 5),
+        ("HoldSkins/hold_break_on.png", 6),
+        ("HoldSkins/hold_ex.png", 7),
+        ("HoldSkins/hold_mine.png", 8),
+        ("HoldSkins/hold_mine_on.png", 9),
+    ])?;
+    for (notes, body, active) in [
+        ("1h[4:3]", 1, 4),
+        ("1h[4:3]/4", 2, 5),
+        ("1bh[4:3]/4", 3, 6),
+        ("1mh[4:3]/4", 8, 8),
+    ] {
+        let mut player = chart(notes)?;
+        assert_eq!(player.view().skin_uses(Scope::Part(Part::Hold)), 1);
+        for (at, expected) in [(1.25, active), (0.99, body), (1.0, active), (2.49, active)] {
+            let rows = images(&mut drawing, &player, at);
+            assert!(
+                !rows.is_empty() && rows.iter().all(|r| r.id == expected),
+                "{notes} at {at}: {rows:?}"
+            );
+        }
+        assert!(images(&mut drawing, &player, 2.5).is_empty());
+        player.set_auto(false);
+        assert_eq!(images(&mut drawing, &player, 1.25)[0].id, body);
+    }
+    let player = chart("1bxh[4:3]")?;
+    let rows = images(&mut drawing, &player, 1.2);
+    assert!(rows.iter().any(|r| r.id == 6) && rows.iter().any(|r| r.id == 7));
+    assert_eq!(player.view().skin_uses(Scope::Part(Part::Hold)), 1);
+    let mut partial = stage(&[("HoldSkins/hold_break.png", 13)])?;
+    let active = Slot {
+        part: Part::Hold,
+        variant: Variant::ActiveBreak,
+    };
+    let skin = partial.skin.as_ref().ok_or("missing partial skin")?;
+    assert_eq!(skin.replacement(active), active.resting());
+    assert_eq!(images(&mut partial, &player, 1.25)[0].id, 13);
+    Ok(())
+}
+
+#[test]
+fn only_real_multi_track_heads_use_the_double_star_and_its_own_ex_layer() -> Result {
+    let mut drawing = stage(&[
+        ("StarSkins/star.png", 1),
+        ("StarSkins/star_double.png", 2),
+        ("StarSkins/star_each_double.png", 3),
+        ("StarSkins/star_break_double.png", 4),
+        ("StarSkins/star_ex_double.png", 5),
+        ("StarSkins/star_each.png", 6),
+        ("TapSkins/tap_mine.png", 7),
+        ("TapSkins/tap_break_mine.png", 8),
+    ])?;
+    for (notes, expected) in [
+        ("1-5[4:1]*-3[4:1]", vec![2]),
+        ("1x-5[4:1]*-3[4:1]/4", vec![3, 5]),
+        ("1bx-5[4:1]*-3[4:1]/4", vec![4, 5]),
+        ("1w5[4:1]", vec![1]),
+        ("1-5[4:1]*-3m[4:1]", vec![1]),
+        ("1-5[4:1]/4m", vec![1, 7]),
+        ("1-5[4:1]/4bm", vec![1, 8]),
+    ] {
+        let player = chart(notes)?;
+        let mut ids: Vec<_> = images(&mut drawing, &player, 0.96).into_iter().map(|r| r.id).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, expected, "{notes}");
+    }
+    let player = chart("1-5[4:1]*-3[4:1]")?;
+    assert_eq!(
+        images(&mut drawing, &player, 1.75)
+            .iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>(),
+        [6, 6]
+    );
+    Ok(())
+}

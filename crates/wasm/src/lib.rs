@@ -5014,6 +5014,7 @@ pub fn ring_frame(
                     tail_y,
                     has_tail,
                     guide,
+                    ..
                 } => RingPartView::Hold {
                     key,
                     tail_x,

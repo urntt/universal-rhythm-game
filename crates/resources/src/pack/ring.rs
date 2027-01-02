@@ -23,7 +23,44 @@ const VARIANTS: &[(Variant, &str)] = &[
     (Variant::Simultaneous, "_each"),
     (Variant::Break, "_break"),
     (Variant::Ex, "_ex"),
+    (Variant::Mine, "_mine"),
+    (Variant::BreakMine, "_break_mine"),
 ];
+
+// Variants with a format-specific name. Each pair of duplicate paths reuses the same
+// bytes but can be replaced separately in a user mix.
+const MAJDATA_STATES: &[(Part, Variant, &str)] = &[
+    (Part::Slide, Variant::Double, "StarSkins/star_double.png"),
+    (Part::Slide, Variant::DoubleEach, "StarSkins/star_each_double.png"),
+    (Part::Slide, Variant::DoubleBreak, "StarSkins/star_break_double.png"),
+    (Part::Slide, Variant::DoubleMine, "StarSkins/star_double_mine.png"),
+    (
+        Part::Slide,
+        Variant::DoubleBreakMine,
+        "StarSkins/star_break_double_mine.png",
+    ),
+    (Part::Slide, Variant::DoubleEx, "StarSkins/star_ex_double.png"),
+    (Part::Slide, Variant::DoubleBreakEx, "StarSkins/star_ex_double.png"),
+    (Part::Hold, Variant::Active, "HoldSkins/hold_on.png"),
+    (Part::Hold, Variant::ActiveEach, "HoldSkins/hold_each_on.png"),
+    (Part::Hold, Variant::ActiveBreak, "HoldSkins/hold_break_on.png"),
+    (Part::Hold, Variant::ActiveMine, "HoldSkins/hold_mine_on.png"),
+    (Part::Hold, Variant::ActiveBreakMine, "HoldSkins/hold_break_mine_on.png"),
+    (Part::Hold, Variant::Released, "HoldSkins/hold_off.png"),
+];
+
+const ASTRO_STATES: &[(Part, Variant, &str)] = &[
+    (Part::Hold, Variant::Active, "hold_active"),
+    (Part::Hold, Variant::ActiveEach, "hold_each_active"),
+    (Part::Hold, Variant::ActiveBreak, "hold_break_active"),
+    (Part::Hold, Variant::ActiveMine, "hold_mine_active"),
+];
+
+fn states(entries: &[(Part, Variant, &str)]) -> impl Iterator<Item = (Slot, String)> {
+    entries
+        .iter()
+        .map(|&(part, variant, name)| (Slot { part, variant }, name.to_owned()))
+}
 
 const GRADES: &[(Variant, &str)] = &[
     (Variant::CriticalPerfect, "judge_text_cPerfect"),
@@ -66,6 +103,7 @@ fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
         (slot, format!("JudgeTextSkins/{name}.png"))
     });
     notes
+        .chain(states(MAJDATA_STATES))
         .chain(grades)
         .chain([(Slot::normal(Part::Ring), String::from("outline.png"))])
 }
@@ -156,7 +194,12 @@ pub(super) fn astro(names: &BTreeMap<&str, usize>, bytes: &[u8]) -> Result<Pack,
         mut properties,
     } = serde_json::from_slice(bytes).map_err(|_| Error::Description)?;
     let mut pack = Pack::new(Format::AstroDx, name, designer, None);
-    let notes = notes().map(|(slot, key, _, suffix)| (slot, format!("{key}{suffix}")));
+    let notes = notes()
+        .filter(|(slot, ..)| {
+            slot.variant != Variant::BreakMine && !(slot.part == Part::SlidePath && slot.variant == Variant::Mine)
+        })
+        .map(|(slot, key, _, suffix)| (slot, format!("{key}{suffix}")))
+        .chain(states(ASTRO_STATES));
     for (slot, key) in notes.chain([(Slot::normal(Part::Ring), String::from("ring"))]) {
         let default_path = format!("{key}.png");
         let sprite = match properties.remove(&key) {

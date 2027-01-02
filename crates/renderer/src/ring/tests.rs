@@ -609,3 +609,55 @@ fn an_area_with_more_touches_waiting_shows_how_many_follow_the_front_one() {
     assert_eq!(chart.auto_frame(0.55).touch_stacks[0].behind.len(), 1);
     assert!(chart.auto_frame(0.65).touch_stacks.is_empty());
 }
+
+#[test]
+fn double_heads_count_real_paths_from_one_key_at_one_beat() {
+    for (notes, expected) in [
+        ("1-5[4:1]*-3[4:1]", 1),
+        ("1-5[4:1]/1?-3[4:1]", 1),
+        ("1-5[4:1]*-3m[4:1]", 0),
+        ("1w5[4:1]", 0),
+        ("1-5[4:1]/3-7[4:1]", 0),
+        ("1-5[4:1],1-3[4:1]", 0),
+    ] {
+        let scene = scene(&format!("(120){{4}}{notes},E"));
+        let taps: Vec<_> = scene
+            .notes
+            .iter()
+            .filter(|note| matches!(note.shape, SceneShape::Tap { .. }))
+            .collect();
+        assert!(!taps.is_empty(), "{notes}");
+        assert_eq!(
+            taps.iter().filter(|n| scene.is_double_star(n.id)).count(),
+            expected,
+            "{notes}"
+        );
+    }
+}
+
+#[test]
+fn auto_play_holds_real_notes_but_never_presses_a_mine() {
+    let scene = scene("(120){4}1h[4:3]/3mh[4:3],E");
+    for (at, expected) in [
+        (-0.01, Played::Waiting),
+        (0.0, Played::Holding),
+        (1.49, Played::Holding),
+    ] {
+        let frame = scene.auto_frame(at);
+        assert_eq!(frame.notes.len(), 2);
+        for note in &frame.notes {
+            let RingPart::Hold { played, .. } = note.part else {
+                panic!("expected Hold")
+            };
+            assert_eq!(
+                played,
+                if note.modifiers.is_mine {
+                    Played::Waiting
+                } else {
+                    expected
+                }
+            );
+        }
+    }
+    assert!(scene.auto_frame(1.5).notes.is_empty());
+}

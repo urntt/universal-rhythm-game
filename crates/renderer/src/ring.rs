@@ -35,7 +35,7 @@
 //! `<SV*x>` changes ([`SpeedTarget::Slides`]) are not drawn, as in MajdataPlay. Slide paths come from
 //! [`slide_path`], so loops and fans are only roughly the shape the player sees.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use urg_core::Rational;
 use urg_playback::Timeline;
@@ -150,6 +150,7 @@ pub struct RingScene {
     visuals: Visuals,
     notes: Vec<SceneNote>,
     paths: HashMap<(ObjectId, usize), usize>,
+    double_stars: HashSet<ObjectId>,
     /// The notes that each-lines join, by their place in `notes`, with the key each arc starts from and how many
     /// keys clockwise it spans (D811).
     pairs: Vec<EachPair>,
@@ -334,6 +335,8 @@ pub enum RingPart {
     Hold {
         /// The key.
         key: Key,
+        /// Current play state, so a skin can change between idle, held and released sprites.
+        played: Played,
         /// Where the center of its tail is.
         tail_x: f64,
         /// See [`RingPart::Hold::tail_x`].
@@ -398,6 +401,16 @@ impl RingScene {
         let timeline = Timeline::from_timing(&chart.timing);
         let tempo = &chart.timing.tempo;
         let note_speed = settings.note_speed();
+        // Count paths rather than notes. Simai can put several tracks on one slide, or
+        // give a second track a hidden head at the same key and beat (MajdataPlay dev).
+        let mut starts = HashMap::new();
+        for note in &playfield.notes {
+            if let RingNoteKind::Slide { key, tracks, .. } = &note.kind {
+                let count = tracks.iter().filter(|track| !track.modifiers.is_mine).count();
+                *starts.entry((note.beat, *key)).or_insert(0) += count;
+            }
+        }
+        let mut double_stars = HashSet::new();
         let mut notes = Vec::new();
         for note in &playfield.notes {
             let time = timeline.seconds_at(note.beat);
@@ -448,6 +461,9 @@ impl RingScene {
                     firework: *firework,
                 }),
                 RingNoteKind::Slide { key, head, tracks } => {
+                    if *head == SlideHead::Star && starts.get(&(note.beat, *key)).is_some_and(|&n| n > 1) {
+                        double_stars.insert(note.id);
+                    }
                     let mut paths = tracks
                         .iter()
                         .map(|track| (track, PathTiming::new(&timeline, note.beat, *key, track)))
@@ -521,6 +537,7 @@ impl RingScene {
             visuals: Visuals::default(),
             notes,
             paths,
+            double_stars,
             pairs,
         })
     }
@@ -544,6 +561,13 @@ impl RingScene {
     #[must_use]
     pub fn settings(&self) -> RingSettings {
         self.settings
+    }
+
+    /// Whether this visible star head starts two or more non-mine paths from the same key.
+    /// A single fan is one path, and its moving stars never use a double head.
+    #[must_use]
+    pub fn is_double_star(&self, id: ObjectId) -> bool {
+        self.double_stars.contains(&id)
     }
 
     /// Include notes on an accompanying playfield in the simultaneous head highlight (D855).
@@ -616,7 +640,7 @@ impl RingScene {
             at,
             self.scrolls(settings),
             |note| {
-                if !settings.is_auto || note.time > at {
+                if !settings.is_auto || note.time > at || (note.modifiers.is_mine && note.end() > at) {
                     Played::Waiting
                 } else if note.end() > at {
                     Played::Holding
@@ -808,6 +832,7 @@ impl RingScene {
                     let tail_end = Point::polar(tail / RING, angle);
                     let part = RingPart::Hold {
                         key: *key,
+                        played,
                         tail_x: tail_end.x,
                         tail_y: tail_end.y,
                         has_tail: approach.distance > START && (at - end) * speed + RING >= START,

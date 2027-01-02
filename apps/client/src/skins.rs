@@ -65,30 +65,44 @@ pub(crate) struct RingArt {
 }
 
 impl RingArt {
-    pub fn new(part: Part, modifiers: NoteModifiers, each: bool) -> Self {
-        let base = if modifiers.is_break {
-            Slot {
-                part,
-                variant: Variant::Break,
-            }
-        } else {
-            Slot::note(part, each)
+    pub fn new(part: Part, modifiers: NoteModifiers, each: bool, double: bool) -> Self {
+        use Variant::*;
+        let variant = match (double, modifiers.is_mine, modifiers.is_break, each) {
+            (true, true, true, _) => DoubleBreakMine,
+            (true, true, false, _) => DoubleMine,
+            (true, false, true, _) => DoubleBreak,
+            (true, false, false, true) => DoubleEach,
+            (true, false, false, false) => Double,
+            (false, true, true, _) => BreakMine,
+            (false, true, false, _) => Mine,
+            (false, false, true, _) => Break,
+            (false, false, false, true) => Simultaneous,
+            (false, false, false, false) => Normal,
         };
+        let base = Slot { part, variant };
         let ex = (modifiers.is_ex && matches!(part, Part::Tap | Part::Hold | Part::Slide)).then_some(Slot {
             part,
-            variant: if modifiers.is_break {
-                Variant::BreakEx
-            } else {
-                Variant::Ex
+            variant: match (double, modifiers.is_break) {
+                (true, true) => DoubleBreakEx,
+                (true, false) => DoubleEx,
+                (false, true) => BreakEx,
+                (false, false) => Ex,
             },
         });
         Self { base, ex }
     }
 
     fn record(self, counts: &mut Counts) {
-        match self.ex {
-            Some(layer) => counts.record(&[self.base, layer], 1),
-            None => counts.record(&[self.base], 1),
+        // Auto play never presses a mine or releases a Hold early.
+        let active = self
+            .base
+            .held()
+            .filter(|_| !matches!(self.base.variant, Variant::Mine | Variant::BreakMine));
+        match (self.ex, active) {
+            (Some(layer), Some(active)) => counts.record(&[self.base, layer, active], 1),
+            (None, Some(active)) => counts.record(&[self.base, active], 1),
+            (Some(layer), None) => counts.record(&[self.base, layer], 1),
+            (None, None) => counts.record(&[self.base], 1),
         }
     }
 }
@@ -122,7 +136,7 @@ pub(crate) fn counts(
             }
             let eaches = scene.eaches();
             for (modifiers, each) in scene.path_appearances() {
-                RingArt::new(Part::SlidePath, modifiers, each).record(&mut counts);
+                RingArt::new(Part::SlidePath, modifiers, each, false).record(&mut counts);
             }
             for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
                 if gestures.entries.contains_key(&note.id) {
@@ -143,7 +157,7 @@ pub(crate) fn counts(
                     },
                     RingNoteKind::Raw { .. } => continue,
                 };
-                RingArt::new(part, note.modifiers, each).record(&mut counts);
+                RingArt::new(part, note.modifiers, each, scene.is_double_star(note.id)).record(&mut counts);
             }
         }
     }

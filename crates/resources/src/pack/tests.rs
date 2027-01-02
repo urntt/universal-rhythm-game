@@ -324,3 +324,65 @@ fn majdata_ex_and_break_ex_share_one_mask_without_charging_twice() {
     ));
     assert_eq!(pack.asset(Slot::normal(Part::Tap)), Err(Problem::Missing));
 }
+
+#[test]
+fn hold_states_and_mines_do_not_collide_across_majdata_and_astro_layouts() {
+    let maj = files(&[
+        ("HoldSkins/hold_off.png", "released"),
+        ("HoldSkins/hold_each_on.png", "pressed"),
+        ("TapSkins/tap_mine.png", "avoid"),
+        ("StarSkins/star_break_double_mine.png", "head"),
+        ("StarSkins/star_ex_double.png", "layer"),
+    ])
+    .unwrap();
+    let astro = files(&[
+        (
+            "skin.json",
+            r#"{"hold_each_active":{"path":"mine.png","top":21,"bottom":11}}"#,
+        ),
+        ("mine.png", "pressed"),
+        ("tap_mine.png", "avoid"),
+        ("hold_mine_active.png", "mine hold"),
+        ("arrow_mine.png", "undeclared"),
+    ])
+    .unwrap();
+    let each = Slot::note(Part::Hold, true);
+    let active = each.held().unwrap();
+    assert_eq!(active.resting(), Some(each));
+    let mine = Slot {
+        part: Part::Tap,
+        variant: Variant::Mine,
+    };
+    assert_eq!(mine.held(), None);
+    for pack in [&maj, &astro] {
+        assert_eq!(pack.asset(active).unwrap().1, b"pressed");
+        assert_eq!(pack.asset(mine).unwrap().1, b"avoid");
+        assert_eq!(pack.asset(each), Err(Problem::Missing));
+    }
+    assert_eq!(maj.asset(active).unwrap().0.borders, [58.0; 2]);
+    assert_eq!(astro.asset(active).unwrap().0.borders, [21.0, 11.0]);
+    assert_eq!(
+        astro.asset(Slot {
+            part: Part::SlidePath,
+            ..mine
+        }),
+        Err(Problem::Missing)
+    );
+    assert_eq!(
+        maj.asset(Slot {
+            part: Part::Hold,
+            variant: Variant::Released
+        })
+        .unwrap()
+        .1,
+        b"released"
+    );
+    let star = |variant| Slot {
+        part: Part::Slide,
+        variant,
+    };
+    assert_eq!(maj.asset(star(Variant::DoubleBreakMine)).unwrap().1, b"head");
+    for variant in [Variant::DoubleEx, Variant::DoubleBreakEx] {
+        assert_eq!(maj.asset(star(variant)).unwrap().1, b"layer");
+    }
+}

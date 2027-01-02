@@ -135,6 +135,7 @@ impl WebPlayer {
                     "slot": slot, "count": count,
                     "id": profile.mix.selected(Scope::Variant(*slot)),
                     "problem": skin.sprite(*slot).err(),
+                    "replacement": skin.replacement(*slot),
                 })
             })
             .collect();

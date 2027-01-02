@@ -59,6 +59,8 @@ pub struct Choices {
     pub ring_speed: Stepper,
     /// The judgment-line view's note speed multiplier (D813).
     pub scroll: Stepper,
+    /// Bilingual names of the exact play-skin variants shared by both hosts.
+    pub skin_variants: std::collections::BTreeMap<urg_resources::mix::Variant, [String; 2]>,
     /// Which tap replaces each falling Flick in the ring preview.
     pub ring_flicks: Vec<PreviewChoice<urg_library::local::RingFlicks>>,
     /// How consecutive falling Drags appear in the ring preview.

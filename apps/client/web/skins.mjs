@@ -1,4 +1,5 @@
 import * as db from "./database.mjs";
+import options from "./options.mjs";
 import { SkinAudio } from "./skin-audio.mjs";
 import { $, act, button, choice, el, onPanelClose, panel, row, slider, t, tip } from "./ui.mjs";
 
@@ -170,10 +171,9 @@ function label(key) {
         judgement_text: ["判定文字", "Judgment text"], effects: ["打击特效", "Hit effects"],
         hit_sounds: ["打击音", "Hit sounds"], hit_effect: ["打击动画", "Hit animation"],
         ring: ["圆环", "Ring"], judgement_line: ["判定线", "Judgment line"], slide: ["星形头", "Star"],
-        slide_path: ["滑条箭头", "Slide arrows"], normal: ["普通", "Normal"], simultaneous: ["多押", "Multi"],
+        slide_path: ["滑条箭头", "Slide arrows"],
         tap_sound: ["Tap 音", "Tap sound"], drag_sound: ["Drag 音", "Drag sound"],
-        flick_sound: ["Flick 音", "Flick sound"], ex: ["EX", "EX"], break_ex: ["Break EX", "Break EX"],
-        critical_perfect: ["Critical Perfect", "Critical Perfect"],
+        flick_sound: ["Flick 音", "Flick sound"],
         global: ["全局", "Global"], playfield: ["当前玩法", "This playfield"], chart: ["当前难度", "This chart"],
     };
     return Object.hasOwn(labels, key) ? t(...labels[key]) : key[0].toUpperCase() + key.slice(1);
@@ -183,7 +183,9 @@ function scopeLabel(scope) {
     if (scope === "whole") return label("whole");
     if (scope.component) return t("分组", "Group") + " · " + label(scope.component);
     if (scope.part) return t("部件", "Part") + " · " + label(scope.part);
-    return label(scope.variant.part) + " · " + label(scope.variant.variant);
+    const { part, variant } = scope.variant;
+    const words = options.skinVariants[variant];
+    return label(part) + " · " + (words ? t(...words) : label(variant));
 }
 
 const hint = (text) => el("p", text, "hint");
@@ -441,12 +443,13 @@ export async function skinPanel(player, back) {
             (id) => { packId = id; });
         choices.querySelector("select").id = "skinSource";
         const missingAssets = counts.filter(({ id, problem, count }) => count && id && problem);
-        const fallback = missingAssets.map(({ slot, count, problem }) => {
+        const fallback = missingAssets.map(({ slot, count, problem, replacement }) => {
             const cause = problemLabel(problem);
-            return scopeLabel({ variant: slot }) + " × " + count + " · " + cause;
+            const used = replacement ? scopeLabel({ variant: replacement }) : t("内置", "Built-in");
+            return scopeLabel({ variant: slot }) + " × " + count + " · " + cause + " → " + used;
         });
         const details = el("details", undefined, "skin-details");
-        details.append(el("summary", t("使用内置素材", "Using built-in assets") + " · " + fallback.length));
+        details.append(el("summary", t("替代素材", "Fallback assets") + " · " + fallback.length));
         for (const line of fallback) details.append(hint(line));
         const rows = [
             heading,

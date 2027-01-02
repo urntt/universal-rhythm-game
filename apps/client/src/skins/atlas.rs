@@ -319,6 +319,13 @@ impl Skin {
         self.pixels.as_ref()
     }
 
+    /// For an absent held sprite, report the resting image used in its place, if available.
+    /// A missing body uses the built-in drawing instead.
+    pub fn replacement(&self, slot: Slot) -> Option<Slot> {
+        slot.resting()
+            .filter(|&body| self.sprite(body).is_ok() && self.sprite(slot).is_err())
+    }
+
     /// The composed image for one exact slot. Missing variants never borrow an unrelated image.
     ///
     /// # Errors

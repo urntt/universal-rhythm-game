@@ -18,7 +18,7 @@ from zipfile import ZipFile
 from playwright.sync_api import Page, expect, sync_playwright
 
 from playback_output import Output, PRIVATE_SINK
-from skin_checks import check_line_sources, check_skins, check_texture_pixels
+from skin_checks import check_line_sources, check_ring_skin, check_skins, check_texture_pixels
 from storage_server import SPARSE_FRAMES, Handler, loopback, storage_case, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
@@ -4769,6 +4769,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             timing_links(page)
             chart_selection(page, url)
             check_skins(page, url, preview, seek_music)
+            check_ring_skin(page, url, wait_for_player)
             check_line_sources(page, url, wait_for_player)
             remove_samples(page, url)
             missing_shell(page)

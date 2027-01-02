@@ -2,24 +2,25 @@
 
 use urg_client::skins::Installed;
 use urg_resources::conversion::Part;
-use urg_resources::mix::{Problem, Slot, Variant};
+use urg_resources::mix::{Problem, Slot};
 
 use super::*;
 
 impl Skins {
-    pub fn fallbacks(&self) -> impl Iterator<Item = (Slot, usize, Problem)> {
+    pub fn fallbacks(&self) -> impl Iterator<Item = (Slot, usize, Problem, Option<Slot>)> {
         self.selections.iter().filter_map(|row| {
             let Scope::Variant(slot) = row.scope else { return None };
             if row.count == 0 || row.selected.is_none() || slot.part.is_sound() {
                 return None;
             }
-            let reason = self.store.ready.as_ref()?.sprite(slot).err()?;
+            let skin = self.store.ready.as_ref()?;
+            let reason = skin.sprite(slot).err()?;
             let count = if slot == urg_client::skins::LineTextures::SLOT {
                 self.lines.builtin
             } else {
                 row.count
             };
-            (count > 0).then_some((slot, count, reason))
+            (count > 0).then_some((slot, count, reason, skin.replacement(slot)))
         })
     }
 
@@ -150,21 +151,8 @@ impl Model {
             }
             Scope::Part(part) => format!("{} · {}", self.t("部件", "Part"), self.skin_part(part)),
             Scope::Variant(slot) => {
-                let name = match slot.variant {
-                    Variant::Normal => self.t("普通", "Normal"),
-                    Variant::Simultaneous => self.t("多押", "Multi"),
-                    Variant::Ex => "EX",
-                    Variant::Break => "Break",
-                    Variant::BreakEx => "Break EX",
-                    Variant::CriticalPerfect => "Critical Perfect",
-                    Variant::Perfect => "Perfect",
-                    Variant::Great => "Great",
-                    Variant::Good => "Good",
-                    Variant::Bad => "Bad",
-                    Variant::Miss => "Miss",
-                    Variant::Fast => "Fast",
-                    Variant::Late => "Late",
-                };
+                let words = urg_client::choices::CHOICES.skin_variants.get(&slot.variant);
+                let name = words.map_or_else(|| format!("{:?}", slot.variant), |[zh, en]| self.t(zh, en).to_owned());
                 format!("{} · {name}", self.skin_part(slot.part))
             }
         }
