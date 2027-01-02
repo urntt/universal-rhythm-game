@@ -28,7 +28,7 @@ const defaults = {
     music: 75, hits: 28, guide: 0, pitch: true, nightcore: false, ...readOffsets(),
     brightness: options.backgroundPercent,
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
-    fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
+    fps: 0, monitor: false, compatibility: false, hide: false, doublePause: false, reduceMotion: false,
     video: true, touchLine: false, hudLayout: {},
     breakFlick: false,
     allBreak: false,
@@ -584,6 +584,8 @@ export function panels(player, library, refresh, offline, backups) {
                 check(t("音符密度", "Note density"), "density"),
                 check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
                     t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
+                check(t("双击暂停", "Double-tap to pause"), "doublePause",
+                    t("连续点两次暂停键，空格键仍可直接暂停。", "Press Pause twice. Space still pauses immediately.")),
                 ...adjustments("display"),
             ],
             contacts: adjustments("contacts"),
@@ -1287,7 +1289,17 @@ export function playbackControls(player, library) {
             if ($(id)) $(id).disabled = loading;
         }
     };
-    $("play").onclick = act(() => player.toggle());
+    const play = $("play");
+    // Keyboard and accessibility activations have zero detail. They must remain single-step.
+    play.onclick = act(event => player.toggle(event.detail > 0));
+    const cancelPause = () => player.cancelPauseRequest();
+    document.addEventListener("pointerdown", event => {
+        if (!play.contains(event.target)) cancelPause();
+    }, true);
+    for (const name of ["keydown", "pointercancel", "visibilitychange"]) {
+        document.addEventListener(name, cancelPause, true);
+    }
+    for (const name of ["resize", "blur", "hashchange"]) window.addEventListener(name, cancelPause);
     $("start").onclick = act(fromStart);
     $("back").onclick = act(() => step(-1));
     $("next").onclick = act(() => step(1));

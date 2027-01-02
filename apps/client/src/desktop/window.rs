@@ -440,6 +440,7 @@ impl App {
     }
 
     fn dispatch(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
+        self.ui.feedback.cancel_pause();
         if self.model.backups.task() == Some(BackupTask::Restore) {
             return;
         }
@@ -758,6 +759,7 @@ impl App {
     }
 
     fn scroll(&mut self, delta: f32) {
+        self.ui.feedback.cancel_pause();
         self.input_seen();
         // Until layout is visible, a zero scroll limit means unknown, not the top of the page.
         if self.ui.hits.is_empty() {
@@ -829,6 +831,7 @@ impl App {
     }
 
     fn key(&mut self, code: KeyCode, repeat: bool) {
+        self.ui.feedback.cancel_pause();
         self.input_seen();
         self.ui.feedback.keyboard = true;
         if self.finger.is_some() || self.ui.chart_drag.is_some() {
@@ -963,6 +966,15 @@ impl App {
     }
 
     fn pointer_action(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
+        if action == Action::Toggle && self.model.settings.double_pause && self.model.is_playing() {
+            if !self.ui.feedback.confirm_pause(self.model.clock()) {
+                self.ui.focus = None;
+                self.redraw();
+                return;
+            }
+        } else {
+            self.ui.feedback.cancel_pause();
+        }
         if action == Action::DismissNotice {
             self.model.notice = None;
             self.redraw();
@@ -1166,6 +1178,7 @@ impl App {
     }
 
     fn press_background(&mut self) {
+        self.ui.feedback.cancel_pause();
         self.ui.focus = None;
         self.blur_input();
         self.redraw();
@@ -1180,6 +1193,7 @@ impl App {
     }
 
     fn clear_pointer(&mut self) {
+        self.ui.feedback.cancel_pause();
         self.drag = None;
         self.ui.hud_drag = None;
         self.ui.chart_drag = None;

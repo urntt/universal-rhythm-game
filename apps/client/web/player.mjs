@@ -1,5 +1,6 @@
 import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
+import options from "./options.mjs";
 import { createGradePainter, createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
 import { activeFeedback, followsRing } from "./catalog.mjs";
@@ -28,6 +29,7 @@ export class Player {
     #gridRevision = 0;
     #motion;
     #intent;
+    #pauseRequest;
     #switchingViews;
     #layoutIntent;
     #choice;
@@ -195,6 +197,7 @@ export class Player {
     }
 
     #loading(active) {
+        this.cancelPauseRequest();
         this.openingChart = active;
         $("loading").hidden = !active;
         this.#chartControl();
@@ -599,6 +602,7 @@ export class Player {
         const step = ["seconds", "beats", "measures", "frames"].includes(command);
         const reposition = step || command === "seek" || command === "resume" || command === "beginLoop";
         const moving = reposition || loop || transport || command === "rate";
+        if (moving) this.cancelPauseRequest();
         // Pause must also supersede a pending play (or seek) before the worker has replied.
         // Keep the token after settlement so even an out-of-order reply stays obsolete.
         if (transport) this.#intent = { pending: starting };
@@ -756,7 +760,35 @@ export class Player {
         this.invalidate();
     }
 
-    async toggle() {
+    cancelPauseRequest() {
+        if (!this.#pauseRequest) return;
+        clearTimeout(this.#pauseRequest.timer);
+        this.#pauseRequest = undefined;
+        delete $("play").dataset.confirm;
+    }
+
+    // Measure in real time, independent of the speed, a loop wrap or a worker response.
+    #confirmPause() {
+        const now = performance.now();
+        const confirmed = this.#pauseRequest && now <= this.#pauseRequest.until;
+        this.cancelPauseRequest();
+        if (confirmed) return true;
+        $("play").dataset.confirm = t("再点一次暂停", "Press again to pause");
+        const until = now + options.pauseConfirmMs;
+        const expire = () => {
+            const remaining = until - performance.now();
+            if (remaining <= 0) this.cancelPauseRequest();
+            else this.#pauseRequest.timer = setTimeout(expire, Math.ceil(remaining));
+        };
+        this.#pauseRequest = { until, timer: setTimeout(expire, options.pauseConfirmMs) };
+        return false;
+    }
+
+    async toggle(pointer = false) {
+        if (pointer && this.prefs.doublePause && this.#playing && !this.#confirmPause()) {
+            this.reveal();
+            return;
+        }
         await this.control(this.#playing ? "pause" : "play");
         this.reveal();
     }
@@ -786,6 +818,7 @@ export class Player {
             )));
         }
         this.#played = state.playing;
+        if (!state.playing) this.cancelPauseRequest();
         this.#resumeButton();
         this.#configureMonitor();
         const symbol = state.playing ? "pause" : "play";

@@ -542,6 +542,23 @@ option { color: CanvasText; background: Canvas; }
     box-shadow: 0 4px 18px #ff4a872b;
 }
 .play svg { width: 26px; height: 26px; fill: currentColor; }
+.play[data-confirm] { position: relative; }
+.play[data-confirm]::after {
+    content: attr(data-confirm);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    padding: 7px 12px;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    border-radius: 10px;
+    pointer-events: none;
+}
 .chip {
     background: var(--raised);
     min-height: 35px;

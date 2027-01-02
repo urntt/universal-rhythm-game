@@ -30,6 +30,7 @@
         "vsync": "fast",
         "compatibility": true,
         "hide": true,
+        "doublePause": true,
         "reduceMotion": true,
         "touchLine": true,
         "breakFlick": true,

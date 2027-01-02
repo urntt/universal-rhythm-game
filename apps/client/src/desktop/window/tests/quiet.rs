@@ -104,3 +104,43 @@ fn an_open_panel_the_layout_editor_a_focused_control_or_the_setting_keep_the_con
     assert!(app.ui.quiet);
     Ok(())
 }
+
+#[test]
+fn double_pause_guards_only_direct_pause_and_disarms_on_interruption() -> Result<()> {
+    let mut app = playing()?;
+    let press = |app: &mut App| app.pointer_action(Action::Toggle, false, None);
+    assert!(!app.model.settings.double_pause);
+    press(&mut app);
+    assert!(!app.model.is_playing());
+    app.model.apply(Action::Adjust(Setting::DoublePause), false, None)?;
+    press(&mut app);
+    assert!(app.model.is_playing());
+    app.model.reveal_controls();
+    press(&mut app);
+    assert!(app.model.is_playing());
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|word| word.value == "Press again to pause")
+    );
+    app.cancel_input();
+    press(&mut app);
+    assert!(app.model.is_playing());
+    app.pointer_action(Action::Seek, false, Some(0.1));
+    press(&mut app);
+    assert!(app.model.is_playing());
+    press(&mut app);
+    assert!(!app.model.is_playing());
+    press(&mut app);
+    app.key(KeyCode::Space, false);
+    assert!(!app.model.is_playing());
+    press(&mut app);
+    press(&mut app);
+    assert!(app.model.is_playing());
+    app.dispatch(Action::Page(Page::Settings), false, None);
+    assert!(!app.model.is_playing());
+    Ok(())
+}

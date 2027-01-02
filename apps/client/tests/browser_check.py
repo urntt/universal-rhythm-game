@@ -1803,6 +1803,54 @@ def interface_feedback(page: Page):
     print("Verified mouse and keyboard hints, reduced motion and the paused chart beside quick panels.")
 
 
+def double_pause(page: Page):
+    """The optional pointer guard never delays a keyboard or navigation pause."""
+    play = page.locator("#play")
+    music = page.locator("#music")
+    muted = music.evaluate("node => node.muted")
+    original = page.locator("#seek").input_value()
+    music.evaluate("node => node.muted = true")
+    page.locator("#display").tap()
+    option = page.get_by_role("switch", name="Double-tap to pause")
+    expect(option).not_to_be_checked()
+    option.check()
+    page.locator("#close").tap()
+    play.tap()
+    expect(play).to_have_attribute("data-icon", "pause")
+    # Observe a real tap during its dispatch, even when a slow runner takes longer than the prompt to return.
+    play.evaluate("""node => node.addEventListener("click", () => {
+        node.promptSeen = node.dataset.confirm;
+    }, { once: true })""")
+    play.tap()
+    assert play.evaluate("node => node.promptSeen") == "Press again to pause"
+    expect(play).to_have_attribute("data-icon", "pause")
+    play.press("Space")
+    expect(play).to_have_attribute("data-icon", "play")
+    play.tap()
+    expect(play).to_have_attribute("data-icon", "pause")
+    # Coalesce clicks into one task to remove automation latency from the 700 ms user interval.
+    assert play.evaluate("""node => {
+        const click = () => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        click();
+        const prompt = node.dataset.confirm;
+        click();
+        return prompt && !node.dataset.confirm;
+    }""")
+    expect(play).to_have_attribute("data-icon", "play")
+    play.tap()
+    expect(play).to_have_attribute("data-icon", "pause")
+    page.locator("#settings").tap()
+    expect(play).to_have_attribute("data-icon", "play")
+    page.locator("#close").tap()
+    page.locator("#display").tap()
+    expect(option).to_be_checked()
+    option.uncheck()
+    page.locator("#close").tap()
+    music.evaluate("(node, value) => node.muted = value", muted)
+    seek_music(page, float(original))
+    print("Verified pointer pause confirmation, single-key pause and immediate pause when leaving the player.")
+
+
 def frame_monitor(page: Page):
     def setting(enabled):
         page.locator("#display").tap()
@@ -5194,6 +5242,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             slide_preview_modes(page)
             grade_modes(page)
             interface_feedback(page)
+            double_pause(page)
             frame_monitor(page)
             progress = links(page, url)
             try:

@@ -600,6 +600,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         vsync,
         compatibility,
         hide,
+        double_pause,
         reduce_motion,
         touch_line,
         break_flick,
@@ -645,6 +646,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
     assert_eq!((appear_rate, slide_fade_ms), (Some(0.337), Some(-149)));
     assert!(vsync.is_some() && compatibility.is_some() && hide.is_some() && touch_line.is_some());
+    assert_eq!(double_pause, Some(true));
     assert_eq!(reduce_motion, Some(true));
     assert_eq!(ring_flicks, Some(urg_library::local::RingFlicks::Break));
     assert_eq!(ring_drags, Some(urg_library::local::RingDrags::Tap));

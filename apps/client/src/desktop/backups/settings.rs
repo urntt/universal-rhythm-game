@@ -60,6 +60,7 @@ impl Settings {
             vsync: Some(self.vsync),
             compatibility: None,
             hide: Some(self.hide),
+            double_pause: Some(self.double_pause),
             reduce_motion: Some(self.reduce_motion),
             touch_line: Some(self.touch_line),
             break_flick: Some(self.break_flick),
@@ -187,6 +188,7 @@ impl Settings {
             ring_feedback: source.ring_feedback.unwrap_or(self.ring_feedback),
             line_feedback: source.line_feedback.unwrap_or(self.line_feedback),
             hide: source.hide.unwrap_or(self.hide),
+            double_pause: source.double_pause.unwrap_or(self.double_pause),
             reduce_motion: source.reduce_motion.unwrap_or(self.reduce_motion),
             hud_layout: source.hud_layout.unwrap_or(self.hud_layout),
             ..self

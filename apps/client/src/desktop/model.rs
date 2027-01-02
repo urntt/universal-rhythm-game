@@ -148,6 +148,8 @@ pub enum Setting {
     },
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
+    /// Require a second pointer activation to pause during playback.
+    DoublePause,
     /// Snap UI transitions to the final state without changing chart effects.
     ReduceMotion,
     /// The timeline zoom, as a list in the View options panel. The zoom button and Z step through it instead.
@@ -330,6 +332,7 @@ pub struct Settings {
     pub line_feedback: urg_library::local::Feedback,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
+    pub double_pause: bool,
     pub reduce_motion: bool,
     /// Where the user moved the parts of the HUD (D819).
     #[serde(skip_serializing_if = "urg_client::hud::HudLayout::is_default")]
@@ -412,6 +415,7 @@ impl Default for Settings {
             ring_feedback: Default::default(),
             line_feedback: Default::default(),
             hide: false,
+            double_pause: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
         }
@@ -2400,6 +2404,7 @@ impl Model {
                 return self.perform(Action::Zoom, reverse, None);
             }
             Setting::Hide => s.hide = !s.hide,
+            Setting::DoublePause => s.double_pause = !s.double_pause,
             Setting::ReduceMotion => s.reduce_motion = !s.reduce_motion,
             Setting::RingFlicks => view_choice!(ring_flicks, ring_flicks, remap_layout),
             Setting::RingDrags => view_choice!(ring_drags, ring_drags, remap_layout),

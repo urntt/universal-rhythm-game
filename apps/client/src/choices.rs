@@ -114,6 +114,8 @@ pub struct Choices {
     pub rate: Stepper,
     /// Multiplier applied to the saved music rate when Nightcore is enabled (D885).
     pub nightcore_factor: f64,
+    /// Maximum real-time interval between pointer activations when double pause is on.
+    pub pause_confirm_ms: u32,
     /// Selectable display frame limits. Zero follows the display.
     pub fps: Vec<u32>,
     /// The ring's tap and touch speeds, as MajdataPlay's settings (D813).

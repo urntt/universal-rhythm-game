@@ -1,4 +1,4 @@
-// The same explanations work with or without a pointing device. Touch never needs a second tap.
+// The same explanations work with or without a pointing device. Hints never consume a tap.
 import { $, t } from "./ui.mjs";
 
 const MOUSE_DELAY = 420;
@@ -10,6 +10,10 @@ function describe(control, player) {
     if (control.dataset.help) return control.dataset.help;
     switch (control.id) {
         case "play":
+            if (control.dataset.confirm) return "";
+            if (player.state?.playing && player.prefs.doublePause) {
+                return t("双击暂停 · 空格", "Double-tap to pause · Space");
+            }
             return player.state?.playing ? t("暂停 · 空格", "Pause · Space") : t("播放 · 空格", "Play · Space");
         case "settings":
             return !$("player").hidden ? t("设置 · 进入后暂停", "Settings · Pauses playback") : label;

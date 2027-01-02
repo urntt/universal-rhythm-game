@@ -56,11 +56,26 @@ pub struct Feedback {
     hovered: Option<(Action, f64)>,
     hint: Option<(Action, bool, f64)>,
     deadline: Option<f64>,
+    pause_until: Option<f64>,
     page_start: Option<f64>,
     panel: Option<Transition>,
 }
 
 impl Feedback {
+    /// Only direct pointer activations reach this gate. Transport and keyboard commands always work.
+    pub fn confirm_pause(&mut self, now: f64) -> bool {
+        if self.pause_until.take().is_some_and(|until| now <= until) {
+            return true;
+        }
+        let interval = f64::from(urg_client::choices::CHOICES.pause_confirm_ms) / 1000.0;
+        self.pause_until = Some(now + interval);
+        false
+    }
+
+    pub fn cancel_pause(&mut self) {
+        self.pause_until = None;
+    }
+
     pub fn animating(&self) -> bool {
         self.running
     }
@@ -71,6 +86,11 @@ impl Feedback {
 
     pub(super) fn begin(&mut self, model: &Model, size: [f32; 2]) {
         self.now = model.clock();
+        if self.pause_until.is_some_and(|until| {
+            self.now > until || !model.settings.double_pause || model.page != Page::Player || !model.is_playing()
+        }) {
+            self.cancel_pause();
+        }
         self.reduced = model.settings.reduce_motion;
         self.running = false;
         self.deadline = None;
@@ -153,6 +173,9 @@ fn explain(model: &Model, action: Action) -> Option<String> {
     let t = |zh, en| model.t(zh, en);
     let key = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
     let text = match action {
+        Action::Toggle if model.is_playing() && model.settings.double_pause => {
+            t("双击暂停 · 空格", "Double-tap to pause · Space")
+        }
         Action::Toggle if model.is_playing() => t("暂停 · 空格", "Pause · Space"),
         Action::Toggle => t("播放 · 空格", "Play · Space"),
         Action::Resume => t("从上次的位置直接播放", "Play from your last position"),
@@ -487,6 +510,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "播放中空闲 3 秒后隐藏，移动指针恢复",
             "Hide after 3 s idle. Move to reveal.",
         ),
+        Action::Adjust(Setting::DoublePause) => t(
+            "连续点两次暂停键，空格键仍可直接暂停。",
+            "Press Pause twice. Space still pauses immediately.",
+        ),
         Action::Adjust(Setting::ReduceMotion) => t(
             "界面直接切换，谱面特效保持原设置",
             "Skip interface transitions. Chart effects stay unchanged.",
@@ -561,11 +588,20 @@ impl Ui {
             self.scene
                 .panel(hit.area, 9.0, Paint::hex(c.text).fade(f64::from(strength) * 0.10));
         }
-        if !self.feedback.ready(target.map(|hit| hit.action)) {
-            return;
-        }
-        let Some(hit) = target else { return };
-        let Some(text) = explain(model, hit.action) else { return };
+        let (hit, text) = if let Some(until) = self.feedback.pause_until {
+            let Some(hit) = self.hits.iter().find(|hit| hit.action == Action::Toggle) else {
+                return;
+            };
+            self.feedback.deadline = Some(until);
+            (*hit, model.t("再点一次暂停", "Press again to pause").to_owned())
+        } else {
+            if !self.feedback.ready(target.map(|hit| hit.action)) {
+                return;
+            }
+            let Some(hit) = target else { return };
+            let Some(text) = explain(model, hit.action) else { return };
+            (hit, text)
+        };
         let Some((card, lines)) = placement(hit.area, self.scene.size, &text) else {
             return;
         };
@@ -591,6 +627,18 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pause_confirmation_expires_in_real_time_and_only_confirms_once() {
+        let mut state = Feedback::default();
+        assert!(!state.confirm_pause(0.0));
+        assert!(state.confirm_pause(0.7));
+        assert!(!state.confirm_pause(0.71));
+        assert!(!state.confirm_pause(1.42));
+        state.cancel_pause();
+        assert!(!state.confirm_pause(1.43));
+        assert!(state.confirm_pause(1.51));
+    }
 
     #[test]
     fn switch_reversals_reuse_the_current_position_and_reduced_motion_finishes_immediately() {
