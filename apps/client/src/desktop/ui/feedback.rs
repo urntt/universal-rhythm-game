@@ -241,6 +241,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "兼容模式下暂时停用。关闭兼容模式后沿用原设置",
             "Paused in compatibility mode. Turn it off to use this setting.",
         ),
+        Action::Adjust(Setting::LineMirror) => t(
+            "只翻转谱面和落点，背景、计分和控件保持原样",
+            "Mirror the chart and hit positions. Keep the background, score and controls in place.",
+        ),
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",

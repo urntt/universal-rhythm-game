@@ -282,6 +282,7 @@ impl Stage {
                     scale: (size[0] / width).min(size[1] / height),
                 };
                 let view = player.view();
+                let axes = self.grade_style.line_mirror.axes();
                 if layers.effects && frame.demo.is_some() {
                     for burst in view.line_fireworks(seconds, player.transport().rate()) {
                         let center = space.place(burst.point.x, burst.point.y);
@@ -332,6 +333,20 @@ impl Stage {
                         break;
                     }
                 }
+                self.batch.mirror(0, size, axes);
+                if axes != [false; 2] {
+                    for label in &mut self.labels {
+                        label.center = label.center.mirrored(size, axes);
+                        if axes[0] != axes[1] {
+                            label.angle = -label.angle;
+                        }
+                        for (scale, mirrored) in label.scale.iter_mut().zip(axes) {
+                            if mirrored {
+                                *scale = -*scale;
+                            }
+                        }
+                    }
+                }
                 if layers.effects {
                     for effect in effects {
                         if view
@@ -360,9 +375,12 @@ impl Stage {
                                     .map_or(effect.y, |s| s.effect_y(effect.id, effect.y)),
                             ),
                         };
-                        self.falling_burst(space.place(x, y), width * space.scale * 0.064, &effect, paint);
+                        // Phira reflects the impact position but preserves the particle animation.
+                        let position = space.place(x, y).mirrored(size, axes);
+                        self.falling_burst(position, width * space.scale * 0.064, &effect, paint);
                     }
                 }
+                let front = self.batch.instances();
                 for (note, piece) in touches {
                     let first = self.batch.instances();
                     self.touch_piece(space, note, piece, poses.get(&note.line), seconds);
@@ -376,6 +394,7 @@ impl Stage {
                 if layers.contacts && frame.demo.is_some() {
                     self.line_contacts(space, player, seconds, scene);
                 }
+                self.batch.mirror(front, size, axes);
             }
             // Both values are produced from one immutable view above.
             _ => unreachable!("frame and scene must use the same layout"),

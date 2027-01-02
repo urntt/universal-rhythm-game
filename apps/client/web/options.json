@@ -155,6 +155,12 @@
         { "id": "miss", "zh": "仅失误", "en": "Miss only" },
         { "id": "off", "zh": "关闭", "en": "Off" }
     ],
+    "lineMirror": [
+        { "id": "off", "zh": "关闭", "en": "Off" },
+        { "id": "horizontal", "zh": "左右", "en": "Left / right" },
+        { "id": "vertical", "zh": "上下", "en": "Up / down" },
+        { "id": "both", "zh": "上下左右", "en": "Both axes" }
+    ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },
         { "id": "fade_in", "zh": "渐显", "en": "Fade in" },

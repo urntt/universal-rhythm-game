@@ -164,6 +164,9 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Axes to reflect in the falling playfield.
+    #[serde(default, rename = "lineMirror", skip_serializing_if = "Option::is_none")]
+    pub line_mirror: Option<urg_library::local::Mirror>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(default, rename = "outerDistance", skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,

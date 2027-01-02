@@ -146,6 +146,7 @@ impl Stage {
                     } else {
                         space.place(pose.x, pose.y)
                     };
+                    let spot = spot.mirrored(size, self.grade_style.line_mirror.axes());
                     // Different lines may cross at the exact same pixel. Show one label there.
                     if seen.insert((spot.0.round() as i64, spot.1.round() as i64)) {
                         self.grade_at(

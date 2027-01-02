@@ -319,6 +319,32 @@ pub enum LineFade {
     FadeOut,
 }
 
+/// Reflection in the selected playfield, independent of the source chart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mirror {
+    /// Preserve the original positions.
+    #[default]
+    Off,
+    /// Swap the left and right halves.
+    Horizontal,
+    /// Swap the upper and lower halves.
+    Vertical,
+    /// Reflect on both axes, equivalent to a half turn.
+    Both,
+}
+
+impl Mirror {
+    /// Whether to reverse x and y respectively.
+    #[must_use]
+    pub fn axes(self) -> [bool; 2] {
+        [
+            matches!(self, Self::Horizontal | Self::Both),
+            matches!(self, Self::Vertical | Self::Both),
+        ]
+    }
+}
+
 mod feedback;
 pub use feedback::{Adjustment, Feedback};
 
@@ -396,6 +422,9 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Axes to reflect in the falling playfield.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_mirror: Option<Mirror>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,
@@ -447,6 +476,7 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.line_mirror = self.line_mirror.or(other.line_mirror);
         self.outer_distance = self.outer_distance.or(other.outer_distance);
         self.inner_distance = self.inner_distance.or(other.inner_distance);
         self.ring_feedback = self.ring_feedback.over(other.ring_feedback);

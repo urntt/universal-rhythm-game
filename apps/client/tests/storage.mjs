@@ -271,6 +271,22 @@ async function offsetChecks(record, bookmarkTolerance) {
     await view.setOverride(a, "touchSpeed", undefined);
     await other.setOverride(b, "touchLine", undefined);
     check(!(await lookup()).view_overrides, "The last reset drops the sparse table");
+    const scope = view.setOverride(a, "lineMirror", "off");
+    check(a.viewOverrides.lineMirror === "off", "A quick selection after pinning must target this chart");
+    const first = view.setOverride(a, "lineMirror", "horizontal");
+    const last = view.setOverride(a, "lineMirror", "vertical");
+    await scope;
+    check(a.viewOverrides.lineMirror === "vertical", "Committing an earlier scope cannot undo a newer choice");
+    await Promise.all([first, last]);
+    check((await lookup()).view_overrides[a.info.id].line_mirror === "vertical", "Queued choices persist in order");
+    await blockRecord("put", "QuotaExceededError", async reason => {
+        const reset = view.setOverride(a, "lineMirror", undefined);
+        check(!Object.hasOwn(a.viewOverrides, "lineMirror"), "Resetting exposes the global choice immediately");
+        await rejects(() => reset, "A failed override reset reports the write error", reason);
+        check(a.viewOverrides.lineMirror === "vertical", "A failed reset restores the saved value");
+    });
+    await view.setOverride(a, "lineMirror", undefined);
+    check(!(await lookup()).view_overrides, "Retry after a failed scope change clears the table");
     const saved = await lookup();
     check(saved.visual_offsets_ms[a.info.id] === 18 && saved.visual_offsets_ms[b.info.id] === -22,
         "Concurrent corrections stay separate by difficulty");

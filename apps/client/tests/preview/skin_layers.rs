@@ -758,3 +758,70 @@ fn falling_fades_use_the_same_song_time_for_skin_heads_and_bodies_at_every_scrol
     }
     Ok(())
 }
+
+#[test]
+fn falling_mirror_moves_the_playfield_and_hits_but_keeps_grades_upright() -> Result {
+    use urg_library::local::{GradePosition, Mirror};
+    let mut stage = stage(&[("TapSkins/tap.png", 1), ("TouchSkins/touch.png", 2)])?;
+    stage.grade_style.line_grade = GradePosition::Hit;
+    let size = [1080.0, 720.0];
+    stage.grade_style.feedback.multi_hint = Some(false);
+    let mut player = chart("3/B2")?;
+    player.switch_with(
+        super::Lines,
+        &super::Options {
+            touches: urg_converter::TouchLayout::Converge,
+            ..super::Options::default()
+        },
+    )?;
+    let plain = images(&mut stage, &player, 0.92);
+    assert!(
+        plain.iter().any(|image| image.id == 1 && image.placement[0] != 540.0),
+        "{plain:?}"
+    );
+    assert!(plain.iter().any(|image| image.id == 2));
+    // Measure after the grade's brief opening movement.
+    let settled = 1.12;
+    stage.draw(&player, settled, size, Layers::default());
+    let grades = stage.labels[stage.line_labels..].to_vec();
+    assert!(!grades.is_empty());
+    for mirror in [Mirror::Horizontal, Mirror::Vertical, Mirror::Both, Mirror::Off] {
+        stage.grade_style.line_mirror = mirror;
+        let [x, y] = mirror.axes();
+        let shown = images(&mut stage, &player, 0.92);
+        assert_eq!(shown.len(), plain.len());
+        for (before, after) in plain.iter().zip(&shown) {
+            assert_eq!((before.id, before.tint), (after.id, after.tint));
+            let [u, v, cos, sin, w, h] = before.placement;
+            assert_eq!(
+                after.placement,
+                [
+                    if x { 1080.0 - u } else { u },
+                    if y { 720.0 - v } else { v },
+                    if x { -cos } else { cos },
+                    if y { -sin } else { sin },
+                    w,
+                    h,
+                ]
+            );
+        }
+        stage.draw(&player, settled, size, Layers::default());
+        let shown = &stage.labels[stage.line_labels..];
+        assert_eq!(shown.len(), grades.len());
+        for (before, after) in grades.iter().zip(shown) {
+            assert_eq!(
+                (&before.text, before.angle, before.scale),
+                (&after.text, after.angle, after.scale)
+            );
+            let target = before.center.mirrored(size, mirror.axes());
+            assert!((after.center.0 - target.0).abs() < 0.001);
+            let gap = if y { 2.0 * size[1] * 0.055 } else { 0.0 };
+            assert!((after.center.1 - target.1 + gap).abs() < 0.001);
+        }
+    }
+    player.switch(super::Ring)?;
+    let normal = images(&mut stage, &player, 0.92);
+    stage.grade_style.line_mirror = Mirror::Both;
+    assert_eq!(normal, images(&mut stage, &player, 0.92));
+    Ok(())
+}

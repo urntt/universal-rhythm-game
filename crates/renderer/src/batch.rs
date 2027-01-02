@@ -39,6 +39,12 @@ pub const MAX_INSTANCES: usize = 65_536;
 pub struct Point(pub f64, pub f64);
 
 impl Point {
+    /// Reflect across the center of the viewport on the selected axes.
+    #[must_use]
+    pub fn mirrored(self, [w, h]: [f64; 2], [x, y]: [bool; 2]) -> Self {
+        Self(if x { w - self.0 } else { self.0 }, if y { h - self.1 } else { self.1 })
+    }
+
     /// Translate in screen coordinates.
     #[must_use]
     pub fn offset(self, x: f64, y: f64) -> Self {
@@ -143,6 +149,37 @@ impl Batch {
     /// Number of instances to draw.
     pub fn instances(&self) -> usize {
         self.data.len() / STRIDE
+    }
+
+    /// Reflect the instances beginning at `first` about the center of the viewport on the selected axes.
+    /// Leaves draw order, atlas selection and any preceding stationary layers unchanged.
+    pub fn mirror(&mut self, first: usize, viewport: [f64; 2], [x, y]: [bool; 2]) {
+        if !(x || y) || !viewport.iter().all(|&v| v > 0.0 && v <= f64::from(f32::MAX) / 2.0) {
+            return;
+        }
+        let [w, h] = viewport.map(|v| v as f32);
+        for row in self.data.as_chunks_mut::<STRIDE>().0.iter_mut().skip(first) {
+            if x {
+                row[0] = (w - row[0]).min(f32::MAX);
+            }
+            if y {
+                row[1] = (h - row[1]).min(f32::MAX);
+            }
+            // Reflect the rotated local x axis. For an odd reflection the y axis reverses
+            // relative to it. Sprites carry that sign in V. Other shapes, including stars,
+            // are symmetric about local y, so reverse local x instead to preserve the tip.
+            let sprite = row[6] <= -4.0;
+            if sprite && x != y {
+                row[7] = -1.0 - row[7];
+            }
+            let (flip_cos, flip_sin) = if sprite { (x, y) } else { (y, x) };
+            if flip_cos {
+                row[2] = -row[2];
+            }
+            if flip_sin {
+                row[3] = -row[3];
+            }
+        }
     }
 
     /// Whether the budget was reached and one or more shapes were omitted.
@@ -255,6 +292,54 @@ impl Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirroring_applies_in_screen_space_without_modifying_prior_layers_or_source_pixels() {
+        let mut batch = Batch::default();
+        let paint = Paint::hex(0x336699).fade(0.25);
+        let center = Point(127.0, 205.0);
+        let region = Region {
+            x: 0,
+            y: 4095,
+            width: 4096,
+            height: 1,
+        };
+        batch.circle(center, 2.0, paint);
+        batch.star(center, 4.0, 30.0, paint);
+        batch.sprite(center, [80.0, -24.0], 30.0, region, paint);
+        batch.chart_sprite(center, [-80.0, -24.0], -40.0, region, paint);
+        let original = batch.clone();
+        let size = [1000.0, 800.0];
+        for x in [false, true] {
+            for y in [false, true] {
+                let axes = [x, y];
+                batch.mirror(1, size, axes);
+                let rows = batch.data().as_chunks::<STRIDE>().0;
+                let before = original.data().as_chunks::<STRIDE>().0;
+                assert_eq!(rows[0], before[0]);
+                let Point(cx, cy) = center.mirrored(size, axes);
+                let sx = if x { -1.0 } else { 1.0 };
+                let sy = if y { -1.0 } else { 1.0 };
+                for (after, old) in rows[1..].iter().zip(&before[1..]) {
+                    assert_eq!([after[0], after[1]], [cx as f32, cy as f32]);
+                    assert_eq!(&after[4..7], &old[4..7]);
+                    assert_eq!(&after[8..], &old[8..]);
+                    if old[6] <= -4.0 {
+                        assert_eq!([after[2], after[3]], [old[2] * sx, old[3] * sy]);
+                        assert_eq!(after[7], if x == y { old[7] } else { -1.0 - old[7] });
+                    } else {
+                        assert_eq!([after[2], after[3]], [old[2] * sy, old[3] * sx]);
+                        assert_eq!(after[7], old[7]);
+                    }
+                }
+                batch.mirror(1, size, axes);
+                assert_eq!(batch, original);
+            }
+        }
+        batch.mirror(usize::MAX, size, [true; 2]);
+        batch.mirror(0, [f64::NAN, 1.0], [true; 2]);
+        assert_eq!(batch, original);
+    }
 
     #[test]
     fn atlas_rectangles_keep_their_exact_pixel_edges_and_order() {

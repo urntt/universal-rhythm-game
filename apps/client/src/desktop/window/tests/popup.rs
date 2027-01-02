@@ -40,7 +40,8 @@ fn the_panels_open_over_the_playing_chart_and_close_without_stopping_it() -> Res
     for word in ["View options", "Zoom timeline", "Ring speed"] {
         assert!(shows(&app, word), "{word}");
     }
-    app.scroll(1000.0);
+    // The shortcut button follows the last conversion choice, regardless of the number of view settings.
+    app.scroll(app.ui.scroll_limit);
     app.ui.render(&mut app.model, SIZE)?;
     for word in ["Touches on the line", "Slide → Falling", "Replace path", "Shortcuts"] {
         assert!(shows(&app, word), "{word}");

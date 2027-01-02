@@ -576,6 +576,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         break_fast_late,
         line_filter,
         line_fade,
+        line_mirror,
         outer_distance,
         inner_distance,
         ring_feedback,
@@ -604,6 +605,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(break_fast_late, Some(urg_library::local::RingFilter::BelowCp));
     assert_eq!(line_filter, Some(urg_library::local::LineFilter::BelowGood));
     assert_eq!(line_fade, Some(urg_library::local::LineFade::FadeIn));
+    assert_eq!(line_mirror, Some(urg_library::local::Mirror::Horizontal));
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));
     assert_eq!(ring_feedback.unwrap().hit_duration, Some(80));

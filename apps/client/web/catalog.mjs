@@ -190,6 +190,7 @@ const viewFields = {
     breakFastLate: "break_fast_late",
     lineFilter: "line_filter",
     lineFade: "line_fade",
+    lineMirror: "line_mirror",
     outerDistance: "outer_distance",
     innerDistance: "inner_distance",
 };

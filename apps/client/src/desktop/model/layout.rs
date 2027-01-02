@@ -325,6 +325,7 @@ mod tests {
             Setting::BreakFastLate,
             Setting::LineFilter,
             Setting::LineFade,
+            Setting::LineMirror,
         ] {
             let action = Action::Adjust(key);
             let original = model.menu_choices(action);

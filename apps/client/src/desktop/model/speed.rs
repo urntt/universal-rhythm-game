@@ -98,6 +98,7 @@ impl Model {
             break_fast_late: prefs.break_fast_late.unwrap_or(self.settings.break_fast_late),
             line_filter: prefs.line_filter.unwrap_or(self.settings.line_filter),
             line_fade: prefs.line_fade.unwrap_or(self.settings.line_fade),
+            line_mirror: prefs.line_mirror.unwrap_or(self.settings.line_mirror),
             outer_distance: prefs.outer_distance.unwrap_or(self.settings.outer_distance),
             inner_distance: prefs.inner_distance.unwrap_or(self.settings.inner_distance),
             ring_feedback: prefs.ring_feedback.over(self.settings.ring_feedback),
@@ -133,6 +134,7 @@ impl Model {
             Setting::BreakFastLate => prefs.break_fast_late.is_some(),
             Setting::LineFilter => prefs.line_filter.is_some(),
             Setting::LineFade => prefs.line_fade.is_some(),
+            Setting::LineMirror => prefs.line_mirror.is_some(),
             Setting::OuterDistance => prefs.outer_distance.is_some(),
             Setting::InnerDistance => prefs.inner_distance.is_some(),
             Setting::Feedback { ring, key } => (if ring { prefs.ring_feedback } else { prefs.line_feedback })
@@ -189,6 +191,7 @@ impl Model {
             Setting::BreakFastLate => prefs.break_fast_late = (!local).then_some(before.break_fast_late),
             Setting::LineFilter => prefs.line_filter = (!local).then_some(before.line_filter),
             Setting::LineFade => prefs.line_fade = (!local).then_some(before.line_fade),
+            Setting::LineMirror => prefs.line_mirror = (!local).then_some(before.line_mirror),
             Setting::OuterDistance => prefs.outer_distance = (!local).then_some(before.outer_distance),
             Setting::InnerDistance => prefs.inner_distance = (!local).then_some(before.inner_distance),
             Setting::Feedback { ring, key } => {

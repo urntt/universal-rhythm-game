@@ -77,6 +77,7 @@ export class Library {
     #returnFocus;
     #save = Promise.resolve();
     #pendingEdits = new Map();
+    #pendingOverrides = new Set();
     #clearing = false;
     #refreshView;
     #available = true;
@@ -153,12 +154,12 @@ export class Library {
     #sync(player, entry, session = player.chartSession) {
         // An older edit can commit while another difficulty of the same package is opening.
         // Only that new visit may make its preview editable, even if reading the record fails.
-        if (session !== player.chartSession || entry?.card.id !== player.source?.key) return;
+        if (!entry || session !== player.chartSession || entry.card.id !== player.source?.key) return;
         this.#active = entry;
         const id = player.info.id;
         player.timeline.marks = activeMarks(entry, id);
         player.chartOffsetMs = chartOffset(entry, id);
-        player.viewOverrides = chartOverrides(entry, id);
+        this.#showOverrides(player, entry);
         $("favorite").setAttribute("aria-pressed", String(entry.card.favorite));
         player.invalidate();
     }
@@ -330,15 +331,39 @@ export class Library {
         return this.temporary ? this.#sessionRevision : undefined;
     }
 
+    // The next input targets the scope the user just chose, even before IndexedDB commits.
+    // Reapply only this visit's uncommitted changes over each fresh record, including checkpoints.
+    #showOverrides(player, entry) {
+        const id = player.info.id;
+        const values = chartOverrides(entry, id);
+        for (const edit of this.#pendingOverrides) {
+            if (edit.session !== player.chartSession || edit.chart !== entry.card.id || edit.id !== id) continue;
+            if (edit.value === undefined) delete values[edit.key];
+            else values[edit.key] = edit.value;
+        }
+        player.viewOverrides = values;
+    }
+
     async setOverride(player, key, value, session = player.chartSession) {
         const entry = this.#editable(player, session);
         const id = player.info.id;
+        const update = current => changeOverride(current, id, key, value);
+        // Validate against a shallow copy. changeOverride copies the edited row before writing to it.
+        update({ ...entry });
+        const edit = { session, chart: entry.card.id, id, key, value };
+        this.#pendingOverrides.add(edit);
+        this.#showOverrides(player, entry);
         await this.#queue(async () => {
-            const update = current => changeOverride(current, id, key, value);
-            const result = this.#available ? await db.update(entry, update) :
-                update(this.#records.get(entry.card.id) ?? entry);
-            this.#remember(result);
-            this.#sync(player, result, session);
+            let result;
+            try {
+                result = this.#available ? await db.update(entry, update) :
+                    update(this.#records.get(entry.card.id) ?? entry);
+                this.#remember(result);
+            } finally {
+                this.#pendingOverrides.delete(edit);
+                // When a transaction fails, keep later choices over the last successful save.
+                this.#sync(player, result ?? this.#active, session);
+            }
         });
     }
 

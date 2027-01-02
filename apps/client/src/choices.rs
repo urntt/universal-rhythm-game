@@ -108,6 +108,8 @@ pub struct Choices {
     pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
     /// Visibility as falling notes approach their onset.
     pub line_fade: Vec<PreviewChoice<urg_library::local::LineFade>>,
+    /// Axes to reflect in the falling playfield.
+    pub line_mirror: Vec<PreviewChoice<urg_library::local::Mirror>>,
     /// Initial threshold for both timing direction settings.
     pub timing_default: urg_library::local::RingFilter,
     /// Default placement for both ring judgment distances, in percent.

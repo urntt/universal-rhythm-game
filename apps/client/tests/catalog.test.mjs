@@ -49,9 +49,12 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     changeOverride(entry, "hard", "lineFilter", "below_good");
     assert.throws(() => changeOverride(entry, "hard", "lineFade", "both"));
     changeOverride(entry, "hard", "lineFade", "fade_out");
+    assert.throws(() => changeOverride(entry, "hard", "lineMirror", "flip"));
+    changeOverride(entry, "hard", "lineMirror", "vertical");
     const saved = chartOverrides(entry, "hard");
     assert.equal(saved.lineFilter, "below_good");
     assert.equal(saved.lineFade, "fade_out");
+    assert.equal(saved.lineMirror, "vertical");
     for (const key of keys) assert.equal(saved[key], "off");
     assert.deepEqual(chartOverrides(entry, "easy"), {});
 });

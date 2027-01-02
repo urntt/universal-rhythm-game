@@ -45,6 +45,7 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
+    lineMirror: options.lineMirror[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
     ...Object.fromEntries(Object.entries(feedbackFields).map(([key, option]) => [key, option.initial])),
@@ -337,6 +338,10 @@ export function panels(player, library, refresh, offline, backups) {
         const line = touch ? toggle(touchTitle(), player.viewValue(key), update)
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
                 player.viewValue(key), update);
+        if (key === "lineMirror") line.dataset.help = t(
+            "只翻转谱面和落点，背景、计分和控件保持原样",
+            "Mirror the chart and hit positions. Keep the background, score and controls in place.",
+        );
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -568,6 +573,7 @@ const gradeKeys = [
     "ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel",
     "noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate", "lineFilter",
     "lineFade",
+    "lineMirror",
 ];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
@@ -589,6 +595,7 @@ const previewChoices = {
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
     lineFade: ["下落音符淡化", "Falling note fade"],
+    lineMirror: ["下落镜像", "Falling mirror"],
 };
 
 async function refreshMapping(player, key) {
@@ -659,6 +666,8 @@ function scopeButton(player, key, sync) {
                 if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);
         } finally {
+            // A second input can already have targeted this scope while the first write was in flight.
+            if (session === player.chartSession && control.isConnected) update();
             control.disabled = false;
         }
     }, "", "view-scope");
