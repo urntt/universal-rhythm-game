@@ -48,6 +48,8 @@ pub enum Adjustment {
     LaneHighlight,
     /// Outline ring touch areas and light up simulated contacts.
     SensorMap,
+    /// Base opacity of the ring touch areas.
+    SensorOpacity,
     /// Turn star-shaped heads on approach.
     StarRotation,
     /// Tint both score slots by achievement, points or DX rank.
@@ -68,7 +70,8 @@ impl Adjustment {
             | Self::TouchSize
             | Self::SlideSize
             | Self::StarRotation
-            | Self::SensorMap => ring,
+            | Self::SensorMap
+            | Self::SensorOpacity => ring,
             _ => true,
         }
     }
@@ -76,7 +79,12 @@ impl Adjustment {
     /// Increment in slider units for the keyboard and wheel controls.
     pub const fn step(self) -> i8 {
         match self {
-            Self::LineSize | Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => 1,
+            Self::LineSize
+            | Self::TapSize
+            | Self::HoldSize
+            | Self::TouchSize
+            | Self::SlideSize
+            | Self::SensorOpacity => 1,
             _ => 5,
         }
     }
@@ -118,7 +126,9 @@ impl Adjustment {
 
     /// Initial raw value before any preferences or local overrides.
     pub const fn initial(self) -> u8 {
-        if matches!(self.initial_switch(), Some(false)) {
+        if matches!(self, Self::SensorOpacity) {
+            20
+        } else if matches!(self.initial_switch(), Some(false)) {
             0
         } else {
             100 * self.units_per_percent()
@@ -130,6 +140,7 @@ impl Adjustment {
         match self {
             Self::GradeSize | Self::GradeDuration | Self::HitDuration => (25, 200),
             Self::LineSize => (160, 240),
+            Self::SensorOpacity => (10, 90),
             Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => (0, 200),
             Self::GradeOpacity
             | Self::HitStrength
@@ -220,6 +231,9 @@ pub struct Feedback {
     /// Outline ring touch areas and light up simulated contacts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sensor_map: Option<bool>,
+    /// Base opacity of the ring touch areas, in percent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensor_opacity: Option<u8>,
     /// Turn star-shaped heads on approach.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub star_rotation: Option<bool>,
@@ -236,7 +250,7 @@ pub struct Feedback {
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 25] = [
+    pub const ALL: [Adjustment; 26] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -262,6 +276,7 @@ impl Feedback {
         Adjustment::ScoreColor,
         Adjustment::StarRotation,
         Adjustment::SensorMap,
+        Adjustment::SensorOpacity,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -328,6 +343,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size,
             Adjustment::LaneDividers => self.lane_dividers.map(|on| if on { 100 } else { 0 }),
             Adjustment::LaneHighlight => self.lane_highlight.map(|on| if on { 100 } else { 0 }),
+            Adjustment::SensorOpacity => self.sensor_opacity,
             Adjustment::SensorMap => self.sensor_map.map(|on| if on { 100 } else { 0 }),
             Adjustment::StarRotation => self.star_rotation.map(|on| if on { 100 } else { 0 }),
             Adjustment::ScoreColor => self.score_color.map(|on| if on { 100 } else { 0 }),
@@ -359,6 +375,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size = value,
             Adjustment::LaneDividers => self.lane_dividers = value.map(|v| v != 0),
             Adjustment::LaneHighlight => self.lane_highlight = value.map(|v| v != 0),
+            Adjustment::SensorOpacity => self.sensor_opacity = value,
             Adjustment::SensorMap => self.sensor_map = value.map(|v| v != 0),
             Adjustment::StarRotation => self.star_rotation = value.map(|v| v != 0),
             Adjustment::ScoreColor => self.score_color = value.map(|v| v != 0),
@@ -430,7 +447,11 @@ mod tests {
             }
             feedback.set(key, None);
             assert!(feedback.is_empty());
-            let original = if key.initial_switch() == Some(false) { 0.0 } else { 1.0 };
+            let original = match key {
+                Adjustment::SensorOpacity => 0.20,
+                _ if key.initial_switch() == Some(false) => 0.0,
+                _ => 1.0,
+            };
             assert_eq!(feedback.factor(key), original);
         }
     }

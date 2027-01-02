@@ -390,6 +390,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Spin star heads on approach. Moving guides keep following their paths.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::SensorOpacity,
+            ..
+        }) => t(
+            "调整圆环触区的不透明度，接触时高亮。默认 20%。",
+            "Set the base opacity of the touch map. Contacts add emphasis. Default 20%.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::SensorMap,
             ..
         }) => t(

@@ -424,6 +424,10 @@
         {
             "id": "sensor_map", "range": [0, 100], "initial": false, "section": "display",
             "ring": ["圆环触区图", "Ring touch areas"]
+        },
+        {
+            "id": "sensor_opacity", "range": [10, 90], "initial": 20, "section": "display",
+            "ring": ["圆环触区不透明度", "Ring touch area opacity"]
         }
     ],
     "syncSamples": 7200,

@@ -2809,3 +2809,25 @@ fn unary_remaster_fan_lights_three_areas_without_adding_scores() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn touch_map_opacity_changes_the_idle_layer_and_the_current_contact_without_moving_it() -> Result {
+    use urg_renderer::batch::STRIDE;
+    let player = Player::read(b"&first=1\n&inote_5=(120){4}1,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    stage.grade_style.feedback.sensor_map = Some(true);
+    for (opacity, idle, pressed) in [(None, 0.2, 0.8), (Some(10), 0.1, 0.4), (Some(90), 0.9, 1.0)] {
+        stage.grade_style.feedback.sensor_opacity = opacity;
+        stage.draw(&player, 1.0, [1000.0; 2], Layers::default());
+        let rows = stage.batch.data().as_chunks::<STRIDE>().0;
+        let last = &rows[stage.fixed_instances - 1];
+        assert_eq!(last[11], idle);
+        let dot = rows
+            .iter()
+            .find(|row| row[6] == (402.0 * 0.021) as f32)
+            .expect("active area");
+        assert_eq!(dot[11], pressed);
+        assert_eq!(pressed_sensors(&stage), ["A1"]);
+    }
+    Ok(())
+}

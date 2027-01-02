@@ -803,6 +803,10 @@ function adjustmentEditor(player, option, title, value, update) {
         return [percent + "%\n" + duration + " ms", percent + "% · " + duration + t(" 毫秒", " milliseconds")];
     } : option?.units > 1 ? n => [n / option.units + "%", n / option.units + "%"] : "%";
     const editor = sliderEditor(title, value, n => update(n).catch(report), min, max, reading);
+    if (option?.id === "sensor_opacity") editor.root.dataset.help = t(
+        "调整圆环触区的不透明度，接触时高亮。默认 20%。",
+        "Set the base opacity of the touch map. Contacts add emphasis. Default 20%.",
+    );
     if (option?.id === "line_size") editor.root.dataset.help = t(
         "按半个百分点调整下落音符和打击效果，保留长按的起止位置",
         "Scale falling notes and impacts in 0.5% steps. Hold endpoints stay fixed.",

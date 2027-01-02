@@ -455,6 +455,12 @@ test("only original Slides borrow ring-only motion and sizes over generated lane
     assert.throws(() => changeOverride(entry, "hard", "lineFeedback.star_rotation", false));
     assert.throws(() => changeOverride(entry, "hard", "lineFeedback.sensor_map", true));
     changeOverride(entry, "hard", "ringFeedback.sensor_map", true);
+    const opacity = "ringFeedback.sensor_opacity";
+    for (const invalid of [true, 9, 91, "20", 10.1]) {
+        assert.throws(() => changeOverride(entry, "hard", opacity, invalid));
+    }
+    changeOverride(entry, "hard", opacity, 10);
+    assert.equal(chartOverrides(entry, "hard")[opacity], 10);
     for (const [key, value] of [[spin, false], ["ringFeedback.tap_size", 70], ["ringFeedback.slide_size", 80]]) {
         changeOverride(entry, "hard", key, value);
     }

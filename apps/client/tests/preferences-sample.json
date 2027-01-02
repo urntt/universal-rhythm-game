@@ -83,6 +83,7 @@
             "touch_size": 120,
             "slide_size": 200,
             "sensor_map": true,
+            "sensor_opacity": 65,
             "star_rotation": false,
             "score_color": true,
             "difficulty_color": false,

@@ -67,14 +67,24 @@ pub struct PreviewChoice<T> {
     pub help: Option<[String; 2]>,
 }
 
+/// An explicit default for a switch or a slider with a nonstandard starting position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum FeedbackDefault {
+    /// Whether the switch starts enabled.
+    Switch(bool),
+    /// Raw slider units.
+    Units(u8),
+}
+
 /// Matching controls in the two preview menus. Limits must match the library's portable format.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FeedbackControl {
     /// Relative adjustment or switch.
     pub id: urg_library::local::Adjustment,
-    /// Default value for switches. Percentage controls start at 100%.
-    pub initial: Option<bool>,
+    /// Switch state or raw slider value. Unspecified sliders start at 100%.
+    pub initial: Option<FeedbackDefault>,
     /// Section for this control. Omitted when the control belongs to Hit feedback.
     pub section: Option<ViewSection>,
     /// In the falling quick panel, show only for a generated eight-lane playfield.

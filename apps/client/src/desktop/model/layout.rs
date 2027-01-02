@@ -231,7 +231,16 @@ mod tests {
         assert_eq!(CHOICES.feedback.len(), Feedback::ALL.len());
         for (control, expected) in CHOICES.feedback.iter().zip(Feedback::ALL) {
             assert_eq!(control.id, expected);
-            assert_eq!(control.initial, expected.initial_switch());
+            use urg_client::choices::FeedbackDefault;
+            let initial = control
+                .initial
+                .unwrap_or(FeedbackDefault::Units(100 * control.units.unwrap_or(1)));
+            assert_eq!(
+                initial,
+                expected
+                    .initial_switch()
+                    .map_or(FeedbackDefault::Units(expected.initial()), FeedbackDefault::Switch)
+            );
             assert_eq!(control.units.unwrap_or(1), expected.units_per_percent());
             assert_eq!(control.ring.is_some(), expected.available(true));
             assert_eq!(control.line.is_some(), expected.available(false));
