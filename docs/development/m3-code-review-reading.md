@@ -22,9 +22,16 @@
 | 其余代码中的 Rust 测试文件 | 164 | 164 | 19 | 19 | 0 |
 | 其余代码中写在源文件里的测试模块 | 142 | 142 | 5 | 5 | 0 |
 | 其余代码中的 Python 构建和发布工具 | 16 | 16 | 0 | 0 | 0 |
-| 其余代码中的网页端和 Python 测试 | 82 | 81 | 20 | 20 | 0 |
+| 其余代码中的网页端和 Python 测试 | 82 | 82 | 22 | 22 | 0 |
 
-以 2026-12-31 的清单为准。网页端测试脚本已读 55/55，Python 测试文件已读 26/27，合计查出并修好 20 处。尚余 1 个文件，清单见[项目交接](../handoff.md#没读完的代码审查)。
+以 2026-12-31 的清单为准。网页端测试脚本已读 55/55，Python 测试文件已读 27/27，合计查出并修好 22 处。这轮清单已全部读完。后续改动单独复核，不重复计入上表。
+
+### 已读模块复核
+
+- 对照 `apps/client/web/player.mjs`、`client.mjs` 和 Wasm 工作线程，复现并修复丢失答复时的挂起，见 [D916](../decisions/901-1000.md#d916)、[D917](../decisions/901-1000.md#d917)。原 WebKit 超时的原因仍待现场记录验证。
+- 对照网页 `settings.mjs`、`speed.mjs` 和 `library.mjs`，用两笔相邻的真实 IndexedDB 事务检查存储、流速和视图。第二笔失败时已能恢复第一笔结果，见 [D928](../decisions/901-1000.md#d928)。
+- 对照 `player.mjs` 的 `#paintElement`、`#coverText` 和 `browser_check.py` 的 `grade_clearance`。画布绘制沿用布局框和文字范围，隐藏的网页副本保留几何信息。窄视口下另检查移到分数旁的可见文字。
+- 对照两端共用的画布和裁切，使用同一时刻的舞台样例比较 2,232 帧、380,328 个图形，见 [D926](../decisions/901-1000.md#d926)。
 
 ## D828 到 D833
 
@@ -154,7 +161,7 @@
 | `apps/client/tests/` 下的 `audio.rs`、`exchange.rs`、`preview.rs` 与 `audio/` 下的 4 个文件（测试代码） | 全文；查出一处：16 位 PCM 的 WAV 文件头在 `tests/audio.rs`、`src/audio/device/tests/levels.rs`（两处）、`src/audio/track/recording.rs` 和 `src/desktop/outputs/tests/levels.rs` 各手写一遍 | 已修：改用 `tests/support/wav.rs` 的 `pcm16`；`preview.rs` 顺手去掉一处多余的 `PlayfieldKind` 引入；默认忽略的 ALSA 输出测试也重跑通过 |
 | `apps/client/src/` 下其余 25 个测试文件：输出设备、预编辑、校准、编辑器、视频、转换与下载、同步读数、启动、音频格式、音轨、设备混音、曲库界面、曲库、诊断、歌曲、备份与恢复、档案、桌面诊断、桌面窗口外的界面测试和视频会话的系统与交互测试（测试代码） | 全文；查出两处：找出画面中谱面区域的代码在 `desktop/tests.rs` 和窗口测试里各写一遍，拆开示例谱包的代码在两个背景视频测试里各写一遍；等曲库后台工作结束的循环在 `library/tests.rs` 和 `convert/tests.rs` 各写一遍。另看过而保留：几处在画面文字里查找某句话的短写法，各处判断方式不同；`profile` 的错误类型不实现标准错误接口，所以测试里对它用 `unwrap` | 已修：改用 `Scene::stage_area`、`unpacked_demo` 和 `Model::wait_for_library`；桌面端测试连同默认忽略的视频测试全部重跑通过 |
 | `apps/client/src/desktop/backups/settings.rs` 的测试模块（重读，计入写在源文件里的测试模块） | 两端共用的偏好样例只检查桌面端备份恢复后每项还在，没有检查样例和恢复前的值不同；桌面端默认语言跟随系统，样例的语言正好等于起点时，即使桌面端丢掉这一项测试也能通过 | 已修：起点固定为中文，先断言样例每一项都和起点不同；样例的说明同步改写 |
-| 网页端测试脚本 47 个：`apps/client/tests/` 下除没读的 5 个以外的 39 个，`crates/wasm/tests/` 下除 `smoke.mjs` 以外的 6 个，`crates/wasm/release/test_consumer.mjs`，`tests/player-checks/reviews.test.cjs` | `preferences.test.mjs` 只核对共用偏好样例能经网页备份往返，没检查样例是否包含每一项偏好、是否与网页默认值不同，样例漏项或等于默认值时测试照样通过；`mp3.test.mjs` 有一处连续两个空行 | 已修：两端都补上“样例包含每一项偏好且每项不同于默认值”的检查（`1bf33a7e`），删掉多余空行（`c462d821`）。`wave.test.mjs` 和 `loop-audio.test.mjs` 各有一个 `decoder()`，读后确认两者模拟的解码结果不同，保留 |
+| 首批网页端测试脚本 47 个，包括 `apps/client/tests/` 下除另列的 5 个以外的 39 个，`crates/wasm/tests/` 下除 `smoke.mjs` 以外的 6 个，`crates/wasm/release/test_consumer.mjs`，`tests/player-checks/reviews.test.cjs` | `preferences.test.mjs` 只核对共用偏好样例能经网页备份往返，没检查样例是否包含每一项偏好、是否与网页默认值不同，样例漏项或等于默认值时测试照样通过；`mp3.test.mjs` 有一处连续两个空行 | 已修：两端都补上“样例包含每一项偏好且每项不同于默认值”的检查（`1bf33a7e`），删掉多余空行（`c462d821`）。`wave.test.mjs` 和 `loop-audio.test.mjs` 各有一个 `decoder()`，读后确认两者模拟的解码结果不同，保留 |
 | `tests/player-checks/viewer/app.js`、`reviews.js` | 全文，核对 11 个入口、定格图和循环、文件指纹、草稿恢复、记录导入导出 | 读完，无问题。导入先校验整批记录，已有草稿不会被覆盖，链接只使用本地构建结果 |
 | `tests/player-checks/build.py`、`reference.py`、`verify.py`、`test_build.py` | 全文，独立时钟把负拍算成第 0 拍，PEC 只检查指令存在，PEZ 的声明与另一行冲突时仍会通过 | 已修，按首段 BPM 反向积分，检查两条线四组初值的时刻和字段数，四个固定资源字段各仅一次。复现原先漏掉的 13 个反例后重建全部样例 |
 | `tests/player-checks/autoplay.py`、`burst.py`、`grid.py`、`motion.py`、`pixels.py`、`probe.py` | 全文，核对判定时刻、烟花、校准图、父子线、像素与独立读回。两处 `zip(strict=True)` 需要 Python 3.10 | 已修，配对前已有等长检查，保留检查并恢复 Python 3.9 可用的调用 |
@@ -174,4 +181,5 @@
 | `apps/client/tests/storage.mjs` | 全文，核对旧库迁移、书签与设置并发、历史清理、原件修复、日志保留、拒写和配额不足。既有用例只检查单次失败后的设置，未覆盖两次连续写入中后一次失败时的引擎 | 复现流速和旋转回退不完整，修复见 [D928](../decisions/901-1000.md#d928)。在 `browser_check.py` 验证真实事务、引擎参数、重开面板和新草稿 |
 | `apps/client/tests/media.test.mjs` | 全文，核对解码回退、共享音轨、波形、端点、延迟定位、设备中断、校准、视频与打击音。单独运行时有 5 项假定更早的用例已经隐藏提示 | 按页面还原媒体节点的默认属性，每个用例开始前保留节点引用并清理状态，收紧晚到媒体的断言。文件内 97 项及共享夹具的另 8 组 203 项均逐项在独立进程通过 |
 | `crates/wasm/tests/smoke.mjs` | 全文，核对 JS 绑定、转换回读、交互、双玩法、校准、音频特征及资源管理。原起音断言对任意可迭代结果都成立，测试结束时还有 118 个绑定对象依赖回收器释放 | 复用只读谱面并显式释放对象，临时统计注册与注销后剩余 0 个。10 秒 120 BPM 点击声逐项核对 20 个起音及静音无误报，模拟空返回已从通过变为失败。补非空轨迹与可见音符检查 |
+| `apps/client/tests/browser_check.py` | 全文，跟踪离线启动、曲库、面板、键盘与触屏、播放时钟、混音、视频定位、转换、备份和皮肤。扩展混音后滑条顺序变化，重开流速浮层后有两个同名作用域按钮 | 按可访问名称核对音乐和单谱偏移，限定面板内的作用域按钮。`c2653013`、`b0160f30` 修复，Chromium 和 Firefox 完整离线流程通过。WebKit 偶发选谱失败的调查单列在[项目交接](../handoff.md#未查清的-webkit-失败) |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

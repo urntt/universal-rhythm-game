@@ -36,6 +36,8 @@
 
 ### 最近的回归检查
 
+- `c1079331` 的[主 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/53335658174)通过，含 WebKit。[试玩构建](https://github.com/urntt/universal-rhythm-game/actions/runs/53335658229)中 macOS 因未分配到托管机器被取消，其余任务通过。在 Mac mini 上用 `e2d71956` 的临时副本完成原生归档、校验和渲染，见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
+
 - `f750de35` 的[桌面试玩包](https://github.com/urntt/universal-rhythm-game/actions/runs/53297657112)通过。[Linux 和覆盖率任务](https://github.com/urntt/universal-rhythm-game/actions/runs/53297656979)均在 FFmpeg 的附着视频测试中使用了 D886 以前的线色预期。Windows 上用同一 VP9 片段复现后，测试改读默认 AP 色，增加同一暂停帧切成白色再切回时的位置、时间、颜色和透明度检查。
 
 - `c03d6bf8`、`6fac77bd` 和 `9c56cee2` 的主 CI 与试玩构建均通过。
@@ -60,13 +62,9 @@
 - `11d0f358` 在转换页已选文件后打开播放器，`f8f0bec7` 在连续打开两份 WebM 再选 MP4 时停在加载中。后一轮 Wasm 请求用时不足 0.4 秒，30 秒后标题仍未更新。Windows WebKit 同一配置连续 64 次本地选谱通过，只核对到控件可用。
 - D916 修复了两个可单独复现的故障。接收方无法读取消息时释放等待中的请求，启动时读取日志配置失败也会答复。D917 进一步验证用真实事件分发时 Chromium 的处理器注册和独立转换器的重试。还没有证据表明原超时也出在这里。现在两处浏览器测试都逐段记录耗时。若再现，先看 [分支检查记录](development/m3-review.md#分支检查记录)，再核对 CI 最后收到的阶段及下一步，勿扩大超时或用重跑遮盖。
 
-### 没读完的代码审查
+### 第三轮代码审查
 
-第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 55/55，Python 测试文件已读 26/27，合计查出并修好 20 处。余下文件如下。
-
-- `apps/client/tests/` 下的 `browser_check.py`。
-
-每完成一组，在逐文件表 `crates/renderer/src/svg/gif_frames.rs` 之前记录读过的范围、发现和处理结果，并同步更新 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页的进度。
+第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 55/55，Python 测试文件已读 27/27，合计查出并修好 22 处。已[抽查加载、设置、画布和判定显示](development/m3-code-review-reading.md#已读模块复核)。
 
 ### 维护者定过的事
 
@@ -79,7 +77,7 @@
 ### 剩下的事
 
 1. 等维护者按 [M3 试玩说明](development/m3-tryout.md)和 [M3 目标对照](development/m3-status.md#需要你在真机上确认)的七项在真机上试，把结果记进 [M3 验收记录](development/m3-review.md)。
-2. 查清上面的 WebKit 失败，读完上面列出的测试文件。
+2. 继续核对[WebKit 选谱](#未查清的-webkit-失败)的逐阶段记录。同一用例通过一次仍不足以认定原超时已解决。
 3. [需要维护者决定](development/m3-status.md#需要你决定)的事项：悬空 Touch 的默认值和视频循环多占的内存。
 4. [VISION 对照表](development/vision-audit.md)列出的缺口和没法核实的内容，等维护者看过再定先补哪些。
 5. [已知限制](development/m3-status.md#已知限制)和[待确认事项](decisions/review.md)。
@@ -324,7 +322,7 @@ git diff --cached --check
 - 按 [D829](decisions/801-900.md#d829) 把两端的音量和预览选项面板移到画面右边，宽 360 像素，遮罩调暗 20%；网页端手机竖屏时贴底。
 - 按 [D830](decisions/801-900.md#d830) 在圆环谱转判定线谱时可选给地雷盖噪域，默认关闭。官方 Phira 忽略噪域，Phira Pro 读 RPE 谱面包旁的噪域文件，带第 901 号合并请求的版本读官方谱面里的。还没在支持噪域的 Phira 里实际打开。
 - 按 [D831](decisions/801-900.md#d831) 让桌面播放器和网页端一样播放 3 秒后隐藏控件，面板、列表、布局编辑打开或正在操作时不隐藏，网页端在布局编辑时也不再隐藏。
-- 第三轮代码审查逐个文件通读全部代码，进度和发现记在 [第三轮通读](development/m3-code-review-reading.md)；功能代码和 Python 构建工具已读完，Rust 测试代码也已读完，网页端和 Python 测试的通读进度见[接手须知](#没读完的代码审查)。
+- 第三轮代码审查逐个文件通读全部代码，进度和发现记在 [第三轮通读](development/m3-code-review-reading.md)；功能代码和 Python 构建工具已读完，Rust 测试代码也已读完，网页端和 Python 测试已读完，见[接手须知](#第三轮代码审查)。
 - [M3 试玩说明](development/m3-tryout.md)讲怎样从 CI 产物拿到最新构建、要在真机上试什么、这一轮的改动在哪里看。
 - 按 [D833](decisions/801-900.md#d833) 让桌面视频在没有 FFmpeg 时改用系统解码器（Media Foundation、AVFoundation、GStreamer），FFmpeg 中途出错也换过去；都不行时提示缺什么、怎么装，`extra.json` 视频同样提示。Windows 和 macOS 只在 CI 上测过。
 - 按 [D832](decisions/801-900.md#d832) 新增试玩构建工作流，推送到 `feat/player` 后在 Actions 的产物里下载三个系统的桌面包和网页。网页端在纯 HTTP 的局域网地址下也能打开谱面了。
