@@ -242,6 +242,7 @@ export class Mixer extends EventTarget {
     #movieState;
     #movieDuration;
     #movieTimer;
+    #pictureTimer;
     #sampled;
     #mediaWall;
     #clock = new MediaClock();
@@ -731,19 +732,24 @@ export class Mixer extends EventTarget {
             issues.delete("recovered");
         }
         if (kind === "music" || kind === "recovered") issues.delete("recovering");
-        if (kind === "video") issues.delete("videoRate");
+        if (kind === "video") {
+            issues.delete("videoRate");
+            issues.delete("videoPending");
+        }
         issues.add(kind);
         if (kind === "videoRate") logEvent("videoRateLimited");
         else if (kind === "shortMusic") logEvent("musicShort");
         else if (kind === "seekMusic") logEvent("musicSeekFallback");
-        else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
+        else if (kind !== "recovering" && kind !== "videoPending") {
+            logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
+        }
         this.#dismissNotice = notice(this.mediaStatus, undefined, this.#previewSummary);
     }
 
     get #previewSummary() {
         const issues = this.#issues;
         // Retain the full instructions for output recovery, seeking and temporary copies.
-        if ([...issues].some((key) => !["music", "illustration", "video", "waveform"].includes(key)) ||
+        if ([...issues].some((key) => !["music", "illustration", "video", "videoPending", "waveform"].includes(key)) ||
             (issues.has("music") && this.#assets.get("music")?.duration)) return;
         const lines = [];
         if (issues.has("music")) lines.push(t("音乐不可用", "No music"));
@@ -751,6 +757,7 @@ export class Mixer extends EventTarget {
         if (issues.has("illustration")) {
             lines.push(issues.has("video") ? t("缺曲绘和视频", "No art/video") : t("曲绘不可用", "No artwork"));
         } else if (issues.has("video")) lines.push(t("视频不可用", "No video"));
+        if (issues.has("videoPending")) lines.push(t("等待视频画面", "Waiting for video"));
         if (issues.has("music")) lines.push(t("仍可看谱", "Chart ready"));
         else if (issues.has("waveform")) lines.push(t("显示音符密度", "Note density"));
         return lines.join("\n");
@@ -789,6 +796,9 @@ export class Mixer extends EventTarget {
         if (issues.has("videoRate")) messages.push(t(
             "视频变速受限，已改用定位同步。音乐不受影响。",
             "Fine video speed control is unavailable. Using seeks to sync video. Music is unchanged.",
+        ));
+        if (issues.has("videoPending")) messages.push(t(
+            "正在等待视频画面，暂用静态背景。", "Waiting for video. Using a static background for now.",
         ));
         if (issues.has("video")) messages.push(t("视频不可用，改用静态背景。", "Video unavailable. Using a static background."));
         if (issues.has("waveform")) messages.push(t(
@@ -1138,12 +1148,29 @@ export class Mixer extends EventTarget {
         illustration.hidden = visible || cached || !illustration.hasAttribute("src") || this.#muted.has(illustration);
     }
 
+    // WebKit can read dimensions and duration but never produce a picture or report an error.
+    // Keep the decoder attached. Repeated syncs must not postpone the notice indefinitely.
+    #watchPicture(waiting) {
+        if (!waiting) {
+            if (this.#pictureTimer !== undefined) clearTimeout(this.#pictureTimer);
+            this.#pictureTimer = undefined;
+            this.#resolveIssue("videoPending");
+            return;
+        }
+        if (this.#pictureTimer !== undefined || this.#issues.has("videoPending") || this.#issues.has("video")) return;
+        this.#pictureTimer = setTimeout(() => {
+            this.#pictureTimer = undefined;
+            this.#mediaNotice("videoPending");
+        }, timerDelay(START_TIMEOUT_SECONDS));
+    }
+
     #presentMovie(state, confirmed) {
         const visual = state.visual ?? state.position;
         const ready = movie.hasAttribute("src") && !this.#muted.has(movie) && !this.#video.waiting &&
             Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking && hasPicture();
         if (ready) this.#resolveIssue("video");
         const started = visual >= (this.#assets.get("video")?.timing?.frames[0] ?? 0);
+        this.#watchPicture(started && !ready && state.picture === undefined);
         const hold = started && state.held && state.loop;
         this.#showMovie(ready && started && state.picture === undefined, state.picture);
         if (hold && ready && confirmed !== undefined) this.#pictures.remember(movie, confirmed);
@@ -1350,6 +1377,7 @@ export class Mixer extends EventTarget {
     }
 
     #cancelMovie() {
+        this.#watchPicture(false);
         this.#video.cancelFrame();
         clearTimeout(this.#movieTimer);
         this.#movieTimer = this.#movieState = this.#movieDuration = undefined;
@@ -1397,6 +1425,7 @@ export class Mixer extends EventTarget {
         if (current.held) current.picture = this.#pictures.picture(current.visual);
         this.#movieState = current;
         if (current.picture !== undefined) {
+            this.#watchPicture(false);
             this.#video.cancelFrame();
             this.#attempts.delete(movie);
             if (!movie.paused) movie.pause();

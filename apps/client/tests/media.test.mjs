@@ -1865,7 +1865,7 @@ test("a failed tone schedule cancels already queued beats", async (test) => {
 });
 
 async function videoTest(test, options = {}) {
-    test.mock.method(globalThis, "setTimeout", () => 0);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
     const mixer = new Mixer({ ...prefs, brightness: 18, video: true, ...options });
     const media = { video: "clip.mp4", illustration: "cover.png" };
     await mixer.load({ media }, { video: new Uint8Array(10), illustration: new Uint8Array(10) });
@@ -1948,6 +1948,56 @@ test("local video switch and zero brightness detach the decoder, then restore th
     assert.equal(movie.currentTime, 2.75);
     assert.equal(movie.paused, true);
     assert.equal(movie.hidden, false);
+});
+
+test("a stalled local video reports the wait and resumes at the latest paused position", async (test) => {
+    const mixer = await videoTest(test);
+    movie.duration = 10;
+    movie.readyState = 1;
+    const seek = (visual) => mixer.sync({ ...frame, playing: false, visual }, true);
+    seek(-0.1);
+    test.mock.timers.tick(4000);
+    assert.doesNotMatch(mixer.mediaStatus, /video/i);
+    seek(1);
+    test.mock.timers.tick(2999);
+    assert.doesNotMatch(mixer.mediaStatus, /video/i);
+    seek(4.5);
+    test.mock.timers.tick(1);
+    assert.match(mixer.mediaStatus, /Waiting for video/);
+    assert.doesNotMatch(mixer.mediaStatus, /clip\.mp4/);
+    assert.equal(movie.hidden, true);
+    assert.equal(elements.illustration.hidden, false);
+    assert.equal(movie.hasAttribute("src"), true);
+    movie.readyState = 2;
+    movie.onloadeddata();
+    assert.equal(movie.currentTime, 4.5);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hidden, false);
+    assert.equal(elements.illustration.hidden, true);
+    assert.doesNotMatch(mixer.mediaStatus, /video/i);
+    assert.match(mixer.mediaStatus, /Music unavailable/);
+});
+
+test("disabling or replacing a delayed video retires its warning without affecting the next chart", async (test) => {
+    const mixer = await videoTest(test);
+    const seek = () => {
+        movie.readyState = 1;
+        movie.duration = 10;
+        mixer.sync({ ...frame, playing: false }, true);
+    };
+    seek();
+    test.mock.timers.tick(3000);
+    assert.match(mixer.mediaStatus, /Waiting for video/);
+    mixer.prefs.video = false;
+    mixer.volume();
+    assert.doesNotMatch(mixer.mediaStatus, /video/i);
+    mixer.prefs.video = true;
+    mixer.volume();
+    seek();
+    test.mock.timers.tick(100);
+    await mixer.load({ media: {} }, {});
+    test.mock.timers.tick(3000);
+    assert.doesNotMatch(mixer.mediaStatus, /video/i);
 });
 
 test("an audio-only video keeps the cover and music until pictures arrive for the latest position", async (test) => {
