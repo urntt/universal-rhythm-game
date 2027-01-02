@@ -61,6 +61,16 @@ pub enum Page {
     Diagnostics,
 }
 
+/// The quick view panel and the full settings page share their preview sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsSection {
+    General,
+    Audio,
+    Graphics,
+    View(urg_client::choices::ViewSection),
+    Skins,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Language,
@@ -197,8 +207,10 @@ pub enum Action {
     Shortcuts,
     /// Show or hide a panel of settings over the player, as the web player's buttons open them (D826).
     Popup(Popup),
-    /// Navigate to a group in the scrolling preview panel without changing a setting.
-    ViewSection,
+    /// Choose a destination in the compact settings header.
+    Sections,
+    /// Direct link in the wide settings sidebar.
+    JumpTo(SettingsSection),
     Skin(crate::skins::Command),
     MenuPage(isize),
 }
@@ -563,7 +575,7 @@ pub struct Model {
     /// How far the open panel over the player is scrolled, in pixels (D826).
     pub popup_scroll: f32,
     /// A jump is resolved at layout time, when the row heights and viewport are known.
-    pub view_jump: Option<urg_client::choices::ViewSection>,
+    pub section_jump: Option<SettingsSection>,
     output: Option<Output>,
     // Kept only while visiting the output settings for the current song.
     device_track: Option<Track>,
@@ -648,7 +660,7 @@ impl Model {
             active_sync: None,
             settings_scroll: 0.0,
             popup_scroll: 0.0,
-            view_jump: None,
+            section_jump: None,
             outputs: Outputs::default(),
             output: None,
             device_track: None,
@@ -1808,10 +1820,14 @@ impl Model {
                 self.popup = None;
                 return Ok(());
             }
-            Action::ViewSection => {
-                self.view_jump = picked
-                    .and_then(|index| CHOICES.view_sections.get(index))
-                    .map(|choice| choice.id);
+            Action::Sections => {
+                self.section_jump = picked.and_then(|index| self.sections().get(index).map(|&(id, _)| id));
+                return Ok(());
+            }
+            Action::JumpTo(section) => {
+                if self.page == Page::Settings {
+                    self.section_jump = Some(section);
+                }
                 return Ok(());
             }
             Action::Popup(popup) => {
@@ -1837,7 +1853,7 @@ impl Model {
                     self.update_skin_rows();
                 }
                 self.popup_scroll = 0.0;
-                self.view_jump = None;
+                self.section_jump = None;
                 self.shortcuts = false;
                 self.menu = None;
                 return Ok(());
@@ -1890,6 +1906,7 @@ impl Model {
                 self.editing_layout = false;
                 self.shortcuts = false;
                 self.popup = None;
+                self.section_jump = None;
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
                 }

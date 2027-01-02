@@ -168,7 +168,7 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         Action::Popup(popup) if model.popup == Some(popup) => t("关闭面板 · Esc", "Close panel · Esc"),
         Action::Popup(Popup::Mixer) => t("音量和同步 · M", "Mixer & sync · M"),
         Action::Popup(Popup::View) => t("预览选项", "View options"),
-        Action::ViewSection => t("跳到分组", "Jump to section"),
+        Action::Sections | Action::JumpTo(_) => t("跳到分组", "Jump to section"),
         Action::Popup(Popup::Skins) => t("安装和混搭游玩皮肤", "Install and mix play skins"),
         Action::Skin(crate::skins::Command::Install) => {
             t("安装后再选择替换范围", "Install, then choose what to replace")

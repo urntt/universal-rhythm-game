@@ -121,6 +121,9 @@ pub struct Ui {
     pub seeking: bool,
     pub feedback: feedback::Feedback,
     resume_label: Option<f64>,
+    // Two of the last section links can land on the same scroll limit. Remember which one was chosen until
+    // the next scroll and follow its first row when a resize changes the number of columns.
+    settings_anchor: Option<(crate::model::SettingsSection, f32)>,
     /// The player's controls are hidden in this frame, a moment into playback (D831).
     pub quiet: bool,
     /// The part of the HUD that the layout editor drags (D819).
@@ -149,6 +152,7 @@ impl Default for Ui {
             seeking: false,
             feedback: feedback::Feedback::default(),
             resume_label: None,
+            settings_anchor: None,
             quiet: false,
             hud_drag: None,
             hud_boxes: [None; urg_client::hud::Part::ALL.len()],

@@ -172,27 +172,32 @@ fn tab_reveals_offscreen_settings_in_both_directions() -> Result<()> {
     Ok(())
 }
 
+fn settings_at_music_volume() -> Result<App> {
+    let mut app = settings()?;
+    app.ui.focus = Some(Action::Adjust(Setting::Music));
+    app.ui.render(&mut app.model, SMALL)?;
+    app.ui.focus = None;
+    Ok(app)
+}
+
 #[test]
 fn vertical_motion_over_a_slider_does_not_change_the_volume() -> Result<()> {
-    let mut app = settings()?;
-    // Two rows of note speeds sit above the music volume (D813).
-    app.model.settings_scroll = 268.0;
-    app.ui.render(&mut app.model, SMALL)?;
+    let mut app = settings_at_music_volume()?;
+    let scroll = app.model.settings_scroll;
     let [x, y] = center(&app, Setting::Music)?;
     let volume = app.model.settings.controls.music;
     app.touch(1, Started, [x, y]);
     app.touch(1, Moved, [x - 2.0, y - 20.0]);
     app.touch(1, Ended, [x + 8.0, y - 35.0]);
-    assert_eq!(app.model.settings_scroll, 303.0);
+    assert_eq!(app.model.settings_scroll, scroll + 35.0);
     assert_eq!(app.model.settings.controls.music, volume);
     Ok(())
 }
 
 #[test]
 fn a_horizontal_drag_captures_the_slider_until_release() -> Result<()> {
-    let mut app = settings()?;
-    app.model.settings_scroll = 268.0;
-    app.ui.render(&mut app.model, SMALL)?;
+    let mut app = settings_at_music_volume()?;
+    let scroll = app.model.settings_scroll;
     let hit = control(&app, Action::Adjust(Setting::Music))?;
     let [x, y] = center(&app, Setting::Music)?;
     app.touch(1, Started, [x, y]);
@@ -200,7 +205,7 @@ fn a_horizontal_drag_captures_the_slider_until_release() -> Result<()> {
     assert_eq!(app.model.settings.controls.music, 0.0);
     app.touch(1, Ended, [hit.area.right() + 20.0, y + 90.0]);
     assert_eq!(app.model.settings.controls.music, 1.0);
-    assert_eq!(app.model.settings_scroll, 268.0);
+    assert_eq!(app.model.settings_scroll, scroll);
     app.touch(2, Started, [x, y]);
     app.touch(2, Ended, [x, y]);
     assert_eq!(app.model.settings.controls.music, 0.5);
@@ -229,9 +234,13 @@ fn a_tap_cannot_activate_a_replacement_button() -> Result<()> {
     app.touch(1, Started, pos);
     app.model.settings_scroll = 48.0;
     app.ui.render(&mut app.model, SMALL)?;
-    let auto = app.model.settings.auto;
+    assert_eq!(
+        app.ui.hit(pos).map(|h| h.action),
+        Some(Action::Adjust(Setting::ReduceMotion))
+    );
+    let motion = app.model.settings.reduce_motion;
     app.touch(1, Ended, pos);
-    assert_eq!(app.model.settings.auto, auto);
+    assert_eq!(app.model.settings.reduce_motion, motion);
     assert!(!app.model.settings.light);
     Ok(())
 }
@@ -963,7 +972,43 @@ fn after_changing_playback_memory_the_notice_leaves_both_values_visible_without_
 }
 
 #[test]
-fn settings_notices_leave_the_three_shortcuts_visible_at_intermediate_widths() -> Result<()> {
+fn settings_links_follow_the_selected_group_through_resizes_until_the_next_scroll() -> Result<()> {
+    use crate::model::SettingsSection;
+    use urg_client::choices::ViewSection;
+
+    let mut app = settings()?;
+    let wide = [1200.0, 720.0];
+    let before = app.model.settings;
+    let jump = Action::JumpTo(SettingsSection::View(ViewSection::Falling));
+    let field = Action::Adjust(Setting::LineFade);
+    app.ui.render(&mut app.model, wide)?;
+    let link = control(&app, jump)?.area;
+    app.touch(1, Started, [link.cx(), link.cy()]);
+    app.touch(1, Ended, [link.cx(), link.cy()]);
+    for size in [wide, SMALL, [917.0, 388.0], wide] {
+        app.ui.render(&mut app.model, size)?;
+        control(&app, field)?;
+        assert_eq!(control(&app, Action::Sections).is_ok(), size != wide);
+        assert_eq!(control(&app, jump).is_ok(), size == wide);
+    }
+    app.scroll(-app.ui.scroll_limit);
+    app.ui.render(&mut app.model, wide)?;
+    control(&app, Action::Adjust(Setting::Language))?;
+    assert!(control(&app, field).is_err());
+    app.ui.render(&mut app.model, SMALL)?;
+    app.ui.focus = Some(Action::Sections);
+    for key in [KeyCode::Enter, KeyCode::End, KeyCode::Enter] {
+        app.key(key, false);
+    }
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(field));
+    control(&app, field)?;
+    assert_eq!(app.model.settings, before);
+    Ok(())
+}
+
+#[test]
+fn settings_notices_leave_the_shortcuts_visible_at_intermediate_widths() -> Result<()> {
     let mut app = settings()?;
     for width in [320.0, 404.0, 418.0, 532.0, 610.0, 620.0, 760.0, 1100.0] {
         for message in [
@@ -974,12 +1019,17 @@ fn settings_notices_leave_the_three_shortcuts_visible_at_intermediate_widths() -
             app.model.tell(message);
             app.ui.render(&mut app.model, [width, 320.0])?;
             let card = control(&app, Action::DismissNotice)?.area;
-            for page in [Page::Diagnostics, Page::Calibration, Page::Backups] {
-                let target = control(&app, Action::Page(page))?.area;
+            for action in [
+                Action::Sections,
+                Action::Page(Page::Diagnostics),
+                Action::Page(Page::Calibration),
+                Action::Page(Page::Backups),
+            ] {
+                let target = control(&app, action)?.area;
                 let overlap = target.intersection(card);
                 assert!(
                     overlap.w == 0.0 || overlap.h == 0.0,
-                    "{width} {message} {page:?} {overlap:?}"
+                    "{width} {message} {action:?} {overlap:?}"
                 );
             }
         }

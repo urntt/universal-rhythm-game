@@ -157,7 +157,7 @@ fn the_panel_moves_the_keyboard_focus_onto_its_own_controls() -> Result<()> {
 fn view_section_jumps_move_focus_and_follow_the_live_window_size() -> Result<()> {
     let mut app = player()?;
     tap(&mut app, 1, Action::Popup(Popup::View))?;
-    tap(&mut app, 2, Action::ViewSection)?;
+    tap(&mut app, 2, Action::Sections)?;
     assert!(shows(&app, "Ring mapping"));
     tap(&mut app, 3, Action::Pick(2))?;
     control(&app, Action::Adjust(Setting::RingFlicks))?;
@@ -165,7 +165,7 @@ fn view_section_jumps_move_focus_and_follow_the_live_window_size() -> Result<()>
     for size in [[320.0, 280.0], SIZE] {
         app.ui.render(&mut app.model, size)?;
         for (key, first) in [(KeyCode::End, Setting::LineFade), (KeyCode::Home, Setting::Zoom)] {
-            let menu = control(&app, Action::ViewSection)?.area;
+            let menu = control(&app, Action::Sections)?.area;
             // The backdrop dismisses the panel too. Its hot area covers the entire window.
             let close = app
                 .ui
@@ -176,7 +176,7 @@ fn view_section_jumps_move_focus_and_follow_the_live_window_size() -> Result<()>
                 .context("close button")?
                 .area;
             assert!(menu.right() <= close.x);
-            app.ui.focus = Some(Action::ViewSection);
+            app.ui.focus = Some(Action::Sections);
             app.key(KeyCode::Enter, false);
             app.key(key, false);
             app.key(KeyCode::Enter, false);

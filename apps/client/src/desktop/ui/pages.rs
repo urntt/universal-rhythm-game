@@ -4,22 +4,99 @@ use urg_audio::speed::Pitch as PitchMode;
 
 use super::*;
 use crate::Language as LanguageCode;
-use crate::model::Speed;
+use crate::model::{SettingsSection, Speed};
 use urg_client::choices::{CHOICES, OutputGroup};
+
+struct SettingsBlock {
+    id: SettingsSection,
+    title: &'static str,
+    start: f32,
+    params: Vec<(Setting, &'static str)>,
+}
+
+impl SettingsBlock {
+    fn new(model: &Model, id: SettingsSection, title: &'static str, start: f32) -> Self {
+        use Setting::*;
+        let mut params = match id {
+            SettingsSection::General => vec![
+                (Language, model.t("语言", "Language")),
+                (Theme, model.t("主题", "Theme")),
+                (ReduceMotion, model.t("减少界面动效", "Reduce interface motion")),
+            ],
+            SettingsSection::Audio => vec![
+                (Pitch, model.t("保持音高", "Keep pitch")),
+                (Music, model.t("音乐", "Music")),
+                (Hits, model.t("打击音", "Hit sounds")),
+                (Guide, model.t("正解音", "Timing guide")),
+                (OutputDevice, model.t("输出设备", "Output device")),
+                (CalibrationTarget, model.t("校正方案", "Calibration")),
+                (Offset, model.t("画面偏移", "Visual offset")),
+                (ChartOffset, model.t("本谱画面", "This chart")),
+                (MusicLoading, model.t("音乐加载", "Music loading")),
+                (MusicCache, model.t("缓存上限", "Cache limit")),
+            ],
+            SettingsSection::Graphics => vec![
+                (FrameRate, model.t("帧率上限", "Frame limit")),
+                (Vsync, model.t("垂直同步", "VSync")),
+                (
+                    Renderer,
+                    if model.profile.live_renderer() {
+                        model.t("渲染后端", "Renderer")
+                    } else {
+                        model.t("启动后端", "Renderer")
+                    },
+                ),
+                (Compatibility, model.t("兼容模式", "Compatibility")),
+                (Monitor, model.t("性能监视器", "Performance")),
+            ],
+            SettingsSection::View(section) => popup::view_settings(model, section),
+            SettingsSection::Skins => Vec::new(),
+        };
+        if model.library.active().is_none() {
+            params.retain(|(setting, _)| *setting != ChartOffset);
+        }
+        Self {
+            id,
+            title,
+            start,
+            params,
+        }
+    }
+}
 
 impl Ui {
     pub(super) fn settings(&mut self, model: &mut Model, area: Rect) -> Rect {
         use Setting::*;
         let c = self.colors;
         let wide = area.w >= 900.0;
-        let width = (area.w - if wide { 84.0 } else { 32.0 }).min(if wide { 1120.0 } else { 680.0 });
+        let width = (area.w - if wide { 84.0 } else { 32.0 }).min(if wide { 1240.0 } else { 800.0 });
         let left = area.cx() - width * 0.5;
         let y = area.y + if area.h < 400.0 { 4.0 } else { 22.0 };
-        // Keep the shortcut buttons on a separate line when a short notice
-        // (e.g. the safe mode reminder) would otherwise cover them.
-        let narrow = width < 580.0;
+        let sections = model.sections();
+        // A fixed index fits beside two 360 px columns. Fall back to the header list when the index
+        // would itself need scrolling. Keep every shortcut out of the area reserved for notices.
+        let sidebar = width >= 940.0 && area.bottom() - y - 67.0 >= 38.0 * sections.len() as f32;
+        let compact = width < 366.0;
+        let widths = if compact {
+            [60.0, 56.0, 82.0, 72.0]
+        } else {
+            [90.0, 72.0, 96.0, 80.0]
+        };
+        let gap = if compact { 6.0 } else { 8.0 };
+        let links = [
+            (
+                Action::Sections,
+                model.t("跳到", if compact { "Jump" } else { "Jump to" }),
+            ),
+            (Action::Page(Page::Diagnostics), model.t("日志", "Logs")),
+            (Action::Page(Page::Calibration), model.t("音画校准", "Calibrate")),
+            (Action::Page(Page::Backups), model.t("备份", "Backups")),
+        ];
+        let first = usize::from(sidebar);
+        let tools = widths[first..].iter().sum::<f32>() + (3 - first) as f32 * gap;
+        let narrow = width < tools + 320.0;
         let tools_y = if narrow { y + 43.0 } else { y + 2.0 };
-        let heading = Rect::new(left, y, if narrow { width } else { width - 270.0 }, 42.0);
+        let heading = Rect::new(left, y, if narrow { width } else { width - tools - gap }, 42.0);
         self.scene.label(
             Rect {
                 w: heading.w.min(115.0),
@@ -39,27 +116,28 @@ impl Ui {
             800,
             Align::Left,
         );
-        let logs = Rect::new(left + width - 264.0, tools_y, 72.0, 38.0);
-        self.scene.panel(logs, 10.0, Paint::hex(c.raised));
-        self.scene
-            .label(logs, model.t("日志", "Logs"), 14.0, c.text, 650, Align::Center);
-        self.bind(logs, Action::Page(Page::Diagnostics));
-        let calibration = Rect::new(left + width - 184.0, tools_y, 96.0, 38.0);
-        self.scene.panel(calibration, 10.0, Paint::hex(c.raised));
-        self.scene.label(
-            calibration,
-            model.t("音画校准", "Calibrate"),
-            14.0,
-            c.text,
-            650,
-            Align::Center,
-        );
-        self.bind(calibration, Action::Page(Page::Calibration));
-        let backup = Rect::new(left + width - 80.0, tools_y, 80.0, 38.0);
-        self.scene.panel(backup, 10.0, Paint::hex(c.raised));
-        self.scene
-            .label(backup, model.t("备份", "Backups"), 14.0, c.text, 650, Align::Center);
-        self.bind(backup, Action::Page(Page::Backups));
+        let mut x = left + width - tools;
+        for i in first..links.len() {
+            let (action, label) = links[i];
+            let field = Rect::new(x, tools_y, widths[i], 38.0);
+            self.scene.panel(field, 10.0, Paint::hex(c.raised));
+            let mut text = field;
+            if action == Action::Sections {
+                text.w -= 16.0;
+                self.scene
+                    .icon(Icon::Down, field.right() - 12.0, field.cy(), 13.0, c.muted);
+            }
+            self.scene.label(
+                text,
+                label,
+                if compact { 13.0 } else { 14.0 },
+                c.text,
+                650,
+                Align::Center,
+            );
+            self.bind(field, action);
+            x += widths[i] + gap;
+        }
         {
             let status = model.profile.status(model.settings.language);
             self.scene.label(
@@ -75,7 +153,7 @@ impl Ui {
                 Align::Left,
             );
         }
-        if width >= 660.0 {
+        if heading.w >= 380.0 {
             let mut status = model.sound_status();
             if let Some(song) = &model.song
                 && width >= 880.0
@@ -83,7 +161,7 @@ impl Ui {
                 status = format!("{}   ·   {status}", song.level());
             }
             self.scene.label(
-                Rect::new(left + 226.0, y, width - 502.0, 42.0),
+                Rect::new(left + 226.0, y, heading.w - 232.0, 42.0),
                 status,
                 12.0,
                 c.muted,
@@ -93,142 +171,135 @@ impl Ui {
         }
         let top = tools_y + 51.0;
         let available = area.bottom() - top - 14.0;
-        let mut params = vec![
-            (Language, model.t("语言", "Language")),
-            (Theme, model.t("主题", "Theme")),
-            (Auto, model.t("自动演示", "Auto play")),
-            (RingSpeed, model.t("圆环流速", "Ring speed")),
-            (TouchSpeed, model.t("Touch 速度", "Touch speed")),
-            (NoteSpeed, model.t("下落流速", "Falling speed")),
-            (Pitch, model.t("保持音高", "Keep pitch")),
-            (Music, model.t("音乐", "Music")),
-            (Hits, model.t("打击音", "Hit sounds")),
-            (Guide, model.t("正解音", "Timing guide")),
-            (OutputDevice, model.t("输出设备", "Output device")),
-            (CalibrationTarget, model.t("校正方案", "Calibration")),
-            (Offset, model.t("画面偏移", "Visual offset")),
-            (ChartOffset, model.t("本谱画面", "This chart")),
-            (MusicLoading, model.t("音乐加载", "Music loading")),
-            (MusicCache, model.t("缓存上限", "Cache limit")),
-            (FrameRate, model.t("帧率上限", "Frame limit")),
-            (Vsync, model.t("垂直同步", "VSync")),
-            (
-                Renderer,
-                if model.profile.live_renderer() {
-                    model.t("渲染后端", "Renderer")
-                } else {
-                    model.t("启动后端", "Renderer")
-                },
-            ),
-            (Compatibility, model.t("兼容模式", "Compatibility")),
-            (Monitor, model.t("性能监视器", "Performance")),
-            (Effects, model.t("打击特效", "Hit effects")),
-            (ScreenEffects, model.t("屏幕特效", "Screen effects")),
-            (Trails, model.t("触摸轨迹", "Touch trails")),
-            (Hud, model.t("判定和分数", "Judgment and score")),
-            (Video, model.t("背景视频", "Background video")),
-            (Brightness, model.t("背景亮度", "Background")),
-            (Wave, model.t("音乐波形", "Waveform")),
-            (Density, model.t("音符密度", "Note density")),
-            (Hide, model.t("播放时隐藏控件", "Hide controls during playback")),
-            (ReduceMotion, model.t("减少界面动效", "Reduce interface motion")),
-            (RingFlicks, model.menu_title(Action::Adjust(RingFlicks))),
-            (RingDrags, model.menu_title(Action::Adjust(RingDrags))),
-            (RingLanes, model.menu_title(Action::Adjust(RingLanes))),
-            (RingRotation, model.menu_title(Action::Adjust(RingRotation))),
-            (RingMirror, model.menu_title(Action::Adjust(RingMirror))),
-            (AllBreak, model.t("全 Break", "All Break")),
-            (AllEx, model.t("全 EX", "All EX")),
-            (AllTouch, model.t("全 Touch", "All Touch")),
-            (BreakFlick, model.t("下落 Break 转 Flick", "Falling Break to Flick")),
-            (RingGrade, model.menu_title(Action::Adjust(RingGrade))),
-            (LineGrade, model.menu_title(Action::Adjust(LineGrade))),
-            (PerfectLabel, model.menu_title(Action::Adjust(PerfectLabel))),
-            (BreakLabel, model.menu_title(Action::Adjust(BreakLabel))),
-            (HoldLabel, model.menu_title(Action::Adjust(HoldLabel))),
-            (NoteFilter, model.menu_title(Action::Adjust(NoteFilter))),
-            (TouchFilter, model.menu_title(Action::Adjust(TouchFilter))),
-            (SlideFilter, model.menu_title(Action::Adjust(SlideFilter))),
-            (BreakFilter, model.menu_title(Action::Adjust(BreakFilter))),
-            (FastLate, model.menu_title(Action::Adjust(FastLate))),
-            (BreakFastLate, model.menu_title(Action::Adjust(BreakFastLate))),
-            (LineFilter, model.menu_title(Action::Adjust(LineFilter))),
-            (LineFade, model.menu_title(Action::Adjust(LineFade))),
-            (LineMirror, model.menu_title(Action::Adjust(LineMirror))),
-            (OuterDistance, model.t("外圈距离", "Key distance")),
-            (InnerDistance, model.t("内圈距离", "Touch distance")),
-        ];
-        for ring in [true, false] {
-            for option in &CHOICES.feedback {
-                let [zh, en] = if ring { &option.ring } else { &option.line };
-                params.push((Feedback { ring, key: option.id }, model.t(zh, en)));
-            }
-        }
-        params.push((TouchLine, model.t("Touch 落到判定线", "Touches on the line")));
-        params.push((SlideStyle, model.menu_title(Action::Adjust(SlideStyle))));
-        if let Some(key) = model.slide_flick_setting() {
-            params.push((key, model.menu_title(Action::Adjust(key))));
-        }
-        if model.library.active().is_none() {
-            params.retain(|(setting, _)| *setting != ChartOffset);
-        }
-        // Allow 360 pixels per column, the width of the same controls in a quick panel.
-        let columns = if width >= 1120.0 {
+        let inset = if sidebar { 206.0 } else { 0.0 };
+        let content = width - inset;
+        let columns = if content >= 1120.0 {
             3
-        } else if wide {
+        } else if content >= 738.0 {
             2
         } else {
             1
         };
-        let controls = params.len() + usize::from(model.song.is_some());
-        let rows = controls.div_ceil(columns);
-        let h = (available / rows as f32).clamp(if wide { 40.0 } else { 44.0 }, 70.0);
-        self.scroll_limit = (h * rows as f32 - available).max(0.0);
-        model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
-        // Changing column count can leave just the cache control visible at the top. Keep its
-        // loading policy beside it when focus moves to either half of this pair, including on resize.
-        if matches!(self.focus, Some(Action::Adjust(MusicLoading | MusicCache)))
-            && let Some(index) = params.iter().position(|(key, _)| *key == MusicLoading)
-            && index % rows + 1 < rows
-            && 2.0 * h <= available
-        {
-            let start = (index % rows) as f32 * h;
-            model.settings_scroll = model.settings_scroll.clamp(start + 2.0 * h - available, start);
+        let w = (content + 18.0) / columns as f32 - 18.0;
+        let tight = available < 155.0;
+        let h = if tight { 44.0 } else { 52.0 };
+        let title_h = if tight { 22.0 } else { 36.0 };
+        let mut length = 0.0;
+        let mut blocks = Vec::new();
+        for (id, title) in sections {
+            let block = SettingsBlock::new(model, id, title, length);
+            let rows = block.params.len().max(1).div_ceil(columns);
+            length += title_h + h * rows as f32 + 12.0;
+            blocks.push(block);
         }
-        let w = (width + 20.0) / columns as f32 - 20.0;
-        for index in 0..controls {
-            let x = left + (index / rows) as f32 * (w + 20.0);
-            let yy = top + (index % rows) as f32 * h - model.settings_scroll;
-            let r = Rect::new(x, yy, w, (h - 6.0).max(36.0));
-            let visible = r.y >= top - 0.1 && r.bottom() <= area.bottom() - 6.0;
-            let Some(&(setting, title)) = params.get(index) else {
-                let action = Action::Popup(Popup::Skins);
-                if visible {
-                    self.scene.panel(r, 10.0, Paint::hex(c.raised));
-                    self.scene
-                        .label(r, model.t("游玩皮肤", "Play skins"), 14.0, c.text, 650, Align::Center);
-                    self.bind(r, action);
-                } else {
-                    self.offscreen(action, r, top, area.bottom() - 6.0);
-                }
-                continue;
-            };
-            if visible {
-                self.setting(model, setting, title, r);
+        self.scroll_limit = (length - available - 12.0).max(0.0);
+        let jump = model.section_jump.take();
+        let previous = self.settings_anchor.filter(|&(_, at)| at == model.settings_scroll);
+        let target = jump.or(previous.map(|(id, _)| id));
+        let anchor = blocks.iter().find(|b| Some(b.id) == target);
+        if let Some(block) = anchor {
+            model.settings_scroll = block.start;
+            if jump.is_some() && self.focus.is_some() {
+                self.focus = Some(
+                    block
+                        .params
+                        .first()
+                        .map_or(Action::Popup(Popup::Skins), |&(key, _)| Action::Adjust(key)),
+                );
+            }
+        }
+        model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
+        self.settings_anchor = anchor.map(|b| (b.id, model.settings_scroll));
+        // Keep cache size and music loading together when keyboard focus or a resize moves either row.
+        if matches!(self.focus, Some(Action::Adjust(MusicLoading | MusicCache)))
+            && let Some(audio) = blocks.iter().find(|b| b.id == SettingsSection::Audio)
+            && let Some(index) = audio.params.iter().position(|(key, _)| *key == MusicLoading)
+        {
+            let first = audio.start + title_h + (index / columns) as f32 * h;
+            let end = audio.start + title_h + ((index + 1) / columns + 1) as f32 * h;
+            if end - first <= available {
+                model.settings_scroll = model.settings_scroll.clamp(end - available, first);
+            }
+        }
+        if sidebar {
+            let active = if anchor.is_some() {
+                anchor
+            } else if model.settings_scroll >= self.scroll_limit {
+                blocks.last()
             } else {
-                self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
-                if model.local_scope(setting).is_some() {
-                    self.offscreen(Action::Scope(setting), r, top, area.bottom() - 6.0);
+                blocks
+                    .iter()
+                    .rev()
+                    .find(|block| block.start <= model.settings_scroll + 1.0)
+            };
+            let step = (available / blocks.len() as f32).min(45.0);
+            for (index, block) in blocks.iter().enumerate() {
+                let r = Rect::new(left, top + step * index as f32, inset - 24.0, step - 3.0);
+                let current = active.is_some_and(|b| b.id == block.id);
+                if current {
+                    self.scene.panel(r, 11.0, Paint::hex(c.accent).fade(0.12));
                 }
-                if setting == ChartOffset {
-                    self.offscreen(Action::ResetChartOffset, r, top, area.bottom() - 6.0);
-                } else if setting == Offset && model.settings.outputs.current().is_some() {
-                    self.offscreen(Action::ResetOutputOffset, r, top, area.bottom() - 6.0);
+                let text = Rect::new(r.x + 13.0, r.y, r.w - 20.0, r.h);
+                let color = if current { c.accent } else { c.text };
+                self.scene.label(
+                    text,
+                    block.title,
+                    14.0,
+                    color,
+                    if current { 700 } else { 550 },
+                    Align::Left,
+                );
+                self.bind(r, Action::JumpTo(block.id));
+            }
+        }
+        for block in &blocks {
+            let start = top + block.start - model.settings_scroll;
+            let label = Rect::new(left + inset, start, content, title_h);
+            if label.y >= top - 0.1 && label.bottom() <= area.bottom() - 6.0 {
+                self.scene.label(
+                    label,
+                    block.title,
+                    if tight { 14.0 } else { 16.0 },
+                    c.accent,
+                    750,
+                    Align::Left,
+                );
+            }
+            let params = &block.params;
+            for index in 0..params.len().max(1) {
+                let x = left + inset + (index % columns) as f32 * (w + 18.0);
+                let yy = start + title_h + (index / columns) as f32 * h;
+                let r = Rect::new(x, yy, w, (h - 6.0).max(36.0));
+                let visible = r.y >= top - 0.1 && r.bottom() <= area.bottom() - 6.0;
+                let Some(&(setting, title)) = params.get(index) else {
+                    let action = Action::Popup(Popup::Skins);
+                    if visible {
+                        self.scene.panel(r, 10.0, Paint::hex(c.raised));
+                        self.scene
+                            .label(r, model.t("游玩皮肤", "Play skins"), 14.0, c.text, 650, Align::Center);
+                        self.bind(r, action);
+                    } else {
+                        self.offscreen(action, r, top, area.bottom() - 6.0);
+                    }
+                    continue;
+                };
+                if visible {
+                    self.setting(model, setting, title, r);
+                } else {
+                    self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
+                    if model.local_scope(setting).is_some() {
+                        self.offscreen(Action::Scope(setting), r, top, area.bottom() - 6.0);
+                    }
+                    if setting == ChartOffset {
+                        self.offscreen(Action::ResetChartOffset, r, top, area.bottom() - 6.0);
+                    } else if setting == Offset && model.settings.outputs.current().is_some() {
+                        self.offscreen(Action::ResetOutputOffset, r, top, area.bottom() - 6.0);
+                    }
                 }
             }
         }
         if self.scroll_limit > 0.0 {
-            let height = (available * available / (h * rows as f32)).max(14.0);
+            let height = (available * available / (available + self.scroll_limit)).max(14.0);
             let thumb = top + model.settings_scroll / self.scroll_limit * (available - height);
             self.scene.panel(
                 Rect::new(left + width + 6.0, thumb, 4.0, height),

@@ -22,15 +22,32 @@ pub fn rate_label(rate: f64) -> String {
 }
 
 impl Model {
+    /// Keep the page, its jump list and the quick panel in the same order.
+    pub fn sections(&self) -> Vec<(SettingsSection, &'static str)> {
+        let mut entries = Vec::new();
+        if self.page == Page::Settings {
+            entries.push((SettingsSection::General, self.t("常规", "General")));
+        }
+        for item in &CHOICES.view_sections {
+            entries.push((SettingsSection::View(item.id), self.t(&item.zh, &item.en)));
+            if self.page == Page::Settings && item.id == urg_client::choices::ViewSection::Playback {
+                entries.extend([
+                    (SettingsSection::Audio, self.t("声音与同步", "Audio & sync")),
+                    (SettingsSection::Graphics, self.t("渲染与性能", "Rendering")),
+                ]);
+            }
+        }
+        if self.page == Page::Settings && self.song.is_some() {
+            entries.push((SettingsSection::Skins, self.t("皮肤", "Skins")));
+        }
+        entries
+    }
+
     /// The names of the choices `owner` steps through and which is current, or `None` when it has no list. A typed
     /// music speed between the listed ones has no current choice (D814).
     pub fn menu_choices(&self, owner: Action) -> Option<(Vec<String>, Option<usize>)> {
-        if owner == Action::ViewSection && self.popup == Some(Popup::View) {
-            let names = CHOICES
-                .view_sections
-                .iter()
-                .map(|item| self.t(&item.zh, &item.en).to_owned())
-                .collect();
+        if owner == Action::Sections && (self.popup == Some(Popup::View) || self.page == Page::Settings) {
+            let names = self.sections().into_iter().map(|(_, title)| title.to_owned()).collect();
             return Some((names, None));
         }
         if owner == Action::Speed {
@@ -223,7 +240,7 @@ impl Model {
     /// What the list of `owner`'s choices sets, as its heading.
     pub fn menu_title(&self, owner: Action) -> &'static str {
         match owner {
-            Action::ViewSection => self.t("跳到分组", "Jump to section"),
+            Action::Sections => self.t("跳到分组", "Jump to section"),
             Action::Difficulty => self.t("难度", "Difficulty"),
             Action::Skin(cmd) => self.skin_menu_title(cmd),
             Action::Speed => self.t("播放速度", "Playback speed"),
