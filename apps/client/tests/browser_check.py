@@ -1129,7 +1129,11 @@ def chart_panels(page: Page):
         $("audio").click();
         results.mixer = content.textContent;
         await back;
-        results.offset = [...content.querySelectorAll("input[type=range]")].at(-1)?.value;
+        // Hit group faders follow the chart offset. Address the chart's own labeled control.
+        const offset = [...content.querySelectorAll("label.row")]
+            .find(label => label.firstElementChild.textContent === "This chart")?.control;
+        results.offset = offset?.value;
+        results.reading = offset?.getAttribute("aria-valuetext");
         $("close").click();
         await db.update(entry, row => ({ ...row, marks: entry.marks, visual_offsets_ms: entry.visual_offsets_ms }));
         const final = select(start);
@@ -1144,7 +1148,8 @@ def chart_panels(page: Page):
     assert result["waiting"] == result["mixer"] == "Opening chart…" and not result["active"], result
     assert "Target level" in result["target"] and "Original level" not in result["target"], result
     assert result.get("saved") == "Target level" and result["focus"], result
-    assert result.get("offset") == "32" and result["title"] == "Settings", result
+    assert result.get("offset") == "32" and result.get("reading") == "32 milliseconds", result
+    assert result["title"] == "Settings", result
     print("Verified chart-specific bookmarks and offsets in dialogs opened during a difficulty change.")
 
 
@@ -3365,7 +3370,8 @@ def reopen_dialogs(page: Page):
             return put.apply(this, arguments);
         };
         try {
-            const music = $("panelContent").querySelector("input[type=range]");
+            const music = [...$("panelContent").querySelectorAll("label.row")]
+                .find(label => label.firstElementChild.textContent === "Music").control;
             const before = music.valueAsNumber;
             music.valueAsNumber = before === 42 ? 43 : 42;
             music.oninput();
@@ -3392,7 +3398,7 @@ def reopen_dialogs(page: Page):
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     page.locator("#audio").press("Enter")
-    page.locator("#panelContent input[type=range]").first.evaluate("""async (input, before) => {
+    page.locator("#panelContent").get_by_role("slider", name="Music", exact=True).evaluate("""async (input, before) => {
         const { flushSettings } = await import("./settings.mjs");
         input.valueAsNumber = before;
         input.oninput();
