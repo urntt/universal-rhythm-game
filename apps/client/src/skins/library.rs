@@ -338,7 +338,7 @@ impl Catalog {
     /// All editable scopes for this mix and preview, including installed variants absent from the chart.
     pub fn selections(&self, profile: &Profile, counts: &Counts) -> Vec<Selection> {
         let mut scopes = BTreeSet::from([Scope::Whole]);
-        let slots = self.entries().flat_map(|pack| &pack.slots).chain(counts.keys());
+        let slots = self.entries().flat_map(|pack| &pack.slots).chain(counts.slots());
         let sounds = super::SKIN_SOUNDS.map(|(_, part)| Scope::Variant(Slot::normal(part)));
         for item in profile
             .mix
@@ -361,11 +361,7 @@ impl Catalog {
                 scope,
                 explicit: profile.mix.explicit(scope).map(str::to_owned),
                 selected: profile.mix.selected(scope).map(str::to_owned),
-                count: counts
-                    .iter()
-                    .filter(|(slot, _)| scope.includes(**slot))
-                    .map(|(_, n)| n)
-                    .sum(),
+                count: counts.uses(scope),
                 available: self
                     .entries()
                     .filter(|pack| pack.slots.iter().any(|&slot| scope.includes(slot)))

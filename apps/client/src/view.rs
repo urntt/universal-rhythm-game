@@ -344,7 +344,7 @@ impl View {
         };
         let lines = view.line_textures.count();
         if lines > 0 {
-            view.skin_counts.insert(crate::skins::LineTextures::SLOT, lines);
+            view.skin_counts.record(&[crate::skins::LineTextures::SLOT], lines);
         }
         view.count_sound_slots();
         Ok(view)

@@ -117,6 +117,82 @@ impl Scope {
     }
 }
 
+/// Count chart occurrences that use at least one matching asset. A note may have several layers.
+pub trait Occurrences {
+    /// Count each occurrence once, even if several of its slots match.
+    fn count_matching(&self, matches: impl Fn(Slot) -> bool) -> usize;
+}
+
+impl Occurrences for BTreeMap<Slot, usize> {
+    fn count_matching(&self, matches: impl Fn(Slot) -> bool) -> usize {
+        self.iter()
+            .filter(|(slot, _)| matches(**slot))
+            .fold(0_usize, |sum, (_, count)| sum.saturating_add(*count))
+    }
+}
+
+/// A histogram of slot combinations. Only distinct combinations allocate storage, so repeated
+/// notes add no per-note overhead. A single Hold can use a base, an EX layer and a held state.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Counts {
+    totals: BTreeMap<Slot, usize>,
+    combinations: BTreeMap<Vec<Slot>, usize>,
+}
+
+impl Counts {
+    /// Record `count` objects using the same slots. Repeated slots on one object count once.
+    pub fn record(&mut self, slots: &[Slot], count: usize) {
+        if slots.is_empty() || count == 0 {
+            return;
+        }
+        if let Some(total) = self.combinations.get_mut(slots) {
+            *total = total.saturating_add(count);
+        } else {
+            self.combinations.insert(slots.to_owned(), count);
+        }
+        for (index, &slot) in slots.iter().enumerate() {
+            if !slots[..index].contains(&slot) {
+                let total = self.totals.entry(slot).or_default();
+                *total = total.saturating_add(count);
+            }
+        }
+    }
+
+    /// All slots used by at least one object.
+    pub fn slots(&self) -> impl Iterator<Item = &Slot> {
+        self.totals.keys()
+    }
+
+    /// Counts of the individual assets. Use [`Self::uses`] to count a group without duplicates.
+    pub fn totals(&self) -> &BTreeMap<Slot, usize> {
+        &self.totals
+    }
+
+    /// The number of distinct occurrences covered by a selection.
+    pub fn uses(&self, scope: Scope) -> usize {
+        self.count_matching(|slot| scope.includes(slot))
+    }
+}
+
+impl<const N: usize> From<[(Slot, usize); N]> for Counts {
+    fn from(values: [(Slot, usize); N]) -> Self {
+        let mut counts = Self::default();
+        for (slot, count) in values {
+            counts.record(&[slot], count);
+        }
+        counts
+    }
+}
+
+impl Occurrences for Counts {
+    fn count_matching(&self, matches: impl Fn(Slot) -> bool) -> usize {
+        self.combinations
+            .iter()
+            .filter(|(slots, _)| slots.iter().copied().any(&matches))
+            .fold(0_usize, |sum, (_, count)| sum.saturating_add(*count))
+    }
+}
+
 /// The visible and saved results of a potential parent change.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, thiserror::Error)]
 #[error("the skin change conflicts with explicit selections affecting {affected} occurrences")]
@@ -225,7 +301,7 @@ impl Mix {
     }
 
     /// List the choices affected by changing this parent. Selection counts include unloaded packs.
-    pub fn conflicts(&self, scope: Scope, id: &str, counts: &BTreeMap<Slot, usize>) -> Conflicts {
+    pub fn conflicts(&self, scope: Scope, id: &str, counts: &impl Occurrences) -> Conflicts {
         let settings: Vec<_> = self
             .overrides()
             .filter(|&child| {
@@ -239,14 +315,10 @@ impl Mix {
                 false
             })
             .collect();
-        let affected = counts
-            .iter()
-            .filter(|(slot, _)| {
-                // A narrower choice already pointing to the new pack stays pinned.
-                self.selected(Scope::Variant(**slot)) != Some(id)
-                    && settings.iter().any(|selection| selection.includes(**slot))
-            })
-            .fold(0_usize, |sum, (_, count)| sum.saturating_add(*count));
+        let affected = counts.count_matching(|slot| {
+            // A narrower choice already pointing to the new pack stays pinned.
+            self.selected(Scope::Variant(slot)) != Some(id) && settings.iter().any(|selection| selection.includes(slot))
+        });
         Conflicts { settings, affected }
     }
 
@@ -261,7 +333,7 @@ impl Mix {
         scope: Scope,
         id: &str,
         decision: Decision,
-        counts: &BTreeMap<Slot, usize>,
+        counts: &impl Occurrences,
     ) -> Result<(), Conflicts> {
         if decision != Decision::Keep {
             let conflicts = self.conflicts(scope, id, counts);

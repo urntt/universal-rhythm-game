@@ -40,6 +40,8 @@ pub struct Stretch {
 /// A prepared sprite with no references into temporary archive storage.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sprite {
+    /// Source conventions for layered images and individually positioned parts.
+    pub format: urg_resources::pack::Format,
     /// The whole sheet for this sprite.
     pub region: Region,
     /// Horizontal and vertical frame count.
@@ -110,6 +112,7 @@ impl Sprite {
             return Err(Problem::Invalid);
         }
         Ok(Self {
+            format: pack.metadata.format,
             region,
             grid,
             anchor: look.anchor,

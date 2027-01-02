@@ -230,6 +230,8 @@
 3. 调整音符和特效尺寸时，100% 表示包内原始比例。更换素材保留相对比例。点“管理预设”可复制当前预设，命名后应用到全局、当前玩法或当前难度。当前难度优先，其次是玩法、全局。修改共享预设会影响所有使用它的谱面。
 4. 展开“使用内置素材”查看当前音符缺件或解码失败的原因。点本地资源包查看署名和可识别的素材。移除本地副本会保留选择，重装同一文件即可恢复。只在当前浏览器的本站数据中保存，请另存原包。如需迁移，可在[网页离线备份](#网页离线备份)里单独选择预设和皮肤包。
 
+圆环式里，MajdataPlay 的 Tap、星形头和 Hold 先画普通、多押或 Break 底图，再按需叠上 EX 层。只想改发光效果时，在“替换范围”中选该部件的 EX 或 Break EX。这两项可以分别选包，默认共用包内同一张 EX 图。缺少一层时，另一层仍会保留。同时替换同一音符的多层时，冲突提示只算一个音符。
+
 当前能替换部分音符、轨迹、判定和特效图像。也可替换 Tap、Drag、Flick 打击音。在“素材来源”设置优先级、核对实际来源或试听。判定区也能单独设置优先级。展开“判定线明细”可以逐条核对，规则和[桌面游玩皮肤](#桌面游玩皮肤)相同。声音能否播放取决于浏览器的解码能力。各格式的[素材对应关系和限制](development/m3-player-plan.md#已验证的资源读取)仍在完善。
 
 ### 网页日志和诊断
@@ -1186,6 +1188,8 @@ The number next to Library shows how many packages match your filters. Large lib
 2. For Unary PEZ, set Replace to Flick · Multi · 46. Choose a pack with that image and press Apply selection. Compare the simultaneous Tap and Flick around 0:26.66. The base skin, group, part and variant are independent choices. If changing a parent would displace custom choices, cancel, keep them or replace them together. Follow parent clears only the selected level.
 3. Note size and Effect size are relative to the original at 100%. Changing packs preserves these percentages. Open Presets to copy, name and assign the current preset globally, to this playfield or to this chart difficulty. The chart takes precedence over the playfield, then the global choice. Editing a shared preset changes it everywhere it is used.
 4. Expand Using built-in assets to check missing or damaged note graphics. Select a local pack to see credits and recognized assets. Removing a local copy preserves your choices. Reinstall the same file to restore them. Keep the original archives. This browser stores its copies and presets in site data. To move them, select them separately in [Browser offline backups](#browser-offline-backups).
+
+In Ring, MajdataPlay Taps, stars and Holds display an EX layer over the normal, simultaneous or Break image. To change just the glow, choose EX or Break EX for that part under Replace. They share the pack’s EX image by default but can use separate packs. If one layer is absent, the other stays visible. The conflict prompt counts a note once even if both layers change.
 
 The player currently replaces selected note, track, judgment and effect graphics. You can also replace Tap, Drag and Flick sounds. Open Asset sources to set priorities, check the actual sources and audition skin recordings, as in [desktop play skins](#desktop-play-skins). You can set a separate priority for Judgment areas and expand Line details to check the result. Sound support depends on the browser’s decoders. Check the [asset mappings and limitations](development/m3-player-plan.md#已验证的资源读取) for each format.
 

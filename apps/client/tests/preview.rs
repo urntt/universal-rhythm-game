@@ -10,6 +10,8 @@ use urg_playback::Unit;
 use urg_urc::PlayfieldKind::{Lines, Ring};
 use urg_wasm::{Chart, Format};
 
+#[path = "preview/skin_layers.rs"]
+mod skin_layers;
 #[path = "../../../tests/support/unary_touch.rs"]
 mod unary_touch;
 

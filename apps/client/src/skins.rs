@@ -1,6 +1,6 @@
 //! Map the actual preview layout to independently replaceable play-skin assets.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use urg_resources::conversion::Part;
 use urg_resources::mix::{Scope, Slot, Variant};
@@ -19,8 +19,7 @@ pub use library::{Assignment, Book, Catalog, Context, Edit, EditError, ImportErr
 pub use lines::{LineSource, LineTextures, LineUsage};
 pub use sounds::{HitSample, HitSounds, SKIN_SOUNDS};
 
-/// Occurrences in the current layout, counted once per visual object or sound cue.
-pub type Counts = BTreeMap<Slot, usize>;
+pub use urg_resources::mix::Counts;
 
 impl View {
     // Count sound slots before host decoding and same-onset voice merging. A temporarily masked
@@ -34,7 +33,7 @@ impl View {
         }
         for (_, part, count) in totals {
             if count != 0 {
-                self.skin_counts.insert(Slot::normal(part), count);
+                self.skin_counts.record(&[Slot::normal(part)], count);
             }
         }
     }
@@ -46,11 +45,7 @@ impl View {
 
     /// Count the occurrences targeted by an edit without mutating or playing the chart.
     pub fn skin_uses(&self, scope: Scope) -> usize {
-        self.skin_counts
-            .iter()
-            .filter(|(slot, _)| scope.includes(**slot))
-            .map(|(_, count)| count)
-            .sum()
+        self.skin_counts.uses(scope)
     }
 }
 
@@ -64,14 +59,38 @@ pub(crate) fn line_slot(kind: LineNoteKind, each: bool) -> Slot {
     Slot::note(part, each)
 }
 
-pub(crate) fn ring_slot(part: Part, modifiers: NoteModifiers, each: bool) -> Slot {
-    let variant = match (modifiers.is_break, modifiers.is_ex) {
-        (true, true) => Variant::BreakEx,
-        (true, false) => Variant::Break,
-        (false, true) => Variant::Ex,
-        (false, false) => return Slot::note(part, each),
-    };
-    Slot { part, variant }
+pub(crate) struct RingArt {
+    pub base: Slot,
+    pub ex: Option<Slot>,
+}
+
+impl RingArt {
+    pub fn new(part: Part, modifiers: NoteModifiers, each: bool) -> Self {
+        let base = if modifiers.is_break {
+            Slot {
+                part,
+                variant: Variant::Break,
+            }
+        } else {
+            Slot::note(part, each)
+        };
+        let ex = (modifiers.is_ex && matches!(part, Part::Tap | Part::Hold | Part::Slide)).then_some(Slot {
+            part,
+            variant: if modifiers.is_break {
+                Variant::BreakEx
+            } else {
+                Variant::Ex
+            },
+        });
+        Self { base, ex }
+    }
+
+    fn record(self, counts: &mut Counts) {
+        match self.ex {
+            Some(layer) => counts.record(&[self.base, layer], 1),
+            None => counts.record(&[self.base], 1),
+        }
+    }
 }
 
 pub(crate) fn counts(
@@ -81,8 +100,8 @@ pub(crate) fn counts(
     touches: &HashMap<ObjectId, TouchPiece>,
     gestures: &crate::gestures::Gestures,
 ) -> Counts {
-    let mut counts = Counts::new();
-    let mut add = |slot| *counts.entry(slot).or_default() += 1;
+    let mut counts = Counts::default();
+    let mut add = |slot| counts.record(&[slot], 1);
     match scene {
         Scene::Lines(scene) => {
             for (note, each) in scene.note_appearances() {
@@ -103,7 +122,7 @@ pub(crate) fn counts(
             }
             let eaches = scene.eaches();
             for (modifiers, each) in scene.path_appearances() {
-                add(ring_slot(Part::SlidePath, modifiers, each));
+                RingArt::new(Part::SlidePath, modifiers, each).record(&mut counts);
             }
             for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
                 if gestures.entries.contains_key(&note.id) {
@@ -124,7 +143,7 @@ pub(crate) fn counts(
                     },
                     RingNoteKind::Raw { .. } => continue,
                 };
-                add(ring_slot(part, note.modifiers, each));
+                RingArt::new(part, note.modifiers, each).record(&mut counts);
             }
         }
     }

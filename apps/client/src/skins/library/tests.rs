@@ -75,7 +75,7 @@ fn current_preset_and_explicit_targets_are_distinct_across_difficulties_and_layo
     let chart = Context::new(Ring, Some("pack"), "master");
     let other = Context::new(Ring, Some("pack"), "remaster");
     let switched = Context::new(Lines, Some("pack"), "master");
-    let counts = Counts::new();
+    let counts = Counts::default();
     let mut book = Book::default();
     for (target, name) in [(Global, " Base "), (Playfield, "Ring"), (Chart, "Level")] {
         book = book.edited(

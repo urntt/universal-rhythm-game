@@ -61,6 +61,10 @@ impl Stage {
 }
 
 impl Stamp {
+    pub(super) fn is_majdata(self) -> bool {
+        self.source.format == urg_resources::pack::Format::Majdata
+    }
+
     /// Select the frame from event age, never the number of display updates. This stays
     /// deterministic at arbitrary playback rates and after paused seeks and loops.
     pub(super) fn impact(mut self, progress: f64, perfect: bool, tint: Option<[u8; 3]>) -> (Self, bool, bool) {

@@ -136,3 +136,36 @@ fn resolve_only_the_requested_asset_and_keep_choices_across_reinstallation() {
         Source::Chart
     );
 }
+
+#[test]
+fn conflict_uses_distinct_notes_when_multiple_art_layers_change() {
+    let tap = Slot::normal(Part::Tap);
+    let multi = Slot::note(Part::Tap, true);
+    let ex = Slot {
+        variant: Variant::Ex,
+        ..tap
+    };
+    let mut uses = Counts::default();
+    uses.record(&[tap], 3);
+    uses.record(&[tap, ex, ex], 2);
+    uses.record(&[multi, ex], 4);
+    uses.record(&[multi, ex], 1);
+    uses.record(&[], 99);
+    assert_eq!(uses.uses(Scope::Variant(tap)), 5);
+    assert_eq!(uses.uses(Scope::Variant(ex)), 7);
+    assert_eq!(uses.totals()[&ex], 7);
+    assert_eq!(uses.uses(Scope::Part(Part::Tap)), 10);
+
+    let mut mix = Mix::whole("A");
+    for slot in [tap, ex] {
+        mix.assign(Scope::Variant(slot), "B", Decision::Keep, &uses).unwrap();
+    }
+    let before = mix.clone();
+    let target = Scope::Component(Component::Notes);
+    let conflict = mix.assign(target, "C", Decision::Ask, &uses).unwrap_err();
+    assert_eq!(conflict.affected, 10);
+    assert_eq!(conflict.settings.len(), 2);
+    assert_eq!(mix, before);
+    mix.assign(Scope::Variant(ex), "C", Decision::Keep, &uses).unwrap();
+    assert_eq!(mix.conflicts(target, "C", &uses).affected, 5);
+}

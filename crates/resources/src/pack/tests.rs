@@ -305,3 +305,22 @@ fn incomplete_and_oversized_folders_stop_before_the_next_read() {
     let unsafe_label = [("TapSkins/tap.png".into(), 1)];
     assert!(matches!(Folder::new("../Data", unsafe_label), Err(Error::Description)));
 }
+
+#[test]
+fn majdata_ex_and_break_ex_share_one_mask_without_charging_twice() {
+    let pack = files(&[("TapSkins/tap_ex.png", "white")]).unwrap();
+    let ex = Slot {
+        part: Part::Tap,
+        variant: Variant::Ex,
+    };
+    let bx = Slot {
+        variant: Variant::BreakEx,
+        ..ex
+    };
+    assert_eq!(pack.encoded_size(), 5);
+    assert!(std::sync::Arc::ptr_eq(
+        pack.shared_asset(ex).unwrap().1,
+        pack.shared_asset(bx).unwrap().1
+    ));
+    assert_eq!(pack.asset(Slot::normal(Part::Tap)), Err(Problem::Missing));
+}

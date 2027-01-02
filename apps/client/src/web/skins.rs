@@ -122,6 +122,7 @@ impl WebPlayer {
         let lines = view.line_textures().usage(Some(&skin));
         let counts: Vec<_> = view
             .skin_counts()
+            .totals()
             .iter()
             .filter(|(slot, _)| !slot.part.is_sound())
             .map(|(slot, count)| {

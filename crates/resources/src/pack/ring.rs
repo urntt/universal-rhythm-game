@@ -47,7 +47,17 @@ fn notes() -> impl Iterator<Item = (Slot, &'static str, &'static str, &'static s
 }
 
 fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
-    let notes = notes().map(|(slot, _, stem, suffix)| (slot, format!("{stem}{suffix}.png")));
+    let notes = notes().flat_map(|(slot, _, stem, suffix)| {
+        // MajdataPlay uses a shared EX mask. Break EX may be mixed independently in URG,
+        // but both selections reference the same pixels in an unmodified install.
+        let extra = (slot.variant == Variant::Ex).then_some(Slot {
+            variant: Variant::BreakEx,
+            ..slot
+        });
+        std::iter::once(slot)
+            .chain(extra)
+            .map(move |slot| (slot, format!("{stem}{suffix}.png")))
+    });
     let grades = GRADES.iter().map(|&(variant, name)| {
         let slot = Slot {
             part: Part::JudgementText,

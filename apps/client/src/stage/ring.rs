@@ -211,10 +211,45 @@ impl Stage {
             RingPart::SlidePath { .. } => Asset::SlidePath,
             RingPart::Touch { .. } => Asset::Touch,
         };
+        let art = crate::skins::RingArt::new(asset, note.modifiers, note.is_each);
+        let ex = art
+            .ex
+            .and_then(|slot| self.stamp(slot))
+            .filter(|_| !note.modifiers.is_mine);
+        // MajdataPlay's EX image is a separate, tinted layer above the note (D856).
+        // The ordinary, simultaneous or Break image underneath has its own source.
+        let overlay = ex.filter(|stamp| stamp.is_majdata()).map(|stamp| {
+            let tint = if note.modifiers.is_break || note.is_each {
+                [255, 254, 119]
+            } else if asset == Asset::Slide {
+                [255; 3]
+            } else {
+                [255, 172, 225]
+            };
+            stamp.tinted(Some(tint))
+        });
         let sprite = if note.modifiers.is_mine {
             None
         } else {
-            self.stamp(crate::skins::ring_slot(asset, note.modifiers, note.is_each))
+            ex.filter(|stamp| !stamp.is_majdata()).or_else(|| self.stamp(art.base))
+        };
+        let draw_sprite = |batch: &mut Batch, sprite: sprites::Stamp| {
+            if let RingPart::Hold { tail_x, tail_y, .. } = note.part {
+                sprite.hold(
+                    batch,
+                    sprites::Hold {
+                        head: point,
+                        end: space.place(tail_x, tail_y),
+                        turn,
+                        width: r * 2.3,
+                        has_head: true,
+                        opacity: note.opacity,
+                    },
+                );
+            } else {
+                let width = r * if asset == Asset::Slide { 2.7 } else { 2.3 };
+                sprite.draw(batch, point, [width; 2], turn, note.opacity);
+            }
         };
         // A Break flashes as a whole, as MajdataPlay's Break material does; the rest of the notes keep their colors.
         let shine = if note.modifiers.is_break { shine } else { 0.0 };
@@ -242,7 +277,7 @@ impl Stage {
         let dark = DARK.shine(shine).fade(note.opacity);
         // A protected (EX) note glows behind its body, as MajdataPlay's EX effect does (D818).
         // Three bands of light outside the note, brightest next to it, read as a halo at any size.
-        if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. }) {
+        if note.modifiers.is_ex && overlay.is_none() && !matches!(note.part, RingPart::SlidePath { .. }) {
             let reach = if matches!(note.part, RingPart::Touch { .. }) {
                 1.75
             } else {
@@ -300,24 +335,7 @@ impl Stage {
                     self.firework_mark(point, r * 1.3, note.opacity);
                 }
             }
-            (_, Some(sprite)) => {
-                if let RingPart::Hold { tail_x, tail_y, .. } = note.part {
-                    sprite.hold(
-                        batch,
-                        sprites::Hold {
-                            head: point,
-                            end: space.place(tail_x, tail_y),
-                            turn,
-                            width: r * 2.3,
-                            has_head: true,
-                            opacity: note.opacity,
-                        },
-                    );
-                } else {
-                    let width = r * if asset == Asset::Slide { 2.7 } else { 2.3 };
-                    sprite.draw(batch, point, [width; 2], turn, note.opacity);
-                }
-            }
+            (_, Some(sprite)) => draw_sprite(batch, sprite),
             (
                 RingPart::SlideStar { .. }
                 | RingPart::Tap {
@@ -354,7 +372,9 @@ impl Stage {
                 batch.circle(point, r * 0.16, color);
             }
         }
-        if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. } | RingPart::Touch { .. }) {
+        if let Some(layer) = overlay {
+            draw_sprite(&mut self.batch, layer);
+        } else if note.modifiers.is_ex && !matches!(note.part, RingPart::SlidePath { .. } | RingPart::Touch { .. }) {
             self.batch.circle(point, r * 1.24, white.stroke(r * 0.08));
         }
     }
