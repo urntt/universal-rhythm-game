@@ -275,7 +275,7 @@ export class LoopCues {
             const [at, , sound, custom] = sounds[index];
             const previous = index === begin ? undefined : sounds[index - 1];
             if (!previous || at !== previous[0] || sound !== previous[2] || custom !== previous[3]) {
-                play(when, sound, custom);
+                play(when, sound, custom, at);
             }
             ++index;
         }

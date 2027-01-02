@@ -90,7 +90,9 @@
 
 ## 皮肤混搭验收
 
-按 [RFC 0005](../rfcs/0005-player-skins.md) 分层验证。网页端可按[游玩皮肤](../user-guide.md#网页游玩皮肤)安装、选择、移除和重装，见 [D847](../decisions/801-900.md#d847)、[D848](../decisions/801-900.md#d848)。[离线检查](../../apps/client/tests/skin_checks.py)使用两份自制彩色样包，在 0:26.66 验证冲突、继承、刷新、重装和位置保留。另测同一谱面调换伴随文件的选择顺序后恢复单谱预设。[桌面端](../user-guide.md#桌面游玩皮肤)复用选择和继承逻辑，见 [D849](../decisions/801-900.md#d849)。Windows 本地用 wgpu 软件适配器回读原始画面、面板让位后、关闭面板后和移除后的像素。测试另覆盖 320 × 280 翻页、中文输入、跨窗口写入冲突、损坏重装和异步切换玩法。声音播放与预设备份尚待接入。
+按 [RFC 0005](../rfcs/0005-player-skins.md) 分层验证。网页端可按[游玩皮肤](../user-guide.md#网页游玩皮肤)安装、选择、移除和重装，见 [D847](../decisions/801-900.md#d847)、[D848](../decisions/801-900.md#d848)。[离线检查](../../apps/client/tests/skin_checks.py)使用两份自制彩色样包，在 0:26.66 验证冲突、继承、刷新、重装和位置保留。另测同一谱面调换伴随文件的选择顺序后恢复单谱预设。[桌面端](../user-guide.md#桌面游玩皮肤)复用选择和继承逻辑，见 [D849](../decisions/801-900.md#d849)。Windows 本地用 wgpu 软件适配器回读原始画面、面板让位后、关闭面板后和移除后的像素。测试另覆盖 320 × 280 翻页、中文输入、跨窗口写入冲突、损坏重装和异步切换玩法。两端已按 [D850](../decisions/801-900.md#d850)、[D851](../decisions/801-900.md#d851) 接入打击音、试听和来源检查。预设备份尚待接入。
+
+[桌面混音测试](../../apps/client/src/audio/device/tests/levels.rs)与[浏览器离线采样](../../apps/client/tests/browser_check.py)检查谱内录音、保留名称、无指定和损坏录音。交替使用两种优先级，逐段检查振幅和静音区间。另用只有 Tap 可播的自制包检查 Drag 解码失败、Flick 缺件、组件例外、弹窗操作和重启。还要用真实设备听辨。
 
 - 《Unary》PEZ 实测整类音符 1,024 个，Flick 49 个，多押 Flick 46 个。仅给多押 Flick 指定另一套皮肤，换 Flick 时应提示 1 项、46 个音符。取消、保留和一起替换分别检查选择与继承。
 - 如果 Flick 和多押 Flick 已分别指定两套皮肤，再把音符大类换成多押 Flick 的皮肤，只需替换 3 个单押 Flick。即使一起替换也保留多押的显式选择。
@@ -103,7 +105,7 @@
 | 来源 | 已读内容 | 后续核对 |
 | --- | --- | --- |
 | URG `.urs` | `pack.json` 中的署名、授权、部件，含横向帧数、倍率、锚点、颜色与透明度 | 多押、Break 等通用部件与实际音符的关系，HUD 布局 |
-| [Phira 0.8.3](https://github.com/TeamFlos/phira/tree/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/prpr) | `info.yml`、四类普通与多押图、三种击打音、打击动画及 Hold 分片参数 | 同图裁切、颗粒、色调、重复纹理、声音优先级 |
+| [Phira 0.8.3](https://github.com/TeamFlos/phira/tree/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/prpr) | `info.yml`、四类普通与多押图、三种击打音、打击动画及 Hold 分片参数 | 同图裁切、颗粒、色调、重复纹理、实际设备的试听输出 |
 | [MajdataPlay dev](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Scenes/Game/Misc/Notes/Skins/CustomSkin.cs) | 核对 nightly 默认目录和 dev 读取路径。区分 Tap、Hold、Touch、星形头、轨迹箭头、外圈和七类基础判定或时机文字 | EX 叠层、双星、扇形分段、长按状态、Touch 子图、分数与组合文字等 |
 | [AstroDX 2.1 起的皮肤](https://wiki.astrodx.com/en/skin-creation) | [清单](https://wiki.astrodx.com/en/skin-creation/manifest) 中的设计者、默认及指定图片、圆环、上述五种音符和箭头的适用变体，保留 PPU 和切边，纵向锚点翻转 | 参照授权样包验证实际尺寸、扇形、长按状态和导引颜色 |
 

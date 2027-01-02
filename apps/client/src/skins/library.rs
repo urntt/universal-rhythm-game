@@ -339,7 +339,13 @@ impl Catalog {
     pub fn selections(&self, profile: &Profile, counts: &Counts) -> Vec<Selection> {
         let mut scopes = BTreeSet::from([Scope::Whole]);
         let slots = self.entries().flat_map(|pack| &pack.slots).chain(counts.keys());
-        for item in profile.mix.overrides().chain(slots.map(|slot| Scope::Variant(*slot))) {
+        let sounds = super::SKIN_SOUNDS.map(|(_, part)| Scope::Variant(Slot::normal(part)));
+        for item in profile
+            .mix
+            .overrides()
+            .chain(slots.map(|slot| Scope::Variant(*slot)))
+            .chain(sounds)
+        {
             let mut next = Some(item);
             while let Some(scope) = next {
                 if !scopes.insert(scope) {
@@ -394,7 +400,9 @@ impl Catalog {
         let pack = single.remove(&id).ok_or(ImportError::Empty)?;
         let (slots, invalid): (Vec<_>, Vec<_>) = pack.slots().partition(|&slot| {
             if slot.part.is_sound() {
-                pack.asset(slot).is_ok()
+                super::SKIN_SOUNDS
+                    .iter()
+                    .any(|&(role, part)| slot == Slot::normal(part) && matches!(skin.sounds.sample(role), Some(Ok(_))))
             } else {
                 skin.sprite(slot).is_ok()
             }

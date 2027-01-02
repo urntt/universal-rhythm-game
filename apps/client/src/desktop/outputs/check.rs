@@ -3,25 +3,29 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::{Context, Result, ensure};
-use urg_client::audio::Plan;
+use urg_client::audio::{Clip, Plan};
+
+use crate::model::Popup;
+use crate::skins::Tab;
 
 use super::{Builder, Duration, Instant, JoinHandle, Model, Output, OutputKey, Page, RecentStream, Tuning};
 use super::{MissingOutput, check_route};
 
 pub(super) struct Check {
-    key: OutputKey,
+    device_page: Option<OutputKey>,
     stop: Option<Sender<()>>,
     job: JoinHandle<Result<Option<RecentStream>>>,
 }
 
 impl Check {
-    fn start(key: OutputKey, tuning: Tuning, gain: f32) -> Result<Self> {
+    fn start(key: Option<OutputKey>, tuning: Tuning, gain: f32, clip: Option<Clip>) -> Result<Self> {
         let (stop, cancel) = channel();
+        let device_page = if clip.is_none() { key } else { None };
         let job = Builder::new()
             .name("urg-output-test".into())
-            .spawn(move || play(key, tuning, gain, cancel))?;
+            .spawn(move || play(key, tuning, gain, clip, cancel))?;
         Ok(Self {
-            key,
+            device_page,
             stop: Some(stop),
             job,
         })
@@ -30,21 +34,30 @@ impl Check {
 
 // Keep opening, monitoring and closing the stream off the window thread. The output may be slow
 // to open. Recheck cancellation before applying the plan and never submit a sound to a substitute.
-fn play(key: OutputKey, tuning: Tuning, gain: f32, cancel: Receiver<()>) -> Result<Option<RecentStream>> {
+fn play(
+    key: Option<OutputKey>,
+    tuning: Tuning,
+    gain: f32,
+    clip: Option<Clip>,
+    cancel: Receiver<()>,
+) -> Result<Option<RecentStream>> {
     let origin = Instant::now();
     let cancelled = || !matches!(cancel.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
     if cancelled() {
         return Ok(None);
     }
-    let mut output = Output::open_with_profile(origin, None, Some(key), |endpoint| {
-        check_route(Some(key), endpoint.key)?;
+    let mut output = Output::open_with_profile(origin, None, key, |endpoint| {
+        check_route(key, endpoint.key)?;
         Ok(tuning.profile())
     })?;
     if cancelled() {
         return Ok(None);
     }
     let start = origin.elapsed().as_secs_f64();
-    let (plan, duration) = Plan::output_test(start, gain)?;
+    let (plan, duration) = match clip {
+        Some(clip) => Plan::audition(start, gain, clip)?,
+        None => Plan::output_test(start, gain)?,
+    };
     output.apply(plan, start)?;
     loop {
         // Closing the sender interrupts the wait immediately, including on window focus loss.
@@ -94,9 +107,28 @@ impl Model {
         ensure!(gain > 0.0, self.t("请先调高音乐音量", "Raise the music volume first."));
         let tuning = self.profile.tuning(Some(key));
         self.notice = None;
-        let check = Check::start(key, tuning, gain)
+        let check = Check::start(Some(key), tuning, gain, None)
             .context(self.t("无法启动试音，请重试", "Cannot start the sound test. Try again."))?;
         self.outputs.test = Some(check);
+        Ok(())
+    }
+
+    pub(crate) fn audition_skin(&mut self, clip: Clip) -> Result<()> {
+        let gain = self.settings.controls.hits;
+        ensure!(gain > 0.0, self.t("请先调高打击音音量", "Turn up Hit sounds first."));
+        if self.outputs.test.is_some() {
+            self.tell(self.t("请等当前试音结束", "Wait for the current sound to finish."));
+            return Ok(());
+        }
+        let key = self
+            .live_output()
+            .and_then(|device| device.key)
+            .or(self.settings.preferred_output);
+        let tuning = self.profile.tuning(key);
+        self.outputs.test = Some(
+            Check::start(key, tuning, gain, Some(clip))
+                .context(self.t("无法试听，请检查音频输出", "Check the audio output and try again."))?,
+        );
         Ok(())
     }
 
@@ -104,7 +136,11 @@ impl Model {
         let Some(test) = &mut self.outputs.test else {
             return false;
         };
-        if self.page != Page::Device(test.key) {
+        let visible = match test.device_page {
+            Some(key) => self.page == Page::Device(key),
+            None => self.popup == Some(Popup::Skins) && self.skins.tab == Tab::Sources,
+        };
+        if !visible {
             test.stop = None;
         }
         if !test.job.is_finished() {

@@ -165,7 +165,7 @@ impl Model {
         }
     }
 
-    fn skin_part(&self, part: Part) -> &'static str {
+    pub fn skin_part(&self, part: Part) -> &'static str {
         match part {
             Part::Tap => "Tap",
             Part::Hold => "Hold",
@@ -192,9 +192,29 @@ impl Model {
             Command::Source | Command::Pack => self.t("资源包", "Pack"),
             Command::Target => self.t("应用范围", "Apply to"),
             Command::Preset => self.t("预设", "Preset"),
+            Command::Priority(None) => self.t("默认顺序", "Default order"),
+            Command::Priority(Some(Component::HitSounds)) => self.t("打击音", "Hit sounds"),
+            Command::Priority(Some(_)) => self.t("判定区", "Judgment areas"),
             Command::Scale(Component::Notes) => self.t("音符尺寸", "Note size"),
             Command::Scale(_) => self.t("特效尺寸", "Effect size"),
             _ => "",
+        }
+    }
+
+    fn preference(&self, component: Option<Component>) -> Option<Prefer> {
+        let book = self.skins.store.book();
+        let profile = book.presets.get(book.current(&self.skins.context).0);
+        match component {
+            None => Some(profile.map(|saved| saved.priority.prefer).unwrap_or_default()),
+            Some(group) => profile?.priority.components.get(&group).copied(),
+        }
+    }
+
+    fn preference_name(&self, value: Option<Prefer>) -> &'static str {
+        match value {
+            None => self.t("跟随默认", "Follow default"),
+            Some(Prefer::Chart) => self.t("谱面优先", "Chart first"),
+            Some(Prefer::Player) => self.t("玩家优先", "Player first"),
         }
     }
 
@@ -226,6 +246,7 @@ impl Model {
         let skins = &self.skins;
         Some(match cmd {
             Command::Scope => self.row_name(skins.row()?),
+            Command::Priority(component) => self.preference_name(self.preference(component)).into(),
             Command::Scale(component) => format!("{}%", self.skin_scale(component)),
             Command::Source => self.pack_name(skins.selected_source()?),
             Command::Pack => self.pack_name(skins.pack_id()?),
@@ -251,6 +272,17 @@ impl Model {
                 let current = skins.row()?.scope;
                 let labels = skins.selections.iter().map(|row| self.row_name(row)).collect();
                 (labels, skins.selections.iter().position(|row| row.scope == current)?)
+            }
+            Command::Priority(component) => {
+                let selected = self.preference(component);
+                let choices = Skins::priorities(component);
+                (
+                    choices
+                        .iter()
+                        .map(|&value| self.preference_name(value).to_owned())
+                        .collect(),
+                    choices.iter().position(|&value| value == selected)?,
+                )
             }
             Command::Source | Command::Pack => {
                 let (ids, selected) = if cmd == Command::Pack {

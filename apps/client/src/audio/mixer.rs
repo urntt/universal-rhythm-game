@@ -41,10 +41,14 @@ impl Clip {
     ///
     /// Reports an unsupported, damaged or empty file.
     pub fn decode(bytes: Arc<[u8]>) -> Result<Self> {
+        Self::decode_with_gain(bytes, 1.0)
+    }
+
+    pub(crate) fn decode_with_gain(bytes: Arc<[u8]>, gain: f32) -> Result<Self> {
         let (rate, frames) = super::track::decode_short(bytes, MAX_CLIP_SECONDS)?;
         Ok(Self {
             rate: f64::from(rate.get()),
-            samples: frames.iter().map(|[left, right]| (left + right) * 0.5).collect(),
+            samples: frames.iter().map(|[left, right]| (left + right) * 0.5 * gain).collect(),
         })
     }
 
@@ -139,20 +143,52 @@ pub struct Plan {
 impl Plan {
     /// Take a snapshot for this difficulty and view. No charts or media cross the real-time boundary.
     pub fn new(player: &Player, controls: Controls) -> Self {
+        Self::with_hit_sounds(player, controls, &crate::skins::HitSounds::default())
+    }
+
+    /// Compose the chart and play-skin recordings without changing the music clock or cue times.
+    pub fn with_hit_sounds(player: &Player, controls: Controls, sounds: &crate::skins::HitSounds) -> Self {
         let view = player.view();
-        let clips = view.clips();
-        let playable = |index: usize| clips.get(index).is_some_and(Option::is_some);
+        let mut clips = view.clips();
+        let chart_count = clips.len();
+        let mut extra = Vec::new();
+        let mut bank = [None; CUSTOM as usize];
+        for (role, _) in crate::skins::SKIN_SOUNDS {
+            if let Some(Ok(sample)) = sounds.sample(role) {
+                bank[usize::from(role.code())] = Some(CUSTOM + (chart_count + extra.len()) as u16);
+                extra.push(Some(sample.clip.clone()));
+            }
+        }
+        if !extra.is_empty() {
+            clips = clips.iter().cloned().chain(extra).collect();
+        }
+        let playable = |index: usize| index < chart_count && clips[index].is_some();
+        let resolve = |cue: crate::Cue| {
+            let original = cue.code(playable);
+            if sounds.source(cue.sound, original >= CUSTOM) == urg_resources::skin::Source::Player {
+                bank[usize::from(cue.sound.code())].unwrap_or(original)
+            } else {
+                original
+            }
+        };
         let mut cues: Vec<_> = view
             .cues()
             .into_iter()
             .map(|cue| Trigger {
                 start: cue.start,
-                hit: Some(cue.code(playable)),
+                hit: Some(resolve(cue)),
                 guide: true,
             })
             .collect();
-        // Keep each voice once per chord to avoid amplifying stacked notes.
-        cues.dedup_by(|a, b| a.start == b.start && a.hit == b.hit);
+        // A missing chart clip can fall back to the same sample as another, non-adjacent note.
+        // Keep the original onset order for voice limits while coalescing the resolved chord.
+        if cues.windows(2).any(|pair| pair[0].start == pair[1].start) {
+            let mut seen = [None; crate::MAX_HITSOUNDS + CUSTOM as usize + crate::skins::SKIN_SOUNDS.len()];
+            cues.retain(|cue| {
+                let Some(index) = cue.hit else { return true };
+                seen[usize::from(index)].replace(cue.start) != Some(cue.start)
+            });
+        }
         let longest = clips.iter().flatten().map(Clip::seconds).fold(TONE_SECONDS, f64::max);
         let mut plan = Self {
             transport: player.transport().clone(),
@@ -187,6 +223,26 @@ impl Plan {
         let [first, second, ..] = pattern.beats;
         let duration = second + pattern.period;
         Ok((Self::tones(now, gain, [first, second], duration)?, duration))
+    }
+
+    /// Audition one skin recording on a separate output without scheduling the chart's music or guide.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the time is not finite or the gain is outside zero to one.
+    pub fn audition(now: f64, gain: f32, clip: Clip) -> Result<(Self, f64)> {
+        let duration = clip.seconds();
+        let mut plan = Self::tones(now, gain, [], duration)?;
+        plan.controls.hits = gain;
+        plan.controls.guide = 0.0;
+        plan.cues = Arc::new([Trigger {
+            start: 0.0,
+            hit: Some(CUSTOM),
+            guide: false,
+        }]);
+        plan.clips = Arc::new([Some(clip)]);
+        plan.longest = duration;
+        Ok((plan, duration))
     }
 
     fn tones<const N: usize>(now: f64, gain: f32, beats: [f64; N], duration: f64) -> Result<Self> {

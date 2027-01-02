@@ -8,9 +8,10 @@ pub(crate) mod tests;
 
 use std::path::PathBuf;
 
+use urg_client::Sound;
 use urg_client::skins::{Assignment, Context, Edit, EditError, Selection};
 use urg_resources::mix::{Conflicts, Decision, Scope};
-use urg_resources::skin::Component;
+use urg_resources::skin::{Component, Prefer, Source};
 
 use self::store::{Change, Failure, Store};
 use crate::editor::Editor;
@@ -25,6 +26,7 @@ pub enum Tab {
     Presets,
     Packs,
     Confirm,
+    Sources,
     Fallback,
 }
 
@@ -37,6 +39,8 @@ pub enum Command {
     Apply,
     Follow,
     Scale(Component),
+    Priority(Option<Component>),
+    Listen(Sound),
     Target,
     Preset,
     EditName,
@@ -53,7 +57,16 @@ pub struct Pending {
 }
 
 #[derive(Default)]
+pub struct SoundUsage {
+    pub chart: usize,
+    pub player: usize,
+    pub builtin: usize,
+    pub damaged: usize,
+}
+
+#[derive(Default)]
 pub struct Skins {
+    pub sounds: std::collections::BTreeMap<Sound, SoundUsage>,
     store: Store,
     pub wake: Wake,
     context: Context,
@@ -129,6 +142,34 @@ impl Skins {
             .unwrap_or_else(|| self.store.book().current(&self.context).1)
     }
 
+    fn priorities(component: Option<Component>) -> &'static [Option<Prefer>] {
+        if component.is_some() {
+            &[None, Some(Prefer::Chart), Some(Prefer::Player)]
+        } else {
+            &[Some(Prefer::Chart), Some(Prefer::Player)]
+        }
+    }
+
+    // Recount on entry or composition changes only. Never traverse the chart during a popup redraw.
+    fn sound_usage(&mut self, view: &urg_client::View) {
+        self.sounds.clear();
+        let empty = urg_client::skins::HitSounds::default();
+        let sounds = self.store.ready.as_ref().map_or(&empty, |skin| &skin.sounds);
+        let clips = view.clips();
+        for cue in view.cues() {
+            let playable = cue
+                .custom
+                .is_some_and(|index| clips.get(index).is_some_and(Option::is_some));
+            let row = self.sounds.entry(cue.sound).or_default();
+            match sounds.source(cue.sound, playable) {
+                Source::Chart => row.chart += 1,
+                Source::Player => row.player += 1,
+                Source::Default => row.builtin += 1,
+            }
+            row.damaged += usize::from(cue.custom.is_some() && !playable);
+        }
+    }
+
     fn begin(&mut self, change: Change) {
         if self.busy() || (self.disabled && !matches!(change, Change::Refresh)) {
             return;
@@ -161,6 +202,9 @@ impl Model {
         let skins = &mut self.skins;
         let Some(song) = &self.song else { return };
         let profile = skins.store.book().profile(&skins.context);
+        if skins.tab == Tab::Sources {
+            skins.sound_usage(song.player.view());
+        }
         skins.selections = skins
             .store
             .catalog
@@ -194,6 +238,7 @@ impl Model {
         if recompose && !skins.store.empty() {
             skins.store.ready = None;
             skins.begin(Change::Refresh);
+            self.forget_hit_sounds();
         }
         self.update_skin_rows();
     }
@@ -206,6 +251,7 @@ impl Model {
         skins.task = None;
         skins.writing = false;
         let different_context = skins.preparing != skins.context;
+        let previous = skins.ready();
         match done.unwrap_or(Err(Failure::Interrupted)) {
             Ok(mut store) => {
                 if !different_context && let Some(id) = &store.installed {
@@ -229,11 +275,22 @@ impl Model {
         if different_context && !skins.store.empty() {
             skins.begin(Change::Refresh);
         }
+        let empty = urg_client::skins::HitSounds::default();
+        let old = previous.as_ref().map_or(&empty, |skin| &skin.sounds);
+        let new = skins.store.ready.as_ref().map_or(&empty, |skin| &skin.sounds);
+        if !old.same_bank(new) {
+            self.refresh_hit_sounds();
+        }
         self.update_skin_rows();
         true
     }
 
     fn skin_tab(&mut self, tab: Tab) {
+        if tab == Tab::Sources
+            && let Some(song) = &self.song
+        {
+            self.skins.sound_usage(song.player.view());
+        }
         self.skins.tab = tab;
         self.skins.editor = None;
         self.skins.pending = None;
@@ -314,6 +371,22 @@ impl Model {
                     id: pending.id,
                     decision,
                 }
+            }
+            Command::Priority(component) => {
+                let Some(&prefer) = picked.and_then(|i| Skins::priorities(component).get(i)) else {
+                    return;
+                };
+                Edit::Priority { component, prefer }
+            }
+            Command::Listen(role) => {
+                if skins.tab == Tab::Sources
+                    && let Some(skin) = skins.ready()
+                    && let Some(Ok(sample)) = skin.sounds.sample(role)
+                    && let Err(error) = self.audition_skin(sample.clip.clone())
+                {
+                    self.tell_output(error.to_string());
+                }
+                return;
             }
             Command::Scale(component) => {
                 let Some(percent) = picked

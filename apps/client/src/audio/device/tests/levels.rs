@@ -844,3 +844,61 @@ fn a_live_sound_change_keeps_one_voice_tail_and_starts_the_new_clip_at_the_next_
     assert!(tail[3584..].iter().all(|layer| layer.hits == 0.0));
     Ok(())
 }
+
+#[test]
+fn chart_and_skin_priority_resolves_each_hit_separately_even_after_a_decoder_failure() -> Result<()> {
+    use crate::Sound;
+    use crate::skins::Skin;
+    use std::collections::BTreeMap;
+    use urg_resources::mix::{Mix, Problem};
+    use urg_resources::pack::Pack;
+    use urg_resources::skin::Prefer;
+
+    let mut player = sounding(Some(b"damaged".to_vec()))?;
+    player.play(0.0);
+    let info = b"hitFx: [1, 1]\nholdAtlas: [1, 1]\nholdAtlasMH: [1, 1]\n";
+    let pack = Pack::from_files(vec![
+        ("info.yml".into(), info.to_vec()),
+        ("click.ogg".into(), steady(-16_384, 1638)),
+        ("drag.ogg".into(), steady(8192, 1638)),
+        ("flick.ogg".into(), b"bad".to_vec()),
+    ])?;
+    let mut skin = Skin::build(&Mix::whole("test"), &BTreeMap::from([("test".into(), pack)]))?;
+    assert!(matches!(skin.sounds.sample(Sound::Flick), Some(Err(Problem::Invalid))));
+    let controls = Controls {
+        music: 0.0,
+        hits: 1.0,
+        guide: 0.0,
+        ..Controls::default()
+    };
+    for (preference, first) in [(Prefer::Chart, 0.225), (Prefer::Player, -0.225)] {
+        skin.sounds.prefer = preference;
+        let mut mixer = Mixer::new(None, 8192)?;
+        mixer.apply(Plan::with_hit_sounds(&player, controls, &skin.sounds), 0.0)?;
+        let mut output = vec![Layers::default(); 8192 * 5];
+        mixer.render_layers(&mut output)?;
+        for (second, expected) in [(1, first), (2, 0.1125), (3, -0.225), (4, -0.225)] {
+            let at = second * 8192;
+            assert!(
+                output[at..at + 1450].iter().all(|s| (s.hits - expected).abs() < 0.001),
+                "wrong mix at {second}s for {preference:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn audition_uses_the_hit_gain_without_the_song_guide_or_a_second_onset() -> Result<()> {
+    let clip = crate::audio::Clip::decode(steady(-16384, 1024).into())?;
+    assert!(Plan::audition(1.0, f32::NAN, clip.clone()).is_err());
+    let (plan, duration) = Plan::audition(1.25, 0.5, clip)?;
+    assert_eq!(duration, 0.125);
+    let mut mixer = Mixer::new(Some(bed(8192)?), 8192)?;
+    mixer.apply(plan, 1.25)?;
+    let mut samples = vec![[0.0; 2]; 2048];
+    mixer.render(&mut samples)?;
+    assert!(samples[..1024].iter().flatten().all(|&s| (s + 0.1125).abs() < 0.001));
+    assert!(samples[1024..].iter().flatten().all(|&s| s == 0.0));
+    Ok(())
+}

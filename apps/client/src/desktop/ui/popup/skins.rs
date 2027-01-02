@@ -27,6 +27,7 @@ pub(super) fn title(model: &Model) -> &'static str {
     }
     match model.skins.tab {
         Tab::Mix => model.t("游玩皮肤", "Play skins"),
+        Tab::Sources => model.t("素材来源", "Asset sources"),
         Tab::Fallback => model.t("使用内置素材", "Using built-in assets"),
         Tab::Packs => model.t("本地资源包", "Local packs"),
         Tab::Presets => model.t("管理预设", "Presets"),
@@ -44,6 +45,69 @@ fn menu(cmd: Command) -> Line {
 
 fn info(value: impl Into<String>) -> Line {
     Line::Skin(Item::Info(value.into()))
+}
+
+fn problem_label(model: &Model, problem: urg_resources::mix::Problem) -> &'static str {
+    use urg_resources::mix::Problem;
+    match problem {
+        Problem::Uninstalled => model.t("未安装", "Not installed"),
+        Problem::Missing => model.t("缺件", "Missing"),
+        Problem::Invalid => model.t("无效", "Invalid"),
+        Problem::Incompatible => model.t("不兼容", "Incompatible"),
+    }
+}
+
+fn sound_rows(model: &Model, rows: &mut Vec<Line>) {
+    use urg_client::Sound;
+    use urg_resources::mix::Slot;
+
+    let skins = &model.skins;
+    let ready = skins.ready();
+    for (role, part) in urg_client::skins::SKIN_SOUNDS {
+        let slot = Scope::Variant(Slot::normal(part));
+        let id = skins
+            .selections
+            .iter()
+            .find(|row| row.scope == slot)
+            .and_then(|row| row.selected.as_deref());
+        let name = id
+            .map(|id| model.pack_name(id))
+            .unwrap_or_else(|| model.t("内置", "Built in").into());
+        rows.push(info(format!("{} · {name}", model.skin_part(part))));
+        let sample = ready.as_ref().and_then(|skin| skin.sounds.sample(role));
+        if let Some(Err(problem)) = sample {
+            rows.push(info(problem_label(model, problem)));
+        }
+        if let Some(count) = skins.sounds.get(&role) {
+            rows.push(info(format!(
+                "{} {} · {} {} · {} {}",
+                model.t("谱面", "Chart"),
+                count.chart,
+                model.t("玩家", "Player"),
+                count.player,
+                model.t("内置", "Built in"),
+                count.builtin
+            )));
+            if count.damaged != 0 {
+                rows.push(info(format!(
+                    "{} · {}",
+                    model.t("谱面音无法播放", "Unavailable chart cues"),
+                    count.damaged
+                )));
+            }
+        } else {
+            rows.push(info(model.t("当前谱面未使用", "Unused in this chart")));
+        }
+        if let Some(Ok(_)) = sample {
+            let (zh, en) = match role {
+                Sound::Tap => ("试听 Tap 音", "Listen to Tap sound"),
+                Sound::Drag => ("试听 Drag 音", "Listen to Drag sound"),
+                Sound::Flick => ("试听 Flick 音", "Listen to Flick sound"),
+                Sound::Path => continue,
+            };
+            rows.push(button(Icon::Right, zh, en, Command::Listen(role)));
+        }
+    }
 }
 
 pub(super) fn rows(model: &Model) -> Vec<Line> {
@@ -93,15 +157,16 @@ pub(super) fn rows(model: &Model) -> Vec<Line> {
     }
     let back = || button(Icon::Left, "返回", "Back", Command::Show(Tab::Mix));
     match skins.tab {
+        Tab::Sources => {
+            rows.push(menu(Command::Priority(None)));
+            rows.push(menu(Command::Priority(Some(Component::HitSounds))));
+            sound_rows(model, &mut rows);
+            rows.push(back());
+        }
         Tab::Fallback => {
             for (slot, count, problem) in skins.fallbacks() {
                 let note = model.skin_scope_name(Scope::Variant(slot));
-                let reason = match problem {
-                    urg_resources::mix::Problem::Uninstalled => model.t("未安装", "Not installed"),
-                    urg_resources::mix::Problem::Missing => model.t("缺件", "Missing"),
-                    urg_resources::mix::Problem::Invalid => model.t("无效", "Invalid"),
-                    urg_resources::mix::Problem::Incompatible => model.t("不兼容", "Incompatible"),
-                };
+                let reason = problem_label(model, problem);
                 rows.push(info(format!("{note} × {count} · {reason}")));
             }
             rows.push(back());
@@ -172,6 +237,7 @@ pub(super) fn rows(model: &Model) -> Vec<Line> {
                 ));
             }
             rows.extend([
+                button(Icon::Search, "素材来源", "Asset sources", Command::Show(Tab::Sources)),
                 menu(Command::Scale(Component::Notes)),
                 menu(Command::Scale(Component::Effects)),
                 if skins.settings_return.is_some() {

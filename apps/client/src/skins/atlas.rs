@@ -166,6 +166,8 @@ fn stretch(slot: Slot, asset: &Asset, height: u32, info: Option<&Info>) -> Resul
 #[derive(Debug, Clone, Default)]
 pub struct Skin {
     pixels: Option<Arc<RgbaImage>>,
+    /// Selected hit sounds and effective component priority.
+    pub sounds: super::HitSounds,
     sprites: BTreeMap<Slot, Result<Sprite, Problem>>,
     installed: BTreeSet<String>,
     mix: Mix,
@@ -239,6 +241,7 @@ fn prepare<'a>(
 impl Skin {
     pub(super) fn apply_profile(&mut self, profile: &super::Profile) {
         use urg_resources::skin::Component;
+        self.sounds.prefer = profile.priority.for_component(Component::HitSounds);
         for (slot, sprite) in &mut self.sprites {
             let Ok(sprite) = sprite else { continue };
             let percent = match slot.part.component() {
@@ -258,6 +261,7 @@ impl Skin {
     /// Returns [`AtlasError::TooLarge`] when a new composition cannot fit in the atlas.
     pub fn build(mix: &Mix, packs: &BTreeMap<String, Pack>) -> Result<Self, AtlasError> {
         let mut skin = Self {
+            sounds: super::HitSounds::collect(mix, packs),
             mix: mix.clone(),
             installed: packs.keys().cloned().collect(),
             ..Self::default()

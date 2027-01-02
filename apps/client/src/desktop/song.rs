@@ -238,7 +238,7 @@ pub(super) struct MediaIssues {
     artwork: Option<anyhow::Error>,
     waveform: Option<anyhow::Error>,
     pub video: Option<Issue>,
-    /// Some of the chart's own hit sounds can't be decoded, so their notes play the app's own (D816).
+    /// Some of the chart's own hit sounds can't be decoded, so their notes use the fallback (D851).
     pub hitsounds: bool,
 }
 
@@ -303,8 +303,8 @@ impl MediaIssues {
         }
         if self.hitsounds {
             parts.push(text(
-                "谱面的部分打击音无法播放，改用默认打击音。",
-                "Some of the chart's hit sounds can't play. Using the default ones.",
+                "谱面的部分打击音无法播放，改用皮肤或内置音。",
+                "Some of the chart's hit sounds can't play. Using skin or built-in sounds.",
             ));
         }
         (!parts.is_empty()).then(|| parts.join(text("", " ")))

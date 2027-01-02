@@ -217,6 +217,7 @@ export class Player {
     #acceptView(info) {
         this.info = info;
         if (info.skin) this.skins.accept(info.skin);
+        this.mixer.skinAudio = this.skins?.audio;
         this.#painter?.skin(this.skins?.sheet);
         $("backdrop")?.style.setProperty("--shade", String(this.#shade()));
         this.#painter?.programs(info.screenPrograms);
@@ -298,6 +299,7 @@ export class Player {
             const skins = new LocalSkins(candidate, (current) => {
                 if (this.skins !== current) return;
                 this.#revision++;
+                this.mixer.skinAudio = current.audio;
                 this.#painter?.skin(current.sheet);
                 this.invalidate();
             });

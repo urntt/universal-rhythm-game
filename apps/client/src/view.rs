@@ -261,7 +261,7 @@ impl View {
         } else {
             HashMap::new()
         };
-        Ok(Self {
+        let mut view = Self {
             skin_counts: crate::skins::counts(chart, &scene, mapping.is_some().then_some(&eaches), &touch_pieces),
             scene,
             marks: if field == PlayfieldKind::Ring {
@@ -292,7 +292,9 @@ impl View {
             },
             hitsounds,
             sounds,
-        })
+        };
+        view.count_sound_slots();
+        Ok(view)
     }
 
     /// The package's own hit sounds, decoded in the order of [`Self::hitsounds`], each `None` where the file can't
@@ -302,8 +304,8 @@ impl View {
         self.clips.clone()
     }
 
-    /// The package's own hit sounds that this layout plays and the host can't, by path. A note plays its own
-    /// sound in their place.
+    /// The package's own hit sounds that this layout plays and the host can't, by path. A skin recording or
+    /// the built-in tone plays instead.
     #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
     pub fn unplayable_hitsounds(&self) -> Vec<&str> {
         if self.sounds.is_empty() {
@@ -451,29 +453,7 @@ impl View {
 
     /// Sound starts ordered by song time and timbre, including simultaneous gestures.
     pub fn cues(&self) -> Vec<Cue> {
-        let mut cues: Vec<_> = self
-            .demo
-            .hits()
-            .iter()
-            .map(|hit| {
-                let (sound, custom) = match hit.target {
-                    Target::Line { .. } if self.slides.as_ref().is_some_and(|s| s.gesture(hit.id).is_some()) => {
-                        (Sound::Path, None)
-                    }
-                    Target::Ring {
-                        part: Part::Path(_), ..
-                    } => (Sound::Path, None),
-                    Target::Ring { .. } => (Sound::Tap, None),
-                    Target::Line { kind, .. } => self.sounds.get(&hit.id).copied().unwrap_or((kind_sound(kind), None)),
-                };
-                Cue {
-                    start: hit.start,
-                    judged: hit.at,
-                    sound,
-                    custom,
-                }
-            })
-            .collect();
+        let mut cues: Vec<_> = self.unsorted_cues().collect();
         cues.sort_by(|a, b| {
             a.start
                 .total_cmp(&b.start)
@@ -481,6 +461,27 @@ impl View {
                 .then(a.custom.cmp(&b.custom))
         });
         cues
+    }
+
+    pub(crate) fn unsorted_cues(&self) -> impl Iterator<Item = Cue> + '_ {
+        self.demo.hits().iter().map(|hit| {
+            let (sound, custom) = match hit.target {
+                Target::Line { .. } if self.slides.as_ref().is_some_and(|s| s.gesture(hit.id).is_some()) => {
+                    (Sound::Path, None)
+                }
+                Target::Ring {
+                    part: Part::Path(_), ..
+                } => (Sound::Path, None),
+                Target::Ring { .. } => (Sound::Tap, None),
+                Target::Line { kind, .. } => self.sounds.get(&hit.id).copied().unwrap_or((kind_sound(kind), None)),
+            };
+            Cue {
+                start: hit.start,
+                judged: hit.at,
+                sound,
+                custom,
+            }
+        })
     }
 
     pub(super) fn frame(&self, seconds: f64, rate: f64, preview: Preview, clock: Option<&mut EffectClock>) -> Frame {

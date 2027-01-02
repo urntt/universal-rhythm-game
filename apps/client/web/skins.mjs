@@ -1,5 +1,6 @@
 import * as db from "./database.mjs";
-import { $, act, button, choice, el, panel, row, slider, t, tip } from "./ui.mjs";
+import { SkinAudio } from "./skin-audio.mjs";
+import { $, act, button, choice, el, onPanelClose, panel, row, slider, t, tip } from "./ui.mjs";
 
 function issue(error) {
     const messages = {
@@ -21,6 +22,7 @@ export class LocalSkins {
     #change;
     status;
     sheet;
+    audio = new SkinAudio();
     missing = [];
 
     constructor(client, change) {
@@ -32,6 +34,8 @@ export class LocalSkins {
         if (state.changed) this.sheet = state.sheet;
         delete state.sheet;
         this.status = state;
+        this.audio = new SkinAudio(state, this.audio);
+        return this.audio.ready;
     }
 
     async #install(file) {
@@ -64,15 +68,16 @@ export class LocalSkins {
             }
         }
         signal?.throwIfAborted();
-        this.accept(await this.#client.call("skin", { book: saved.book }));
+        await this.accept(await this.#client.call("skin", { book: saved.book }));
         this.#revision = saved.revision;
     }
 
     async #apply(params) {
         const result = await this.#client.call("skin", params);
         if (result.conflict) return result.conflict;
-        this.accept(result);
+        const ready = this.accept(result);
         this.#change(this);
+        await ready;
     }
 
     async #run(task) {
@@ -89,6 +94,7 @@ export class LocalSkins {
 
     async open() {
         if (!this.status) await this.#run(() => this.#apply({}));
+        await this.audio.ready;
     }
 
     async edit(edit) {
@@ -233,6 +239,70 @@ function packDetails(local, pack, refresh) {
 }
 
 
+const sourceTitle = () => t("素材来源", "Asset sources");
+const problemLabel = (problem) => ({
+    missing: t("缺件", "Missing"), invalid: t("无效", "Invalid"),
+    incompatible: t("不兼容", "Incompatible"), uninstalled: t("未安装", "Not installed"),
+})[problem];
+
+function sourcesPanel(player, showPack, back, active) {
+    const { skins: local, mixer } = player;
+    let trial;
+    function display(focus) {
+        if (!active()) return;
+        const { profile, sounds } = local.status;
+        const choices = [["chart", t("谱面优先", "Chart first")], ["player", t("玩家优先", "Player first")]];
+        const control = (component, name) => {
+            const options = component ? [["", t("跟随默认", "Follow default")], ...choices] : choices;
+            const { priority } = profile;
+            const value = component ? priority.components[component] ?? "" : priority.prefer;
+            const id = component || "default";
+            const option = choice(name, options, value, async (next) => {
+                try {
+                    await local.edit({ action: "priority", component, prefer: next || null });
+                } finally {
+                    if (option.isConnected) display(id);
+                }
+            });
+            option.querySelector("select").id = "priority-" + id;
+            return option;
+        };
+        const rows = [
+            control(null, t("默认顺序", "Default order")),
+            control("hit_sounds", label("hit_sounds")),
+            hint(t("每个音符单独选择。首选缺失时用另一方，两者都缺时用内置音。",
+                "Each note uses the preferred recording, then the other source, then a built-in tone.")),
+        ];
+        const report = mixer.skinSoundReport(player.info.sounds);
+        for (const sound of sounds) {
+            const role = label(sound.slot.part);
+            const count = report.find((x) => x.code === sound.code);
+            const name = sound.id ? showPack(sound.id) : t("内置", "Built in");
+            rows.push(el("strong", role + " · " + name));
+            if (sound.problem) rows.push(hint(problemLabel(sound.problem)));
+            if (count) {
+                const { chart, player, builtin, damaged } = count;
+                rows.push(hint(t(`谱面 ${chart} · 玩家 ${player} · 内置 ${builtin}`,
+                    `Chart ${chart} · Player ${player} · Built in ${builtin}`)));
+                if (damaged) rows.push(hint(t(`其中 ${damaged} 声谱面音无法播放`,
+                    `Unavailable chart recordings on ${damaged} cues`)));
+            } else rows.push(hint(t("当前谱面未使用", "Unused in this chart")));
+            if (sound.buffer) {
+                rows.push(button(t("试听 ", "Listen to ") + role, () => {
+                    trial?.abort();
+                    const current = trial = new AbortController();
+                    onPanelClose(() => current.abort(), current.signal);
+                    return mixer.previewSkinSound(sound, current.signal);
+                }));
+            }
+        }
+        rows.push(button(t("返回", "Back"), () => { trial?.abort(); back(); }));
+        panel(sourceTitle(), rows, true);
+        if (focus) $("priority-" + focus)?.focus({ preventScroll: true });
+    }
+    display();
+}
+
 function sizeEditor(local, component, value, name, refresh) {
     const control = slider(name, value, () => {}, 25, 200);
     const input = control.querySelector("input");
@@ -317,10 +387,7 @@ export async function skinPanel(player, back) {
         choices.querySelector("select").id = "skinSource";
         const missingAssets = counts.filter(({ id, problem }) => id && problem);
         const fallback = missingAssets.map(({ slot, count, problem }) => {
-            const cause = {
-                missing: t("缺件", "Missing"), invalid: t("无效", "Invalid"),
-                incompatible: t("不兼容", "Incompatible"), uninstalled: t("未安装", "Not installed"),
-            }[problem];
+            const cause = problemLabel(problem);
             return scopeLabel({ variant: slot }) + " × " + count + " · " + cause;
         });
         const details = el("details", undefined, "skin-details");
@@ -344,6 +411,7 @@ export async function skinPanel(player, back) {
             ...(scope.explicit ? [button(scope.scope === "whole" ? t("恢复内置基础皮肤", "Reset base skin")
                 : t("恢复跟随上级", "Follow parent"), () => change({ action: "inherit", scope: scope.scope }))] : []),
             ...(fallback.length ? [details] : []),
+            button(sourceTitle(), () => sourcesPanel(player, showPack, display, active)),
             sizeEditor(local, "notes", profile.note_size, t("音符尺寸", "Note size"), display),
             sizeEditor(local, "effects", profile.effect_size, t("特效尺寸", "Effect size"), display),
             ...(packs.length ? [el("strong", t("本地资源包", "Local packs")),

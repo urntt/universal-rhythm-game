@@ -21,6 +21,13 @@ function playSkin(current, transfer, { book, edit } = {}) {
     const status = JSON.parse(current.playSkin(skinLibrary, saved, edit && JSON.stringify(edit)));
     if (!status.conflict) {
         skinBook = JSON.stringify(status.book);
+        if (status.changed) {
+            for (const sound of status.sounds) {
+                if (!sound.id || sound.problem) continue;
+                sound.bytes = current.skinSound(sound.code);
+                if (sound.bytes) transfer.push(sound.bytes.buffer);
+            }
+        }
         if (status.changed && status.size) {
             const [width, height] = status.size;
             const pixels = current.skinPixels();

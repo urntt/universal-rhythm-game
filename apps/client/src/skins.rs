@@ -12,13 +12,31 @@ use crate::{Scene, TouchPiece, View};
 
 mod atlas;
 mod library;
+mod sounds;
 pub use atlas::{AtlasError, Impact, Skin, Sprite, Stretch};
 pub use library::{Assignment, Book, Catalog, Context, Edit, EditError, ImportError, Installed, Profile, Selection};
+pub use sounds::{HitSample, HitSounds, SKIN_SOUNDS};
 
-/// Occurrences in the current layout, counted once per visible note head or track.
+/// Occurrences in the current layout, counted once per visual object or sound cue.
 pub type Counts = BTreeMap<Slot, usize>;
 
 impl View {
+    // Count sound slots before host decoding and same-onset voice merging. A temporarily masked
+    // choice still belongs to the preset and must be included in a replacement prompt.
+    pub(crate) fn count_sound_slots(&mut self) {
+        let mut totals = SKIN_SOUNDS.map(|(role, part)| (role, part, 0));
+        for cue in self.unsorted_cues() {
+            if let Some((_, _, count)) = totals.iter_mut().find(|(role, _, _)| *role == cue.sound) {
+                *count += 1;
+            }
+        }
+        for (_, part, count) in totals {
+            if count != 0 {
+                self.skin_counts.insert(Slot::normal(part), count);
+            }
+        }
+    }
+
     /// The exact variant counts for conflict prompts, including assets masked by the current priority.
     pub fn skin_counts(&self) -> &Counts {
         &self.skin_counts

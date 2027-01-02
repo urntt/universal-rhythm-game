@@ -2142,7 +2142,12 @@ def scheduled_hitsounds(page: Page):
         wav.setUint16(34, 16, true); text(36, "data"); wav.setUint32(40, frames * 2, true);
         for (let i = 0; i < frames; i++) wav.setInt16(44 + i * 2, 16384, true);
         const bytes = new Uint8Array(wav.buffer);
-        async function render(sounds, files) {
+        const { SkinAudio } = await import("./skin-audio.mjs");
+        const pack = (priority, data = bytes.slice()) => new SkinAudio({
+            sounds: [{ code: 0, bytes: data, gain: 0.5, id: "test" }],
+            soundPriority: priority,
+        });
+        async function render(sounds, files, bank) {
             const ctx = new OfflineAudioContext(1, 24000, 48000);
             window.AudioContext = class {
                 state = "running";
@@ -2156,6 +2161,10 @@ def scheduled_hitsounds(page: Page):
             try {
                 mixer.unlock();
                 await mixer.hitsounds(["a.wav"], files);
+                if (bank) {
+                    await bank.ready;
+                    mixer.skinAudio = bank;
+                }
                 mixer.sync(state, true);
                 mixer.cues(state, sounds);
                 const status = mixer.mediaStatus;
@@ -2172,7 +2181,14 @@ def scheduled_hitsounds(page: Page):
             const tap = await render([[0.04, 0, 0, -1]], []);
             const drag = await render([[0.04, 0, 3, -1]], []);
             const flick = await render([[0.04, 0, 2, -1]], []);
+            const custom = [[0.04, 0, 0, 0]];
+            const chart = await render(custom, [bytes], pack("chart"));
+            const user = await render(custom, [bytes], pack("player"));
+            const layered = await render([[0.04, 0, 0, -1], ...custom], [bytes], pack("player"));
+            const damaged = await render(custom, [bytes], pack("player", new Uint8Array([42])));
+            const substitute = await render(custom, [new Uint8Array([42])], pack("chart"));
             return {
+                skin: [chart, user, layered, damaged, substitute].map((item) => item.samples[0.2 * 48000]),
                 level: own.samples[0.2 * 48000],
                 after: peak(own.samples, 0.3 * 48000),
                 quiet: own.status,
@@ -2186,6 +2202,8 @@ def scheduled_hitsounds(page: Page):
         }
     }""")
     assert abs(result["level"] - 0.5 * 0.45 * 0.5) < 2e-3, result
+    for actual, gain in zip(result["skin"], [1, 0.5, 0.5, 1, 0.5], strict=True):
+        assert abs(actual - result["level"] * gain) < 2e-3, result
     assert result["after"] < 1e-6 and result["quiet"] == "", result
     assert abs(result["fallback"] - 1) < 1e-3 and "hit sounds can't play" in result["notice"], result
     assert result["drag"] < 0.8 and result["flick"] > 0.01, result

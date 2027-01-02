@@ -192,3 +192,56 @@ fn custom_multi_flick_has_three_conflict_choices_and_reaching_a_new_layout_does_
     assert!(model.skins.ready().context("ring preset")?.sprite(slot).is_ok());
     Ok(())
 }
+
+#[path = "../../../../../tests/support/wav.rs"]
+mod wav;
+
+#[test]
+fn audio_priority_edits_preserve_distinct_roles_and_survive_a_restart() -> Result<()> {
+    let dir = tempdir()?;
+    let mut model = open(dir.path())?;
+    let src = dir.path().join("sounds.zip");
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let info = b"name: Kit\nhitFx: [1, 1]\nholdAtlas: [1, 1]\nholdAtlasMH: [1, 1]\n";
+    let tap = wav::pcm16(8192, 1, std::iter::repeat_n(16384, 1024));
+    for (name, bytes) in [
+        ("info.yml", info.as_slice()),
+        ("click.ogg", &tap),
+        ("drag.ogg", b"damaged"),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(bytes)?;
+    }
+    fs::write(&src, zip.finish()?.into_inner())?;
+    model.skins.install(src);
+    finish(&mut model)?;
+    choose(&mut model, Scope::Whole)?;
+    model.skin_action(Command::Apply, None);
+    finish(&mut model)?;
+    model.skin_action(Command::Show(Tab::Sources), None);
+    let totals = &model.skins.sounds;
+    assert!(totals[&Sound::Tap].player > 0);
+    assert!(totals[&Sound::Drag].builtin > 0);
+    assert_eq!(totals[&Sound::Flick].builtin, 49);
+    let ready = model.skins.ready().context("ready")?;
+    assert!(matches!(ready.sounds.sample(Sound::Flick), Some(Err(Problem::Missing))));
+    assert!(matches!(ready.sounds.sample(Sound::Drag), Some(Err(Problem::Invalid))));
+    let all = Command::Priority(None);
+    let sounds = Command::Priority(Some(Component::HitSounds));
+    for (command, value) in [(all, 1), (sounds, 1)] {
+        model.skin_action(command, Some(value));
+        finish(&mut model)?;
+    }
+    assert_eq!(model.skin_value(all).as_deref(), Some("Player first"));
+    assert_eq!(model.skin_value(sounds).as_deref(), Some("Chart first"));
+    drop(model);
+    let mut restored = open(dir.path())?;
+    assert_eq!(restored.skin_menu(all).context("default")?.1, 1);
+    assert_eq!(restored.skin_menu(sounds).context("override")?.1, 1);
+    assert_eq!(restored.skins.ready().context("reloaded")?.sounds.prefer, Prefer::Chart);
+    restored.skin_action(sounds, Some(0));
+    finish(&mut restored)?;
+    assert_eq!(restored.skins.ready().context("updated")?.sounds.prefer, Prefer::Player);
+    assert_eq!(restored.skin_value(sounds).as_deref(), Some("Follow default"));
+    Ok(())
+}

@@ -171,6 +171,15 @@ impl Pack {
     ///
     /// Returns the specific problem with this asset, or [`Problem::Missing`] if absent.
     pub fn asset(&self, slot: Slot) -> Result<(&Asset, &[u8]), Problem> {
+        self.shared_asset(slot).map(|(asset, bytes)| (asset, bytes.as_ref()))
+    }
+
+    /// Share the encoded data with an audio decoder without copying the original recording.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same exact slot errors as [`Self::asset`].
+    pub fn shared_asset(&self, slot: Slot) -> Result<(&Asset, &std::sync::Arc<[u8]>), Problem> {
         let entry = self
             .entries
             .get(&slot)

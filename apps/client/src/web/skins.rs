@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use urg_resources::mix::Scope;
+use urg_resources::mix::{Scope, Slot};
 use wasm_bindgen::prelude::*;
 
 use super::{WebPlayer, error};
@@ -85,6 +85,7 @@ impl WebPlayer {
         let counts: Vec<_> = view
             .skin_counts()
             .iter()
+            .filter(|(slot, _)| !slot.part.is_sound())
             .map(|(slot, count)| {
                 json!({
                     "slot": slot, "count": count,
@@ -94,6 +95,18 @@ impl WebPlayer {
             })
             .collect();
         let size = skin.pixels().map(|image| image.dimensions());
+        let sounds: Vec<_> = crate::skins::SKIN_SOUNDS
+            .into_iter()
+            .map(|(role, part)| {
+                let slot = Slot::normal(part);
+                let sample = skin.sounds.sample(role);
+                json!({
+                    "id": profile.mix.selected(Scope::Variant(slot)),
+                    "slot": slot, "code": role.code(), "problem": sample.and_then(Result::err),
+                    "gain": sample.and_then(Result::ok).map(|s| s.gain),
+                })
+            })
+            .collect();
         let status = json!({
             "book": book,
             "profile": profile,
@@ -108,6 +121,8 @@ impl WebPlayer {
             "packs": library.catalog.entries().collect::<Vec<_>>(),
             "selections": library.catalog.selections(&profile, view.skin_counts()),
             "counts": counts,
+            "sounds": sounds,
+            "soundPriority": skin.sounds.prefer,
             "size": size,
             "changed": changed,
         });
@@ -119,5 +134,15 @@ impl WebPlayer {
     #[wasm_bindgen(js_name = skinPixels)]
     pub fn skin_pixels(&self) -> Option<Vec<u8>> {
         Some(self.stage.skin.as_ref()?.pixels()?.as_raw().clone())
+    }
+
+    /// Transfer only a selected skin recording. The chart's recording remains a separate fallback.
+    #[wasm_bindgen(js_name = skinSound)]
+    pub fn skin_sound(&self, code: u16) -> Option<Vec<u8>> {
+        let (role, _) = crate::skins::SKIN_SOUNDS
+            .into_iter()
+            .find(|(role, _)| role.code() == code)?;
+        let sample = self.stage.skin.as_ref()?.sounds.sample(role)?.ok()?;
+        Some(sample.bytes.to_vec())
     }
 }

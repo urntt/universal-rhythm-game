@@ -248,6 +248,15 @@ fn unary_skin_choices_count_exact_cross_line_variants_before_replacing_them() ->
     for (scope, count) in [(notes, 1024), (flick, 49), (multi, 46), (single, 3)] {
         assert_eq!(view.skin_uses(scope), count, "{scope:?}");
     }
+    let sounds = Scope::Component(Component::HitSounds);
+    let flick_sound = Scope::Part(Part::FlickSound);
+    assert_eq!(view.skin_uses(sounds), 1024);
+    assert_eq!(view.skin_uses(flick_sound), 49);
+    let mut audio = Mix::default();
+    audio.assign(flick_sound, "kit", Decision::Ask, counts)?;
+    let conflict = audio.assign(sounds, "other", Decision::Ask, counts).unwrap_err();
+    assert_eq!(conflict.settings, vec![flick_sound]);
+    assert_eq!(conflict.affected, 49);
     let mut preset = Mix::default();
     preset.assign(notes, "blue", Decision::Ask, counts)?;
     preset.assign(multi, "rose", Decision::Ask, counts)?;

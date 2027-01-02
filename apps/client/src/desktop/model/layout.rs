@@ -31,6 +31,12 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    pub(super) fn forget_audio(&mut self) {
+        if let Some(other) = &mut self.other {
+            other.plan = None;
+        }
+    }
+
     pub(super) fn retire(&mut self) {
         self.other = None;
         self.requested = None;

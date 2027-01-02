@@ -1471,6 +1471,19 @@ impl Model {
         Ok(())
     }
 
+    pub(super) fn forget_hit_sounds(&mut self) {
+        self.plan = None;
+        self.layout.forget_audio();
+    }
+
+    pub(super) fn refresh_hit_sounds(&mut self) {
+        self.forget_hit_sounds();
+        let at = self.audible();
+        if let Err(error) = self.sync(at, false, true) {
+            self.output_failure(at, error);
+        }
+    }
+
     fn sync(&mut self, at: f64, start: bool, mix_only: bool) -> Result<()> {
         let preferred = self.settings.preferred_output;
         if start && self.song.is_some() {
@@ -1485,7 +1498,10 @@ impl Model {
             rebase(&mut song.player, at, now, NonZeroU32::new(output.rate()));
         }
         let controls = self.settings.controls;
-        let plan = self.plan.get_or_insert_with(|| Plan::new(&song.player, controls));
+        let plan = self.plan.get_or_insert_with(|| match self.skins.ready() {
+            Some(skin) => Plan::with_hit_sounds(&song.player, controls, &skin.sounds),
+            None => Plan::new(&song.player, controls),
+        });
         plan.update(&song.player, controls);
         let actual = self.profile.tuning(output.endpoint().key);
         plan.set_output_profile(actual.profile())?;

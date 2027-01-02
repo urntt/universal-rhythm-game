@@ -5,6 +5,7 @@ import { LoopPictures } from "./loop-pictures.mjs";
 import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, previewLayout, temporaryPcm, verifiedLayout } from "./pcm.mjs";
+import { MAX_HITSOUND_SECONDS, SkinAudio } from "./skin-audio.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, MEDIA_TICK, pausedVideoTime, VideoSync, videoWindow } from "./video-sync.mjs";
 
@@ -31,7 +32,6 @@ const MAX_QUEUED_TONES = 64;
 // it rises instead of falling, and a level (D816).
 const HIT_TONES = [[470, false, 1], [740, false, 1], [880, true, 1], [620, false, 0.6]];
 // A package's own hit sound plays at most this long, at this level, as on the desktop (D816).
-const MAX_HITSOUND_SECONDS = 2;
 const HITSOUND_GAIN = 0.45;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
@@ -209,6 +209,11 @@ export class Mixer extends EventTarget {
     #toneFailure = false;
     #queued = new Set();
     #hitsounds = [];
+    skinAudio = new SkinAudio();
+
+    skinSoundReport(cues) {
+        return this.skinAudio?.report(cues, this.#hitsounds) ?? [];
+    }
     #hitsoundLoad = 0;
     #through;
     #cueTimer;
@@ -741,7 +746,7 @@ export class Mixer extends EventTarget {
         if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
         if (issues.has("tones")) messages.push(t("提示音不可用。", "Hit sounds unavailable."));
         if (issues.has("hitsounds")) messages.push(t(
-            "谱面的部分打击音无法播放，改用默认打击音。", "Some of the chart's hit sounds can't play. Using the default ones.",
+            "谱面的部分打击音无法播放，改用皮肤或内置音。", "Some of the chart's hit sounds can't play. Using skin or built-in sounds.",
         ));
         if (issues.has("tones") || (issues.has("music") && this.#assets.get("music")?.duration)) {
             messages.push(t("请检查输出后暂停再播放。", "Check the output, then pause and play again."));
@@ -1502,10 +1507,21 @@ export class Mixer extends EventTarget {
             };
             return;
         }
-        const play = (when, sound, custom) => {
+        // Distinct custom IDs can now resolve to the same pack sound. Queue it once per chord.
+        const chord = new Set();
+        let onset;
+        const play = (when, sound, custom, start) => {
             if (state.auto) {
-                const buffer = custom >= 0 ? this.#hitsounds[custom] : undefined;
-                if (buffer) this.#sample(when, buffer);
+                const chart = custom >= 0 ? this.#hitsounds[custom] : undefined;
+                const sample = this.skinAudio?.resolve(sound, chart) ?? (chart && { buffer: chart, gain: 1 });
+                if (when !== onset?.when || start !== onset?.start) {
+                    onset = { when, start };
+                    chord.clear();
+                }
+                const voice = sample?.buffer ?? sound;
+                if (chord.has(voice)) return;
+                chord.add(voice);
+                if (sample) this.#sample(when, sample.buffer, sample.gain);
                 else {
                     const [pitch, rises, level] = HIT_TONES[sound] ?? HIT_TONES[0];
                     this.#tone(when, pitch, this.prefs.hits, "triangle", this.#queued, rises, level);
@@ -1552,7 +1568,7 @@ export class Mixer extends EventTarget {
                 const before = sounds[i - 1];
                 if (i > first && start === before[0] && sound === before[2] && custom === before[3]) continue;
                 const when = base + Math.max(0, (start - at) / state.rate);
-                play(when, sound, custom);
+                play(when, sound, custom, start);
             }
         } catch {
             this.#disableTones();
@@ -1598,23 +1614,45 @@ export class Mixer extends EventTarget {
         return { source, gain };
     }
 
-    #sample(at, buffer) {
-        if (!this.prefs.hits || this.#queued.size >= MAX_QUEUED_TONES) return;
+    // A trial uses the same gain as the active preset without touching the transport's cue queue.
+    async previewSkinSound(sample, signal) {
+        if (!this.prefs.hits) throw Error(t("请先调高打击音音量。", "Turn up Hit sounds first."));
+        signal.throwIfAborted();
+        let audio;
+        try {
+            audio = this.#context();
+            if (audio.state !== "running") await resumeOutput(audio, signal);
+            signal.throwIfAborted();
+            const queue = new Set();
+            this.#sample(audio.currentTime, sample.buffer, sample.gain, queue);
+            signal.addEventListener("abort", () => {
+                for (const source of queue) source.stop();
+                queue.clear();
+            }, { once: true });
+        } catch (cause) {
+            if (signal.aborted) return;
+            if (audio && !this.#cueStart) this.#releaseSuspended(audio);
+            throw Error(t("无法试听，请检查音频输出。", "Check the audio output and try again."), { cause });
+        }
+    }
+
+    #sample(at, buffer, volume, queue = this.#queued) {
+        if (!this.prefs.hits || queue.size >= MAX_QUEUED_TONES) return;
         const audio = this.#audio;
         const source = audio.createBufferSource();
         const gain = audio.createGain();
         source.buffer = buffer;
-        gain.gain.value = HITSOUND_GAIN;
+        gain.gain.value = HITSOUND_GAIN * volume;
         source.connect(gain).connect(this.#cueOutput("triangle"));
         at = Math.max(at, audio.currentTime);
-        source.onended = () => this.#queued.delete(source);
+        source.onended = () => queue.delete(source);
         source.start(at);
-        this.#queued.add(source);
+        queue.add(source);
         source.stop(at + Math.min(buffer.duration, MAX_HITSOUND_SECONDS));
     }
 
-    // Decode the package's own hit sounds, by their place in `names` (D816). A sound that can't be decoded plays the
-    // app's own in its place, with a notice.
+    // Decode the package's own hit sounds, by their place in `names` (D816). A failed decode
+    // falls back per note to a skin recording or the app's own sound, with a notice.
     async hitsounds(names = [], files = []) {
         const load = ++this.#hitsoundLoad;
         this.#hitsounds = [];
