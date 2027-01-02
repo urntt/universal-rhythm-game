@@ -30,6 +30,9 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod ui;
+#[cfg(test)]
+#[path = "../../../../tests/support/wav.rs"]
+mod wav;
 mod window;
 mod worker;
 

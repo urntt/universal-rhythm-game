@@ -193,9 +193,6 @@ fn custom_multi_flick_has_three_conflict_choices_and_reaching_a_new_layout_does_
     Ok(())
 }
 
-#[path = "../../../../../tests/support/wav.rs"]
-mod wav;
-
 #[test]
 fn audio_priority_edits_preserve_distinct_roles_and_survive_a_restart() -> Result<()> {
     let dir = tempdir()?;
@@ -203,7 +200,7 @@ fn audio_priority_edits_preserve_distinct_roles_and_survive_a_restart() -> Resul
     let src = dir.path().join("sounds.zip");
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let info = b"name: Kit\nhitFx: [1, 1]\nholdAtlas: [1, 1]\nholdAtlasMH: [1, 1]\n";
-    let tap = wav::pcm16(8192, 1, std::iter::repeat_n(16384, 1024));
+    let tap = crate::wav::pcm16(8192, 1, std::iter::repeat_n(16384, 1024));
     for (name, bytes) in [
         ("info.yml", info.as_slice()),
         ("click.ogg", &tap),

@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::model::Setting;
-
-#[path = "../../../../../../tests/support/wav.rs"]
-mod wav;
+use crate::wav;
 
 // The opposite channels cancel on downmix, leaving only the two centered synthesized cues.
 fn track() -> Vec<u8> {
