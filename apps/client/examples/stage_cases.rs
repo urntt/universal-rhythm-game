@@ -95,6 +95,7 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 "id":id, "field":layout, "mapping":mapping, "start":start, "end":end,
                 "options": { "flicks": flicks, "drags": drags },
                 "tempo":tempo, "bars":player.timeline().measure_lines(start, end), "sounds":sounds,
+                "fireworkTimes":view.firework_times(),
             });
             // Retain the original Unary regression positions. Use relative samples for shorter pieces.
             let [a, b, c, d] = if end > 120.0 {

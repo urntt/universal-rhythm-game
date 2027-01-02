@@ -21,7 +21,9 @@ test("hit group preferences survive a portable round trip without changing the m
     const local = preferences({ hits: 40, guide: 20, "hitLevels.break": 0, "hitLevels.tap": 200,
         "hitLevels.drag": 201, "hitLevels.slide": 4.25 });
     const packed = portablePreferences(local);
-    assert.deepEqual(packed.hitLevels, { tap: 200, slide: 100, drag: 100, flick: 100, ex: 100, break: 0, touch: 100 });
+    assert.deepEqual(packed.hitLevels, {
+        tap: 200, slide: 100, drag: 100, flick: 100, ex: 100, break: 0, touch: 100, firework: 100,
+    });
     assert.equal(Object.hasOwn(packed, "hitLevels.tap"), false);
     const restored = preferences(packed);
     assert.equal(restored["hitLevels.break"], 0);

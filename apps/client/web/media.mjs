@@ -211,6 +211,7 @@ export class Mixer extends EventTarget {
     #toneFailure = false;
     #queued = new Set();
     #hitsounds = [];
+    #accents = new WeakMap();
     skinAudio = new SkinAudio();
 
     skinSoundReport(cues) {
@@ -1565,7 +1566,7 @@ export class Mixer extends EventTarget {
                     const [pitch, rises, level] = HIT_TONES[sound] ?? HIT_TONES[0];
                     this.#tone(when, pitch, this.prefs.hits, "triangle", this.#queued, rises, level, groups);
                 }
-                this.#tone(when, 1410, this.prefs.guide, "sine");
+                if (!sound?.pcm) this.#tone(when, 1410, this.prefs.guide, "sine");
             }
             chord.clear();
         };
@@ -1575,7 +1576,9 @@ export class Mixer extends EventTarget {
                 onset = { when, start };
             }
             const chart = custom >= 0 ? this.#hitsounds[custom] : undefined;
-            const sample = this.skinAudio?.resolve(sound, chart) ?? (chart && { buffer: chart, gain: 1 });
+            if (sound?.pcm && (!state.auto || !this.prefs.hits)) return;
+            const sample = sound?.pcm ? this.#accent(sound)
+                : this.skinAudio?.resolve(sound, chart) ?? (chart && { buffer: chart, gain: 1 });
             const voice = sample?.buffer ?? sound;
             const shared = chord.get(voice);
             if (shared) shared.groups |= 1 << group;
@@ -1694,6 +1697,16 @@ export class Mixer extends EventTarget {
             if (audio && !this.#cueStart) this.#releaseSuspended(audio);
             throw Error(t("无法试听，请检查音频输出。", "Check the audio output and try again."), { cause });
         }
+    }
+
+    #accent(sound) {
+        if (!this.#accents.has(sound)) {
+            const { pcm, rate } = sound;
+            const buffer = this.#audio.createBuffer(1, pcm.length, rate);
+            buffer.getChannelData(0).set(pcm);
+            this.#accents.set(sound, { buffer, gain: 1 });
+        }
+        return this.#accents.get(sound);
     }
 
     #sample(at, buffer, volume, queue = this.#queued, groups) {

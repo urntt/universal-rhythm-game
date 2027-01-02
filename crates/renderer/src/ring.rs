@@ -744,33 +744,38 @@ impl RingScene {
         [taps, touches]
     }
 
-    /// The fireworks shown at song time `at` in auto play at `rate` times the song's speed (D795): a Touch with a
-    /// firework sets one off at its time, and a Touch Hold at its end, as MajdataPlay does for a hit. A mine sets
-    /// none off, since auto play does not touch it. Each lasts [`FIREWORK_DURATION`] real seconds.
+    /// Firework events in chart order. A Touch bursts at its time and a Touch Hold at its end (D795).
+    /// A mine sets none off. Sound and picture both use the same settlement, in song seconds.
+    pub fn firework_events(&self) -> impl Iterator<Item = (ObjectId, TouchArea, f64)> + '_ {
+        self.notes.iter().filter_map(|note| {
+            let SceneShape::Touch {
+                area,
+                end,
+                firework: true,
+                ..
+            } = note.shape
+            else {
+                return None;
+            };
+            if note.modifiers.is_mine {
+                return None;
+            }
+            Some((note.id, area, end.unwrap_or(note.time)))
+        })
+    }
+
+    /// The fireworks shown in auto play at song time `at`. Each lasts [`FIREWORK_DURATION`] real seconds.
     #[must_use]
     pub fn auto_fireworks(&self, at: f64, rate: f64) -> Vec<DrawnFirework> {
         if !(rate.is_finite() && rate > 0.0 && at.is_finite()) {
             return Vec::new();
         }
         let life = FIREWORK_DURATION * rate;
-        self.notes
-            .iter()
-            .filter_map(|note| {
-                let SceneShape::Touch {
-                    area,
-                    end,
-                    firework: true,
-                    ..
-                } = note.shape
-                else {
-                    return None;
-                };
-                if note.modifiers.is_mine {
-                    return None;
-                }
-                let progress = (at - end.unwrap_or(note.time)) / life;
+        self.firework_events()
+            .filter_map(|(id, area, start)| {
+                let progress = (at - start) / life;
                 (0.0..1.0).contains(&progress).then(|| DrawnFirework {
-                    id: note.id,
+                    id,
                     point: touch_center(area),
                     progress,
                 })

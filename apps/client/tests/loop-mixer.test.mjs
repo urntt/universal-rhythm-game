@@ -6,6 +6,7 @@ import { Audio, elements, music, prefs, tones, tonePeak } from "./media-fixture.
 
 const { Client } = await import("../web/client.mjs");
 const { Mixer } = await import("../web/media.mjs");
+const { playbackCues } = await import("../web/hit-levels.mjs");
 const { RATE, temporaryPcm } = await import("../web/pcm.mjs");
 const section = {
     playing: true, position: 0.125, at: 0.125, visual: 0.125, rate: 1, end: 1, auto: true, laps: 0,
@@ -17,6 +18,7 @@ function audioOutput(test) {
     const audio = new Audio();
     audio.createBuffer = (channels, length, rate) => ({
         channels, length, duration: length / rate, samples: [],
+        getChannelData(channel) { return this.samples[channel] ??= new Float32Array(length); },
         copyFromChannel(data, channel) { data.set(this.samples[channel]); },
         copyToChannel(data, channel) { this.samples[channel] = data; },
     });
@@ -26,7 +28,8 @@ function audioOutput(test) {
         const source = {
             playbackRate: {}, connect(gain) { this.gain = gain; },
             start(when, offset) { Object.assign(this, { when, offset }); },
-            stop() { this.stopped = true; }, disconnect() { this.disconnected = true; },
+            stop(when) { this.stopAt = when; this.stopped = when === undefined; },
+            disconnect() { this.disconnected = true; },
         };
         sources.push(source);
         return source;
@@ -53,12 +56,13 @@ async function mixerTest(test, hold, settings = {}, recover = false) {
     const peaks = Promise.withResolvers();
     globalThis.OfflineAudioContext = class {
         constructor(_, length, rate) { this.rate = rate; }
-        async decodeAudioData() {
+        async decodeAudioData(bytes) {
             if (this.rate === RATE) {
                 events.decodes++;
                 await hold;
             }
-            const samples = new Float32Array(this.rate / 2).fill(-1).fill(1, this.rate / 8, 3 * this.rate / 8);
+            const level = new Uint8Array(bytes)[0] === 42 ? 0.25 : 1;
+            const samples = new Float32Array(this.rate / 2).fill(-1).fill(level, this.rate / 8, 3 * this.rate / 8);
             return {
                 length: samples.length, sampleRate: this.rate, duration: 0.5, numberOfChannels: 1,
                 getChannelData: () => samples,
@@ -585,7 +589,8 @@ test("switching songs during a decode never reuses an identically timed crop", a
     const { mixer, events, sources } = await mixerTest(test, gate.promise);
     await prepare(mixer);
     const peaks = Promise.withResolvers();
-    await mixer.load({ media: { music: "another.wav" } }, { music: new Uint8Array(16) }, () => {}, peaks.resolve);
+    const second = new Uint8Array(16).fill(42);
+    await mixer.load({ media: { music: "another.wav" } }, { music: second }, () => {}, peaks.resolve);
     music.duration = 0.5;
     music.onloadedmetadata();
     await peaks.promise;
@@ -597,6 +602,7 @@ test("switching songs during a decode never reuses an identically timed crop", a
     assert.equal(events.decodes, 2);
     assert.equal(sources.length, 1);
     assert.equal(sources[0].buffer.length, RATE / 4);
+    assert.ok(sources[0].buffer.samples[0].every(sample => sample === 0.25));
 });
 
 test("a stale pitch worker is terminated and cannot override the user's latest tempo", async (test) => {
@@ -926,6 +932,31 @@ test("a shared loop voice follows Break and Tap once, without replaying the loop
     assert.equal(sources.length, 1);
     assert.ok(!sources[0].stopped);
     assert.equal(tones.length, 2);
+});
+
+test("fireworks at A repeat once per lap, never at B or on the guide bus", async test => {
+    const { mixer, options, sources, audio, tick } = await mixerTest(test, undefined, { hits: 50, guide: 40 });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    const firework = { rate: RATE, pcm: new Float32Array(RATE / 5).fill(0.25) };
+    const cues = playbackCues({ sounds: [], fireworkTimes: [0.125, 0.375], firework });
+    mixer.cues(section, cues);
+    assert.equal(sources.length, 2);
+    assert.deepEqual(sources[1].buffer.samples[0], firework.pcm);
+    assert.equal(sources[1].when, 2);
+    assert.equal(sources[1].stopAt, 2.2);
+    options["hitLevels.firework"] = 50;
+    mixer.volume();
+    assert.equal(sources[1].gain.output.gain.value, 0.5);
+    audio.currentTime = 2.2;
+    tick(300);
+    assert.equal(sources.length, 3);
+    assert.equal(sources[2].when, 2.25);
+    assert.equal(sources[2].buffer, sources[1].buffer);
+    assert.equal(sources[2].gain.output.gain.value, 0.5);
+    assert.equal(tones.length, 0);
+    mixer.pause();
+    assert.ok(sources.every(source => source.stopped));
 });
 
 test("the loop reads a numeric copy of optional browser underruns only on an active music clock", async (test) => {

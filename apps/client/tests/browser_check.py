@@ -1076,7 +1076,7 @@ def chart_music_levels(page: Page):
         widths = page.locator("#panelContent .hit-level input").evaluate_all(
             "inputs => inputs.map(n => n.getBoundingClientRect().width)"
         )
-        assert len(widths) == 7 and min(widths) >= 130 and max(widths) - min(widths) < 1, widths
+        assert len(widths) == 8 and min(widths) >= 130 and max(widths) - min(widths) < 1, widths
     finally:
         page.set_viewport_size(viewport)
     set_value(music, 0)
@@ -2769,7 +2769,7 @@ def scheduled_hitsounds(page: Page):
             sounds: [{ code: 0, bytes: data, gain: 0.5, id: "test" }],
             soundPriority: priority,
         });
-        async function render(sounds, files, bank, levels = {}) {
+        async function render(sounds, files, bank, levels = {}, auto = true) {
             const ctx = new OfflineAudioContext(1, 24000, 48000);
             window.AudioContext = class {
                 state = "running";
@@ -2777,6 +2777,7 @@ def scheduled_hitsounds(page: Page):
                 destination = ctx.destination;
                 createGain() { return ctx.createGain(); }
                 createOscillator() { return ctx.createOscillator(); }
+                createBuffer(...args) { return ctx.createBuffer(...args); }
                 createBufferSource() { return ctx.createBufferSource(); }
             };
             const mixer = new Mixer({ hits: 50, guide: 0, music: 0, pitch: true, ...levels });
@@ -2787,8 +2788,8 @@ def scheduled_hitsounds(page: Page):
                     await bank.ready;
                     mixer.skinAudio = bank;
                 }
-                mixer.sync(state, true);
-                mixer.cues(state, sounds);
+                mixer.sync({ ...state, auto }, true);
+                mixer.cues({ ...state, auto }, sounds);
                 const status = mixer.mediaStatus;
                 return { samples: (await ctx.startRendering()).getChannelData(0), status };
             } finally {
@@ -2813,7 +2814,26 @@ def scheduled_hitsounds(page: Page):
             const levels = { "hitLevels.tap": 0, "hitLevels.flick": 150 };
             const chartGroup = await render(split, [bytes], pack("chart"), levels);
             const skinGroup = await render(split, [bytes], pack("player"), levels);
+            const { Client } = await import("./client.mjs");
+            const { playbackCues } = await import("./hit-levels.mjs");
+            const worker = new Client();
+            let info;
+            try {
+                const data = new TextEncoder().encode("&first=0.04\\n&inote_5=(120){4}Cf/B1f,1,,E\\n");
+                info = (await worker.call("open", { files: [{ name: "maidata.txt", data }] })).info;
+            } finally {
+                worker.dispose();
+            }
+            const schedule = playbackCues(info);
+            if (schedule.length !== info.sounds.length + 1) throw Error("Extra firework in a chord");
+            const burst = schedule.filter(cue => cue[2] === info.firework);
+            const sparks = await render(schedule, [bytes], pack("player"), { "hitLevels.touch": 0 });
+            const quiet = await render(burst, [], null, { "hitLevels.firework": 0, guide: 100 });
+            const manual = await render(burst, [], null, { guide: 100 }, false);
+            const expected = peak(info.firework.pcm) * 0.45 * 0.5;
             return {
+                sparks: peak(sparks.samples) / expected,
+                silent: Math.max(peak(quiet.samples), peak(manual.samples)),
                 skin: [chart, user, layered, damaged, substitute, chartGroup, skinGroup]
                     .map((item) => item.samples[0.2 * 48000]),
                 level: own.samples[0.2 * 48000],
@@ -2829,6 +2849,7 @@ def scheduled_hitsounds(page: Page):
         }
     }""")
     assert abs(result["level"] - 0.5 * 0.45 * 0.5) < 2e-3, result
+    assert abs(result["sparks"] - 1) < 1e-3 and result["silent"] == 0, result
     for actual, gain in zip(result["skin"], [1, 0.5, 0.5, 1, 0.5, 1.5, 0.75], strict=True):
         assert abs(actual - result["level"] * gain) < 2e-3, result
     assert result["after"] < 1e-6 and result["quiet"] == "", result

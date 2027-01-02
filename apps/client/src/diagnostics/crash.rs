@@ -74,6 +74,7 @@ pub const WEB_SOURCES: &[&str] = &[
 // This is a disclosure allowlist, not a directory scan. A name here must be safe to display
 // even if a different module in a future version of the application emits the same frame.
 const NATIVE_SOURCES: &[&str] = &[
+    "accents.rs",
     "attach.rs",
     "audio/device.rs",
     "audio/device/clock.rs",

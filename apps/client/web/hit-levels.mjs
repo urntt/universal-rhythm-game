@@ -3,6 +3,14 @@ import options from "./options.mjs";
 
 export const hitKeys = options.hitGroups.map(({ id }) => "hitLevels." + id);
 
+// Build one ordered schedule per view. Keep the chart's note count and sound-source report intact.
+const fireworkGroup = hitKeys.indexOf("hitLevels.firework");
+export function playbackCues({ sounds, firework, fireworkTimes }) {
+    if (!firework || !fireworkTimes.length) return sounds;
+    const bursts = fireworkTimes.map(at => [at, at, firework, -1, fireworkGroup]);
+    return sounds.concat(bursts).sort((a, b) => a[0] - b[0]);
+}
+
 export class HitFaders {
     #gains = [];
     #voices = new Map();

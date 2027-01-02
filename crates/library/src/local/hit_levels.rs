@@ -23,11 +23,13 @@ pub enum HitGroup {
     Break = 5,
     /// A Touch or Touch Hold.
     Touch = 6,
+    /// A firework at the end of a Touch or Touch Hold, independent of the note's attack.
+    Firework = 7,
 }
 
 impl HitGroup {
     /// Stable order in the desktop mixer and the browser worker protocol.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Tap,
         Self::Slide,
         Self::Flick,
@@ -35,6 +37,7 @@ impl HitGroup {
         Self::Ex,
         Self::Break,
         Self::Touch,
+        Self::Firework,
     ];
 
     /// Position in the live mix, unrelated to the recording's ID.

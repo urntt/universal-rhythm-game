@@ -7,7 +7,7 @@
 维护者已确认先全面完善 M3，再经真机试玩进入 M4。后续细节按推荐方案实现并记下理由。只推送 `feat/player`，不合并、不发版、不打标签。
 
 - **落点判定**　[D918](decisions/901-1000.md#d918) 已给两端的内置落点文字和分值加描边，保留判定图原样。桌面和网页已对照《Unary》68.25 秒的扇形 Slide。
-- **分组混音**　[D919](decisions/901-1000.md#d919)、[D920](decisions/901-1000.md#d920) 已实现七组动作的相对音量、全局与单谱设置和双向备份。Chromium、Firefox 已比较合成音与录音输出。烟花独立音色、Touch Hold 持续音、响度归一化仍待做。
+- **分组混音**　[D919](decisions/901-1000.md#d919)、[D920](decisions/901-1000.md#d920) 已实现七组动作的相对音量、全局与单谱设置和双向备份。[D921](decisions/901-1000.md#d921) 加入独立的第八组烟花音效，两种视图均跟随结算时间。Chromium、Firefox 已比较合成音与录音输出。Touch Hold 持续音、响度归一化仍待做。
 - **单谱音乐**　[D915](decisions/901-1000.md#d915) 两端的混音器按当前难度保存相对音乐音量，含循环与跨端备份。全局静音优先，合计上限 100%，超过原始音量的放大仍需独立设计。
 - **谱面视频**　[D912](decisions/901-1000.md#d912) 已让网页的背景开关和零亮度同时停用 Phira 附加视频，恢复时按当前谱面时间定位。[D913](decisions/901-1000.md#d913) 已接入单谱亮度和停用视频，设备开关仍优先。
 - **播放与映射**　已按 [D883](decisions/801-900.md#d883) 处理落线 Touch 的同拍冲突并独立排定烟花。首批改动统一两端的默认打开、控件和离开播放器时的暂停行为，见 [D834](decisions/801-900.md#d834)。两端的主动续播按谱包和难度保存，清除最近记录会清除续播点。按 [M3 开发与验收顺序](development/m3-player-plan.md)继续。三项音符流速、Touch 映射以及圆环预览的 Flick、Drag 和落点选择已在桌面与网页接入全局继承、单谱覆盖与跨端备份。已用《Unary》Phira 第 22½ 拍和第 53½ 拍验证转换与恢复。[D855](decisions/801-900.md#d855) 允许独立保留圆环键位或原判定线的 Flick 和 Drag，已核对跨布局多押与音效。[D877](decisions/801-900.md#d877) 加入圆环镜像和逐键旋转，覆盖原生和转换视图。[D878](decisions/801-900.md#d878) 允许按玩法分别隐藏 Slide 引导星和轨迹。[D879](decisions/801-900.md#d879) 支持叠加全 Break、全 EX 和全 Touch。[D880](decisions/801-900.md#d880) 加入下落 Break 转 Flick。
@@ -60,9 +60,9 @@
 
 ### 没读完的代码审查
 
-第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 50/55，Python 测试文件已读 26/27，合计查出并修好 14 处。余下文件如下。
+第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 51/55，Python 测试文件已读 26/27，合计查出并修好 15 处。余下文件如下。
 
-- `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`media.test.mjs`、`browser_check.py`。
+- `apps/client/tests/` 下的 `video-sync.test.mjs`、`storage.mjs`、`media.test.mjs`、`browser_check.py`。
 - `crates/wasm/tests/` 下的 `smoke.mjs`。
 
 每完成一组，在逐文件表 `crates/renderer/src/svg/gif_frames.rs` 之前记录读过的范围、发现和处理结果，并同步更新 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页的进度。

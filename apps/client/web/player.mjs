@@ -7,7 +7,7 @@ import { activeFeedback, followsRing } from "./catalog.mjs";
 import { screenFilter } from "./screen-effects.mjs";
 import { playbackRate } from "./speed.mjs";
 import { Mixer } from "./media.mjs";
-import { hitKeys } from "./hit-levels.mjs";
+import { hitKeys, playbackCues } from "./hit-levels.mjs";
 import { ExtraVideos } from "./extra-videos.mjs";
 import { tintFilter } from "./tint.mjs";
 import { loopEnd } from "./media-clock.mjs";
@@ -241,10 +241,12 @@ export class Player {
         }
     }
 
+    #accented;
     #acceptView(info) {
         this.#chartSheet = info.chartSheet;
         delete info.chartSheet;
         this.info = info;
+        this.#accented = info.firework ? playbackCues(info) : undefined;
         if (info.skin) this.skins.accept(info.skin);
         this.mixer.skinAudio = this.skins?.audio;
         this.#painter?.skin(this.skins?.sheet, this.#chartSheet);
@@ -715,7 +717,7 @@ export class Player {
         // Only accepted moves split the review. Ordinary loop wraps and layout changes keep the clock.
         if (moving) this.syncReadings.finish();
         this.mixer.sync(state, moving, now, videoAt);
-        this.mixer.cues(this.state, this.info.sounds, this.mixer.elapsed);
+        this.mixer.cues(this.state, this.#accented ?? this.info.sounds, this.mixer.elapsed);
         // The next draw can arrive much later. Leave a newer pointer or keyboard seek alone.
         if (!this.#busy && moving && revision === this.#revision && !this.timeline.dragging) {
             this.timeline.render(this.state, false);
@@ -937,7 +939,7 @@ export class Player {
             if (changed || hud.laps !== laps || ((hud.loop || hud.position < 0) && !this.#pendingSync)) {
                 this.#watchClock(hud, now);
             }
-            this.mixer.cues(hud, this.info.sounds, this.mixer.elapsed);
+            this.mixer.cues(hud, this.#accented ?? this.info.sounds, this.mixer.elapsed);
             this.timeline.render(hud, !$("player").classList.contains("quiet"));
         } catch (error) {
             if (revision !== this.#revision) return;

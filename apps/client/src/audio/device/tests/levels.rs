@@ -992,6 +992,72 @@ fn grouped_chords_keep_the_loudest_action_once_and_the_guide_independent() -> Re
 }
 
 #[test]
+fn firework_audio_is_one_voice_per_settlement_without_extra_guide_notes() -> Result<()> {
+    use urg_library::local::{HitGroup, HitLevels};
+    use urg_urc::PlayfieldKind::{Lines, Ring};
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}B1hf[1:1],D2f/E2f,Cf,,,,2,E\n", None, None)?;
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        assert_eq!(player.view().firework_times(), [0.5, 1.0, 2.0]);
+        let mut render = |at: f64, level: u8, offset: f64, auto: bool, solo: bool| -> Result<Vec<Layers>> {
+            player.seek(0.0, at)?;
+            player.play(0.0);
+            player.set_auto(auto);
+            let mut levels = HitLevels::default();
+            for group in HitGroup::ALL {
+                let gain = if group == HitGroup::Firework { level } else { 0 };
+                levels.set(group, Some(gain)).map_err(anyhow::Error::msg)?;
+            }
+            let mut plan = Plan::new(
+                &player,
+                Controls {
+                    hits: 1.0,
+                    guide: if solo { 0.0 } else { 1.0 },
+                    ..Controls::default()
+                },
+            );
+            plan.set_output_profile(urg_audio::devices::Profile {
+                hitsound_offset: offset,
+                max_voices: if solo { 1 } else { urg_audio::devices::DEFAULT_VOICES },
+                ..Default::default()
+            })?;
+            plan.set_hit_levels(levels);
+            let mut mixer = Mixer::new(None, 8192)?;
+            mixer.apply(plan, 0.0)?;
+            let mut output = vec![Layers::default(); 8192 * 3];
+            mixer.render_layers(&mut output)?;
+            Ok(output)
+        };
+        let burst = render(0.0, 100, 0.0, true, false)?;
+        let solo = render(0.0, 100, 0.0, true, true)?;
+        let muted = render(0.0, 0, 0.0, true, false)?;
+        let half = render(0.0, 50, 0.0, true, false)?;
+        let early = render(0.0, 100, 0.125, true, false)?;
+        let manual = render(0.0, 100, 0.0, false, false)?;
+        assert!(muted.iter().chain(&manual).all(|s| s.hits == 0.0));
+        assert!(burst[..4096].iter().all(|s| s.hits == 0.0));
+        assert!(burst[4096..5000].iter().any(|s| s.hits.abs() > 0.05));
+        for (i, s) in burst.iter().enumerate() {
+            assert_eq!(s.hits, solo[i].hits, "solo {i}");
+            assert_eq!(s.guide, manual[i].guide);
+            assert_eq!(s.guide, early[i].guide);
+            assert_eq!(s.hits * 0.5, half[i].hits);
+            if i >= 1024 {
+                assert_eq!(s.hits, early[i - 1024].hits);
+            }
+        }
+        for i in 0..2048 {
+            assert_eq!(burst[4096 + i].hits, burst[8192 + i].hits);
+            assert_eq!(burst[4096 + i].hits, burst[16384 + i].hits);
+            assert_eq!(burst[16384 + i].guide, 0.0);
+        }
+        let after = render(2.01, 100, 0.0, true, false)?;
+        assert!(after.iter().all(|s| s.hits == 0.0));
+    }
+    Ok(())
+}
+
+#[test]
 fn changing_hit_groups_fades_a_clip_and_cannot_revive_a_muted_tail() -> Result<()> {
     use urg_library::local::{HitGroup, HitLevels};
     let mut player = sounding_with_gestures(

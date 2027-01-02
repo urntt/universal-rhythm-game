@@ -86,6 +86,9 @@ async function exercise(offline = false, compiled) {
         assert.ok(compiled instanceof WebAssembly.Module);
         await exercise(true, compiled);
         assert.equal(info.sounds.length, 1111);
+        assert.ok(info.fireworkTimes.length > 0);
+        assert.equal(info.firework.pcm.length, info.firework.rate / 5);
+        assert.ok(info.firework.pcm.some(x => Math.abs(x) > 0.2));
         const official = JSON.parse(await readFile(new URL("../official.json", import.meta.url)))[0];
         const entry = info.record;
         assert.equal(entry.selected, "remaster");
@@ -189,6 +192,8 @@ async function exercise(offline = false, compiled) {
         assert.equal(moved.position, 6.5);
         const converted = await call("layout", { field: "lines", settings: { strategy: "presentation" } });
         assert.equal(converted.info.sounds.length, 1770);
+        assert.deepEqual(converted.info.fireworkTimes, info.fireworkTimes);
+        assert.deepEqual(converted.info.firework, info.firework);
         const reusable = info.media;
         const first = await call("select", { id: "basic", reusable });
         assert.equal(first.info.id, "basic");

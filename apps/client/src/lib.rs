@@ -3,6 +3,8 @@
 //! Keep one immutable source, two lazily prepared playfields for one difficulty, and one transport.
 //! Rendering is a query at a song position. Neither drawing nor switching the view advances the clock.
 
+#[cfg(any(target_arch = "wasm32", feature = "desktop", test))]
+mod accents;
 pub mod attach;
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub mod audio;

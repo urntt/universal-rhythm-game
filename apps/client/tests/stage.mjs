@@ -47,6 +47,7 @@ function checkView(player, view, name) {
     assert.ok(actual.sounds.length > 0, name);
     for (const key of ["start", "end", "tempo", "bars"]) assert.deepEqual(actual[key], view[key], name + " " + key);
     assert.equal(actual.sounds.length, view.sounds.length, name);
+    assert.deepEqual(actual.fireworkTimes, view.fireworkTimes, name + " firework times");
     view.sounds.forEach((cue, i) => assert.deepEqual(actual.sounds[i], cue, name + " sound " + i));
 }
 

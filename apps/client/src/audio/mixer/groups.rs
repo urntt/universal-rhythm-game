@@ -34,6 +34,7 @@ impl Gains {
 /// The producer renders a two-millisecond ramp from the last mixed frame, including when a drag reverses.
 /// The device still applies the independent master faders to buffered blocks.
 pub(super) struct Fade {
+    pub target: Gains,
     from: Gains,
     frames: u32,
     through: u64,
@@ -42,18 +43,21 @@ pub(super) struct Fade {
 impl Fade {
     pub fn new(rate: u32, initial: Gains) -> Self {
         Self {
+            target: initial,
             from: initial,
             frames: rate.div_ceil(500),
             through: 0,
         }
     }
 
-    pub fn begin(&mut self, written: u64, previous: Gains) {
-        self.from = self.at(written, previous);
+    pub fn begin(&mut self, written: u64, target: Gains) {
+        self.from = self.at(written);
+        self.target = target;
         self.through = written + u64::from(self.frames);
     }
 
-    pub fn at(&self, frame: u64, target: Gains) -> Gains {
+    pub fn at(&self, frame: u64) -> Gains {
+        let target = self.target;
         if frame >= self.through {
             return target;
         }

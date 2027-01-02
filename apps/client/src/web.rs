@@ -72,6 +72,12 @@ pub fn player_module() -> JsValue {
     wasm_bindgen::module()
 }
 
+/// Mono, floating-point PCM for the same burst as on desktop. Only requested for charts with fireworks.
+#[wasm_bindgen(js_name = fireworkSample)]
+pub fn firework_sample() -> Vec<f32> {
+    crate::accents::FIREWORK.to_vec()
+}
+
 /// Decode a single Ogg Vorbis stream into interleaved little-endian signed PCM for local preview.
 /// Reject an incomplete stream or one whose layout differs from the worker's validated page index.
 #[wasm_bindgen(js_name = decodeVorbis)]
@@ -400,6 +406,8 @@ impl WebPlayer {
             "bucket": bucket, "density": preview.notes().density(bucket),
             "lineTextureSize": preview.line_textures().pixels().map(|pixels| pixels.dimensions()),
             "sounds": sounds,
+            "fireworkTimes": preview.firework_times(),
+            "fireworkRate": crate::accents::RATE,
             "hitsounds": preview.hitsounds(),
             "backgroundDim": player.background_dim(),
             "screenPrograms": screen_programs(player),

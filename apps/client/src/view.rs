@@ -725,6 +725,21 @@ impl View {
             .collect()
     }
 
+    /// One sound per simultaneous burst. A merged Touch can have no separate hit to attach a sound to.
+    pub fn firework_times(&self) -> Vec<f64> {
+        let mut times: Vec<_> = match &self.scene {
+            Scene::Ring { scene, .. } => scene.firework_events().map(|(_, _, at)| at).collect(),
+            Scene::Lines(_) => self
+                .slides
+                .iter()
+                .flat_map(|s| s.fireworks.iter().map(|f| f.at))
+                .collect(),
+        };
+        times.sort_unstable_by(f64::total_cmp);
+        times.dedup();
+        times
+    }
+
     /// Sound starts ordered by song time and timbre, including simultaneous gestures.
     pub fn cues(&self) -> Vec<Cue> {
         let mut cues: Vec<_> = self.unsorted_cues().collect();
