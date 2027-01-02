@@ -15,6 +15,7 @@
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use urg_core::{Diagnostic, Rational};
 
@@ -603,7 +604,8 @@ impl LinePose {
 /// keeps it does (D287).
 #[derive(Debug, Clone)]
 pub struct Poser {
-    tracks: Vec<LineTracks>,
+    tracks: Arc<[LineTracks]>,
+    vertical: f64,
 }
 
 impl Poser {
@@ -616,7 +618,22 @@ impl Poser {
             .map(|(index, line)| (line.id, index))
             .collect();
         let tracks = lines.lines.iter().map(|line| LineTracks::new(line, &by_id)).collect();
-        Self { tracks }
+        Self { tracks, vertical: 1.0 }
+    }
+
+    /// Scale local vertical translations before parent rotation, including separate judgment motion.
+    /// This is an absolute factor from the chart coordinates. An invalid factor leaves the pose unchanged.
+    #[must_use]
+    pub fn with_vertical_scale(mut self, factor: f64) -> Self {
+        if factor.is_finite() && factor > 0.0 {
+            self.vertical = factor;
+        }
+        self
+    }
+
+    /// The current local vertical scale, one for the original canvas.
+    pub fn vertical_scale(&self) -> f64 {
+        self.vertical
     }
 
     /// Returns the pose of the line at `index` at `beat`, or the default pose if there is no such line.
@@ -703,7 +720,8 @@ impl Poser {
             Some(judged_tracks) if judged => judged_tracks,
             _ => &tracks.drawn,
         };
-        let own = motion.pose(beat, inputs);
+        let mut own = motion.pose(beat, inputs);
+        own.y *= self.vertical;
         match tracks.parent {
             Some(parent) if depth < MAX_PARENT_DEPTH && parent != index => {
                 let base = self.pose_at_depth(parent, beat, inputs, judged, depth + 1);
@@ -981,6 +999,49 @@ mod tests {
         assert!((turning.rotation - 90.0).abs() < 1e-9);
         let (x, y) = turning.point_along(20.0);
         assert!((x - 150.0).abs() < 1e-9 && (y + 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stretched_local_translations_turn_with_the_parent_but_screen_offsets_do_not() {
+        let step = |value| vec![event(0, 0, value, value, EasingCurve::Linear)];
+        let parent = line(
+            1,
+            vec![EventLayer {
+                move_y: step(100.0),
+                rotate: step(90.0),
+                ..EventLayer::default()
+            }],
+        );
+        let mut child = line(
+            2,
+            vec![EventLayer {
+                move_x: step(10.0),
+                move_y: step(20.0),
+                ..EventLayer::default()
+            }],
+        );
+        child.parent = Some(ObjectId(1));
+        child.judge_layers = Some(vec![EventLayer {
+            move_y: step(30.0),
+            ..EventLayer::default()
+        }]);
+        let mut fixed = child.clone();
+        fixed.id = ObjectId(3);
+        fixed.offset_axes = OffsetAxes::Screen;
+        let field = LinePlayfield {
+            lines: vec![parent, child, fixed],
+            ..LinePlayfield::default()
+        };
+        let original = Poser::new(&field);
+        let scaled = original.clone().with_vertical_scale(0.5);
+        let child = scaled.pose(1, beat(1));
+        assert!((child.x - 10.0).abs() < 1e-9 && (child.y - 40.0).abs() < 1e-9);
+        let judge = scaled.judge_pose(1, beat(1));
+        assert!((judge.x - 15.0).abs() < 1e-9 && (judge.y - 50.0).abs() < 1e-9);
+        assert_eq!(scaled.pose(2, beat(1)).y, 60.0);
+        assert_eq!(scaled.judge_pose(2, beat(1)).y, 65.0);
+        assert_eq!(original.pose(2, beat(1)).y, 120.0);
+        assert_eq!(scaled.with_vertical_scale(f64::NAN).vertical_scale(), 0.5);
     }
 
     #[test]

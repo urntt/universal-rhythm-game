@@ -50,6 +50,7 @@
 //! Phira.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 mod holds;
 mod paint;
@@ -95,19 +96,22 @@ pub use crate::Played;
 /// It keeps its own copy of the lines, so it can be kept apart from the chart, such as by a web page (D296).
 #[derive(Debug, Clone)]
 pub struct LineScene {
-    playfield: LinePlayfield,
+    playfield: Arc<LinePlayfield>,
     poser: Poser,
-    timeline: Timeline,
-    lines: Vec<SceneLine>,
+    timeline: Arc<Timeline>,
+    lines: Arc<[SceneLine]>,
+    line_length: f64,
+    // Only painting lines cache positions. The other prepared data can be shared across viewports.
+    paintings: Arc<HashMap<usize, Painting>>,
     /// Line indices by `z_order`, keeping chart order for equal ones.
-    order: Vec<usize>,
+    order: Arc<[usize]>,
     visuals: Visuals,
     has_alpha_codes: bool,
     has_partial_hold_cover: bool,
     has_uniform_note_scale: bool,
     has_offset_targets: bool,
     /// Each note's line and place in it, by its ID.
-    places: HashMap<ObjectId, (usize, usize)>,
+    places: Arc<HashMap<ObjectId, (usize, usize)>>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,8 +120,6 @@ struct SceneLine {
     notes: Vec<SceneNote>,
     /// The GIF events, for a line that has them.
     gif: Option<Vec<GifSpan>>,
-    /// The strokes of a line that paints (D815).
-    paint: Option<Painting>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -381,6 +383,7 @@ impl LineScene {
         let playfield = chart.lines.as_ref()?;
         let timeline = Timeline::from_timing(&chart.timing);
         let poser = Poser::new(playfield);
+        let mut paintings = HashMap::new();
         let mut lines: Vec<SceneLine> = playfield
             .lines
             .iter()
@@ -401,11 +404,13 @@ impl LineScene {
                         end_distance: scroll.distance(note.end_beat),
                     })
                     .collect();
+                if let Some(painting) = Painting::new(playfield, &poser, &timeline, line_index) {
+                    paintings.insert(line_index, painting);
+                }
                 SceneLine {
                     scroll,
                     notes,
                     gif: gif_spans(line, &timeline),
-                    paint: Painting::new(playfield, &poser, &timeline, line_index),
                 }
             })
             .collect();
@@ -429,16 +434,18 @@ impl LineScene {
         order.sort_by_key(|&index| playfield.lines[index].z_order);
         Some(Self {
             poser,
-            playfield: playfield.clone(),
-            timeline,
-            lines,
-            order,
+            playfield: Arc::new(playfield.clone()),
+            line_length: playfield.line_length,
+            paintings: Arc::new(paintings),
+            timeline: Arc::new(timeline),
+            lines: lines.into(),
+            order: order.into(),
             visuals: Visuals::default(),
             has_alpha_codes: false,
             has_partial_hold_cover: false,
             has_uniform_note_scale: false,
             has_offset_targets: false,
-            places,
+            places: Arc::new(places),
         })
     }
 
@@ -500,7 +507,7 @@ impl LineScene {
     #[must_use]
     pub fn with_line_length(mut self, length: f64) -> Self {
         if length.is_finite() {
-            self.playfield.line_length = length;
+            self.line_length = length;
         }
         self
     }
@@ -511,10 +518,42 @@ impl LineScene {
         self.has_partial_hold_cover
     }
 
+    /// Fit a width-to-height ratio as in Phira. Keep horizontal units, rotations and sprite proportions.
+    /// Scale vertical translations and approach distances in local axes before applying rotation.
+    /// The factor is calculated from the original canvas, including after a previous resize.
+    /// Invalid ratios preserve the current projection.
+    ///
+    /// Clones share the chart, scroll curves and indexes. Retain the result across frames because a
+    /// resize must resample any painted lines to preserve the spacing of their brush marks.
+    #[must_use]
+    pub fn with_aspect_ratio(mut self, ratio: f64) -> Self {
+        let height = self.playfield.canvas_width / ratio;
+        let vertical = height / self.playfield.canvas_height;
+        if !vertical.is_finite() || vertical <= 0.0 || vertical == self.poser.vertical_scale() {
+            return self;
+        }
+        self.poser = self.poser.with_vertical_scale(vertical);
+        if !self.paintings.is_empty() {
+            self.paintings = Arc::new(
+                self.paintings
+                    .keys()
+                    .filter_map(|&index| {
+                        let paint = Painting::new(&self.playfield, &self.poser, &self.timeline, index)?;
+                        Some((index, paint))
+                    })
+                    .collect(),
+            );
+        }
+        self
+    }
+
     /// The width and height of the canvas the lines are placed on, in canvas units.
     #[must_use]
     pub fn canvas_size(&self) -> (f64, f64) {
-        (self.playfield.canvas_width, self.playfield.canvas_height)
+        (
+            self.playfield.canvas_width,
+            self.playfield.canvas_height * self.poser.vertical_scale(),
+        )
     }
 
     /// Integrated line scroll at a song timestamp in canvas units, before player and individual
@@ -522,10 +561,12 @@ impl LineScene {
     /// tempo or line speed change. Returns `None` for an unknown line.
     pub fn scroll_distance(&self, line: usize, seconds: f64) -> Option<f64> {
         Some(
-            self.lines
-                .get(line)?
-                .scroll
-                .distance_f64(self.timeline.beat_at(seconds)),
+            self.poser.vertical_scale()
+                * self
+                    .lines
+                    .get(line)?
+                    .scroll
+                    .distance_f64(self.timeline.beat_at(seconds)),
         )
     }
 
@@ -796,7 +837,7 @@ impl LineScene {
         let sign = if note.side == LineSide::Below { -1.0 } else { 1.0 };
         // Where a mark shows a note judged away from its line, its effect is left there too (D793).
         let height = if self.has_offset_targets && note.kind != LineNoteKind::Hold {
-            sign * note.y_offset * note.speed
+            sign * note.y_offset * note.speed * self.poser.vertical_scale()
         } else {
             0.0
         };
@@ -823,7 +864,7 @@ impl LineScene {
             let look = look(line, rational);
             // A line whose events reach past what a number holds has no place on the canvas, so neither it nor
             // its notes are drawn.
-            if !is_drawable(pose, &look, self.playfield.line_length) {
+            if !is_drawable(pose, &look, self.line_length) {
                 continue;
             }
             let code = alpha_code(look.alpha, self.has_alpha_codes);
@@ -839,12 +880,13 @@ impl LineScene {
                     scrolled,
                     scroll_rate: scroll.unwrap_or(1.0),
                     width: self.playfield.canvas_width,
+                    vertical: self.poser.vertical_scale(),
                     covers: line.is_cover || code == AlphaCode::Covering,
                     has_partial_hold_cover: self.has_partial_hold_cover,
                     has_uniform_note_scale: self.has_uniform_note_scale,
                     has_offset_targets: self.has_offset_targets,
                 };
-                let reach = VEIL_REACH * self.playfield.canvas_height;
+                let reach = VEIL_REACH * self.canvas_size().1;
                 notes.extend(scene.notes.iter().filter_map(|note| {
                     if let AlphaCode::AppearsWithin(beats) = code
                         && note.beat - beats > beat
@@ -870,11 +912,11 @@ impl LineScene {
                 pose,
                 look,
                 opacity,
-                length: self.playfield.line_length,
+                length: self.line_length,
                 gif: self.lines[index].gif.as_deref().map(|spans| gif_clock(spans, at)),
-                paint: self.lines[index]
-                    .paint
-                    .as_ref()
+                paint: self
+                    .paintings
+                    .get(&index)
                     .map(|painting| painting.dots((&self.playfield, &self.poser, &self.timeline, index), at, rational)),
             });
         }
@@ -1033,6 +1075,8 @@ struct NoteContext<'a> {
     scrolled: f64,
     scroll_rate: f64,
     width: f64,
+    /// Density and incline use authored distances, then the local vertical displacement is projected.
+    vertical: f64,
     /// Whether notes are drawn as on a covering line.
     covers: bool,
     /// Whether a Hold is hidden below a covering line only while its end is below it.
@@ -1071,7 +1115,7 @@ impl NoteContext<'_> {
             } else {
                 base
             };
-            if scene.time > at && below <= -COVER_SLACK * self.width / 2.0 {
+            if scene.time > at && below * self.vertical <= -COVER_SLACK * self.width / 2.0 {
                 return None;
             }
         }
@@ -1104,6 +1148,7 @@ impl NoteContext<'_> {
         let (along, above, hold) = if is_hold {
             let bottom = if scene.time <= at { 0.0 } else { base } + offset;
             let top = (scene.end_distance - self.scrolled) * self.scroll_rate * speed + offset;
+            let top = top * self.vertical;
             let (top_x, top_y) = self.pose.point(note.position_x, sign * top);
             let hold = HoldShape {
                 top: sign * top,
@@ -1121,16 +1166,17 @@ impl NoteContext<'_> {
                 let rest = 1.0 - self.incline * offset / 360.0;
                 let (x, y) = self.pose.point(
                     note.position_x * rest * control(&controls.position_x, note.y_offset),
-                    sign * offset,
+                    sign * offset * self.vertical,
                 );
                 target = Some(OffsetTarget {
                     x,
                     y,
-                    above: sign * offset,
+                    above: sign * offset * self.vertical,
                 });
             }
             (along, above, None)
         };
+        let above = above * self.vertical;
         let (x, y) = self.pose.point(along, sign * above);
         let size = note.size * control(&controls.size, at_distance);
         Some(DrawnNote {

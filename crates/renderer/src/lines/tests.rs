@@ -902,3 +902,87 @@ fn a_painting_line_keeps_its_strokes_from_the_last_wipe_the_same_at_any_moment()
     // Phira paints only with a line that has no texture, and other lines have no picture.
     assert_eq!((dots(1.0, 2), dots(1.0, 3)), (None, None));
 }
+
+#[test]
+fn aspect_ratio_changes_local_travel_and_line_origins_without_squashing_notes() {
+    let fields = line(
+        r#", "eventLayers": [{
+        "moveYEvents": [{"start": 120, "end": 120, "startTime": [0,0,1], "endTime": [0,0,1]}],
+        "rotateEvents": [{"start": 90, "end": 90, "startTime": [0,0,1], "endTime": [0,0,1]}],
+        "speedEvents": [{"start": 2, "end": 2, "startTime": [0,0,1], "endTime": [0,0,1]}]
+    }]"#,
+    );
+    let notes = [
+        r#""positionX": 30, "yOffset": 20"#,
+        r#""type": 2, "positionX": -40, "endTime": [5,0,1]"#,
+    ];
+    let chart = chart(&[(&fields, &notes)]);
+    let scene = LineScene::new(&chart).unwrap().with_offset_targets(true);
+    let wide = scene.clone().with_aspect_ratio(3.0);
+    assert_eq!(scene.canvas_size(), (1350.0, 900.0));
+    assert_eq!(wide.canvas_size(), (1350.0, 450.0));
+    assert_eq!(
+        wide.scroll_distance(0, 1.0),
+        scene.scroll_distance(0, 1.0).map(|v| v * 0.5)
+    );
+    let original = scene.auto_frame(1.5);
+    let frame = wide.auto_frame(1.5);
+    assert_eq!(frame.notes.len(), 2);
+    assert_eq!(frame.lines[0].pose.y, 60.0);
+    assert_eq!(frame.lines[0].length, original.lines[0].length);
+    for (note, old) in frame.notes.iter().zip(&original.notes) {
+        assert!(close(note.x, old.x * 0.5));
+        assert!(close(note.y, old.y - 60.0));
+        assert_eq!(note.above, old.above * 0.5);
+        assert_eq!(note.along, old.along);
+        assert_eq!(note.width, old.width);
+        assert_eq!(note.height_scale, old.height_scale);
+        assert_eq!(note.rotation, 90.0);
+        if let Some(hold) = &note.hold {
+            let top = old.hold.as_ref().unwrap();
+            assert!(close(hold.top_x, top.top_x * 0.5) && close(hold.top_y, top.top_y - 60.0));
+        } else {
+            let target = note.target.as_ref().unwrap();
+            assert!(close(target.x, 10.0) && close(target.y, 30.0));
+            let impact = wide.impact(note.id, 2.0).unwrap();
+            assert!(close(impact.x, target.x) && close(impact.y, target.y));
+            let (_, contact) = wide.contact(note.id, 2.0).unwrap();
+            assert!(close(contact.x, 0.0) && close(contact.y, 30.0));
+        }
+    }
+    for ratio in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(wide.clone().with_aspect_ratio(ratio).auto_frame(1.5), frame);
+    }
+    assert_eq!(
+        wide.with_aspect_ratio(0.8).with_aspect_ratio(1.5).auto_frame(1.5),
+        original
+    );
+}
+
+#[test]
+fn projected_paint_and_carried_ui_keep_their_shape_after_repeated_resizes() {
+    let motion = r#", "eventLayers": [{
+        "moveYEvents": [{"start": 100, "end": 300, "startTime": [0,0,1], "endTime": [4,0,1]}],
+        "alphaEvents": [{"start": 255, "end": 255, "startTime": [0,0,1], "endTime": [0,0,1]}]}]"#;
+    let paint = r#", "extended": {"paintEvents": [
+        {"start": 10, "end": 10, "startTime": [0,0,1], "endTime": [4,0,1]}]}"#;
+    let painter = format!("{motion}{paint}");
+    let score = format!(r#"{motion}, "attachUI": "score""#);
+    let chart = chart(&[(&painter, &[]), (&score, &[])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let stretched = scene.clone().with_aspect_ratio(0.75);
+    for at in [1.0, 0.0, 0.123, 1.5] {
+        let original = scene.auto_frame(at);
+        let changed = stretched.auto_frame(at);
+        let before = original.lines[0].paint.as_ref().unwrap();
+        let after = changed.lines[0].paint.as_ref().unwrap();
+        for (a, b) in [(before.first(), after.first()), (before.last(), after.last())] {
+            let (a, b) = (a.unwrap(), b.unwrap());
+            assert!(close(b.y, 2.0 * a.y));
+            assert_eq!(b.radius, a.radius);
+        }
+        let carried = &stretched.attached_ui(at)[0];
+        assert!(close(carried.pose.y, scene.attached_ui(at)[0].pose.y * 2.0));
+        assert_eq!(stretched.clone().with_aspect_ratio(1.5).auto_frame(at), original);
+    }
+}
