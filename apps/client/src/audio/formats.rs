@@ -100,6 +100,11 @@ impl OutputFormats {
         Self { default, ranges }
     }
 
+    /// Channel count the player will open, independent of the requested sample rate.
+    pub fn output_channels(&self) -> u16 {
+        self.default.channels()
+    }
+
     /// Sample rate used when following this device's default.
     pub fn default_rate(&self) -> u32 {
         self.default.sample_rate()

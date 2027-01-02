@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use urg_audio::devices::{self, DEFAULT_VOICES};
+use urg_audio::devices::{self, ChannelMix, DEFAULT_VOICES};
 use urg_client::audio::{MAX_SAMPLE_RATE, OutputKey};
 use urg_client::choices::CHOICES;
 
@@ -29,6 +29,8 @@ pub struct Tuning {
     pub audio_ms: i32,
     pub hitsound_ms: i32,
     pub voices: u16,
+    #[serde(skip_serializing_if = "ChannelMix::is_default")]
+    pub channels: ChannelMix,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
     #[serde(rename = "buffer_frames", skip_serializing_if = "Option::is_none")]
@@ -41,6 +43,7 @@ impl Default for Tuning {
             audio_ms: 0,
             hitsound_ms: 0,
             voices: DEFAULT_VOICES,
+            channels: ChannelMix::default(),
             sample_rate: None,
             buffer: None,
         }
@@ -61,6 +64,7 @@ impl Tuning {
             audio_offset: f64::from(self.audio_ms) / 1000.0,
             hitsound_offset: f64::from(self.hitsound_ms) / 1000.0,
             max_voices: self.voices,
+            channels: self.channels,
             sample_rate: self.sample_rate,
             buffer_frames: match self.buffer {
                 Some(Buffer::Fixed(n)) => Some(n),

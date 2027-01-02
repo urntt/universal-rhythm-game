@@ -364,10 +364,25 @@ fn exercise_test(root: &Path) -> Result<()> {
     let key = find(false)?;
     let tuning = pin(&mut model, key)?;
     visit(&mut model, Page::Outputs)?;
+    visit(&mut model, Page::Device(key))?;
+    let pair = Action::Tune(Control::Pair(0));
+    model.apply(pair, false, Some(0.0))?;
+    visit(&mut model, Page::Calibration)?;
+    let listen = Action::Calibrate(crate::calibrate::Command::Listen);
+    let error = model.apply(listen, false, None).expect_err("no enabled channels");
+    assert!(error.to_string().contains("Raise a channel level"), "{error}");
+    assert!(!model.calibration.active());
+    visit(&mut model, Page::Outputs)?;
     model.apply(Action::SelectOutput(Some(primary)), false, None)?;
     visit(&mut model, Page::Outputs)?;
     visit(&mut model, Page::Device(key))?;
     let action = Action::TestOutput(key);
+    model.apply(action, false, None)?;
+    wait_for_test(&mut model)?;
+    assert!(model.outputs.reading(key).is_none());
+    let warning = &model.notice.as_ref().context("missing channel warning")?.0;
+    assert!(warning.contains("Raise a channel level"), "{warning}");
+    model.apply(pair, false, Some(1.0))?;
     let period = urg_client::calibration::pattern().period.to_string();
     with_monitors(&["--routes", &period], || {
         model.apply(action, false, None)?;

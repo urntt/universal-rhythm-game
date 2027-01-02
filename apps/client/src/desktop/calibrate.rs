@@ -349,7 +349,9 @@ impl Model {
         let output = if mode == Mode::Sight {
             None
         } else {
-            Some(open(self).map_err(|error| self.calibration_failure(error))?)
+            let output = open(self).map_err(|error| self.calibration_failure(error))?;
+            ensure!(output.has_enabled_channels(), self.channel_warning());
+            Some(output)
         };
         let key = output.as_ref().and_then(|device| device.endpoint().key);
         let tuning = self.profile.tuning(key);

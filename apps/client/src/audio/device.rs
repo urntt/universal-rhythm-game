@@ -17,7 +17,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_queue::ArrayQueue;
-use urg_audio::devices::{BUFFER_FRAMES, Profile};
+use urg_audio::devices::{BUFFER_FRAMES, ChannelMix, OUTPUT_PAIRS, Profile};
 
 use clock::{Clock, Delivery, History};
 use faders::{Faders, Ramps, Snapshot};
@@ -302,6 +302,42 @@ impl Shared {
     }
 }
 
+// The backend supplies a channel count, not verified speaker positions. Mirror stereo only
+// to the pairs the user enabled. Resolve their gains before the first real-time callback.
+#[derive(Clone, Copy)]
+struct Routing {
+    mono: bool,
+    levels: [f32; OUTPUT_PAIRS],
+}
+
+impl From<ChannelMix> for Routing {
+    fn from(value: ChannelMix) -> Self {
+        Self {
+            mono: value.mono,
+            levels: value.pairs.map(|v| f32::from(v) / 100.0),
+        }
+    }
+}
+
+impl Routing {
+    fn write<T: SizedSample + FromSample<f32>>(&self, frame: &mut [T], [left, right]: [f32; 2]) {
+        let mono = (left + right) * 0.5;
+        let (a, b) = if self.mono { (mono, mono) } else { (left, right) };
+        for (pair, &gain) in frame.chunks_mut(2).zip(&self.levels) {
+            // Reader pre-fills every channel with the sample type's digital silence.
+            if gain == 0.0 {
+                continue;
+            }
+            if let [l, r] = pair {
+                *l = T::from_sample(a * gain);
+                *r = T::from_sample(b * gain);
+            } else {
+                pair[0] = T::from_sample(mono * gain);
+            }
+        }
+    }
+}
+
 struct Reader {
     shared: Arc<Shared>,
     block: Option<Block>,
@@ -310,6 +346,7 @@ struct Reader {
     index: usize,
     rate: f64,
     channels: usize,
+    routing: Routing,
 }
 
 impl Reader {
@@ -397,13 +434,7 @@ impl Reader {
             let destination = &mut data[written * self.channels..(written + count) * self.channels];
             let frames = &block.samples[self.index..self.index + count];
             for (frame, layers) in destination.chunks_exact_mut(self.channels).zip(frames) {
-                let [left, right] = layers.mix(self.ramps.advance());
-                if self.channels == 1 {
-                    frame[0] = T::from_sample((left + right) * 0.5);
-                } else {
-                    frame[0] = T::from_sample(left);
-                    frame[1] = T::from_sample(right);
-                }
+                self.routing.write(frame, layers.mix(self.ramps.advance()));
             }
             written += count;
             self.index += count;
@@ -565,7 +596,7 @@ impl OutputRoute {
         let profile = profile.check()?;
         let formats = OutputFormats::for_playback(&device, profile)?;
         let ((stream, shared), format) = formats.open(profile, |config, sample_format| {
-            start_stream(&device, config, sample_format, origin)
+            start_stream(&device, config, sample_format, origin, profile.channels)
         })?;
         let mixer = Mixer::new(track, format.sample_rate)?;
         let (fail, errors) = channel();
@@ -591,6 +622,8 @@ impl OutputRoute {
             shared,
             clock: Clock::default(),
             format,
+            channels: profile.channels,
+            output_channels: formats.output_channels(),
             short_preset: profile.is_low_latency && profile.buffer_frames.is_none() && format.buffer_frames.is_some(),
         })
     }
@@ -607,6 +640,8 @@ pub struct Output {
     shared: Arc<Shared>,
     clock: Clock,
     format: StreamFormat,
+    channels: ChannelMix,
+    output_channels: u16,
     short_preset: bool,
 }
 
@@ -630,7 +665,7 @@ impl Output {
         Self::open_with_profile(origin, track, preferred, |_| Ok(Profile::default()))
     }
 
-    /// Resolve the endpoint before looking up its sample rate and buffer preferences.
+    /// Resolve the endpoint before looking up its sample rate, buffer and output channel preferences.
     /// The closure can reject a substitute before a stream is opened. Check [`Self::format`] for
     /// fallback. Apply mix and offset settings separately with [`Plan::set_output_profile`].
     ///
@@ -710,12 +745,14 @@ impl Output {
     fn reopen(self, track: Option<Track>) -> Result<Self> {
         let key = self.endpoint.key.context(OutputInterrupted)?;
         let rate = self.format.sample_rate;
+        let channels = self.channels;
         let origin = self.origin;
         drop(self);
         Self::open_with_profile(origin, track, Some(key), |endpoint| {
             ensure!(endpoint.key == Some(key), OutputInterrupted);
             Ok(Profile {
                 sample_rate: Some(rate),
+                channels,
                 ..Profile::default()
             })
         })
@@ -855,6 +892,16 @@ impl Output {
         self.format.sample_rate
     }
 
+    /// Numbered output gains and mono setting installed in the callback for this stream.
+    pub fn channel_mix(&self) -> ChannelMix {
+        self.channels
+    }
+
+    /// Whether the active stream has at least one output channel set above zero.
+    pub fn has_enabled_channels(&self) -> bool {
+        self.channels.is_enabled_on(self.output_channels)
+    }
+
     /// Rate and optional fixed period accepted at stream creation.
     pub fn format(&self) -> StreamFormat {
         self.format
@@ -910,6 +957,7 @@ fn start_stream(
     config: StreamConfig,
     sample_format: SampleFormat,
     origin: Instant,
+    channels: ChannelMix,
 ) -> Result<(cpal::Stream, Arc<Shared>)> {
     let rate = config.sample_rate;
     let shared = Arc::new(Shared::new(rate));
@@ -921,6 +969,7 @@ fn start_stream(
         index: 0,
         rate: f64::from(rate),
         channels: usize::from(config.channels),
+        routing: channels.into(),
     };
     macro_rules! stream {
         ($sample:ty) => {
@@ -995,6 +1044,7 @@ mod tests {
             index: 0,
             rate: f64::from(rate),
             channels,
+            routing: ChannelMix::default().into(),
         }
     }
 
@@ -1684,6 +1734,52 @@ mod tests {
         let mut samples = [0u16; 6];
         surround.fill(&mut samples, 0.0);
         assert_eq!(samples, [49152, 16384, 32768, 32768, 32768, 32768]);
+    }
+
+    #[test]
+    fn routing_uses_numbered_pairs_and_averages_only_unpaired_or_mono_outputs() {
+        for mono in [false, true] {
+            for channels in 1..=10 {
+                let mut reader = reader(channels);
+                let profile = ChannelMix {
+                    mono,
+                    pairs: [100, 0, 50, 25],
+                };
+                reader.routing = profile.into();
+                push(&reader.shared, 1, 0.0, [-0.25, 0.75]);
+                let mut samples = vec![f32::NAN; channels * (FRAMES + 1)];
+                // Start in a callback that fits the queue. The next callback runs one frame short.
+                reader.fill(&mut samples[..channels], 0.0);
+                reader.fill(&mut samples[channels..], 1.0 / 8192.0);
+                assert_eq!(reader.shared.underruns().total(), 1);
+                for (i, &actual) in samples[..channels].iter().enumerate() {
+                    let gain = f32::from(*profile.pairs.get(i / 2).unwrap_or(&0)) / 100.0;
+                    let expected = if mono || (i % 2 == 0 && i + 1 == channels) {
+                        0.25
+                    } else {
+                        [-0.25, 0.75][i % 2]
+                    };
+                    assert_eq!(actual, expected * gain, "mono={mono} channels={channels} index={i}");
+                }
+                assert_eq!(samples[channels * FRAMES..], vec![0.0; channels]);
+            }
+        }
+    }
+
+    #[test]
+    fn mono_cancels_opposite_phases_and_disabled_unsigned_pairs_use_the_midpoint() {
+        let mut reader = reader(6);
+        reader.routing = ChannelMix {
+            mono: true,
+            pairs: [0, 100, 50, 0],
+        }
+        .into();
+        push(&reader.shared, 1, 0.0, [0.5, -0.5]);
+        push(&reader.shared, 1, 0.1, [0.75, 0.25]);
+        let mut samples = [0u16; 6 * (FRAMES + 1)];
+        reader.fill(&mut samples, 0.0);
+        assert!(samples[..6 * FRAMES].iter().all(|&s| s == 32768));
+        assert_eq!(samples[6 * FRAMES..], [32768, 32768, 49152, 49152, 40960, 40960]);
     }
 
     #[test]

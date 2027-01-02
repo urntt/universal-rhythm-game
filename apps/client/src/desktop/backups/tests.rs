@@ -723,6 +723,10 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         audio_ms: 474,
         hitsound_ms: -230,
         voices: 11,
+        channels: urg_audio::devices::ChannelMix {
+            mono: true,
+            pairs: [0, 60, 50, 40],
+        },
         sample_rate: Some(88200),
         buffer: Some(Buffer::Fixed(96)),
     };
@@ -730,6 +734,10 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         audio_ms: -87,
         hitsound_ms: 152,
         voices: 46,
+        channels: urg_audio::devices::ChannelMix {
+            mono: false,
+            pairs: [80, 0, 0, 30],
+        },
         sample_rate: Some(48000),
         buffer: Some(Buffer::LowLatency),
     };

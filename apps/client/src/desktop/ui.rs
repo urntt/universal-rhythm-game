@@ -86,7 +86,7 @@ impl Hit {
         let slider = matches!(
             self.action,
             Action::Seek
-                | Action::Tune(Control::Audio | Control::Hits | Control::Voices)
+                | Action::Tune(Control::Audio | Control::Hits | Control::Voices | Control::Pair(_))
                 | Action::Adjust(
                     Setting::Music
                         | Setting::ChartMusic

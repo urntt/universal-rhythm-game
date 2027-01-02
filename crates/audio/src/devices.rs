@@ -71,6 +71,45 @@ impl Output {
     }
 }
 
+/// Physical output pairs exposed for independent attenuation.
+pub const OUTPUT_PAIRS: usize = 4;
+
+/// Routing of a stereo mix to numbered device outputs, in consecutive pairs.
+/// A single remaining channel receives the arithmetic mean. Channels after eight remain silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChannelMix {
+    /// Send the mean of left and right to each enabled channel instead of preserving stereo.
+    pub mono: bool,
+    /// Percent of the final mix for outputs 1–2, 3–4, 5–6 and 7–8, respectively.
+    pub pairs: [u8; OUTPUT_PAIRS],
+}
+
+impl Default for ChannelMix {
+    fn default() -> Self {
+        // Additional pairs can feed a separate room or recording device. They require explicit opt-in.
+        Self {
+            mono: false,
+            pairs: [100, 0, 0, 0],
+        }
+    }
+}
+
+impl ChannelMix {
+    /// Whether a connected output can receive any part of the mix at these levels.
+    pub fn is_enabled_on(&self, channels: u16) -> bool {
+        self.pairs
+            .iter()
+            .take(usize::from(channels).div_ceil(2))
+            .any(|&gain| gain > 0)
+    }
+
+    /// Whether playback uses the original front pair without any attenuation or remapping.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// One device's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -81,6 +120,9 @@ pub struct Profile {
     pub buffer_frames: Option<u32>,
     /// How many sounds may play at once; the quietest oldest one stops for a new one past this.
     pub max_voices: u16,
+    /// Output channel levels for this device, after all music and cue gains.
+    #[serde(skip_serializing_if = "ChannelMix::is_default")]
+    pub channels: ChannelMix,
     /// Whether to ask for low-latency mode.
     pub is_low_latency: bool,
     /// Whether to open the device for URG alone.
@@ -97,6 +139,7 @@ impl Default for Profile {
             sample_rate: None,
             buffer_frames: None,
             max_voices: DEFAULT_VOICES,
+            channels: ChannelMix::default(),
             is_low_latency: false,
             is_exclusive: false,
             audio_offset: 0.0,
@@ -118,6 +161,9 @@ pub enum Invalid {
     /// No sound could play, or more than [`MAX_VOICES`] would.
     #[error("{0} sounds at once is not from 1 to {MAX_VOICES}")]
     Voices(u16),
+    /// A pair would exceed full volume.
+    #[error("output pair volume {0}% is above 100%")]
+    ChannelVolume(u8),
     /// An offset is not a number within [`MAX_OFFSET`] either way.
     #[error("the offset {0} is not within {MAX_OFFSET} seconds")]
     Offset(f64),
@@ -128,7 +174,7 @@ impl Profile {
     ///
     /// # Errors
     ///
-    /// The first [`Invalid`] value: the sample rate, the buffer, the number of sounds and then the offsets.
+    /// The first [`Invalid`] value in the sample rate, buffer, voice count, channel volumes or offsets.
     pub fn check(self) -> Result<Self, Invalid> {
         if self.sample_rate == Some(0) {
             return Err(Invalid::SampleRate);
@@ -138,6 +184,9 @@ impl Profile {
         }
         if !(1..=MAX_VOICES).contains(&self.max_voices) {
             return Err(Invalid::Voices(self.max_voices));
+        }
+        if let Some(value) = self.channels.pairs.into_iter().find(|&value| value > 100) {
+            return Err(Invalid::ChannelVolume(value));
         }
         for offset in [self.audio_offset, self.hitsound_offset] {
             if !(-MAX_OFFSET..=MAX_OFFSET).contains(&offset) {
@@ -257,6 +306,39 @@ mod tests {
         let no_default = vec![Output::new("a", false), Output::new("b", false)];
         assert_eq!(select(&Settings::default(), &no_default).unwrap().id, "a");
         assert_eq!(select(&settings, &[]), None);
+    }
+
+    #[test]
+    fn channel_levels_are_optional_per_device_and_never_amplify() {
+        let default = Profile::default();
+        let mut saved = serde_json::to_value(default).unwrap();
+        assert!(saved.get("channels").is_none());
+        assert_eq!(serde_json::from_value::<Profile>(saved.clone()).unwrap(), default);
+        assert_eq!(default.channels.pairs, [100, 0, 0, 0]);
+        saved["channels"] = serde_json::json!({ "mono": true, "pairs": [0, 80, 100, 21] });
+        let custom = serde_json::from_value::<Profile>(saved.clone())
+            .unwrap()
+            .check()
+            .unwrap();
+        assert!(custom.channels.mono);
+        assert_eq!(serde_json::to_value(custom).unwrap(), saved);
+        for index in 0..OUTPUT_PAIRS {
+            let mut mix = ChannelMix {
+                pairs: [0; OUTPUT_PAIRS],
+                ..ChannelMix::default()
+            };
+            assert!(!mix.is_enabled_on(u16::MAX));
+            mix.pairs[index] = 1;
+            let first = index as u16 * 2 + 1;
+            assert!(!mix.is_enabled_on(first - 1));
+            assert!(mix.is_enabled_on(first));
+            assert!(mix.is_enabled_on(first + 1));
+            let mut invalid = custom;
+            invalid.channels.pairs[index] = 101;
+            assert_eq!(invalid.check(), Err(Invalid::ChannelVolume(101)));
+        }
+        saved["channels"]["pairs"] = serde_json::json!([100, 0]);
+        assert!(serde_json::from_value::<Profile>(saved).is_err());
     }
 
     #[test]

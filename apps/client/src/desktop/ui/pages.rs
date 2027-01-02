@@ -344,6 +344,19 @@ impl Ui {
         self.bind(area, Action::Scope(key));
     }
 
+    pub(super) fn switch_knob(&mut self, knob: Rect, action: Action, on: bool) {
+        let c = self.colors;
+        let track = if on { Paint::hex(c.accent) } else { Paint::hex(c.raised) };
+        self.scene.panel(knob, 12.0, track);
+        if !on {
+            self.scene.panel(knob, 12.0, Paint::hex(c.muted).fade(0.45).stroke(1.0));
+        }
+        let progress = self.feedback.switch(action, on);
+        let x = knob.x + 12.0 + (knob.w - 24.0) * progress;
+        self.scene
+            .disc(x, knob.cy(), 9.0, Paint::hex(if on { WHITE } else { c.muted }));
+    }
+
     pub(super) fn setting(&mut self, model: &Model, key: Setting, name: &str, r: Rect) {
         use Setting::*;
         let c = self.colors;
@@ -699,15 +712,7 @@ impl Ui {
                 };
                 self.scene.name(note, state, 12.0, c.muted, 550, Align::Right);
             }
-            let track = if on { Paint::hex(c.accent) } else { Paint::hex(c.raised) };
-            self.scene.panel(knob, 12.0, track);
-            if !on {
-                self.scene.panel(knob, 12.0, Paint::hex(c.muted).fade(0.45).stroke(1.0));
-            }
-            let progress = self.feedback.switch(key, on);
-            let x = knob.x + 12.0 + (knob.w - 24.0) * progress;
-            self.scene
-                .disc(x, knob.cy(), 9.0, Paint::hex(if on { WHITE } else { c.muted }));
+            self.switch_knob(knob, action, on);
             let area = if scope.is_some() {
                 Rect::new(r.x + 112.0, r.y, r.w - 112.0, r.h)
             } else {

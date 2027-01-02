@@ -9,7 +9,7 @@ use crate::model::Popup;
 use crate::skins::Tab;
 
 use super::{Builder, Duration, Instant, JoinHandle, Model, Output, OutputKey, Page, RecentStream, Tuning};
-use super::{MissingOutput, check_route};
+use super::{MissingOutput, MutedChannels, check_route};
 
 pub(super) struct Check {
     device_page: Option<OutputKey>,
@@ -53,6 +53,8 @@ fn play(
     if cancelled() {
         return Ok(None);
     }
+    // A different layout may have been negotiated since the device page was shown.
+    ensure!(output.has_enabled_channels(), MutedChannels);
     let start = origin.elapsed().as_secs_f64();
     let (plan, duration) = match clip {
         Some(clip) => Plan::audition(start, gain, clip)?,
@@ -163,7 +165,9 @@ impl Model {
             }
             Ok(None) => {}
             Err(error) => {
-                let message = if error.is::<MissingOutput>() {
+                let message = if error.is::<MutedChannels>() {
+                    self.channel_warning()
+                } else if error.is::<MissingOutput>() {
                     self.t(
                         "指定设备已离线，请接回后刷新",
                         "Selected device offline. Reconnect and refresh.",

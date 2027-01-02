@@ -1733,6 +1733,71 @@ fn keyboard_restore_focus_starts_on_cancel_and_returns_to_review() -> Result<()>
 }
 
 #[test]
+fn output_routing_follows_available_channels_and_resets_without_touching_another_device() -> Result<()> {
+    use crate::outputs::Control;
+    use crate::profile::devices::Tuning;
+    use urg_audio::devices::ChannelMix;
+    use urg_client::audio::{Endpoint, OutputKey};
+
+    let mut app = settings()?;
+    let key = OutputKey::from_identifier("studio");
+    let other = OutputKey::from_identifier("earphones");
+    app.model.page = Page::Outputs;
+    app.model.outputs.scanned = true;
+    for output in [key, other] {
+        app.model.outputs.devices.push(Endpoint {
+            key: Some(output),
+            name: "Interface".to_owned(),
+            is_default: output == other,
+        });
+    }
+    let mono = Action::Tune(Control::Mono);
+    let level = |index| Action::Tune(Control::Pair(index));
+    let route = |app: &App| app.model.profile.tuning(Some(key)).profile().channels;
+    app.model.apply(Action::Page(Page::Device(key)), false, None)?;
+    assert!(app.model.apply(mono, false, None).is_err());
+    assert!(app.model.apply(level(0), false, Some(0.6)).is_err());
+    app.model.outputs.probe.simulate_channels(key, 8);
+    app.ui.focus = Some(mono);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(control(&app, mono)?.fraction(0.0), None);
+    app.key(KeyCode::Enter, false);
+    assert!(route(&app).mono);
+    assert!(app.model.apply(level(4), false, Some(1.0)).is_err());
+    assert!(app.model.apply(level(usize::MAX), false, None).is_err());
+    for pair in 0..4 {
+        app.key(KeyCode::Tab, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.ui.focus, Some(level(pair)));
+        let slider = control(&app, level(pair))?;
+        assert_eq!(slider.fraction(slider.area.cx()), Some(0.5));
+        app.key(KeyCode::ArrowRight, false);
+    }
+    assert_eq!(route(&app).pairs, [100, 5, 5, 5]);
+    let rect = control(&app, level(3))?.area;
+    app.ui.mouse = Some([rect.cx(), rect.cy()]);
+    app.press(false);
+    app.end_drag();
+    assert_eq!(route(&app).pairs, [100, 5, 5, 50]);
+    app.model.outputs.probe.simulate_channels(key, 3);
+    app.ui.focus = Some(level(1));
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, level(1))?;
+    assert!(app.model.apply(level(2), false, None).is_err());
+    app.model.outputs.probe.simulate_channels(key, 1);
+    app.ui.focus = Some(level(0));
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, level(0))?;
+    assert!(app.model.apply(mono, false, None).is_err());
+    assert!(app.model.apply(level(1), false, None).is_err());
+    assert_eq!(app.model.profile.tuning(Some(other)), Tuning::default());
+    assert_eq!(route(&app).pairs, [100, 5, 5, 50]);
+    app.model.apply(Action::ResetTuning, false, None)?;
+    assert_eq!(route(&app), ChannelMix::default());
+    Ok(())
+}
+
+#[test]
 fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities() -> Result<()> {
     use crate::outputs::{Control, RecentStream};
     use crate::profile::devices::Buffer;

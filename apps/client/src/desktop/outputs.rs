@@ -10,7 +10,7 @@ use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
-use urg_audio::devices::MAX_VOICES;
+use urg_audio::devices::{MAX_VOICES, OUTPUT_PAIRS};
 use urg_client::audio::{Endpoint, Output, OutputKey, StreamFormat, UnderrunCounts, available_outputs};
 use urg_client::choices::CHOICES;
 
@@ -20,6 +20,19 @@ use crate::profile::devices::{Buffer, MAX_RECORDS, Tuning};
 #[derive(Debug, thiserror::Error)]
 #[error("selected output unavailable for a sound test")]
 pub(crate) struct MissingOutput;
+
+#[derive(Debug, thiserror::Error)]
+#[error("no active output channel above zero")]
+pub(crate) struct MutedChannels;
+
+impl Model {
+    pub(crate) fn channel_warning(&self) -> &'static str {
+        self.t(
+            "请先在设备设置中调高声道音量",
+            "Raise a channel level in the output settings first.",
+        )
+    }
+}
 
 pub(crate) fn check_route(preferred: Option<OutputKey>, actual: Option<OutputKey>) -> Result<()> {
     // Never start the stream, even in silence, on a substitute device during a sound check.
@@ -31,6 +44,8 @@ pub(crate) fn check_route(preferred: Option<OutputKey>, actual: Option<OutputKey
 pub enum Control {
     Audio,
     Hits,
+    Mono,
+    Pair(usize),
     Voices,
     Rate,
     Buffer,
@@ -44,6 +59,8 @@ impl Control {
         let menu = outputs.probe.menu(key);
         let loaded = menu.is_some() || outputs.probe.failed;
         match self {
+            Self::Mono => menu.is_some_and(|m| m.channels >= 2),
+            Self::Pair(pair) => pair < OUTPUT_PAIRS && menu.is_some_and(|m| pair * 2 < usize::from(m.channels)),
             Self::Rate => loaded && (value.sample_rate.is_some() || menu.is_some_and(probe::Menu::has_rates)),
             Self::Buffer => {
                 loaded && (value.buffer.is_some() || menu.is_some_and(|m| !m.buffers(value.sample_rate).is_empty()))
@@ -72,6 +89,15 @@ impl Control {
                     choices.extend(menu.buffers(tuning.sample_rate).iter().copied().map(Buffer::Fixed));
                 }
                 tuning.buffer = probe::next(tuning.buffer, &choices, reverse);
+            }
+            Self::Mono => tuning.channels.mono = !tuning.channels.mono,
+            Self::Pair(index) => {
+                if let Some(level) = tuning.channels.pairs.get_mut(index) {
+                    *level = fraction.map_or_else(
+                        || (i32::from(*level) + direction * 5).clamp(0, 100) as u8,
+                        |share| (share.clamp(0.0, 1.0) * 100.0).round() as u8,
+                    );
+                }
             }
             Self::Audio => tuning.audio_ms = offset(tuning.audio_ms),
             Self::Hits => tuning.hitsound_ms = offset(tuning.hitsound_ms),

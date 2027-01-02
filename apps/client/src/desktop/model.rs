@@ -1660,6 +1660,7 @@ impl Model {
         if let Some(output) = &self.output
             && key.is_some()
             && output.endpoint().key == key
+            && output.channel_mix() == profile.channels
             && !output.format().differs_from(profile)
         {
             return Ok(());

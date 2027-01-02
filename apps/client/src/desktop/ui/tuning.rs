@@ -1,6 +1,6 @@
 //! Endpoint-specific adjustments use the same mouse, touch and keyboard path as playback settings.
 
-use urg_audio::devices::MAX_VOICES;
+use urg_audio::devices::{MAX_VOICES, OUTPUT_PAIRS};
 use urg_client::audio::OutputKey;
 use urg_client::choices::CHOICES;
 
@@ -100,13 +100,15 @@ impl Ui {
         let start = hint.bottom() + if compact { 3.0 } else { 2.0 };
         let gap = if compact { 4.0 } else { 7.0 };
         let min_row = 41.0 + gap;
-        let controls = [
-            Control::Audio,
-            Control::Hits,
-            Control::Voices,
-            Control::Rate,
-            Control::Buffer,
-        ];
+        let channels = endpoint
+            .and_then(|_| model.outputs.probe.menu(key))
+            .map_or(0, |menu| usize::from(menu.channels));
+        let mut controls = vec![Control::Audio, Control::Hits];
+        if channels >= 2 {
+            controls.push(Control::Mono);
+        }
+        controls.extend((0..channels.div_ceil(2).min(OUTPUT_PAIRS)).map(Control::Pair));
+        controls.extend([Control::Voices, Control::Rate, Control::Buffer]);
         let available = area.bottom() - start;
         let (line_height, footer) = if lines == 0 {
             (0.0, 0.0)
@@ -136,7 +138,31 @@ impl Ui {
                 }
                 continue;
             }
+            let pair_label;
             let (label, hint, amount) = match control {
+                Control::Mono => {
+                    self.mono_switch(model, r, value.channels.mono);
+                    continue;
+                }
+                Control::Pair(pair) => {
+                    let label = model.t("声道", "Ch.");
+                    let first = pair * 2 + 1;
+                    let odd = first == channels;
+                    pair_label = if odd {
+                        format!("{label} {first}")
+                    } else {
+                        format!("{label} {first}–{}", first + 1)
+                    };
+                    let hint = if odd {
+                        model.t(
+                            "单声道输出左右平均值",
+                            "Unpaired output plays the average of left and right",
+                        )
+                    } else {
+                        model.t("按设备输出编号调整", "By device channel number")
+                    };
+                    (pair_label.as_str(), hint, i32::from(value.channels.pairs[pair]))
+                }
                 Control::Rate | Control::Buffer => {
                     self.stream_option(model, r, control, value, enabled);
                     continue;
@@ -157,7 +183,9 @@ impl Ui {
                     i32::from(value.voices),
                 ),
             };
-            let (text, fraction) = if control == Control::Voices {
+            let (text, fraction) = if matches!(control, Control::Pair(_)) {
+                (format!("{amount}%"), amount as f32 / 100.0)
+            } else if control == Control::Voices {
                 (amount.to_string(), (amount - 1) as f32 / f32::from(MAX_VOICES - 1))
             } else {
                 (format!("{amount:+} ms"), (amount + limit) as f32 / (2 * limit) as f32)
@@ -277,6 +305,29 @@ impl Ui {
                 .panel(Rect::new(left + width + 5.0, y, 4.0, thumb), 2.0, Paint::hex(c.muted));
         }
         readings
+    }
+
+    fn mono_switch(&mut self, model: &Model, r: Rect, on: bool) {
+        let c = self.colors;
+        self.scene.panel(r, 11.0, Paint::hex(c.surface));
+        let title = Rect::new(r.x + 13.0, r.y, r.w - 90.0, if r.h >= 62.0 { 34.0 } else { r.h });
+        self.scene.label(
+            title,
+            model.t("强制单声道", "Force mono"),
+            14.0,
+            c.text,
+            650,
+            Align::Left,
+        );
+        if r.h >= 62.0 {
+            let detail = Rect::new(title.x, title.bottom(), title.w, 20.0);
+            let hint = model.t("左右声道合并后输出", "Average left and right");
+            self.scene.label(detail, hint, 12.0, c.muted, 500, Align::Left);
+        }
+        let knob = Rect::new(r.right() - 58.0, r.cy() - 12.0, 44.0, 24.0);
+        let action = Action::Tune(Control::Mono);
+        self.switch_knob(knob, action, on);
+        self.bind(r, action);
     }
 
     fn stream_option(&mut self, model: &Model, r: Rect, control: Control, value: Tuning, enabled: bool) {

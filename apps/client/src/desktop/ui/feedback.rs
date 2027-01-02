@@ -52,7 +52,7 @@ pub struct Feedback {
     reduced: bool,
     running: bool,
     last: Option<(Page, Option<Popup>, [f32; 2])>,
-    switches: Vec<(Setting, Transition)>,
+    switches: Vec<(Action, Transition)>,
     hovered: Option<(Action, f64)>,
     hint: Option<(Action, bool, f64)>,
     deadline: Option<f64>,
@@ -109,7 +109,7 @@ impl Feedback {
         }
     }
 
-    pub(super) fn switch(&mut self, key: Setting, on: bool) -> f32 {
+    pub(super) fn switch(&mut self, key: Action, on: bool) -> f32 {
         let to = f32::from(on);
         let Some((_, state)) = self.switches.iter_mut().find(|(setting, _)| *setting == key) else {
             self.switches.push((key, Transition::at(to)));
@@ -191,6 +191,14 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         Action::Popup(popup) if model.popup == Some(popup) => t("关闭面板 · Esc", "Close panel · Esc"),
         Action::Popup(Popup::Mixer) => t("音量和同步 · M", "Mixer & sync · M"),
         Action::Popup(Popup::View) => t("预览选项", "View options"),
+        Action::Tune(crate::outputs::Control::Mono) => t(
+            "合并左右声道。仅影响此设备的播放、校准和试音",
+            "Average left and right for playback, calibration and tests on this device.",
+        ),
+        Action::Tune(crate::outputs::Control::Pair(_)) => t(
+            "按输出编号调整，0% 静音。额外声道默认关闭",
+            "By output number. 0% mutes the pair. Extra outputs start muted.",
+        ),
         Action::Sections | Action::JumpTo(_) => t("跳到分组", "Jump to section"),
         Action::Popup(Popup::Skins) => t("安装和混搭游玩皮肤", "Install and mix play skins"),
         Action::Skin(crate::skins::Command::Install) => {
@@ -668,16 +676,16 @@ mod tests {
     #[test]
     fn switch_reversals_reuse_the_current_position_and_reduced_motion_finishes_immediately() {
         let mut state = Feedback::default();
-        assert_eq!(state.switch(Setting::Hide, false), 0.0);
-        assert_eq!(state.switch(Setting::Hide, true), 0.0);
+        assert_eq!(state.switch(Action::Adjust(Setting::Hide), false), 0.0);
+        assert_eq!(state.switch(Action::Adjust(Setting::Hide), true), 0.0);
         assert!(state.animating());
         state.now += SWITCH / 2.0;
-        let mid = state.switch(Setting::Hide, true);
+        let mid = state.switch(Action::Adjust(Setting::Hide), true);
         assert!(mid > 0.0 && mid < 1.0);
-        assert_eq!(state.switch(Setting::Hide, false), mid);
+        assert_eq!(state.switch(Action::Adjust(Setting::Hide), false), mid);
         state.reduced = true;
         state.running = false;
-        assert_eq!(state.switch(Setting::Hide, false), 0.0);
+        assert_eq!(state.switch(Action::Adjust(Setting::Hide), false), 0.0);
         assert!(!state.animating());
     }
 

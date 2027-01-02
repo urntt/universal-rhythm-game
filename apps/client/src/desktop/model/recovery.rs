@@ -13,6 +13,7 @@ use crate::profile::devices::{Buffer, Tuning};
 fn live(model: &Model, key: OutputKey, tuning: Tuning) -> Result<()> {
     let output = model.output.as_ref().context("missing playback stream")?;
     assert_eq!(output.endpoint().key, Some(key));
+    assert_eq!(output.channel_mix(), tuning.channels);
     assert!(!output.format().differs_from(tuning.profile()));
     let deadline = Instant::now() + Duration::from_secs(10);
     // Inspect the real callbacks without letting a busy runner trigger the retry ahead of the test.
@@ -33,6 +34,10 @@ fn exercise(root: &Path) -> Result<()> {
         .context("missing test output")?;
     let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--at", "68.25", "--language", "en"])?;
     let short = Tuning {
+        channels: urg_audio::devices::ChannelMix {
+            mono: true,
+            pairs: [45, 0, 0, 0],
+        },
         buffer: Some(Buffer::LowLatency),
         sample_rate: Some(48_000),
         ..Tuning::default()

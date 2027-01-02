@@ -408,6 +408,10 @@ fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_m
         audio_ms: 150,
         hitsound_ms: -32,
         voices: 24,
+        channels: urg_audio::devices::ChannelMix {
+            mono: true,
+            pairs: [80, 0, 25, 50],
+        },
         sample_rate: Some(44100),
         buffer: Some(Buffer::Fixed(441)),
     };
@@ -567,6 +571,10 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
         audio_ms: -CHOICES.offset_limit_ms,
         hitsound_ms: -CHOICES.offset_limit_ms,
         voices: MAX_VOICES,
+        channels: urg_audio::devices::ChannelMix {
+            mono: false,
+            pairs: [100; 4],
+        },
         sample_rate: Some(MAX_SAMPLE_RATE),
         buffer: Some(Buffer::Fixed(*BUFFER_FRAMES.end())),
     };
@@ -620,6 +628,13 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
         },
         Tuning {
             buffer: Some(Buffer::Fixed(*BUFFER_FRAMES.end() + 1)),
+            ..valid
+        },
+        Tuning {
+            channels: urg_audio::devices::ChannelMix {
+                mono: true,
+                pairs: [100, 0, 0, 101],
+            },
             ..valid
         },
         Tuning { voices: 0, ..valid },

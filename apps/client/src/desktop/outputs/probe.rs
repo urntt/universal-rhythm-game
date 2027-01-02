@@ -10,6 +10,7 @@ use crate::model::cycle;
 
 pub struct Menu {
     pub default_rate: u32,
+    pub channels: u16,
     sizes: BTreeMap<u32, Vec<u32>>,
 }
 
@@ -23,6 +24,7 @@ impl Menu {
             .collect();
         Ok(Self {
             default_rate: formats.default_rate(),
+            channels: formats.output_channels(),
             sizes,
         })
     }
@@ -125,8 +127,19 @@ impl Probe {
 
     #[cfg(test)]
     pub fn simulate(&mut self, key: OutputKey) {
+        self.simulate_channels(key, 2);
+    }
+
+    #[cfg(test)]
+    pub fn simulate_channels(&mut self, key: OutputKey, channels: u16) {
         self.select(None);
-        self.ready = Some((key, Menu::example()));
+        self.ready = Some((
+            key,
+            Menu {
+                channels,
+                ..Menu::example()
+            },
+        ));
     }
 }
 
@@ -135,6 +148,7 @@ impl Menu {
     fn example() -> Self {
         Self {
             default_rate: 48000,
+            channels: 2,
             sizes: BTreeMap::from([(44100, vec![441]), (48000, vec![96, 128, 256]), (96000, Vec::new())]),
         }
     }

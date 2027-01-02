@@ -6,7 +6,8 @@
 
 维护者已确认先全面完善 M3，再经真机试玩进入 M4。后续细节按推荐方案实现并记下理由。只推送 `feat/player`，不合并、不发版、不打标签。
 
-- **选谱等待**　最新一次 WebKit 失败停在混音器装载。[D933](decisions/901-1000.md#d933) 已修复本地响应不返回时阻断播放页的问题。三种引擎均通过挂起音视频的[实测](development/m3-review.md#选谱等待本地媒体)。后续检查留意音频和视频读完的分段日志。
+- **输出声道**　[D935](decisions/901-1000.md#d935) 已支持桌面按设备调节单声道和最多四组音量。新增输出默认静音。实体多声道声卡布线和网页的能力边界待验证。
+- **选谱等待**　混音器装载超时修复后，[CI](https://github.com/urntt/universal-rhythm-game/actions/runs/53342095164) 与[试玩包](https://github.com/urntt/universal-rhythm-game/actions/runs/53342095414) 均通过。[D933](decisions/901-1000.md#d933) 已修复本地响应不返回时阻断播放页的问题。三种引擎均通过挂起音视频的[实测](development/m3-review.md#选谱等待本地媒体)。后续检查留意音频和视频读完的分段日志。
 - **网页媒体**　[D929](decisions/901-1000.md#d929) 防止极短 WAV 选段在 Mac WebKit 上回退到读取整曲。[D930](decisions/901-1000.md#d930) 让迟迟不出画面的视频保留静态背景并提示等待。Windows Chromium、Firefox 和 Mac WebKit 已通过相同的本地视频回归。
 - **曲绘模糊**　[D927](decisions/901-1000.md#d927) 两端已支持四档静态背景强度，支持单谱覆盖，保留清晰封面和视频。
 - **下落画布**　[D923](decisions/901-1000.md#d923)、[D924](decisions/901-1000.md#d924) 已让两端按 PEZ 的 `aspectRatio` 和 `forceAspectRatio` 绘制，保留裸谱和跨玩法预览的画布。[D925](decisions/901-1000.md#d925) 的手动比例可按难度覆盖，只影响原生下落视图。[D926](decisions/901-1000.md#d926) 已让附加视频、谱面绘制和可见音符统计共用画布边界。
