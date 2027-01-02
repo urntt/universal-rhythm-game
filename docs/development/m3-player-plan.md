@@ -70,6 +70,8 @@
 
 ### 判定文字复测
 
+[D918](../decisions/901-1000.md#d918) 用《Unary》ADX Re:Master 14 在 68.25 秒复测明亮背景。两端上方的 Perfect 应有深色描边，字旁仍看得见扇形 Slide，连击为 441。
+
 对照 [JudgeOptions](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/User/JudgeOptions.cs) 和 [JudgeDisplayOption](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/Enums/JudgeDisplayOption.cs)。以下项目在桌面和网页的预览选项与完整设置中都能分别保存全局值与当前难度覆盖。
 
 | 参考项 | URG 初值与范围 | 回归与后续 |

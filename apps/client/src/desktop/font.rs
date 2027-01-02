@@ -129,6 +129,7 @@ struct Caption {
     color: [u8; 3],
     pixels: f32,
     weight: u16,
+    impact: bool,
     image: Arc<RgbaImage>,
 }
 
@@ -319,14 +320,12 @@ impl Fonts {
     }
 
     /// `label`'s text as a picture, for text drawn among the stage's shapes rather than over the frame.
-    pub fn caption(&mut self, label: &Label, dpi: f32, weight: u16) -> Arc<RgbaImage> {
+    pub fn caption(&mut self, label: &Label, dpi: f32, weight: u16, impact: bool) -> Arc<RgbaImage> {
         let pixels = (label.size as f32 * dpi).clamp(1.0, 128.0);
         let text: String = label.text.chars().take(512).collect();
-        if let Some(found) = self
-            .captions
-            .iter()
-            .find(|c| c.text == text && c.pixels == pixels && c.color == label.color && c.weight == weight)
-        {
+        if let Some(found) = self.captions.iter().find(|c| {
+            c.text == text && c.pixels == pixels && c.color == label.color && c.weight == weight && c.impact == impact
+        }) {
             return found.image.clone();
         }
         let run = Run::new(&mut self.system, &text, pixels, weight);
@@ -344,7 +343,7 @@ impl Fonts {
                 }
             },
         );
-        let image = Arc::new(image);
+        let image = Arc::new(if impact { outline_impact(&image, pixels) } else { image });
         if self.captions.len() >= 32 {
             self.captions.remove(0);
         }
@@ -352,11 +351,41 @@ impl Fonts {
             text,
             pixels,
             weight,
+            impact,
             color: label.color,
             image: image.clone(),
         });
         image
     }
+}
+
+/// Give the built-in hit word a dark edge even on bright slides (D918). Grow its alpha mask only on
+/// a cache miss, with equal padding on opposite sides so the word keeps its anchor while it fades.
+fn outline_impact(face: &RgbaImage, pixels: f32) -> RgbaImage {
+    let radius = (pixels * 0.1).clamp(1.0, 6.0);
+    let pad = radius.ceil() as u32;
+    let mut ink = RgbaImage::new(face.width() + pad * 2, face.height() + pad * 2);
+    let mut kernel = Vec::new();
+    for y in 0..=2 * pad {
+        for x in 0..=2 * pad {
+            let distance = (x.abs_diff(pad) as f32).hypot(y.abs_diff(pad) as f32);
+            let strength = (radius + 0.5 - distance).clamp(0.0, 1.0);
+            if strength > 0.0 {
+                kernel.push((x, y, strength));
+            }
+        }
+    }
+    for (x, y, pixel) in face.enumerate_pixels().filter(|(_, _, p)| p[3] > 0) {
+        for &(dx, dy, strength) in &kernel {
+            let covered = ink.get_pixel_mut(x + dx, y + dy);
+            let alpha = (f32::from(pixel[3]) * strength).round() as u8;
+            if alpha > covered[3] {
+                *covered = Rgba([16, 14, 38, alpha]);
+            }
+        }
+    }
+    image::imageops::overlay(&mut ink, face, pad.into(), pad.into());
+    ink
 }
 
 #[cfg(test)]
@@ -392,6 +421,22 @@ fn text_area<'a>(run: &'a Run, word: &Text, dpi: f32) -> TextArea<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impact_outline_centers_the_original_ink_without_filling_the_box() {
+        let solid = Rgba([255, 224, 139, 255]);
+        let mut face = RgbaImage::new(11, 1);
+        face.put_pixel(0, 0, solid);
+        face.put_pixel(10, 0, Rgba([255, 224, 139, 96]));
+        let result = outline_impact(&face, 20.0);
+        assert_eq!(result.dimensions(), (15, 5));
+        assert_eq!(result[(2, 2)], solid);
+        assert_eq!(result[(1, 2)], Rgba([16, 14, 38, 255]));
+        assert_eq!(result[(13, 2)], Rgba([16, 14, 38, 96]));
+        assert_eq!(result[(0, 2)][3], 128);
+        assert_eq!(result[(0, 0)][3], 0);
+        assert_eq!(result[(7, 2)][3], 0);
+    }
 
     #[test]
     fn field_hits_and_ime_rectangles_share_the_prepared_glyphs_at_every_scale() {

@@ -389,7 +389,7 @@ impl Painter {
         (weight, anchor): (u16, f32),
         dpi: f32,
     ) {
-        let image = fonts.caption(label, dpi, weight);
+        let image = fonts.caption(label, dpi, weight, false);
         let index = self.upload(device, queue, &image, false);
         let (sin, cos) = label.angle.to_radians().sin_cos();
         let [sx, sy] = label.scale;
@@ -602,8 +602,8 @@ impl Painter {
                         .take(urg_client::stage::LABEL_LIMIT)
                         .enumerate()
                     {
-                        let weight = if index < scene.stage.line_labels { 500 } else { 800 };
-                        let image = fonts.caption(label, dpi, weight);
+                        let impact = index >= scene.stage.line_labels;
+                        let image = fonts.caption(label, dpi, if impact { 800 } else { 500 }, impact);
                         let index = self.upload(device, queue, &image, false);
                         let (sin, cos) = label.angle.to_radians().sin_cos();
                         let [sx, sy] = label.scale;

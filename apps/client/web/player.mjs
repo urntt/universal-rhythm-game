@@ -1010,6 +1010,12 @@ export class Player {
                     context.scale(...label.scale);
                     context.globalAlpha = Math.max(0, Math.min(1, label.opacity));
                     context.font = `${label.grade ? 800 : 400} ${label.size}px ${family}`;
+                    if (label.grade) {
+                        context.lineWidth = Math.max(2, Math.min(12, label.size * .2));
+                        context.lineJoin = "round";
+                        context.strokeStyle = "#100e26";
+                        context.strokeText(label.text, 0, 0);
+                    }
                     context.fillStyle = "rgb(" + label.color.join(",") + ")";
                     context.fillText(label.text, 0, 0);
                     context.restore();

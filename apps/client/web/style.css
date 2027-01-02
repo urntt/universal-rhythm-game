@@ -175,7 +175,18 @@ nav a[aria-current] svg { color: var(--action); }
 }
 #inputMarkers > span::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: white; }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
-#labels .impact-grade { font-weight: 800; text-shadow: 0 1px 3px #100e26, 0 0 6px #100e2680; }
+#labels .impact-grade {
+    font-weight: 800;
+    text-shadow: 0 1px 3px #100e26, 0 0 6px #100e2680;
+}
+/* Leave the golden face intact and separate it from a bright note underneath (D918). */
+@supports (paint-order: stroke fill) and (-webkit-text-stroke: 1px black) {
+    #labels .impact-grade {
+        -webkit-text-stroke: clamp(2px, .2em, 12px) #100e26;
+        paint-order: stroke fill;
+        text-shadow: none;
+    }
+}
 /* The screen effects drew this text into the stage, under them (D807). */
 #stage .in-canvas { visibility: hidden; }
 /* A line carries the song name, which Phira draws as text alone (D808). */

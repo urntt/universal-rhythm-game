@@ -1670,6 +1670,11 @@ def grade_modes(page: Page):
     score = page.locator("#score").text_content()
     labels = page.locator("#labels .impact-grade")
     expect(labels.filter(has_text="PERFECT")).not_to_have_count(0)
+    edge = labels.first.evaluate("""element => {
+        const style = getComputedStyle(element);
+        return [style.paintOrder, parseFloat(style.webkitTextStrokeWidth), style.webkitTextStrokeColor];
+    }""")
+    assert edge[0].startswith("stroke") and edge[1] >= 2 and edge[2] == "rgb(16, 14, 38)", edge
     active = labels.evaluate_all("""labels => labels.filter(label => Number(label.style.opacity) > 0.5)
         .map(label => [label.textContent, label.getBoundingClientRect().x])""")
     assert len(active) == 2 and active[0][1] != active[1][1], active
