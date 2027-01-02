@@ -780,6 +780,7 @@ fn unary_master_touch_helpers_disappear_together_and_never_score() -> Result {
         .collect();
     assert_eq!(ids.len(), 4);
     let time = view.touch_piece(origin.note).ok_or("piece")?.start;
+    let source = origin.source;
     assert_eq!(view.demo().hits().iter().filter(|hit| ids.contains(&hit.id)).count(), 1);
     for auto in [true, false] {
         player.set_auto(auto);
@@ -791,6 +792,22 @@ fn unary_master_touch_helpers_disappear_together_and_never_score() -> Result {
                 field.notes.iter().filter(|note| ids.contains(&note.id)).count(),
                 count,
                 "time {at}"
+            );
+        }
+    }
+    player.switch(Ring)?;
+    for auto in [false, true] {
+        player.set_auto(auto);
+        for (delta, shown) in [(-0.01, true), (0.08, !auto), (0.5, false), (-0.01, true)] {
+            let frame = player.frame_at(time + delta);
+            assert_eq!(frame.demo.is_some(), auto);
+            let Picture::Ring { notes, .. } = frame.picture else {
+                return Err("expected ring".into());
+            };
+            assert_eq!(
+                notes.notes.iter().any(|note| note.id == source),
+                shown,
+                "auto {auto} delta {delta}"
             );
         }
     }

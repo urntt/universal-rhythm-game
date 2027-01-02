@@ -670,3 +670,31 @@ fn auto_play_holds_real_notes_but_never_presses_a_mine() {
     }
     assert!(scene.auto_frame(1.5).notes.is_empty());
 }
+
+#[test]
+fn unplayed_preview_touches_fade_without_losing_the_next_stack_or_expiring_a_hold_early() {
+    let scene = scene("(120){4},C/Ch[4:2],,B1,E");
+    let manual = crate::Preview {
+        is_auto: false,
+        ..crate::Preview::default()
+    };
+    let plain = |at| {
+        scene
+            .preview_frame(at, manual)
+            .notes
+            .into_iter()
+            .find(|n| matches!(n.part, RingPart::Touch { hold: None, area, .. } if area.group() == TouchGroup::C))
+    };
+    let start = plain(0.5).unwrap();
+    let half = plain(0.5 + crate::lines::FADE_OUT * 0.5).unwrap();
+    assert!(close(half.opacity, start.opacity * 0.5));
+    assert!(plain(0.5 + crate::lines::FADE_OUT).is_none());
+    let held = scene.preview_frame(0.8, manual);
+    assert_eq!(held.notes.len(), 1);
+    assert!(matches!(held.notes[0].part, RingPart::Touch { hold: Some(_), .. }));
+    assert!(held.touch_stacks.is_empty());
+    assert!(scene.preview_frame(2.0, manual).notes.is_empty());
+    assert_eq!(plain(0.5), Some(start));
+    assert_eq!(scene.auto_frame(0.5).notes.len(), 1);
+    assert_eq!(scene.frame(0.8, |_| Played::Waiting).notes.len(), 2);
+}

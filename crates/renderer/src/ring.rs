@@ -621,7 +621,7 @@ impl RingScene {
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
-        self.frame_with(at, [1.0; 2], |note| played(note.id), |_, _| None)
+        self.frame_with(at, None, |note| played(note.id), |_, _| None)
     }
 
     /// What is drawn at song time `at`, as [`RingScene::frame`] gives it, with the arrows of each slide path hidden
@@ -634,7 +634,7 @@ impl RingScene {
         played: impl Fn(ObjectId) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
-        self.frame_with(at, [1.0; 2], |note| played(note.id), passed)
+        self.frame_with(at, None, |note| played(note.id), passed)
     }
 
     /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
@@ -644,11 +644,12 @@ impl RingScene {
     }
 
     /// Draw a preview with independent note approach speed. A slide star still follows the song clock.
+    /// Unplayed Touch notes fade after their onset, without an implied judgment.
     #[must_use]
     pub fn preview_frame(&self, at: f64, settings: crate::Preview) -> RingFrame {
         self.frame_with(
             at,
-            self.scrolls(settings),
+            Some(settings),
             |note| {
                 if !settings.is_auto || note.time > at || (note.modifiers.is_mine && note.end() > at) {
                     Played::Waiting
@@ -736,10 +737,12 @@ impl RingScene {
     fn frame_with(
         &self,
         at: f64,
-        scroll: [f64; 2],
+        preview: Option<crate::Preview>,
         played: impl Fn(&SceneNote) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
+        let scroll = preview.map_or([1.0; 2], |p| self.scrolls(p));
+        let fades_unplayed = preview.is_some_and(|p| !p.is_auto);
         let rate = self.settings.appear_rate;
         let mut drawn: Vec<(u8, f64, DrawnRingNote)> = Vec::new();
         let visuals = &self.visuals;
@@ -869,6 +872,7 @@ impl RingScene {
                     match end {
                         Some(end) if at >= *end => continue,
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
+                        None if fades_unplayed && at >= note.time + crate::lines::FADE_OUT => continue,
                         _ => {}
                     }
                     let Some((spread, opacity)) = touch_approach(at - note.time, speed * scroll[1]) else {
@@ -896,7 +900,11 @@ impl RingScene {
                         hold,
                         firework: *firework,
                     };
-                    let opacity = if end.is_some() && played == Played::Missed {
+                    // Unlike a Tap, a stationary Touch cannot leave the screen on its own.
+                    // Only a preview without input owns this lifetime. Live judgments decide their own end.
+                    let opacity = if end.is_none() && fades_unplayed && timing > 0.0 {
+                        opacity * (1.0 - timing / crate::lines::FADE_OUT)
+                    } else if end.is_some() && played == Played::Missed {
                         opacity * 0.5
                     } else {
                         opacity
