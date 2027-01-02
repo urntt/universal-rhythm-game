@@ -193,6 +193,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "skins.rs",
     "skins/atlas.rs",
     "skins/library.rs",
+    "skins/lines.rs",
     "skins/sounds.rs",
     "stage/count.rs",
     "stage/effects.rs",

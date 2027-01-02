@@ -94,6 +94,8 @@
 
 [桌面混音测试](../../apps/client/src/audio/device/tests/levels.rs)与[浏览器离线采样](../../apps/client/tests/browser_check.py)检查谱内录音、保留名称、无指定和损坏录音。交替使用两种优先级，逐段检查振幅和静音区间。另用只有 Tap 可播的自制包检查 Drag 解码失败、Flick 缺件、组件例外、弹窗操作和重启。还要用真实设备听辨。
 
+判定区按 [D852](../decisions/801-900.md#d852) 逐线选图。[六条线测试](../../apps/client/tests/preview.rs)让两条线共用 GIF，一条播放、一条固定首帧，另配普通线、坏图、缺图和文字。检查原始尺寸、时间边界、回跳及玩家优先。[网页检查](../../apps/client/tests/skin_checks.py)核对来源切换、移除和 WebGL 2、Canvas 2D 的实际像素。[桌面检查](../../apps/client/src/desktop/gpu.rs)对照同坐标两张图、遮挡顺序及切谱后像素。
+
 - 《Unary》PEZ 实测整类音符 1,024 个，Flick 49 个，多押 Flick 46 个。仅给多押 Flick 指定另一套皮肤，换 Flick 时应提示 1 项、46 个音符。取消、保留和一起替换分别检查选择与继承。
 - 如果 Flick 和多押 Flick 已分别指定两套皮肤，再把音符大类换成多押 Flick 的皮肤，只需替换 3 个单押 Flick。即使一起替换也保留多押的显式选择。
 - 单独提供 `flick_mh.png` 的包只提供一种图。另测单音符自定义声音、优先级例外、未安装、缺件、解码失败和不兼容。切换来源时保留原选择。菜单主题不参与游玩皮肤的替换。

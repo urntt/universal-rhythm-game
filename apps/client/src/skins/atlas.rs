@@ -166,6 +166,8 @@ fn stretch(slot: Slot, asset: &Asset, height: u32, info: Option<&Info>) -> Resul
 #[derive(Debug, Clone, Default)]
 pub struct Skin {
     pixels: Option<Arc<RgbaImage>>,
+    /// Preference for lines with a chart image and a usable skin replacement.
+    pub line_priority: urg_resources::skin::Prefer,
     /// Selected hit sounds and effective component priority.
     pub sounds: super::HitSounds,
     sprites: BTreeMap<Slot, Result<Sprite, Problem>>,
@@ -180,7 +182,7 @@ struct Input<'a> {
     region: Region,
 }
 
-fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, Problem> {
+pub(super) fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, Problem> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| Problem::Invalid)?;
@@ -242,6 +244,7 @@ impl Skin {
     pub(super) fn apply_profile(&mut self, profile: &super::Profile) {
         use urg_resources::skin::Component;
         self.sounds.prefer = profile.priority.for_component(Component::HitSounds);
+        self.line_priority = profile.priority.for_component(Component::JudgementAreas);
         for (slot, sprite) in &mut self.sprites {
             let Ok(sprite) = sprite else { continue };
             let percent = match slot.part.component() {
@@ -289,7 +292,7 @@ impl Skin {
             .into_iter()
             .filter_map(|(key, input)| input.ok().filter(|_| used.contains(&key)).map(|input| (key, input)))
             .collect();
-        let (w, h) = place(&mut inputs)?;
+        let (w, h) = place(inputs.iter_mut().map(|(_, input)| &mut input.region))?;
         let mut pixels = RgbaImage::new(w, h);
         let locations: BTreeMap<_, _> = inputs
             .into_iter()
@@ -335,14 +338,14 @@ impl Skin {
 
 // Tallest first keeps each row compact. Try increasingly wide shelves so a small pack does
 // not allocate a full-size atlas, and fall back to the maximum width before rejecting a mix.
-fn place(inputs: &mut [(Key<'_>, Input<'_>)]) -> Result<(u32, u32), AtlasError> {
-    inputs.sort_by_key(|(_, input)| std::cmp::Reverse((input.region.height, input.region.width)));
-    let widest = inputs.iter().map(|(_, i)| i.region.width).max().unwrap_or(1);
+pub(super) fn place<'a>(regions: impl Iterator<Item = &'a mut Region>) -> Result<(u32, u32), AtlasError> {
+    let mut regions: Vec<_> = regions.collect();
+    regions.sort_by_key(|r| std::cmp::Reverse((r.height, r.width)));
+    let widest = regions.iter().map(|r| r.width).max().unwrap_or(1);
     let mut width = widest.next_power_of_two();
     while width <= ATLAS_EDGE {
         let (mut x, mut y, mut line, mut used) = (0, 0, 0, 0);
-        for (_, item) in inputs.iter_mut() {
-            let region = &mut item.region;
+        for region in &mut regions {
             if x + region.width > width {
                 y += line;
                 x = 0;

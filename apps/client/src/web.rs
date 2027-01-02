@@ -373,6 +373,7 @@ impl WebPlayer {
             "start": start, "end": end, "tempo": tempo,
             "bars": bars,
             "bucket": bucket, "density": preview.notes().density(bucket),
+            "lineTextureSize": preview.line_textures().pixels().map(|pixels| pixels.dimensions()),
             "sounds": sounds,
             "hitsounds": preview.hitsounds(),
             "backgroundDim": player.background_dim(),

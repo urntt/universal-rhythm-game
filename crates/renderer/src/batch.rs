@@ -134,7 +134,8 @@ impl Batch {
     ///    negated radius is [`STAR_SHARPNESS`]. For a sprite the last two values are instead
     ///    `-4 - x - (width - 1) * 4096` and `y + (height - 1) * 4096` in source pixels. A vertically
     ///    mirrored sprite stores `-1 - value` for the second coordinate.
-    /// 3. Red, green, blue and alpha in the range 0 to 1.
+    /// 3. Red, green, blue and alpha in the range 0 to 1. A sprite with negative alpha
+    ///    samples the chart atlas instead of the skin atlas, using the magnitude as opacity.
     pub fn data(&self) -> &[f32] {
         &self.data
     }
@@ -162,8 +163,8 @@ impl Batch {
     }
 
     /// Place a tinted image in the same stream as surrounding shapes. Stroke and glow are ignored.
-    /// Negative destination height mirrors the image vertically. Zero-sized or out-of-range
-    /// regions are omitted. The host binds one atlas per batch.
+    /// Negative destination dimensions mirror the corresponding axes. Zero-sized or out-of-range
+    /// regions are omitted. The host binds a skin atlas and an optional chart atlas.
     pub fn sprite(&mut self, center: Point, size: [f64; 2], degrees: f64, region: Region, mut paint: Paint) {
         let axis = |start: u32, length: u32| {
             // Pack start and length on the *same* axis. The bound on their sum leaves room for
@@ -172,8 +173,21 @@ impl Batch {
                 .then(|| f64::from(start + (length - 1) * ATLAS_EDGE))
         };
         if let (Some(u), Some(v)) = (axis(region.x, region.width), axis(region.y, region.height)) {
-            paint.stroke = if size[1] < 0.0 { -1.0 - v } else { v };
-            self.push(center, [size[0] * 0.5, size[1].abs() * 0.5], degrees, -4.0 - u, paint);
+            // A horizontal mirror is a half turn plus a vertical mirror. Reuse the same sign bit
+            // for all four combinations without sacrificing a coordinate bit in a full atlas.
+            let mirror_x = size[0] < 0.0;
+            let turn = if mirror_x { degrees + 180.0 } else { degrees };
+            paint.stroke = if (size[1] < 0.0) != mirror_x { -1.0 - v } else { v };
+            self.push(center, size.map(|v| v.abs() * 0.5), turn, -4.0 - u, paint);
+        }
+    }
+
+    /// Draw a sprite from the chart's own atlas. A negative target width mirrors it horizontally.
+    pub fn chart_sprite(&mut self, center: Point, [w, h]: [f64; 2], degrees: f64, region: Region, paint: Paint) {
+        let before = self.data.len();
+        self.sprite(center, [w, h], degrees, region, paint);
+        if self.data.len() > before {
+            self.data[before + STRIDE - 1] *= -1.0;
         }
     }
 
@@ -283,6 +297,36 @@ mod tests {
             assert_eq!([u / 4096 + 1, v / 4096 + 1], [region.width, region.height]);
             assert_eq!(&shape[4..6], &[40.0, 12.0]);
             assert_eq!(shape[11], 0.5);
+        }
+    }
+
+    #[test]
+    fn both_sprite_sources_support_all_mirrors_and_an_omitted_image_never_changes_the_preceding_alpha() {
+        let region = Region {
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 5,
+        };
+        let mut batch = Batch::default();
+        let center = Point(200.0, 90.0);
+        let paint = Paint::hex(0xffffff).fade(0.25);
+        for x in [-1.0, 1.0] {
+            for y in [-1.0, 1.0] {
+                batch.clear();
+                let size = [20.0 * x, 5.0 * y];
+                batch.sprite(center, size, 0.0, region, paint);
+                batch.chart_sprite(center, size, 0.0, region, paint);
+                batch.chart_sprite(center, size, 0.0, region, paint.fade(0.0));
+                batch.chart_sprite(center, [0.0, 5.0], 0.0, region, paint);
+                let rows = batch.data().as_chunks::<STRIDE>().0;
+                assert_eq!(rows.len(), 2);
+                assert_eq!(&rows[0][..11], &rows[1][..11]);
+                assert_eq!([rows[0][11], rows[1][11]], [0.25, -0.25]);
+                assert_eq!(rows[1][2], x as f32, "a half turn reverses the horizontal axis");
+                assert_eq!(rows[1][7] < 0.0, x != y);
+                assert_eq!(&rows[1][4..6], &[10.0, 2.5]);
+            }
         }
     }
 

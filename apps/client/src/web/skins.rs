@@ -82,11 +82,17 @@ impl WebPlayer {
             .as_ref()
             .is_none_or(|previous| !Arc::ptr_eq(previous, &skin));
         let (name, target) = book.current(&context);
+        let lines = view.line_textures().usage(Some(&skin));
         let counts: Vec<_> = view
             .skin_counts()
             .iter()
             .filter(|(slot, _)| !slot.part.is_sound())
             .map(|(slot, count)| {
+                let count = if *slot == crate::skins::LineTextures::SLOT {
+                    lines.builtin
+                } else {
+                    *count
+                };
                 json!({
                     "slot": slot, "count": count,
                     "id": profile.mix.selected(Scope::Variant(*slot)),
@@ -121,6 +127,7 @@ impl WebPlayer {
             "packs": library.catalog.entries().collect::<Vec<_>>(),
             "selections": library.catalog.selections(&profile, view.skin_counts()),
             "counts": counts,
+            "lines": lines,
             "sounds": sounds,
             "soundPriority": skin.sounds.prefer,
             "size": size,
@@ -128,6 +135,12 @@ impl WebPlayer {
         });
         self.stage.skin = Some(skin);
         Ok(status.to_string())
+    }
+
+    /// The chart atlas is independent of saved skin preferences and can be reused across skin edits.
+    #[wasm_bindgen(js_name = linePixels)]
+    pub fn line_pixels(&self) -> Option<Vec<u8>> {
+        Some(self.player.view().line_textures().pixels()?.as_raw().clone())
     }
 
     /// One tightly packed, unpremultiplied RGBA8 sheet.

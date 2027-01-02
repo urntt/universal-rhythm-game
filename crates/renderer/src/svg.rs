@@ -682,8 +682,7 @@ impl Texture {
         if total == 0 {
             return 0;
         }
-        // The cast truncates towards 0 and saturates, as Phira's does.
-        let mut time = (progress * total as f64) as u64 % total;
+        let mut time = crate::line_texture::wrapped_millis(progress, total);
         for (index, frame) in self.frames.iter().enumerate() {
             let delay = u64::from(frame.delay);
             if time < delay {

@@ -63,6 +63,12 @@ function describe(includeMedia, current = player, reusable) {
         }
     }
     const transfer = buffers(media);
+    if (info.lineTextureSize) {
+        const [width, height] = info.lineTextureSize;
+        const pixels = current.linePixels();
+        info.chartSheet = { width, height, pixels };
+        transfer.push(pixels.buffer);
+    }
     if (skinLibrary) info.skin = playSkin(current, transfer);
     // The package's videos come with every chart it opens, by their place in `extra.json` (D810).
     const extras = includeMedia ? (info.videos ?? []).map((name) => current.resource(name) ?? null) : [];

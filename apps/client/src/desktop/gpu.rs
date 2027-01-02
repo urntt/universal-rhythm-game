@@ -725,6 +725,54 @@ mod tests {
 
     #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn chart_and_skin_atlases_draw_in_order_without_sampling_a_stale_package() -> Result<()> {
+        use crate::scene::Rect;
+        use image::Rgba;
+        use std::collections::BTreeMap;
+        use urg_client::skins::Skin;
+        use urg_renderer::batch::{Paint, Point, Region};
+        use urg_resources::mix::Mix;
+        use urg_resources::pack::Pack;
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let temp = tempfile::tempdir()?;
+        let red = [244, 12, 22, 255];
+        let data = crate::skins::tests::pack(&temp.path().join("red.zip"), red)?;
+        let pack = Pack::read(std::io::Cursor::new(data))?;
+        let skin = Skin::build(&Mix::whole("red"), &BTreeMap::from([("red".to_owned(), pack)]))?;
+        let mut scene = Scene::default();
+        scene.stage.skin = Some(Arc::new(skin));
+        let region = Region {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        let white = Paint::rgb([255; 3]);
+        for chart in [[25, 220, 45, 255], [20, 50, 240, 255]] {
+            scene.begin([60.0, 30.0], 0);
+            scene.stage.chart_sheet = Some(Arc::new(RgbaImage::from_pixel(1, 1, Rgba(chart))));
+            scene
+                .stage
+                .batch
+                .sprite(Point(18.0, 15.0), [32.0, 20.0], 0.0, region, white);
+            scene
+                .stage
+                .batch
+                .chart_sprite(Point(40.0, 15.0), [-30.0, 18.0], 0.0, region, white);
+            scene.game(Rect::new(0.0, 0.0, 60.0, 30.0), None);
+            let image = renderer.readback(&scene, 60, 30)?;
+            assert_eq!(image.get_pixel(12, 15).0, red);
+            assert_eq!(image.get_pixel(30, 15).0, chart, "chart image in front");
+            assert_eq!(image.get_pixel(45, 15).0, chart);
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn screen_effects_change_only_their_area_and_what_is_drawn_before_them() -> Result<()> {
         use crate::scene::Rect;
         use image::Rgba;

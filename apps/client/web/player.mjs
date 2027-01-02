@@ -54,6 +54,7 @@ export class Player {
     chartOffsetMs;
     viewOverrides;
     skins;
+    #chartSheet;
 
     viewValue(key) {
         return this.viewOverrides?.[key] ?? this.prefs[key];
@@ -106,7 +107,7 @@ export class Player {
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
         this.#painter.programs(this.info?.screenPrograms);
-        this.#painter.skin(this.skins?.sheet);
+        this.#painter.skin(this.skins?.sheet, this.#chartSheet);
         journal.renderer = this.#painter.name;
         this.#configureMonitor(true);
         logEvent("rendererReady");
@@ -215,10 +216,12 @@ export class Player {
     }
 
     #acceptView(info) {
+        this.#chartSheet = info.chartSheet;
+        delete info.chartSheet;
         this.info = info;
         if (info.skin) this.skins.accept(info.skin);
         this.mixer.skinAudio = this.skins?.audio;
-        this.#painter?.skin(this.skins?.sheet);
+        this.#painter?.skin(this.skins?.sheet, this.#chartSheet);
         $("backdrop")?.style.setProperty("--shade", String(this.#shade()));
         this.#painter?.programs(info.screenPrograms);
         // The new title and score label can appear before the worker returns its first draw.
@@ -300,7 +303,7 @@ export class Player {
                 if (this.skins !== current) return;
                 this.#revision++;
                 this.mixer.skinAudio = current.audio;
-                this.#painter?.skin(current.sheet);
+                this.#painter?.skin(current.sheet, this.#chartSheet);
                 this.invalidate();
             });
             try {

@@ -42,7 +42,7 @@ impl Uploaded {
 enum Material {
     Shapes,
     Picture(usize),
-    Skin(usize),
+    Skin(usize, usize),
 }
 
 struct Draw {
@@ -233,7 +233,13 @@ impl Painter {
         });
         Self {
             shapes: pipeline(device, &shader, format, &[&layout], "shape"),
-            skinned: pipeline(device, &shader, format, &[&layout, &image_layout], "skinned"),
+            skinned: pipeline(
+                device,
+                &shader,
+                format,
+                &[&layout, &image_layout, &image_layout],
+                "skinned",
+            ),
             picture: pipeline(device, &shader, format, &[&layout, &image_layout], "picture"),
             globals,
             bindings,
@@ -513,9 +519,18 @@ impl Painter {
                     self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
                 }
                 Layer::Stage(area, notes) => {
-                    let material = match scene.stage.skin.as_ref().and_then(|skin| skin.pixels()) {
-                        Some(image) => Material::Skin(self.upload(device, queue, image, false)),
-                        None => Material::Shapes,
+                    let skin = scene.stage.skin.as_ref().and_then(|skin| skin.pixels());
+                    let chart = scene.stage.chart_sheet.as_ref();
+                    let material = match (skin, chart) {
+                        (None, None) => Material::Shapes,
+                        (Some(image), None) | (None, Some(image)) => {
+                            let index = self.upload(device, queue, image, false);
+                            Material::Skin(index, index)
+                        }
+                        (Some(skin), Some(chart)) => Material::Skin(
+                            self.upload(device, queue, skin, false),
+                            self.upload(device, queue, chart, false),
+                        ),
                     };
                     let begin = self.data.len();
                     self.data.extend_from_slice(scene.stage.batch.data());
@@ -649,9 +664,10 @@ impl Painter {
                     pass.set_pipeline(&self.picture);
                     pass.set_bind_group(1, &self.images[index].texture, &[]);
                 }
-                Material::Skin(index) => {
+                Material::Skin(index, chart) => {
                     pass.set_pipeline(&self.skinned);
                     pass.set_bind_group(1, &self.images[index].texture, &[]);
+                    pass.set_bind_group(2, &self.images[chart].texture, &[]);
                 }
             }
             if let Some(notes) = draw.stage_notes {

@@ -7,7 +7,8 @@
 //! An image with no pixels, or whose frames hold more than [`MAX_PIXELS`] pixels in all, is not split, so that a
 //! chart's texture can't make a picture without end; the picture then holds the GIF itself.
 
-use gif::{ColorOutput, DecodeOptions, DisposalMethod};
+#[cfg(test)]
+use gif::DisposalMethod;
 
 /// One frame of an animated image: how long it shows, and the whole picture at that frame as a PNG image.
 pub(super) struct DecodedFrame {
@@ -17,64 +18,17 @@ pub(super) struct DecodedFrame {
     pub png: Vec<u8>,
 }
 
-/// The most pixels the frames of one GIF hold in all when they are split: 32 frames of 1024 × 1024.
-pub(super) const MAX_PIXELS: usize = 1 << 25;
+use crate::line_texture::MAX_PIXELS;
 
 /// The frames of the GIF image `bytes`, or `None` when it can't be read, has no pixels or its frames hold more than
 /// [`MAX_PIXELS`] pixels in all.
 pub(super) fn frames(bytes: &[u8]) -> Option<Vec<DecodedFrame>> {
-    let mut options = DecodeOptions::new();
-    options.set_color_output(ColorOutput::RGBA);
-    let mut decoder = options.read_info(bytes).ok()?;
-    let (width, height) = (usize::from(decoder.width()), usize::from(decoder.height()));
-    let size = width * height;
-    if size == 0 || size > MAX_PIXELS {
-        return None;
-    }
-    let mut canvas = vec![0u8; size * 4];
-    let mut frames = Vec::new();
-    while let Some(frame) = decoder.read_next_frame().ok()? {
-        if (frames.len() + 1) * size > MAX_PIXELS {
-            return None;
-        }
-        let before = (frame.dispose == DisposalMethod::Previous).then(|| canvas.clone());
-        let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-        let (frame_width, frame_height) = (usize::from(frame.width), usize::from(frame.height));
-        for row in 0..frame_height {
-            for column in 0..frame_width {
-                let (x, y) = (left + column, top + row);
-                let from = (row * frame_width + column) * 4;
-                let Some(pixel) = frame.buffer.get(from..from + 4) else {
-                    continue;
-                };
-                // A clear pixel of the frame leaves what is below it.
-                if x < width && y < height && pixel[3] != 0 {
-                    let to = (y * width + x) * 4;
-                    canvas[to..to + 4].copy_from_slice(pixel);
-                }
-            }
-        }
-        frames.push(DecodedFrame {
-            delay: u32::from(frame.delay) * 10,
-            png: png(width, height, &canvas)?,
-        });
-        match frame.dispose {
-            DisposalMethod::Background => {
-                for y in top..(top + frame_height).min(height) {
-                    let start = (y * width + left.min(width)) * 4;
-                    let end = (y * width + (left + frame_width).min(width)) * 4;
-                    canvas[start..end].fill(0);
-                }
-            }
-            DisposalMethod::Previous => {
-                if let Some(before) = before {
-                    canvas = before;
-                }
-            }
-            DisposalMethod::Any | DisposalMethod::Keep => {}
-        }
-    }
-    (!frames.is_empty()).then_some(frames)
+    crate::line_texture::decode_gif(bytes, MAX_PIXELS, |width, height, delay, rgba| {
+        Some(DecodedFrame {
+            delay,
+            png: png(width, height, rgba)?,
+        })
+    })
 }
 
 /// `rgba`, `width` × `height` pixels of 8-bit red, green, blue and alpha, as a PNG image, or `None` for an image

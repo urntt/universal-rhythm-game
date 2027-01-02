@@ -14,7 +14,12 @@ impl Skins {
                 return None;
             }
             let reason = self.store.ready.as_ref()?.sprite(slot).err()?;
-            Some((slot, row.count, reason))
+            let count = if slot == urg_client::skins::LineTextures::SLOT {
+                self.lines.builtin
+            } else {
+                row.count
+            };
+            (count > 0).then_some((slot, count, reason))
         })
     }
 

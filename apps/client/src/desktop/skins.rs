@@ -67,6 +67,7 @@ pub struct SoundUsage {
 #[derive(Default)]
 pub struct Skins {
     pub sounds: std::collections::BTreeMap<Sound, SoundUsage>,
+    pub lines: urg_client::skins::LineUsage,
     store: Store,
     pub wake: Wake,
     context: Context,
@@ -202,6 +203,7 @@ impl Model {
         let skins = &mut self.skins;
         let Some(song) = &self.song else { return };
         let profile = skins.store.book().profile(&skins.context);
+        skins.lines = song.player.view().line_textures().usage(skins.store.ready.as_deref());
         if skins.tab == Tab::Sources {
             skins.sound_usage(song.player.view());
         }

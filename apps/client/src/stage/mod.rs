@@ -87,6 +87,8 @@ pub struct Label {
 pub struct Stage {
     /// The prepared play skin. Replacing it is independent of the transport and the effect clock.
     pub skin: Option<Arc<crate::skins::Skin>>,
+    /// The package's own judgment-line atlas, shared across playback positions.
+    pub chart_sheet: Option<Arc<image::RgbaImage>>,
     skin_frame: u32,
     /// Device-independent shape instances in draw order.
     pub batch: Batch,
@@ -110,6 +112,7 @@ impl PartialEq for Stage {
     fn eq(&self, other: &Self) -> bool {
         self.fixed_instances == other.fixed_instances
             && self.batch == other.batch
+            && self.chart_sheet == other.chart_sheet
             && self.labels == other.labels
             && self.combo_grade == other.combo_grade
             && self.line_labels == other.line_labels
@@ -133,6 +136,7 @@ impl Stage {
     /// Discard the last frame while retaining storage for its shapes and labels.
     pub fn clear(&mut self) {
         self.batch.clear();
+        self.chart_sheet = None;
         self.fixed_instances = 0;
         self.labels.clear();
         self.combo_grade = None;
@@ -156,6 +160,7 @@ impl Stage {
         mut counter: Option<&mut NoteCounter>,
     ) -> Option<State> {
         self.clear();
+        self.chart_sheet = player.view().line_textures().pixels().cloned();
         if let Some(notes) = &mut counter {
             notes.clear();
         }
@@ -238,7 +243,7 @@ impl Stage {
                 let poses: std::collections::HashMap<_, _> =
                     field.lines.iter().map(|line| (line.line, line.pose)).collect();
                 for line in field.lines {
-                    self.judgment_line(space, line);
+                    self.judgment_line(space, line, view.line_textures());
                 }
                 if view.slides.is_some() {
                     self.slide_paths(space, player, seconds, scene, layers, counter.as_deref_mut());

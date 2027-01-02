@@ -296,6 +296,32 @@ function sourcesPanel(player, showPack, back, active) {
                 }));
             }
         }
+        const lines = local.status.lines;
+        if (lines.details.length) {
+            rows.push(control("judgement_areas", label("judgement_areas")));
+            const selected = local.status.counts.find(({ slot }) => slot.part === "judgement_line");
+            if (selected?.id) {
+                const detail = selected.problem ? " · " + problemLabel(selected.problem) : "";
+                rows.push(hint(label("judgement_line") + " · " + showPack(selected.id) + detail));
+            }
+            const { chart, player, builtin, damaged, details } = lines;
+            rows.push(hint(t(`谱面 ${chart} · 玩家 ${player} · 内置 ${builtin}`,
+                `Chart ${chart} · Player ${player} · Built in ${builtin}`)));
+            if (damaged) rows.push(hint(t(`谱面贴图不可用 · ${damaged}`, `Unavailable chart images · ${damaged}`)));
+            const source = { chart: t("谱面", "Chart"), player: t("玩家", "Player"), default: t("内置", "Built in") };
+            const group = el("details", undefined, "skin-details");
+            group.id = "lineSources";
+            group.append(el("summary", t("判定线明细", "Line details")));
+            for (const entry of details) {
+                const name = t("判定线 ", "Line ") + entry.line + " · " + source[entry.source];
+                const reason = entry.problem ? t(" · 谱面 ", " · Chart ") + problemLabel(entry.problem) : "";
+                group.append(hint(name + reason));
+            }
+            if (details.length < chart + player + builtin) {
+                group.append(hint(t("仅列出部分判定线", "Showing a subset of lines")));
+            }
+            rows.push(group);
+        }
         rows.push(button(t("返回", "Back"), () => { trial?.abort(); back(); }));
         panel(sourceTitle(), rows, true);
         if (focus) $("priority-" + focus)?.focus({ preventScroll: true });
@@ -385,7 +411,7 @@ export async function skinPanel(player, back) {
         const choices = choice(t("资源包", "Pack"), available.map((id) => [id, showPack(id)]), packId,
             (id) => { packId = id; });
         choices.querySelector("select").id = "skinSource";
-        const missingAssets = counts.filter(({ id, problem }) => id && problem);
+        const missingAssets = counts.filter(({ id, problem, count }) => count && id && problem);
         const fallback = missingAssets.map(({ slot, count, problem }) => {
             const cause = problemLabel(problem);
             return scopeLabel({ variant: slot }) + " × " + count + " · " + cause;

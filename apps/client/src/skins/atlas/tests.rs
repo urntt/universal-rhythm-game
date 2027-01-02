@@ -114,8 +114,14 @@ fn too_large_images_and_mixes_are_refused_before_allocating_a_texture() {
         )
     };
     let mut too_large = [input(4096), input(1)];
-    assert_eq!(place(&mut too_large), Err(AtlasError::TooLarge));
+    assert_eq!(
+        place(too_large.iter_mut().map(|(_, input)| &mut input.region)),
+        Err(AtlasError::TooLarge)
+    );
     let mut enough = [input(2048), input(2048), input(2048), input(2048)];
-    assert_eq!(place(&mut enough), Ok((4096, 4096)));
+    assert_eq!(
+        place(enough.iter_mut().map(|(_, input)| &mut input.region)),
+        Ok((4096, 4096))
+    );
     assert_eq!(enough[3].1.region.y, 2048);
 }

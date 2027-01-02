@@ -53,6 +53,7 @@
 //! ```
 
 pub mod batch;
+pub mod line_texture;
 pub mod lines;
 pub mod ring;
 pub mod svg;

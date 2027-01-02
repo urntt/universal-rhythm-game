@@ -37,6 +37,7 @@ in vec2 local;
 flat in vec4 shape;
 in vec4 color;
 uniform highp sampler2D atlas;
+uniform highp sampler2D chartAtlas;
 out vec4 outputColor;
 
 // A five-pointed star pointing up (D825), as the desktop's star_distance.
@@ -60,8 +61,11 @@ void main() {
         vec2 extent = floor(axes / 4096.0);
         vec2 start = axes - extent * 4096.0;
         vec2 pos = (local / (2.0 * shape.xy) * vec2(1.0, flip ? -1.0 : 1.0) + 0.5) * (extent + 1.0);
-        vec2 uv = (start + clamp(pos, vec2(0.5), extent + 0.5)) / vec2(textureSize(atlas, 0));
-        vec4 pixel = textureLod(atlas, uv, 0.0) * color;
+        vec2 coord = start + clamp(pos, vec2(0.5), extent + 0.5);
+        vec4 texel = color.a < 0.0
+            ? textureLod(chartAtlas, coord / vec2(textureSize(chartAtlas, 0)), 0.0)
+            : textureLod(atlas, coord / vec2(textureSize(atlas, 0)), 0.0);
+        vec4 pixel = texel * vec4(color.rgb, abs(color.a));
         vec2 edge = abs(local) - shape.xy;
         float alpha = pixel.a * (1.0 - smoothstep(-0.75, 0.75, max(edge.x, edge.y)));
         outputColor = vec4(pixel.rgb * alpha, alpha);
@@ -157,11 +161,13 @@ function webgl(gl) {
     // Screen effects and video use unit zero. Keep the play atlas on its own unit,
     // including a complete 1x1 texture for frames with only procedural shapes.
     gl.uniform1i(gl.getUniformLocation(pipeline, "atlas"), 1);
-    let atlas;
-    let skin;
-    function upload() {
-        atlas = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE1);
+    gl.uniform1i(gl.getUniformLocation(pipeline, "chartAtlas"), 2);
+    const atlases = [null, null];
+    const sheets = [null, null];
+    function upload(index) {
+        const skin = sheets[index];
+        const atlas = atlases[index] = gl.createTexture();
+        gl.activeTexture(index ? gl.TEXTURE2 : gl.TEXTURE1);
         try {
             gl.bindTexture(gl.TEXTURE_2D, atlas);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -174,9 +180,9 @@ function webgl(gl) {
             gl.activeTexture(gl.TEXTURE0);
         }
     }
-    function clearAtlas() {
-        if (atlas) gl.deleteTexture(atlas);
-        atlas = null;
+    function clearAtlas(index) {
+        if (atlases[index]) gl.deleteTexture(atlases[index]);
+        atlases[index] = null;
         // Equal geometry does not imply equal pixels after a skin change.
         layer.clear();
     }
@@ -197,23 +203,27 @@ function webgl(gl) {
     const effects = screenEffects(gl);
     function release() {
         resize.clear();
-        clearAtlas();
+        clearAtlas(0);
+        clearAtlas(1);
         effects.release();
         timer?.clear();
     }
     return {
         name: "WebGL 2",
         resize,
-        skin(next) {
-            if (skin === next) return;
-            clearAtlas();
-            skin = next;
+        skin(next, chart) {
+            for (const [index, sheet] of [next, chart].entries()) {
+                if (sheets[index] === sheet) continue;
+                clearAtlas(index);
+                sheets[index] = sheet;
+            }
         },
         programs(list) {
             effects.programs(list);
         },
         draw(data, width, height, fixed, measure, screen, backdrop, overlay, floor = 0) {
-            if (!atlas) upload();
+            if (!atlases[0]) upload(0);
+            if (!atlases[1]) upload(1);
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             if (measure) {
                 timer ??= gpuTimer(gl);
@@ -262,7 +272,8 @@ function webgl(gl) {
             }
             resize.submitted();
             if (counts) {
-                counts.graphicsBytes = capacity + layer.bytes() + effects.bytes() + (skin?.pixels.byteLength ?? 0);
+                counts.graphicsBytes = capacity + layer.bytes() + effects.bytes()
+                    + sheets.reduce((total, sheet) => total + (sheet?.pixels.byteLength ?? 0), 0);
             }
             return counts;
         },
@@ -329,6 +340,7 @@ function frameCache() {
     return {
         clear,
         skin(next) {
+            if (sheet === next) return;
             clear();
             sheet = next;
         },
@@ -369,10 +381,11 @@ function frameCache() {
 function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
     const cache = frameCache();
+    const lines = frameCache();
     return {
         name: "Canvas 2D",
-        skin: cache.skin,
-        release: cache.clear,
+        skin(next, chart) { cache.skin(next); lines.skin(chart); },
+        release() { cache.clear(); lines.clear(); },
         draw(data, width, height, _fixed, measure, _screen, _backdrop, overlay, floor = 0) {
             ctx.resetTransform();
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -392,11 +405,12 @@ function fallback(ctx) {
                 const [x, y, c, s, w, h, radius, stroke, r, g, b, a] = data.subarray(i, i + STRIDE);
                 if (radius <= -4) {
                     const flip = stroke < 0 ? -1 : 1;
-                    const source = cache.get(-4 - radius, stroke < 0 ? -1 - stroke : stroke, r, g, b);
+                    const sheet = a < 0 ? lines : cache;
+                    const source = sheet.get(-4 - radius, stroke < 0 ? -1 - stroke : stroke, r, g, b);
                     if (source) {
                         ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX * flip, c * scaleY * flip,
                             x * scaleX, y * scaleY);
-                        ctx.globalAlpha = a;
+                        ctx.globalAlpha = Math.abs(a);
                         ctx.drawImage(source, -w, -h, 2 * w, 2 * h);
                         ctx.globalAlpha = 1;
                         paths++;
@@ -441,7 +455,7 @@ function fallback(ctx) {
             if (split === data.length) under();
             if (measure) return { paths };
         },
-        dispose() { cache.skin(null); },
+        dispose() { cache.skin(null); lines.skin(null); },
     };
 }
 
@@ -467,8 +481,8 @@ export function createPainter(container, compatibility, onLoss) {
     return {
         name: renderer.name,
         reason,
-        skin(sheet) {
-            renderer.skin(sheet);
+        skin(sheet, chart) {
+            renderer.skin(sheet, chart);
         },
         size(playbackTime) {
             const width = Math.max(container.clientWidth, 1);

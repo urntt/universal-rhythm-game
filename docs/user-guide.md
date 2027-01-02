@@ -110,6 +110,8 @@
 
 这里还列出每种打击音选用的包、不可用的原因，以及当前谱面按来源分组的次数。次数按音符计算，同一时刻共用同一录音只响一次。点“试听”会按当前打击音音量播放所选皮肤录音，不会移动播放位置或改写谱面。
 
+下落式的“判定区”也能单独指定来源。默认保留谱面自己指定的判定线图片，没有图片或图片损坏时才用皮肤，最后使用内置线。选玩家优先可反过来。GIF 有播放事件时按谱面时间显示，未配置事件时停在第一帧。歌词、画笔和控制界面的线不随判定线皮肤替换。明细按原谱从 0 编号，最多展示 24 条，优先列出异常项。
+
 ### 桌面音画校准
 
 在设置中选“音画校准”或按 `K`，也可用 `--calibrate` 启动。进入时会暂停歌曲，测试由你手动开始。使用当前音乐音量，可以先调低再试听。
@@ -227,7 +229,7 @@
 3. 调整音符和特效尺寸时，100% 表示包内原始比例。更换素材保留相对比例。点“管理预设”可复制当前预设，命名后应用到全局、当前玩法或当前难度。当前难度优先，其次是玩法、全局。修改共享预设会影响所有使用它的谱面。
 4. 展开“使用内置素材”查看当前音符缺件或解码失败的原因。点本地资源包查看署名和可识别的素材。移除本地副本会保留选择，重装同一文件即可恢复。只在当前浏览器的本站数据中保存，请另存原包。网页离线备份暂不包含皮肤和预设。
 
-当前能替换部分音符、轨迹、判定和特效图像。也可替换 Tap、Drag、Flick 打击音。在“素材来源”设置优先级、核对实际来源或试听。规则和[桌面游玩皮肤](#桌面游玩皮肤)相同。声音能否播放取决于浏览器的解码能力。各格式的[素材对应关系和限制](development/m3-player-plan.md#已验证的资源读取)仍在完善。
+当前能替换部分音符、轨迹、判定和特效图像。也可替换 Tap、Drag、Flick 打击音。在“素材来源”设置优先级、核对实际来源或试听。判定区也能单独设置优先级。展开“判定线明细”可以逐条核对，规则和[桌面游玩皮肤](#桌面游玩皮肤)相同。声音能否播放取决于浏览器的解码能力。各格式的[素材对应关系和限制](development/m3-player-plan.md#已验证的资源读取)仍在完善。
 
 ### 网页日志和诊断
 
@@ -1062,6 +1064,8 @@ In Replace, choose the Hit sounds group or just Tap, Drag or Flick sound. Open A
 
 The panel shows the selected pack, fallback reasons and per-note counts by source. Notes that use the same recording at the same instant play it once. Listen to a selected skin recording at the current hit volume without moving the playhead or editing the chart.
 
+In Falling, set a separate priority for Judgment areas. By default, each line keeps its own chart image. Lines without a usable image try the skin, then the built-in line. Player first reverses the first two choices. GIFs with playback events follow chart time. Without events they stay on the first frame. Changing a line image leaves lyrics, paint trails and UI controllers intact. Line details show up to 24 entries by their zero-based chart index, prioritizing problems.
+
 ### Desktop AV calibration
 
 In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pauses the song. Start each trial manually. The test tones use your music volume, so you can turn it down before listening.
@@ -1179,7 +1183,7 @@ The number next to Library shows how many packages match your filters. Large lib
 3. Note size and Effect size are relative to the original at 100%. Changing packs preserves these percentages. Open Presets to copy, name and assign the current preset globally, to this playfield or to this chart difficulty. The chart takes precedence over the playfield, then the global choice. Editing a shared preset changes it everywhere it is used.
 4. Expand Using built-in assets to check missing or damaged note graphics. Select a local pack to see credits and recognized assets. Removing a local copy preserves your choices. Reinstall the same file to restore them. Keep the original archives. This browser stores its copies and presets in site data, outside the current offline backup.
 
-The player currently replaces selected note, track, judgment and effect graphics. You can also replace Tap, Drag and Flick sounds. Open Asset sources to set priorities, check the actual sources and audition skin recordings, as in [desktop play skins](#desktop-play-skins). Sound support depends on the browser’s decoders. Check the [asset mappings and limitations](development/m3-player-plan.md#已验证的资源读取) for each format.
+The player currently replaces selected note, track, judgment and effect graphics. You can also replace Tap, Drag and Flick sounds. Open Asset sources to set priorities, check the actual sources and audition skin recordings, as in [desktop play skins](#desktop-play-skins). You can set a separate priority for Judgment areas and expand Line details to check the result. Sound support depends on the browser’s decoders. Check the [asset mappings and limitations](development/m3-player-plan.md#已验证的资源读取) for each format.
 
 ### Browser logs and diagnostics
 

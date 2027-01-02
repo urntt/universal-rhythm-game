@@ -57,6 +57,66 @@ fn problem_label(model: &Model, problem: urg_resources::mix::Problem) -> &'stati
     }
 }
 
+fn line_rows(model: &Model, rows: &mut Vec<Line>) {
+    use urg_client::skins::LineTextures;
+    use urg_resources::skin::Source;
+
+    let lines = &model.skins.lines;
+    if lines.details.is_empty() {
+        return;
+    }
+    rows.push(menu(Command::Priority(Some(Component::JudgementAreas))));
+    let selected = model
+        .skins
+        .selections
+        .iter()
+        .find(|row| row.scope == Scope::Variant(LineTextures::SLOT));
+    if let Some(id) = selected.and_then(|row| row.selected.as_deref()) {
+        let mut name = model.pack_name(id);
+        if let Some(skin) = model.skins.ready()
+            && let Err(problem) = skin.sprite(LineTextures::SLOT)
+        {
+            name.push_str(" · ");
+            name.push_str(problem_label(model, problem));
+        }
+        rows.push(info(format!("{} · {name}", model.t("判定线", "Judgment line"))));
+    }
+    rows.push(info(format!(
+        "{} {} · {} {} · {} {}",
+        model.t("谱面", "Chart"),
+        lines.chart,
+        model.t("玩家", "Player"),
+        lines.player,
+        model.t("内置", "Built in"),
+        lines.builtin
+    )));
+    if lines.damaged > 0 {
+        rows.push(info(format!(
+            "{} · {}",
+            model.t("谱面贴图不可用", "Unavailable chart images"),
+            lines.damaged
+        )));
+    }
+    for line in &lines.details {
+        let source = match line.source {
+            Source::Chart => model.t("谱面", "Chart"),
+            Source::Player => model.t("玩家", "Player"),
+            Source::Default => model.t("内置", "Built in"),
+        };
+        let mut text = format!("{} {} · {source}", model.t("判定线", "Line"), line.line);
+        if let Some(problem) = line.problem {
+            text.push_str(" · ");
+            text.push_str(model.t("谱面", "Chart"));
+            text.push(' ');
+            text.push_str(problem_label(model, problem));
+        }
+        rows.push(info(text));
+    }
+    if lines.details.len() < lines.player + lines.chart + lines.builtin {
+        rows.push(info(model.t("仅列出部分判定线", "Showing a subset of lines")));
+    }
+}
+
 fn sound_rows(model: &Model, rows: &mut Vec<Line>) {
     use urg_client::Sound;
     use urg_resources::mix::Slot;
@@ -161,6 +221,7 @@ pub(super) fn rows(model: &Model) -> Vec<Line> {
             rows.push(menu(Command::Priority(None)));
             rows.push(menu(Command::Priority(Some(Component::HitSounds))));
             sound_rows(model, &mut rows);
+            line_rows(model, &mut rows);
             rows.push(back());
         }
         Tab::Fallback => {

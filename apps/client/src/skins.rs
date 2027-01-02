@@ -12,9 +12,11 @@ use crate::{Scene, TouchPiece, View};
 
 mod atlas;
 mod library;
+mod lines;
 mod sounds;
 pub use atlas::{AtlasError, Impact, Skin, Sprite, Stretch};
 pub use library::{Assignment, Book, Catalog, Context, Edit, EditError, ImportError, Installed, Profile, Selection};
+pub use lines::{LineSource, LineTextures, LineUsage};
 pub use sounds::{HitSample, HitSounds, SKIN_SOUNDS};
 
 /// Occurrences in the current layout, counted once per visual object or sound cue.

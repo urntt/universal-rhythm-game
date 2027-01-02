@@ -18,7 +18,7 @@ from zipfile import ZipFile
 from playwright.sync_api import Page, expect, sync_playwright
 
 from playback_output import Output, PRIVATE_SINK
-from skin_checks import check_skins
+from skin_checks import check_line_sources, check_skins, check_texture_pixels
 from storage_server import SPARSE_FRAMES, Handler, loopback, storage_case, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
@@ -240,6 +240,7 @@ def preview(page: Page, field: str):
 
 
 def stage_glow(page: Page, chromium: bool):
+    check_texture_pixels(page, chromium)
     # Check the same point in the rounded box on Canvas 2D and in the fragment shader.
     # The second, solid marker catches any opacity left over from the glow.
     errors = page.evaluate("""async chromium => {
@@ -4703,6 +4704,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             timing_links(page)
             chart_selection(page, url)
             check_skins(page, url, preview, seek_music)
+            check_line_sources(page, url, wait_for_player)
             remove_samples(page, url)
             missing_shell(page)
     assert not errors, errors

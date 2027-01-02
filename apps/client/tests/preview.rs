@@ -1676,3 +1676,124 @@ fn slide_arrows_and_star_heads_can_be_replaced_independently() -> Result {
     assert_eq!(count("SlideSkins/slide_each.png")?, 0);
     Ok(())
 }
+
+#[test]
+fn a_chart_gif_and_skin_line_share_the_stage_and_seek_independently_of_host_time() -> Result {
+    use image::{Delay, Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
+    use std::collections::BTreeMap;
+    use std::io::Cursor;
+    use std::sync::Arc;
+    use urg_client::skins::{LineTextures, Skin};
+    use urg_renderer::batch::STRIDE;
+    use urg_renderer::lines::GifClock;
+    use urg_resources::mix::{Mix, Problem, Scope};
+    use urg_resources::pack::Pack;
+    use urg_resources::skin::{Prefer, Source};
+
+    let chart = br#"{"BPMList":[{"bpm":60,"startTime":[0,0,1]}],"META":{"RPEVersion":150,"offset":0},
+        "judgeLineList":[
+            {"Texture":"dots.gif","extended":{"gifEvents":[]},"notes":[
+                {"type":1,"startTime":[8,0,1],"endTime":[8,0,1],"positionX":0,"above":1}]},
+            {"Texture":"line.png","notes":[]},
+            {"Texture":"dots.gif","notes":[]},
+            {"Texture":"bad.png","notes":[]},
+            {"Texture":"lost.png","notes":[]},
+            {"Texture":"dots.gif","extended":{"textEvents":[{"startTime":[0,0,1],"endTime":[8,0,1],
+                "start":"Lyrics","end":"Lyrics"}]},"notes":[]}
+        ]}"#;
+    let mut chart: serde_json::Value = serde_json::from_slice(chart)?;
+    for line in chart["judgeLineList"].as_array_mut().ok_or("lines")? {
+        line["eventLayers"] = serde_json::json!([{"alphaEvents":[{
+            "start":255, "end":255, "startTime":[0,0,1], "endTime":[8,0,1]
+        }]}]);
+    }
+    let chart = serde_json::to_vec(&chart)?;
+    let mut gif = Vec::new();
+    {
+        let mut encoder = GifEncoder::new(&mut gif);
+        for (red, delay) in [(200, 100), (40, 300)] {
+            let image = RgbaImage::from_pixel(24, 12, Rgba([red, 40, 21, 255]));
+            encoder.encode_frame(Frame::from_parts(image, 0, 0, Delay::from_numer_denom_ms(delay, 1)))?;
+        }
+    }
+    let bytes = package(&[
+        ("info.yml", b"chart: chart.json\n"),
+        ("chart.json", &chart),
+        ("dots.gif", &gif),
+        ("bad.png", b"not an image"),
+    ])?;
+    let player = Player::read(&bytes, Some(Format::Pez), None)?;
+    let view = player.view();
+    let textures = view.line_textures();
+    assert_eq!(view.skin_uses(Scope::Variant(LineTextures::SLOT)), 5);
+    let pixels = textures.pixels().ok_or("missing chart atlas")?;
+    assert_eq!(
+        pixels.width() * pixels.height(),
+        24 * 12 * 2,
+        "shared animation loaded once"
+    );
+    for (clock, red) in [
+        (None, 200),
+        (Some(-0.1), 200),
+        (Some(0.249), 200),
+        (Some(0.25), 40),
+        (Some(1.0), 200),
+    ] {
+        let region = textures.frame(0, clock.map(GifClock::At)).ok_or("GIF frame")?;
+        assert_eq!(pixels.get_pixel(region.x, region.y)[0], red);
+    }
+    let rows: Vec<_> = textures.sources(None).collect();
+    assert_eq!(rows[0].source, Source::Chart);
+    assert_eq!(rows[1].source, Source::Default);
+    assert_eq!(rows[3].problem, Some(Problem::Invalid));
+    assert_eq!(rows[4].problem, Some(Problem::Missing));
+
+    let mut png = Cursor::new(Vec::new());
+    RgbaImage::from_pixel(32, 4, Rgba([30, 200, 4, 255])).write_to(&mut png, image::ImageFormat::Png)?;
+    let pack = Pack::from_files(vec![
+        (
+            "pack.json".into(),
+            br#"{"id":"x","name":"Green","parts":{"judgement_line":{"image":"green.png"}}}"#.to_vec(),
+        ),
+        ("green.png".into(), png.into_inner()),
+    ])?;
+    let mut skin = Skin::build(&Mix::whole("green"), &BTreeMap::from([("green".into(), pack)]))?;
+    let usage = textures.usage(Some(&skin));
+    assert_eq!((usage.chart, usage.player, usage.builtin, usage.damaged), (2, 3, 0, 2));
+    let mut stage = Stage::default();
+    let sprites = |stage: &Stage| {
+        stage
+            .batch
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .filter(|row| row[6] <= -4.0)
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    let draw = |stage: &mut Stage, at| stage.draw(&player, at, [1350.0, 900.0], Layers::default());
+    stage.skin = Some(Arc::new(skin.clone()));
+    let score = draw(&mut stage, 0.15);
+    assert!(stage.labels.iter().any(|label| label.text == "Lyrics"));
+    let second = sprites(&stage);
+    assert_eq!(second.iter().filter(|row| row[11] < 0.0).count(), 2);
+    assert_eq!(second.iter().filter(|row| row[11] > 0.0).count(), 3);
+    assert_eq!(&second[0][4..6], &[12.0, 6.0]);
+    draw(&mut stage, 0.45);
+    let first = sprites(&stage);
+    assert_ne!(&first[0][6..8], &second[0][6..8]);
+    assert_eq!(
+        first[2], second[2],
+        "a line with no GIF events stays on the first frame"
+    );
+    draw(&mut stage, 0.15);
+    assert_eq!(sprites(&stage), second);
+    skin.line_priority = Prefer::Player;
+    assert_eq!(textures.usage(Some(&skin)).player, 5);
+    stage.skin = Some(Arc::new(skin));
+    assert_eq!(draw(&mut stage, 0.15), score);
+    assert_eq!(sprites(&stage).len(), 5);
+    assert!(sprites(&stage).iter().all(|row| row[11] > 0.0));
+    Ok(())
+}

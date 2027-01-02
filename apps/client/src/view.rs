@@ -143,6 +143,7 @@ pub struct View {
     demo: Demo,
     marks: crate::grades::RingMarks,
     pub(crate) skin_counts: crate::skins::Counts,
+    line_textures: crate::skins::LineTextures,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
     pub(crate) slides: Option<Slides>,
@@ -263,6 +264,11 @@ impl View {
         };
         let mut view = Self {
             skin_counts: crate::skins::counts(chart, &scene, mapping.is_some().then_some(&eaches), &touch_pieces),
+            line_textures: if field == PlayfieldKind::Lines {
+                crate::skins::LineTextures::prepare(chart, source)
+            } else {
+                crate::skins::LineTextures::default()
+            },
             scene,
             marks: if field == PlayfieldKind::Ring {
                 crate::grades::RingMarks::prepare(chart, &demo)
@@ -293,8 +299,17 @@ impl View {
             hitsounds,
             sounds,
         };
+        let lines = view.line_textures.count();
+        if lines > 0 {
+            view.skin_counts.insert(crate::skins::LineTextures::SLOT, lines);
+        }
         view.count_sound_slots();
         Ok(view)
+    }
+
+    /// The selected layout's line artwork, prepared independently of the current skin.
+    pub fn line_textures(&self) -> &crate::skins::LineTextures {
+        &self.line_textures
     }
 
     /// The package's own hit sounds, decoded in the order of [`Self::hitsounds`], each `None` where the file can't

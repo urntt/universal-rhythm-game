@@ -9,6 +9,7 @@ struct Vertex {
 @group(0) @binding(0) var<uniform> viewport: vec4f;
 @group(1) @binding(0) var art: texture_2d<f32>;
 @group(1) @binding(1) var filtering: sampler;
+@group(2) @binding(0) var chart: texture_2d<f32>;
 
 override RING_SIDES: u32;
 
@@ -112,10 +113,15 @@ fn skinned(v: Vertex) -> @location(0) vec4f {
     let start = axes - extent * 4096.0;
     let scale = vec2f(1.0, select(1.0, -1.0, flip));
     let pos = (v.local / (2.0 * v.style.xy) * scale + 0.5) * (extent + 1.0);
-    let uv = (start + clamp(pos, vec2f(0.5), extent + 0.5)) / vec2f(textureDimensions(art));
-    let texel = textureSampleLevel(art, filtering, uv, 0.0);
+    let pixel = start + clamp(pos, vec2f(0.5), extent + 0.5);
+    var texel: vec4f;
+    if v.tint.a < 0.0 {
+        texel = textureSampleLevel(chart, filtering, pixel / vec2f(textureDimensions(chart)), 0.0);
+    } else {
+        texel = textureSampleLevel(art, filtering, pixel / vec2f(textureDimensions(art)), 0.0);
+    }
     let edge = abs(v.local) - v.style.xy;
-    return output(texel.rgb * v.tint.rgb, texel.a * v.tint.a * cover(max(edge.x, edge.y)));
+    return output(texel.rgb * v.tint.rgb, texel.a * abs(v.tint.a) * cover(max(edge.x, edge.y)));
 }
 
 @fragment

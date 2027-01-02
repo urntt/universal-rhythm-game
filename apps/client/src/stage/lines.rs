@@ -5,10 +5,11 @@ use urg_urc::animation::LinePose;
 use urg_urc::line::LineNoteKind;
 
 use super::*;
+use crate::skins::LineTextures;
 use crate::view::TouchPiece;
 
 impl Stage {
-    pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine) {
+    pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine, textures: &LineTextures) {
         // A line that paints shows its picture in its place, whatever its own opacity (D815).
         if let Some(dots) = &line.paint {
             for dot in dots {
@@ -46,17 +47,26 @@ impl Stage {
             }
             return;
         }
-        let w = line.length * space.scale * look.scale_x.abs();
+        // RPE pictures use native dimensions in canvas units and the line's signed scale (D267).
+        if !LineTextures::player_first(self.skin.as_deref())
+            && let Some(region) = textures.frame(line.line, line.gif)
+        {
+            let (width, height) = look.texture_size(f64::from(region.width), f64::from(region.height));
+            let paint = Paint::rgb(look.color.unwrap_or([255; 3])).fade(line.opacity);
+            self.batch
+                .chart_sprite(center, [width * space.scale, height * space.scale], turn, region, paint);
+            return;
+        }
+        let w = line.length * space.scale * look.scale_x;
         let h = 4.0 * space.scale * look.scale_y.abs();
-        if let Some(sprite) = self.stamp(urg_resources::mix::Slot::normal(
-            urg_resources::conversion::Part::JudgementLine,
-        )) {
+        if let Some(sprite) = self.stamp(LineTextures::SLOT) {
             let height = line.length * space.scale * look.scale_y;
             sprite
                 .tinted(look.color)
                 .draw(&mut self.batch, center, [w, height], turn, line.opacity);
             return;
         }
+        let w = w.abs();
         let paint = Paint::rgb(color).fade(line.opacity);
         self.batch.rect(center, [w, h * 5.0], turn, h, paint.fade(0.16).glow());
         self.batch.rect(center, [w, h], turn, h * 0.25, paint);

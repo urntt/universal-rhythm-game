@@ -1,5 +1,6 @@
 """Real offline skin selection and frame checks with tiny generated archives."""
 
+import json
 import re
 import struct
 import wave
@@ -10,7 +11,7 @@ from zipfile import ZipFile
 from playwright.sync_api import Page, expect
 
 
-def sample(name, color):
+def swatch(color):
     """A deliberately flat swatch distinguishes an actual sprite from every procedural note."""
 
     def chunk(kind, body):
@@ -18,6 +19,11 @@ def sample(name, color):
 
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 56, 20, 8, 6, 0, 0, 0))
     png += chunk(b"IDAT", zlib.compress((b"\x00" + bytes(color) * 56) * 20)) + chunk(b"IEND", b"")
+    return png
+
+
+def sample(name, color):
+    png = swatch(color)
     data = BytesIO()
     with ZipFile(data, "w") as archive:
         info = f"name: {name}\nauthor: Lab\nhitFx: [1,1]\nholdAtlas: [2,2]\nholdAtlasMH: [2,2]\n"
@@ -163,3 +169,105 @@ def check_skins(page: Page, url: str, preview, seek_music):
     expect(page.locator("#combo")).to_have_text("120")
     expect(page.locator("#seek")).to_have_value("26.66")
     print("Verified isolated play skin edits, conflict decisions, reinstall and chart inheritance offline.")
+
+def check_line_sources(page: Page, url: str, wait_for_player):
+    """One real texture, one plain line and one broken reference in the same RPE preview."""
+    page.goto(url + "#convert")
+    page.reload()
+    content = page.locator("#panelContent")
+
+    def press(name):
+        content.get_by_role("button", name=name, exact=True).tap()
+
+    def package(name, files):
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            for path, body in files.items():
+                archive.writestr(path, body)
+        return {"name": name, "mimeType": "application/zip", "buffer": data.getvalue()}
+
+    layers = [{"alphaEvents": [{"startTime": [0, 0, 1], "endTime": [8, 0, 1], "start": 255, "end": 255}]}]
+    lines = [{"Texture": path, "eventLayers": layers, "notes": []} for path in ["red.png", "line.png", "bad.png"]]
+    lines[0]["notes"].append({"type": 1, "startTime": [8, 0, 1], "endTime": [8, 0, 1], "positionX": 0, "above": 1})
+    chart = {"META": {"RPEVersion": 150, "offset": 0, "name": "Mixed lines"},
+             "BPMList": [{"bpm": 60, "startTime": [0, 0, 1]}], "judgeLineList": lines}
+    music = package("mixed.pez", {
+        "chart.json": json.dumps(chart), "info.yml": "name: Mixed lines\nchart: chart.json\n",
+        "red.png": swatch([220, 34, 48, 255]), "bad.png": b"damaged",
+    })
+    green = package("lines.urs", {
+        "pack.json": json.dumps({"id": "green", "name": "Mint", "parts": {"judgement_line": {"image": "line.png"}}}),
+        "line.png": swatch([30, 208, 80, 255]),
+    })
+    with page.expect_file_chooser() as picker:
+        page.locator('nav a[href="#player"]').tap()
+    picker.value.set_files(music)
+    expect(page.locator("#song")).to_have_text("Mixed lines")
+    wait_for_player(page)
+    page.locator("#display").tap()
+    press("Play skins")
+    press("Asset sources")
+    expect(content).to_contain_text("Chart 1 · Player 0 · Built in 2")
+    details = page.locator("#lineSources")
+    details.locator("summary").tap()
+    expect(details).to_contain_text("Line 0 · Chart")
+    expect(details).to_contain_text("Line 2 · Built in · Chart Invalid")
+    press("Back")
+    page.locator("#skinFile").set_input_files(green)
+    expect(content.get_by_role("button", name="Mint · 1")).to_be_visible()
+    page.locator("#skinScope").select_option(label="Part · Judgment line · 3")
+    page.locator("#applySkin").tap()
+    expect(content).to_contain_text("Pinned · Mint")
+    press("Asset sources")
+    expect(content).to_contain_text("Chart 1 · Player 2 · Built in 0")
+    page.locator("#priority-default").select_option("player")
+    expect(content).to_contain_text("Chart 0 · Player 3 · Built in 0")
+    page.locator("#priority-judgement_areas").select_option("chart")
+    expect(content).to_contain_text("Chart 1 · Player 2 · Built in 0")
+    press("Back")
+    press("Mint · 1")
+    press("Remove local copy")
+    expect(content.get_by_role("button", name="Mint · 1")).to_have_count(0)
+    press("Asset sources")
+    expect(content).to_contain_text("Chart 1 · Player 0 · Built in 2")
+    page.locator("#close").tap()
+    print("Verified per-line chart textures, component priority and fallback after uninstall.")
+
+
+def check_texture_pixels(page: Page, chromium: bool):
+    """The chart atlas and the play-skin atlas can have identical coordinates but different pixels."""
+    page.evaluate("""async chromium => {
+        const { createPainter } = await import("./draw.mjs");
+        const sheet = (r, g) => ({ width: 1, height: 1, pixels: new Uint8Array([r, g, 0, 255]) });
+        const green = sheet(0, 250), red = sheet(250, 0);
+        for (const fallback of chromium ? [true, false] : [true]) {
+            const box = document.createElement("div");
+            const painter = createPainter(box, fallback, () => { throw Error("Lost graphics context"); });
+            try {
+                const ctx = box.firstChild.getContext(fallback ? "2d" : "webgl2");
+                const data = new Float32Array([
+                    8, 8, 1, 0, 5, 5, -4, 0, 1, 1, 1, 1,
+                    24, 8, 1, 0, 5, 5, -4, 0, 1, 1, 1, -0.5,
+                ]);
+                for (const [skin, chart] of [[red, green], [green, red], [green, green]]) {
+                    painter.skin(skin, chart);
+                    painter.draw(data, 32, 16);
+                    for (const [x, src, opacity] of [[8, skin, 1], [24, chart, 0.5]]) {
+                        let pixel;
+                        if (fallback) pixel = ctx.getImageData(x, 8, 1, 1).data;
+                        else {
+                            pixel = new Uint8Array(4);
+                            ctx.readPixels(x, 8, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, pixel);
+                        }
+                        const scale = fallback ? 1 : opacity;
+                        if (Math.abs(pixel[3] - opacity * 255) > 2 ||
+                            [0, 1].some(i => Math.abs(pixel[i] - src.pixels[i] * scale) > 2)) {
+                            throw Error(painter.name + " wrong texture at " + x + ": " + pixel);
+                        }
+                    }
+                }
+            } finally {
+                painter.dispose();
+            }
+        }
+    }""", chromium)
