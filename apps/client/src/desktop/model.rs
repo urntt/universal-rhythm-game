@@ -148,6 +148,8 @@ pub enum Setting {
     },
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
+    /// Show live pointer contacts over the playfield, independent of auto play.
+    InputMarkers,
     /// Require a second pointer activation to pause during playback.
     DoublePause,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -332,6 +334,7 @@ pub struct Settings {
     pub line_feedback: urg_library::local::Feedback,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
+    pub input_markers: bool,
     pub double_pause: bool,
     pub reduce_motion: bool,
     /// Where the user moved the parts of the HUD (D819).
@@ -415,6 +418,7 @@ impl Default for Settings {
             ring_feedback: Default::default(),
             line_feedback: Default::default(),
             hide: false,
+            input_markers: false,
             double_pause: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -2404,6 +2408,7 @@ impl Model {
                 return self.perform(Action::Zoom, reverse, None);
             }
             Setting::Hide => s.hide = !s.hide,
+            Setting::InputMarkers => s.input_markers = !s.input_markers,
             Setting::DoublePause => s.double_pause = !s.double_pause,
             Setting::ReduceMotion => s.reduce_motion = !s.reduce_motion,
             Setting::RingFlicks => view_choice!(ring_flicks, ring_flicks, remap_layout),

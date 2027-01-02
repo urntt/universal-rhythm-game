@@ -110,6 +110,9 @@ pub struct Preferences {
     /// Hide controls while playing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<bool>,
+    /// Show live pointer contacts over the playfield, independent of auto play.
+    #[serde(default, rename = "inputMarkers", skip_serializing_if = "Option::is_none")]
+    pub input_markers: Option<bool>,
     /// Require a second tap or click to pause the player.
     #[serde(default, rename = "doublePause", skip_serializing_if = "Option::is_none")]
     pub double_pause: Option<bool>,

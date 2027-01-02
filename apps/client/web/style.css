@@ -152,14 +152,28 @@ nav a[aria-current] svg { color: var(--action); }
     background: radial-gradient(ellipse at 52% 48%, #27224748 3%, #12132730 55%, #090b1aaf),
         linear-gradient(130deg, #29183872 0%, #16162530 45%, #09273e5c 100%);
 }
-#playfield {
-    z-index: -1;
+#playfield { z-index: -1; }
+#playfield, #inputMarkers {
     pointer-events: none;
     /* Parts of the HUD docked to a side take a strip of the stage, and the chart is drawn beside them (D819). */
     inset: var(--field-top) calc(var(--dock-right, 0px) + var(--panel, 0px))
         var(--field-bottom) var(--dock-left, 0px);
 }
 #stage:not(.falling) :is(#graphics, #labels) { inset-block: var(--ring-top, 0px) var(--ring-bottom, 0px); }
+#stage.mark-input:not(.editing-layout) { touch-action: none; }
+#inputMarkers { position: absolute; z-index: 3; overflow: hidden; }
+#inputMarkers > span {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    transform: translate(-50%, -50%);
+    width: clamp(22px, 4%, 48px);
+    aspect-ratio: 1;
+    background: #ff505d66;
+    border: 1.5px solid #ffffffeb;
+    border-radius: 50%;
+}
+#inputMarkers > span::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: white; }
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
 #labels .impact-grade { font-weight: 800; text-shadow: 0 1px 3px #100e26, 0 0 6px #100e2680; }
 /* The screen effects drew this text into the stage, under them (D807). */

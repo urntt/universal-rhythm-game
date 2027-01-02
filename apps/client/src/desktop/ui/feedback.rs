@@ -510,6 +510,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "播放中空闲 3 秒后隐藏，移动指针恢复",
             "Hide after 3 s idle. Move to reveal.",
         ),
+        Action::Adjust(Setting::InputMarkers) => t(
+            "标出手指或鼠标按下的位置，不会触发判定。",
+            "Mark current touch and mouse positions. This does not judge notes.",
+        ),
         Action::Adjust(Setting::DoublePause) => t(
             "连续点两次暂停键，空格键仍可直接暂停。",
             "Press Pause twice. Space still pauses immediately.",

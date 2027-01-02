@@ -1025,6 +1025,7 @@ impl App {
             CursorIcon::Default
         };
         screen.window.set_cursor(cursor);
+        self.mark_input(None, TouchPhase::Moved, coords);
         let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
         if self.ui.feedback.keyboard {
             self.ui.feedback.keyboard = false;
@@ -1045,8 +1046,34 @@ impl App {
         }
     }
 
+    // Observe every contact, without taking control of gestures from the single UI finger.
+    fn mark_input(&mut self, id: Option<u64>, phase: TouchPhase, coords: [f32; 2]) {
+        let changed = match phase {
+            TouchPhase::Started
+                if Ui::can_mark_inputs(&self.model)
+                    && self.ui.scene.stage_area().is_some_and(|area| area.contains(coords))
+                    && self.ui.hit(coords).is_none() =>
+            {
+                self.ui.input_markers.insert(id, coords);
+                true
+            }
+            TouchPhase::Moved if coords.iter().all(|value| value.is_finite()) => {
+                let Some(point) = self.ui.input_markers.get_mut(&id) else {
+                    return;
+                };
+                *point = coords;
+                true
+            }
+            _ => self.ui.input_markers.remove(&id).is_some(),
+        };
+        if changed {
+            self.redraw();
+        }
+    }
+
     fn touch(&mut self, id: u64, phase: TouchPhase, coords: [f32; 2]) {
         self.input_seen();
+        self.mark_input(Some(id), phase, coords);
         self.ui.feedback.keyboard = false;
         if phase == TouchPhase::Started && self.ui.hits.is_empty() {
             return;
@@ -1140,6 +1167,28 @@ impl App {
         true
     }
 
+    fn mouse_button(&mut self, state: ElementState, button: MouseButton) {
+        if button == MouseButton::Left && !state.is_pressed() && self.ui.input_markers.remove(&None).is_some() {
+            self.redraw();
+        }
+        // A finger keeps its gesture even if the mouse button that was already down is released.
+        if self.finger.is_some() || self.ui.hud_drag.is_some_and(|drag| drag.finger.is_some()) {
+            return;
+        }
+        match (state, button) {
+            (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
+                if button == MouseButton::Left
+                    && let Some(point) = self.ui.mouse
+                {
+                    self.mark_input(None, TouchPhase::Started, point);
+                }
+                self.press(button == MouseButton::Right || self.modifiers.shift_key());
+            }
+            (ElementState::Released, MouseButton::Left | MouseButton::Right) => self.end_drag(),
+            _ => {}
+        }
+    }
+
     fn press(&mut self, reverse: bool) {
         self.input_seen();
         self.ui.feedback.keyboard = false;
@@ -1194,6 +1243,7 @@ impl App {
 
     fn clear_pointer(&mut self) {
         self.ui.feedback.cancel_pause();
+        self.ui.input_markers.clear();
         self.drag = None;
         self.ui.hud_drag = None;
         self.ui.chart_drag = None;
@@ -1309,21 +1359,11 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } if self.finger.is_none() => self.pointer(position),
             WindowEvent::CursorLeft { .. } => {
+                self.ui.input_markers.remove(&None);
                 self.ui.mouse = None;
                 self.redraw();
             }
-            // A finger that holds a part of the HUD keeps it until it lifts.
-            WindowEvent::MouseInput { state, button, .. }
-                if self.finger.is_none() && self.ui.hud_drag.is_none_or(|drag| drag.finger.is_none()) =>
-            {
-                match (state, button) {
-                    (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
-                        self.press(button == MouseButton::Right || self.modifiers.shift_key());
-                    }
-                    (ElementState::Released, MouseButton::Left | MouseButton::Right) => self.end_drag(),
-                    _ => {}
-                }
-            }
+            WindowEvent::MouseInput { state, button, .. } => self.mouse_button(state, button),
             WindowEvent::Touch(touch) => {
                 let p = touch.location.to_logical::<f32>(screen.window.scale_factor());
                 self.touch(touch.id, touch.phase, [p.x, p.y]);

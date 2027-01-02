@@ -17,6 +17,7 @@ import {
     MOTION_KEYS, playbackRate, stepper,
 } from "./speed.mjs";
 import { bindHudLayout, checkedLayout } from "./hud-layout.mjs";
+import { bindInputMarkers } from "./input-markers.mjs";
 import { skinPanel } from "./skins.mjs";
 
 const KEY = "urg.preferences.1";
@@ -29,7 +30,7 @@ const defaults = {
     brightness: options.backgroundPercent,
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, doublePause: false, reduceMotion: false,
-    video: true, touchLine: false, hudLayout: {},
+    video: true, touchLine: false, inputMarkers: false, hudLayout: {},
     breakFlick: false,
     allBreak: false,
     allEx: false,
@@ -586,6 +587,8 @@ export function panels(player, library, refresh, offline, backups) {
                     t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
                 check(t("双击暂停", "Double-tap to pause"), "doublePause",
                     t("连续点两次暂停键，空格键仍可直接暂停。", "Press Pause twice. Space still pauses immediately.")),
+                check(t("实际触点", "Input markers"), "inputMarkers",
+                    t("标出手指或鼠标按下的位置，不会触发判定。", "Mark current touch and mouse positions. This does not judge notes.")),
                 ...adjustments("display"),
             ],
             contacts: adjustments("contacts"),
@@ -1260,6 +1263,7 @@ export function playbackControls(player, library) {
     const nextRate = rateButton(player);
     noteSpeedButton(player);
     bindHudLayout(prefs, save, () => player.info?.canvas);
+    bindInputMarkers();
     // One step of the current view's own speed, as the desktop's S does (D813, D817).
     const nextSpeed = (steps) => {
         const key = viewSpeed(player);

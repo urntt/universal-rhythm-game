@@ -1803,6 +1803,60 @@ def interface_feedback(page: Page):
     print("Verified mouse and keyboard hints, reduced motion and the paused chart beside quick panels.")
 
 
+def input_markers(page: Page):
+    """Input markers track actual contacts while paused, without changing the song or triggering a judgment."""
+    score = page.locator("#score").inner_text()
+    at = page.locator("#seek").input_value()
+    page.locator("#display").tap()
+    toggle = page.get_by_role("switch", name="Input markers", exact=True)
+    expect(toggle).not_to_be_checked()
+    toggle.check()
+    page.locator("#close").tap()
+    layer = page.locator("#inputMarkers")
+    marks = layer.locator("span")
+    expect(marks).to_have_count(0)
+    result = layer.evaluate("""layer => {
+        const stage = document.getElementById("stage");
+        const {left, top, width, height} = layer.getBoundingClientRect();
+        const x = left + width / 2, y = top + height / 2;
+        const send = (type, id, offset, node = stage) => node.dispatchEvent(new PointerEvent(type, {
+            pointerType: "touch", bubbles: true, pointerId: id, clientX: x + offset, clientY: y, button: 0,
+        }));
+        const positions = () => [...layer.children].filter(m => !m.hidden).map(m => {
+            const r = m.getBoundingClientRect();
+            return Math.round(r.left + r.width / 2 - x);
+        });
+        send("pointerdown", 7, -50);
+        send("pointerdown", 9, 50);
+        send("pointerdown", 8, 0, document.getElementById("favorite"));
+        const first = positions();
+        send("pointermove", 7, -25);
+        send("pointermove", 9, width);
+        const second = positions();
+        send("pointermove", 9, 32);
+        send("pointercancel", 7, -25);
+        const third = positions();
+        send("pointerup", 9, 32);
+        return [first, second, third, positions()];
+    }""")
+    for actual, expected in zip(result, [[-50, 50], [-25], [32], []], strict=True):
+        assert len(actual) == len(expected) and all(abs(x - y) <= 1 for x, y in zip(actual, expected)), result
+    box = layer.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.55)
+    page.mouse.down()
+    expect(marks).to_have_count(1)
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    expect(marks).to_have_count(0)
+    page.mouse.up()
+    expect(page.locator("#score")).to_have_text(score)
+    expect(page.locator("#seek")).to_have_value(at)
+    page.locator("#display").tap()
+    expect(toggle).to_be_checked()
+    toggle.uncheck()
+    page.locator("#close").tap()
+    print("Verified live markers follow separate contacts, ignore controls and clear on interruption.")
+
+
 def double_pause(page: Page):
     """The optional pointer guard never delays a keyboard or navigation pause."""
     play = page.locator("#play")
@@ -5265,6 +5319,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             slide_preview_modes(page)
             grade_modes(page)
             interface_feedback(page)
+            input_markers(page)
             double_pause(page)
             frame_monitor(page)
             progress = links(page, url)

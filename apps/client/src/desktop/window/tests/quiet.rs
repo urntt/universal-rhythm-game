@@ -144,3 +144,54 @@ fn double_pause_guards_only_direct_pause_and_disarms_on_interruption() -> Result
     assert!(!app.model.is_playing());
     Ok(())
 }
+
+#[test]
+fn input_markers_follow_all_contacts_even_without_playback_and_never_activate_a_second_control() -> Result<()> {
+    use TouchPhase::*;
+    use urg_renderer::batch::STRIDE;
+
+    let mut app = playing()?;
+    app.key(KeyCode::Space, false);
+    app.ui.render(&mut app.model, SIZE)?;
+    let area = stage(&app)?;
+    let left = [area.cx() - 43.0, area.cy() - 33.0];
+    let right = [area.cx() + 19.0, area.cy() + 65.0];
+    app.touch(11, Started, left);
+    assert!(app.ui.input_markers.is_empty());
+    app.touch(11, Ended, left);
+    app.model.apply(Action::Adjust(Setting::InputMarkers), false, None)?;
+    app.touch(11, Started, left);
+    app.touch(u64::MAX, Started, right);
+    assert_eq!(app.ui.input_markers.len(), 2);
+    let next = [left[0] - 11.0, left[1] + 23.0];
+    app.touch(11, Moved, next);
+    app.ui.render(&mut app.model, SIZE)?;
+    let shapes = app.ui.scene.shapes.data().as_chunks::<STRIDE>().0;
+    for point in [next, right] {
+        assert_eq!(shapes.iter().filter(|row| row[..2] == point).count(), 3);
+    }
+    let play = control(&app, Action::Toggle)?.area;
+    app.touch(99, Started, [play.cx(), play.cy()]);
+    app.touch(99, Ended, [play.cx(), play.cy()]);
+    assert_eq!(app.ui.input_markers.len(), 2);
+    assert!(!app.model.is_playing());
+    app.touch(11, Ended, next);
+    assert_eq!(app.ui.input_markers.len(), 1);
+    app.touch(u64::MAX, Cancelled, right);
+    assert!(app.ui.input_markers.is_empty());
+    app.ui.mouse = Some(right);
+    app.mouse_button(ElementState::Pressed, MouseButton::Left);
+    app.mark_input(None, Moved, left);
+    assert_eq!(app.ui.input_markers.get(&None), Some(&left));
+    app.touch(42, Started, right);
+    app.mouse_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(app.ui.input_markers.len(), 1);
+    assert_eq!(app.ui.input_markers.get(&Some(42)), Some(&right));
+    app.cancel_input();
+    assert!(app.ui.input_markers.is_empty());
+    app.mark_input(None, Started, right);
+    app.model.editing_layout = true;
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(app.ui.input_markers.is_empty());
+    Ok(())
+}

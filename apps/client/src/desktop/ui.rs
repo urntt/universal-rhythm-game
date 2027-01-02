@@ -112,6 +112,8 @@ impl Hit {
 pub struct Ui {
     pub scene: Scene,
     pub mouse: Option<[f32; 2]>,
+    /// None identifies the primary mouse button. Touch identifiers use the full u64 range.
+    pub input_markers: std::collections::BTreeMap<Option<u64>, [f32; 2]>,
     pub focus: Option<Action>,
     pub hits: Vec<Hit>,
     pub inputs: Vec<text::Input>,
@@ -145,6 +147,7 @@ impl Default for Ui {
         Self {
             scene: Scene::default(),
             mouse: None,
+            input_markers: Default::default(),
             focus: None,
             hits: Vec::new(),
             inputs: Vec::new(),
@@ -251,6 +254,7 @@ impl Ui {
             Page::Diagnostics => self.diagnostics(model, body),
             Page::Convert => self.convert(model, body),
         }
+        self.draw_input_markers(model);
         let popup = self.popup(model, size);
         self.focus_outline();
         self.menu(model, size);

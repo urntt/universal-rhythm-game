@@ -114,6 +114,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             Row(Wave, "音乐波形", "Waveform"),
             Row(Density, "音符密度", "Note density"),
             Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
+            Row(InputMarkers, "实际触点", "Input markers"),
             Row(DoublePause, "双击暂停", "Double-tap to pause"),
         ]),
         ViewSection::Ring => rows.extend([

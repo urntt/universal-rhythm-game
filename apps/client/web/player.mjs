@@ -140,6 +140,7 @@ export class Player {
     appearance() {
         $("backdrop").style.setProperty("--brightness", this.prefs.brightness / 100);
         $("stage").classList.toggle("no-hud", !this.prefs.hud);
+        $("stage").classList.toggle("mark-input", Boolean(this.prefs.inputMarkers));
         this.#configureMonitor();
         this.mixer.volume();
         this.invalidate();

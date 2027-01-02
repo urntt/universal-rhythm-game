@@ -31,6 +31,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "fixed-layer.mjs",
     "gpu-timer.mjs",
     "hints.mjs",
+    "input-markers.mjs",
     "hud-layout.mjs",
     "install.mjs",
     "journal.mjs",

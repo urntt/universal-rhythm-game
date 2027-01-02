@@ -217,6 +217,38 @@ fn combo_box(ring: bool, game: Rect) -> Rect {
 }
 
 impl Ui {
+    pub fn can_mark_inputs(model: &Model) -> bool {
+        model.settings.input_markers
+            && model.page == Page::Player
+            && model.song.is_some()
+            && !model.editing_layout
+            && model.menu.is_none()
+            && model.popup.is_none()
+            && !model.shortcuts
+    }
+
+    /// Phira's touch debug draws a radius of 0.04 in a field two units wide.
+    /// Use the physical contact position, unaffected by chart or skin transforms.
+    pub(super) fn draw_input_markers(&mut self, model: &Model) {
+        if self.input_markers.is_empty() {
+            return;
+        }
+        let Some(area) = self.scene.stage_area().filter(|_| Self::can_mark_inputs(model)) else {
+            self.input_markers.clear();
+            return;
+        };
+        let radius = (area.w * 0.02).clamp(11.0, 24.0);
+        self.scene.clip(Some(area));
+        for &[x, y] in self.input_markers.values() {
+            if area.contains([x, y]) {
+                self.scene.disc(x, y, radius, Paint::hex(0xff505d).fade(0.4));
+                self.scene.disc(x, y, radius, Paint::hex(WHITE).fade(0.92).stroke(1.5));
+                self.scene.disc(x, y, 2.5, Paint::hex(WHITE));
+            }
+        }
+        self.scene.clip(None);
+    }
+
     pub(super) fn player(&mut self, model: &mut Model, area: Rect, footer: Rect) {
         let Some(song) = model.song.as_ref() else { return };
         let audible = model.audible();

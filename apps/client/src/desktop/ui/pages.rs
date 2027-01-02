@@ -474,6 +474,7 @@ impl Ui {
             AllEx => toggle(model.view_settings().all_ex),
             AllTouch => toggle(model.view_settings().all_touch),
             Hide => toggle(s.hide),
+            InputMarkers => toggle(s.input_markers),
             DoublePause => toggle(s.double_pause),
             ReduceMotion => toggle(s.reduce_motion),
             Zoom => (format!("{}×", model.zoom), None),
@@ -502,6 +503,7 @@ impl Ui {
                 Some(settings.get(key).unwrap_or(key.initial()) != 0)
             }
             Hide => Some(s.hide),
+            InputMarkers => Some(s.input_markers),
             DoublePause => Some(s.double_pause),
             ReduceMotion => Some(s.reduce_motion),
             _ => None,
