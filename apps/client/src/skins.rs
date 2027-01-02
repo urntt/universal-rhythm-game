@@ -85,7 +85,28 @@ impl View {
     /// Counts for the current grade configuration, before simultaneous labels coalesce
     /// at the same position. Each grade includes the base and optional shine only once.
     pub fn play_skin_counts(&self, style: GradeStyle) -> Counts {
-        let mut result = self.skin_counts().clone();
+        let mut result = if style.feedback.highlights_multi() {
+            self.skin_counts().clone()
+        } else {
+            // Reclassify only the appearances. Preserve protected layers, shared stars,
+            // high-value notes, sounds and all saved per-variant assignments.
+            let mut singles = Counts::default();
+            let mut plain = Vec::new();
+            for (group, count) in self.skin_counts().groups() {
+                plain.clear();
+                plain.extend(group.iter().map(|&slot| {
+                    let variant = match slot.variant {
+                        Variant::Simultaneous => Variant::Normal,
+                        Variant::DoubleEach => Variant::Double,
+                        Variant::ActiveEach => Variant::Active,
+                        other => other,
+                    };
+                    Slot { variant, ..slot }
+                }));
+                singles.record(&plain, count);
+            }
+            singles
+        };
         let ring = self.is_ring();
         let position = style.placement(ring);
         if position == GradePosition::Hidden || style.feedback.grade_opacity == Some(0) {

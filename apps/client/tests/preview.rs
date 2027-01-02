@@ -261,6 +261,14 @@ fn unary_skin_choices_count_exact_cross_line_variants_before_replacing_them() ->
     let flick_sound = Scope::Part(Part::FlickSound);
     assert_eq!(view.skin_uses(sounds), 1024);
     assert_eq!(view.skin_uses(flick_sound), 49);
+    let mut plain = style;
+    plain.feedback.multi_hint = Some(false);
+    let singles = view.play_skin_counts(plain);
+    assert_eq!(singles.uses(single), 49);
+    assert_eq!(singles.uses(multi), 0);
+    assert_eq!(singles.uses(notes), 1024);
+    assert_eq!(singles.uses(flick_sound), 49);
+    assert_eq!(view.play_skin_counts(style), labels);
     let mut audio = Mix::default();
     audio.assign(flick_sound, "kit", Decision::Ask, counts)?;
     let conflict = audio.assign(sounds, "other", Decision::Ask, counts).unwrap_err();

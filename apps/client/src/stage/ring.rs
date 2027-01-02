@@ -138,18 +138,19 @@ impl Stage {
         // The same size as a Touch, whose corners meet at this distance from its center.
         let size = space.scale * 0.084 * 1.3;
         for (index, (modifiers, is_each)) in stack.behind.iter().enumerate() {
+            let is_each = *is_each && self.grade_style.feedback.highlights_multi();
             let paint = if modifiers.is_mine {
                 MINE
             } else if modifiers.is_break {
                 ORANGE
-            } else if *is_each {
+            } else if is_each {
                 GOLD
             } else {
                 MINT
             };
             // Clear of the Touch's own diamond, so the outline reads as a frame of its own.
             let reach = size * (1.85 + 0.35 * index as f64);
-            let art = crate::skins::RingArt::new(Asset::TOUCH_LAYERS[index], *modifiers, *is_each, false);
+            let art = crate::skins::RingArt::new(Asset::TOUCH_LAYERS[index], *modifiers, is_each, false);
             if let Some(image) = self.stamp(art.base) {
                 image.draw(&mut self.batch, center, [reach * 2.0; 2], 0.0, stack.opacity);
                 continue;
@@ -219,12 +220,13 @@ impl Stage {
             RingPart::Touch { .. } => Asset::Touch,
         };
         let double = matches!(note.part, RingPart::Tap { .. }) && scene.is_double_star(note.id);
-        let art = crate::skins::RingArt::new(asset, note.modifiers, note.is_each, double);
+        let is_each = note.is_each && self.grade_style.feedback.highlights_multi();
+        let art = crate::skins::RingArt::new(asset, note.modifiers, is_each, double);
         let ex = art.ex.and_then(|slot| self.stamp(slot));
         // MajdataPlay's EX image is a separate, tinted layer above the note (D856).
         // The ordinary, simultaneous or Break image underneath has its own source.
         let overlay = ex.filter(|stamp| stamp.is_majdata()).map(|stamp| {
-            let tint = if note.modifiers.is_break || note.is_each {
+            let tint = if note.modifiers.is_break || is_each {
                 [255, 254, 119]
             } else if asset == Asset::Slide {
                 [255; 3]
@@ -275,7 +277,7 @@ impl Stage {
             MINE
         } else if note.modifiers.is_break {
             ORANGE
-        } else if note.is_each {
+        } else if is_each {
             GOLD
         } else {
             match note.part {
@@ -370,7 +372,7 @@ impl Stage {
                 } else {
                     [color; 4]
                 };
-                let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
+                let edge = if is_each { GOLD } else { DARK }.fade(note.opacity);
                 // Upright in every area, as the user chose (D806).
                 let images = self.touch_images(crate::skins::TouchArt::new(art.base, hold.is_some()));
                 self.touch(

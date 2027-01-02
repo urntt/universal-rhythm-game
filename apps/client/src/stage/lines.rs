@@ -80,6 +80,7 @@ impl Stage {
         is_ex: bool,
         canvas_width: f64,
     ) {
+        let is_each = is_each && self.grade_style.feedback.highlights_multi();
         let point = space.place(note.x, note.y);
         let w = note.width.abs() * space.scale;
         let h = space.scale * 22.0 * note.height_scale.abs();
@@ -177,6 +178,10 @@ impl Stage {
         pose: Option<&LinePose>,
         at: f64,
     ) {
+        let piece = &TouchPiece {
+            is_each: piece.is_each && self.grade_style.feedback.highlights_multi(),
+            ..*piece
+        };
         let half = urg_converter::touch_square_half();
         let size = half * space.scale;
         let (dx, dy) = piece.side.outward();

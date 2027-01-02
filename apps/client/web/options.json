@@ -204,6 +204,11 @@
             "id": "show_combo", "range": [0, 100], "toggle": true,
             "ring": ["圆环连击", "Ring combo"],
             "line": ["下落连击", "Line combo"]
+        },
+        {
+            "id": "multi_hint", "range": [0, 100], "toggle": true,
+            "ring": ["圆环多押高亮", "Ring multi-note highlights"],
+            "line": ["下落多押高亮", "Line multi-note highlights"]
         }
     ],
     "syncSamples": 7200,

@@ -644,3 +644,64 @@ fn a_plain_score_needs_no_highlight_and_reports_the_base_if_a_pinned_one_is_miss
     assert_eq!(fallback.count, 1);
     Ok(())
 }
+
+#[test]
+fn disabling_multi_hints_does_not_strip_ex_shared_heads_or_scoring() -> Result {
+    let mut drawing = stage(&[
+        ("StarSkins/star_double.png", 1),
+        ("StarSkins/star_each_double.png", 2),
+        ("StarSkins/star_ex_double.png", 3),
+        ("HoldSkins/hold_on.png", 4),
+        ("HoldSkins/hold_each_on.png", 5),
+        ("TapSkins/tap_break.png", 6),
+        ("TapSkins/tap_mine.png", 7),
+    ])?;
+    let player = chart("1x-5[4:1]*-3[4:1]/4h[4:3]/5b/6m")?;
+    let ids = |drawing: &mut Stage, at| {
+        let mut layers: Vec<_> = images(drawing, &player, at).into_iter().map(|row| row.id).collect();
+        layers.sort_unstable();
+        layers.dedup();
+        layers
+    };
+    assert_eq!(ids(&mut drawing, 0.96), [2, 3, 6, 7]);
+    assert!(ids(&mut drawing, 1.25).contains(&5));
+    let first = drawing.draw(&player, 1.25, [640.0, 480.0], Layers::default());
+    drawing.grade_style.feedback.multi_hint = Some(false);
+    assert_eq!(ids(&mut drawing, 0.96), [1, 3, 6, 7]);
+    assert!(ids(&mut drawing, 1.25).contains(&4));
+    assert_eq!(drawing.draw(&player, 1.25, [640.0, 480.0], Layers::default()), first);
+    let counts = player.view().play_skin_counts(drawing.grade_style);
+    for (part, variant) in [(Part::Slide, Variant::Double), (Part::Hold, Variant::Active)] {
+        assert_eq!(counts.uses(Scope::Variant(Slot { part, variant })), 1);
+    }
+    drawing.grade_style.feedback.multi_hint = Some(true);
+    assert_eq!(ids(&mut drawing, 0.96), [2, 3, 6, 7]);
+    Ok(())
+}
+
+#[test]
+fn multi_hint_switch_changes_the_converging_corners_in_both_views() -> Result {
+    let mut drawing = stage(&[
+        ("TouchSkins/touch.png", 1),
+        ("TouchSkins/touch_each.png", 2),
+        ("TouchSkins/touch_point.png", 3),
+        ("TouchSkins/touch_point_each.png", 4),
+    ])?;
+    let mut player = chart("B1/1")?;
+    for field in [super::Ring, super::Lines] {
+        player.switch_with(
+            field,
+            &super::Options {
+                touches: urg_converter::TouchLayout::Converge,
+                ..super::Options::default()
+            },
+        )?;
+        for (setting, corner, point) in [(Some(false), 1, 3), (None, 2, 4)] {
+            drawing.grade_style.feedback.multi_hint = setting;
+            let got = images(&mut drawing, &player, 0.92);
+            assert_eq!(got.iter().filter(|row| row.id == corner).count(), 4);
+            assert_eq!(got.iter().filter(|row| row.id == point).count(), 1);
+        }
+    }
+    Ok(())
+}

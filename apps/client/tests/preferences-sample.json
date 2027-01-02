@@ -57,6 +57,7 @@
             "hit_strength": 45,
             "show_combo": false,
             "show_score": true,
+            "multi_hint": true,
             "particles": false
         },
         "lineFeedback": {
@@ -67,6 +68,7 @@
             "hit_strength": 40,
             "show_combo": true,
             "show_score": false,
+            "multi_hint": false,
             "particles": false
         },
         "hudLayout": {

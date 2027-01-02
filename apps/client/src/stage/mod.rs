@@ -245,15 +245,18 @@ impl Stage {
                     }
                 }
                 // Notes on one beat are joined under the notes, as MajdataPlay joins them (D811).
-                for line in &notes.each_lines {
-                    self.each_line(space, line);
+                if self.grade_style.feedback.highlights_multi() {
+                    for line in &notes.each_lines {
+                        self.each_line(space, line);
+                    }
                 }
                 // Every Break flashes together, about twice a second of real time, as in MajdataPlay (D818).
                 let shine = break_shine(seconds / player.transport().rate().max(f64::MIN_POSITIVE));
                 for note in &notes.notes {
                     let first = self.batch.instances();
                     if let Some(action) = player.view().ring_gesture(note.id) {
-                        let each = player.view().gestures.simultaneous.contains(&note.id);
+                        let each = self.grade_style.feedback.highlights_multi()
+                            && player.view().gestures.simultaneous.contains(&note.id);
                         self.ring_gesture(space, note, action.kind, each);
                     } else {
                         self.ring_note(space, scene, note, shine);
