@@ -1,0 +1,354 @@
+//! Play-skin selection at the resolution of an actual image, animation or sound.
+//!
+//! A pack advertising a component might contain just one asset in that component.
+//! Neither that advertisement nor the conversion summary proves that a slot is usable.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::conversion::Part;
+use crate::skin::{Choice, Component, Prefer, Preset, Priority, Source};
+
+#[cfg(test)]
+mod tests;
+
+/// One independently supplied appearance of a part. Frames of a single animation are kept together.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Variant {
+    /// Ordinary note or common asset.
+    #[default]
+    Normal,
+    /// A note sharing its time with another note.
+    Simultaneous,
+    /// A protected ring note.
+    Ex,
+    /// A high-value ring note.
+    Break,
+    /// A protected high-value note.
+    BreakEx,
+    /// Critical Perfect feedback.
+    CriticalPerfect,
+    /// Perfect feedback.
+    Perfect,
+    /// Great feedback.
+    Great,
+    /// Good feedback.
+    Good,
+    /// Bad feedback.
+    Bad,
+    /// Miss feedback.
+    Miss,
+    /// Early timing mark.
+    Fast,
+    /// Late timing mark.
+    Late,
+}
+
+/// An exact asset identity, independent of the file name and its source pack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    /// The role of the asset, such as a Flick note, a track or a hit sound.
+    pub part: Part,
+    /// Its specific variant. An ordinary Flick and a simultaneous Flick are different slots.
+    #[serde(default)]
+    pub variant: Variant,
+}
+
+impl Slot {
+    /// The ordinary asset for a part.
+    pub const fn normal(part: Part) -> Self {
+        Self {
+            part,
+            variant: Variant::Normal,
+        }
+    }
+
+    /// A note's variant after the renderer has determined its simultaneous status.
+    pub const fn note(part: Part, simultaneous: bool) -> Self {
+        Self {
+            part,
+            variant: if simultaneous {
+                Variant::Simultaneous
+            } else {
+                Variant::Normal
+            },
+        }
+    }
+}
+
+/// A single edit in a personal play-skin preset. The application theme has a separate lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// The base play skin.
+    Whole,
+    /// One group, such as all notes.
+    Component(Component),
+    /// All variants of a part.
+    Part(Part),
+    /// A single asset.
+    Variant(Slot),
+}
+
+impl Scope {
+    fn parent(self) -> Option<Self> {
+        match self {
+            Self::Whole | Self::Component(Component::Theme) => None,
+            Self::Component(_) => Some(Self::Whole),
+            Self::Part(part) => Some(Self::Component(part.component())),
+            Self::Variant(slot) => Some(Self::Part(slot.part)),
+        }
+    }
+
+    /// Whether an asset belongs to this selection, including more specific overrides.
+    pub fn includes(self, slot: Slot) -> bool {
+        let mut scope = Some(Self::Variant(slot));
+        while let Some(current) = scope {
+            if self == current {
+                return true;
+            }
+            scope = current.parent();
+        }
+        false
+    }
+}
+
+/// The visible and saved results of a potential parent change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, thiserror::Error)]
+#[error("the skin change conflicts with explicit selections affecting {affected} occurrences")]
+pub struct Conflicts {
+    /// Explicit selections that would be discarded, even if unavailable on the current chart.
+    pub settings: Vec<Scope>,
+    /// Occurrences whose selection would change on replacement, counting nested choices only once.
+    pub affected: usize,
+}
+
+/// What to do with explicit descendants when changing a parent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    /// Report conflicts without applying the change. With no conflicts, apply directly.
+    Ask,
+    /// Change the parent only.
+    Keep,
+    /// Drop conflicting descendants and change the parent.
+    Replace,
+}
+
+/// The saved choices, independent of installation, chart overrides and runtime fallbacks.
+/// An old component-only [preset](Preset) is also a valid mix.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mix {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    components: BTreeMap<Component, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    parts: BTreeMap<Part, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    variants: BTreeMap<Part, BTreeMap<Variant, String>>,
+}
+
+impl From<Preset> for Mix {
+    fn from(preset: Preset) -> Self {
+        Self {
+            components: preset.components,
+            ..Self::default()
+        }
+    }
+}
+
+impl Mix {
+    /// The explicit selection at this level, even if equal to its parent's.
+    pub fn explicit(&self, scope: Scope) -> Option<&str> {
+        match scope {
+            Scope::Whole => self.base.as_deref(),
+            Scope::Component(component) => self.components.get(&component).map(String::as_str),
+            Scope::Part(part) => self.parts.get(&part).map(String::as_str),
+            Scope::Variant(slot) => self.variants.get(&slot.part)?.get(&slot.variant).map(String::as_str),
+        }
+    }
+
+    /// The nearest saved choice. A missing installation never changes this result.
+    pub fn selected(&self, mut scope: Scope) -> Option<&str> {
+        loop {
+            if let Some(id) = self.explicit(scope) {
+                return Some(id);
+            }
+            scope = scope.parent()?;
+        }
+    }
+
+    /// Remove only this choice, restoring inheritance without modifying any descendants.
+    pub fn inherit(&mut self, scope: Scope) {
+        match scope {
+            Scope::Whole => self.base = None,
+            Scope::Component(component) => {
+                self.components.remove(&component);
+            }
+            Scope::Part(part) => {
+                self.parts.remove(&part);
+            }
+            Scope::Variant(slot) => {
+                if let Some(entries) = self.variants.get_mut(&slot.part) {
+                    entries.remove(&slot.variant);
+                    if entries.is_empty() {
+                        self.variants.remove(&slot.part);
+                    }
+                }
+            }
+        }
+    }
+
+    /// List the choices affected by changing this parent. Selection counts include unloaded packs.
+    pub fn conflicts(&self, scope: Scope, id: &str, counts: &BTreeMap<Slot, usize>) -> Conflicts {
+        let components = self.components.keys().copied().map(Scope::Component);
+        let parts = self.parts.keys().copied().map(Scope::Part);
+        let variants = self
+            .variants
+            .iter()
+            .flat_map(|(&part, map)| map.keys().map(move |&variant| Scope::Variant(Slot { part, variant })));
+        let settings: Vec<_> = components
+            .chain(parts)
+            .chain(variants)
+            .filter(|&child| {
+                let mut parent = child.parent();
+                while let Some(current) = parent {
+                    if current == scope {
+                        return self.explicit(child) != Some(id);
+                    }
+                    parent = current.parent();
+                }
+                false
+            })
+            .collect();
+        let affected = counts
+            .iter()
+            .filter(|(slot, _)| {
+                // A narrower choice already pointing to the new pack stays pinned.
+                self.selected(Scope::Variant(**slot)) != Some(id)
+                    && settings.iter().any(|selection| selection.includes(**slot))
+            })
+            .fold(0_usize, |sum, (_, count)| sum.saturating_add(*count));
+        Conflicts { settings, affected }
+    }
+
+    /// Set an explicit choice. Selecting the same source as a parent still pins that choice.
+    ///
+    /// # Errors
+    ///
+    /// With [`Decision::Ask`], conflicts leave the entire mix unchanged. Cancel by dropping
+    /// the request, or apply it again with the user's decision.
+    pub fn assign(
+        &mut self,
+        scope: Scope,
+        id: &str,
+        decision: Decision,
+        counts: &BTreeMap<Slot, usize>,
+    ) -> Result<(), Conflicts> {
+        if decision != Decision::Keep {
+            let conflicts = self.conflicts(scope, id, counts);
+            if !conflicts.settings.is_empty() && decision == Decision::Ask {
+                return Err(conflicts);
+            }
+            for target in conflicts.settings {
+                self.inherit(target);
+            }
+        }
+        let id = id.to_owned();
+        match scope {
+            Scope::Whole => self.base = Some(id),
+            Scope::Component(component) => {
+                self.components.insert(component, id);
+            }
+            Scope::Part(part) => {
+                self.parts.insert(part, id);
+            }
+            Scope::Variant(slot) => {
+                self.variants.entry(slot.part).or_default().insert(slot.variant, id);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Why a requested asset was not used. No local paths or decoder messages are retained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Problem {
+    /// No pack with this ID is currently installed.
+    Uninstalled,
+    /// The requested file or variant does not exist in the source.
+    Missing,
+    /// The declared data did not decode.
+    Invalid,
+    /// The format or this variant cannot be used on the current playfield.
+    Incompatible,
+}
+
+/// Which exact asset won, and why any preferred source could not be used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Resolution {
+    /// The actual asset source.
+    pub choice: Choice,
+    /// The issue with the chart asset if one was specified but failed.
+    pub chart_problem: Option<Problem>,
+    /// The issue with the selected player pack, if it was tried.
+    pub player_problem: Option<Problem>,
+}
+
+impl Mix {
+    /// Resolve one actual occurrence, not the entire component. `None` means the chart
+    /// specifies no custom asset *for this note*. An unrelated note may have its own.
+    /// Only probe a player pack when needed. The saved selection is never rewritten.
+    pub fn resolve(
+        &self,
+        slot: Slot,
+        chart: Option<Result<(), Problem>>,
+        priority: &Priority,
+        probe: impl FnOnce(&str, Slot) -> Result<(), Problem>,
+    ) -> Resolution {
+        let component = slot.part.component();
+        let chart_first = priority.for_component(component) == Prefer::Chart;
+        let chart_choice = || Choice {
+            source: Source::Chart,
+            pack: None,
+        };
+        if chart_first && chart == Some(Ok(())) {
+            return Resolution {
+                choice: chart_choice(),
+                chart_problem: None,
+                player_problem: None,
+            };
+        }
+        let player = self.selected(Scope::Variant(slot));
+        let result = player.map(|id| probe(id, slot));
+        if result == Some(Ok(())) {
+            return Resolution {
+                choice: Choice {
+                    source: Source::Player,
+                    pack: player.map(str::to_owned),
+                },
+                chart_problem: if chart_first { chart.and_then(Result::err) } else { None },
+                player_problem: None,
+            };
+        }
+        let choice = if chart == Some(Ok(())) {
+            chart_choice()
+        } else {
+            Choice {
+                source: Source::Default,
+                pack: None,
+            }
+        };
+        Resolution {
+            choice,
+            chart_problem: chart.and_then(Result::err),
+            player_problem: result.and_then(Result::err),
+        }
+    }
+}

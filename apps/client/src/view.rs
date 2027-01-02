@@ -142,6 +142,7 @@ pub struct View {
     scene: Scene,
     demo: Demo,
     marks: crate::grades::RingMarks,
+    pub(crate) skin_counts: crate::skins::Counts,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
     pub(crate) slides: Option<Slides>,
@@ -261,6 +262,7 @@ impl View {
             HashMap::new()
         };
         Ok(Self {
+            skin_counts: crate::skins::counts(chart, &scene, mapping.is_some().then_some(&eaches), &touch_pieces),
             scene,
             marks: if field == PlayfieldKind::Ring {
                 crate::grades::RingMarks::prepare(chart, &demo)

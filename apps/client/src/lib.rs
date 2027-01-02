@@ -15,6 +15,7 @@ pub mod grades;
 pub mod hud;
 pub mod performance;
 pub mod screen;
+pub mod skins;
 mod slides;
 pub mod stage;
 pub mod videos;

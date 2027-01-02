@@ -232,6 +232,41 @@ fn a_break_touch_hold_and_slide_use_their_own_landing_and_filter() -> Result {
 }
 
 #[test]
+fn unary_skin_choices_count_exact_cross_line_variants_before_replacing_them() -> Result {
+    use urg_resources::conversion::Part;
+    use urg_resources::mix::{Decision, Mix, Scope, Slot};
+    use urg_resources::skin::Component;
+
+    let player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let view = player.view();
+    let counts = view.skin_counts();
+    let notes = Scope::Component(Component::Notes);
+    let flick = Scope::Part(Part::Flick);
+    let multi = Scope::Variant(Slot::note(Part::Flick, true));
+    let single = Scope::Variant(Slot::normal(Part::Flick));
+    let tap = Scope::Variant(Slot::note(Part::Tap, true));
+    for (scope, count) in [(notes, 1024), (flick, 49), (multi, 46), (single, 3)] {
+        assert_eq!(view.skin_uses(scope), count, "{scope:?}");
+    }
+    let mut preset = Mix::default();
+    preset.assign(notes, "blue", Decision::Ask, counts)?;
+    preset.assign(multi, "rose", Decision::Ask, counts)?;
+    let unchanged = preset.clone();
+    let conflict = preset.assign(flick, "stars", Decision::Ask, counts).unwrap_err();
+    assert_eq!(conflict.settings, vec![multi]);
+    assert_eq!(conflict.affected, 46);
+    assert_eq!(preset, unchanged);
+    for (decision, expected) in [(Decision::Keep, "rose"), (Decision::Replace, "stars")] {
+        let mut candidate = preset.clone();
+        candidate.assign(flick, "stars", decision, counts)?;
+        assert_eq!(candidate.selected(single), Some("stars"));
+        assert_eq!(candidate.selected(multi), Some(expected));
+        assert_eq!(candidate.selected(tap), Some("blue"));
+    }
+    Ok(())
+}
+
+#[test]
 fn grade_filters_use_the_judged_bands_and_only_real_timing_directions() {
     use urg_client::grades::{Family, GradeStyle};
     use urg_gameplay::falling::Grade as LineGrade;

@@ -23,13 +23,14 @@
 //! assert!(pack.provides.contains(&Component::Effects));
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::colors::Rgb;
 use crate::conversion::Part;
+use crate::mix::{Slot, Variant};
 use crate::skin::{Component, Pack};
 
 #[cfg(test)]
@@ -385,28 +386,40 @@ pub fn missing<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<&'static str
         .collect()
 }
 
-/// The skin parts a pack has, for converting it, for a pack whose root holds `files`: a note for each note image,
-/// the simultaneous look for any `_mh` image, the hit effect and each hit sound.
-pub fn parts<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<Part> {
+/// Exact usable file names reported by the pack, before decoding. A single multi-hit
+/// image is only a candidate for its own note type, never for every simultaneous note.
+pub fn assets<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeMap<Slot, &'static str> {
     let present: BTreeSet<&str> = files.into_iter().collect();
-    let table = [
-        ("click.png", Part::Tap),
-        ("drag.png", Part::Drag),
-        ("flick.png", Part::Flick),
-        ("hold.png", Part::Hold),
-        ("click_mh.png", Part::Simultaneous),
-        ("drag_mh.png", Part::Simultaneous),
-        ("flick_mh.png", Part::Simultaneous),
-        ("hold_mh.png", Part::Simultaneous),
-        (HIT_FX_IMAGE, Part::HitEffect),
-        ("click.ogg", Part::TapSound),
-        ("drag.ogg", Part::DragSound),
-        ("flick.ogg", Part::FlickSound),
-    ];
-    table
-        .iter()
-        .filter(|(name, _)| present.contains(name))
-        .map(|(_, part)| *part)
+    let mut assets = BTreeMap::new();
+    for (part, pair) in [Part::Tap, Part::Drag, Part::Flick, Part::Hold]
+        .into_iter()
+        .zip(NOTE_IMAGES.as_chunks::<2>().0)
+    {
+        for (index, &file) in pair.iter().enumerate() {
+            if present.contains(file) {
+                assets.insert(Slot::note(part, index == 1), file);
+            }
+        }
+    }
+    for (part, file) in [Part::TapSound, Part::DragSound, Part::FlickSound, Part::HitEffect]
+        .into_iter()
+        .zip(HIT_SOUNDS.into_iter().chain([HIT_FX_IMAGE]))
+    {
+        if present.contains(file) {
+            assets.insert(Slot::normal(part), file);
+        }
+    }
+    assets
+}
+
+/// Coarse part names for the original conversion API. Use [`assets`] for playback.
+pub fn parts<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<Part> {
+    assets(files)
+        .into_keys()
+        .map(|slot| match slot.variant {
+            Variant::Simultaneous => Part::Simultaneous,
+            _ => slot.part,
+        })
         .collect()
 }
 

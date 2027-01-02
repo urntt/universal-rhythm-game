@@ -538,6 +538,17 @@ impl LineScene {
         self.playfield.lines.iter().map(|line| line.id)
     }
 
+    /// Notes and their cross-line simultaneous flags, including decorative notes.
+    /// A skin preview must classify notes exactly as the renderer will draw them.
+    pub fn note_appearances(&self) -> impl Iterator<Item = (&LineNote, bool)> {
+        self.lines.iter().zip(&self.playfield.lines).flat_map(|(scene, line)| {
+            scene
+                .notes
+                .iter()
+                .map(move |note| (&line.notes[note.index], note.is_each))
+        })
+    }
+
     /// The input target of a real note in canvas coordinates, including the judgment line's rotation.
     /// This follows the line's judgment motion, which may differ from how it is drawn.
     #[must_use]
