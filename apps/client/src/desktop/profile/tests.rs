@@ -580,8 +580,13 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
     for i in 0..MAX_RECORDS {
         assert_eq!(profile.set_tuning(key(i), valid, now), Ok(true));
     }
+    profile.saved.settings.note_filter = urg_library::local::RingFilter::BelowPerfect;
+    profile.saved.settings.break_fast_late = urg_library::local::RingFilter::BelowPerfect;
     let bytes = profile.saved.encode().unwrap();
+    assert!(bytes.len() as u64 <= LIMIT);
+    assert_eq!(bytes.last(), Some(&b'\n'));
     let loaded = Preferences::decode(&bytes).unwrap();
+    assert_eq!(loaded.settings, profile.saved.settings);
     assert_eq!(loaded.device_audio.len(), MAX_RECORDS);
     assert_eq!(loaded.device_audio, profile.saved.device_audio);
     let mut low = loaded.clone();

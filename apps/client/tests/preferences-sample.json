@@ -39,6 +39,13 @@
         "perfectLabel": "critical",
         "breakLabel": "grade",
         "holdLabel": "both",
+        "noteFilter": "below_cp",
+        "touchFilter": "below_perfect",
+        "slideFilter": "below_great",
+        "breakFilter": "miss",
+        "fastLate": "all",
+        "breakFastLate": "below_cp",
+        "lineFilter": "below_good",
         "hudLayout": {
             "title": [0.25, 0.75],
             "combo": { "side": "right", "at": 0.5 }

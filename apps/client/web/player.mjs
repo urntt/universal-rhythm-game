@@ -755,6 +755,13 @@ export class Player {
                 perfectLabel: this.viewValue("perfectLabel"),
                 breakLabel: this.viewValue("breakLabel"),
                 holdLabel: this.viewValue("holdLabel"),
+                noteFilter: this.viewValue("noteFilter"),
+                touchFilter: this.viewValue("touchFilter"),
+                slideFilter: this.viewValue("slideFilter"),
+                breakFilter: this.viewValue("breakFilter"),
+                fastLate: this.viewValue("fastLate"),
+                breakFastLate: this.viewValue("breakFastLate"),
+                lineFilter: this.viewValue("lineFilter"),
             };
             const request = { now, audible, offset, laps, size: viewport, grades: JSON.stringify(grades) };
             // What the page knows of the package's videos, once it changes (D810).

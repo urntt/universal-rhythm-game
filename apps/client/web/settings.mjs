@@ -3,6 +3,7 @@ import {
     $, act, button, choice, el, format, icon, notice, onPanelClose, panel, report, row, slider, t, toggle, translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
+import { viewChoices } from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
@@ -34,6 +35,13 @@ const defaults = {
     perfectLabel: options.perfectLabel[0].id,
     breakLabel: options.breakLabel[0].id,
     holdLabel: options.holdLabel[0].id,
+    noteFilter: options.ringFilter[0].id,
+    touchFilter: options.ringFilter[0].id,
+    slideFilter: options.ringFilter[0].id,
+    breakFilter: options.ringFilter[0].id,
+    fastLate: options.timingDefault,
+    breakFastLate: options.timingDefault,
+    lineFilter: options.lineFilter[0].id,
 };
 
 export function preferences(saved) {
@@ -50,7 +58,7 @@ export function preferences(saved) {
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
         for (const key of Object.keys(previewChoices)) {
-            if (!options[key].some(item => item.id === result[key])) result[key] = defaults[key];
+            if (!viewChoices(key).some(item => item.id === result[key])) result[key] = defaults[key];
         }
         // A typed rate can fall between the listed ones (D814).
         if (!containsSpeed(options.rate, result.rate)) result.rate = defaults.rate;
@@ -287,7 +295,7 @@ export function panels(player, library, refresh, offline, backups) {
         };
         const touch = key === "touchLine";
         const line = touch ? toggle(touchTitle(), player.viewValue(key), update)
-            : choice(t(...previewChoices[key]), options[key].map(item => [item.id, t(item.zh, item.en)]),
+            : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
                 player.viewValue(key), update);
         const sync = () => {
             if (touch) line.querySelector("input").checked = player.viewValue(key);
@@ -500,7 +508,10 @@ export function panels(player, library, refresh, offline, backups) {
     };
 }
 
-const gradeKeys = ["ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel"];
+const gradeKeys = [
+    "ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel",
+    "noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate", "lineFilter",
+];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
@@ -513,6 +524,13 @@ const previewChoices = {
     perfectLabel: ["最高判定", "Top ring grade"],
     breakLabel: ["Break 判定", "Break judgment"],
     holdLabel: ["圆环长按判定", "Ring hold labels"],
+    noteFilter: ["普通筛选", "Key grades"],
+    touchFilter: ["Touch 筛选", "Touch grades"],
+    slideFilter: ["Slide 筛选", "Slide grades"],
+    breakFilter: ["Break 筛选", "Break grades"],
+    fastLate: ["普通快慢", "Fast / Late"],
+    breakFastLate: ["Break 快慢", "Break Fast / Late"],
+    lineFilter: ["下落筛选", "Falling grades"],
 };
 
 async function refreshMapping(player, key) {

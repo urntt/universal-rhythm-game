@@ -42,6 +42,9 @@ impl Stage {
                 }
             }
             Scene::Lines(scene) => {
+                if !style.shows_line(urg_gameplay::falling::Grade::Perfect) {
+                    return;
+                }
                 let (width, height) = scene.canvas_size();
                 let space = Space {
                     center,

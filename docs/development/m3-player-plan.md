@@ -62,6 +62,19 @@
 | Volume、Sound、Decoding、Rendering | 音量分层、响度、声道、缓冲、解码器、画质、同步、缩放、全屏与方向 | 2–5，输出切换、丢帧与热插拔，区分平台能力 |
 | Skin、Debug、IO、Encoding、Score、Network | 逐类核对皮肤、帧诊断、输入输出设备、录制、成绩与联网。先验证本地可用部分 | 4–5，硬件输入按 M4–M5，实玩成绩按 M6，联网依赖另列 |
 
+### 判定文字复测
+
+对照 [JudgeOptions](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/User/JudgeOptions.cs) 和 [JudgeDisplayOption](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/Enums/JudgeDisplayOption.cs)。以下项目在桌面和网页的视图选项与完整设置中都能分别保存全局值与当前难度覆盖。
+
+| 参考项 | URG 初值与范围 | 回归与后续 |
+| --- | --- | --- |
+| NoteJudgeType、TouchJudgeType、SlideJudgeType、BreakJudgeType | 各自默认全部。另有低于 Critical Perfect、低于 Perfect、低于 Great、仅失误和关闭 | 《Unary》ADX Re:Master 14 在 28.21 秒将普通改为低于 Critical Perfect，两个 Perfect 消失，连击仍为 152。撤掉本谱覆盖后恢复。混合谱另查星星头、路径、Touch 与 Break 分值 |
+| DisplayCriticalPerfect、DisplayBreakScore、DisplayHoldHeadJudgeResult | 分别默认简写、显示分值、仅结束 | 对照带 Break 与 Touch Hold 的同时命中，显示起点时连击不多算。筛选后才简写 |
+| FastLateType、BreakFastLateType | 分别默认关闭，与普通筛选具有相同六档 | 已查真实等级和可选方向的组合。自动演示不产生偏差，方向文字留待 M4 接入实际输入 |
+| 下落判定 | 位置默认隐藏，筛选默认全部。只按 Perfect、Good、Bad、Miss 分级 | 切换玩法不迁移筛选。先打开落点显示，再选低于 Perfect，自动演示的文字消失 |
+
+见[等级与显示测试](../../apps/client/tests/preview.rs)、[桌面作用范围测试](../../apps/client/src/desktop/model/layout.rs)、[网页操作测试](../../apps/client/tests/browser_check.py)和[双向备份测试](../../apps/client/tests/worker.mjs)。
+
 ## Phira 对照
 
 固定 [Phira 0.8.3 的 e6b2a0ba](https://github.com/TeamFlos/phira/tree/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23)。从[用户设置](https://github.com/TeamFlos/phira/blob/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/phira/src/page/settings.rs)、[引擎配置](https://github.com/TeamFlos/phira/blob/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/prpr/src/config.rs)及[资源包](https://github.com/TeamFlos/phira/blob/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/phira/src/page/respack.rs)交叉核对。

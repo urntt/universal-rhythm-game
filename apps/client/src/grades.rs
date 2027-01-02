@@ -3,8 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use urg_gameplay::demo::{Demo, Target};
-use urg_gameplay::ring::{Grade, Kind, Part};
-use urg_library::local::{BreakLabel, GradePosition, HoldLabel, PerfectLabel};
+use urg_gameplay::falling::Grade as LineGrade;
+use urg_gameplay::ring::{Grade, Kind, Part, Timing};
+use urg_library::local::{BreakLabel, GradePosition, HoldLabel, LineFilter, PerfectLabel, RingFilter};
 use urg_renderer::ring::touch_center;
 use urg_urc::geometry::{Point, key_position};
 use urg_urc::ring::{Key, RingNoteKind, TouchArea};
@@ -26,6 +27,20 @@ pub struct GradeStyle {
     pub break_label: BreakLabel,
     /// Whether the beginning of a Hold has a label.
     pub hold_label: HoldLabel,
+    /// Which regular ring grades to show.
+    pub note_filter: RingFilter,
+    /// Which Touch grades to show.
+    pub touch_filter: RingFilter,
+    /// Which path grades to show.
+    pub slide_filter: RingFilter,
+    /// Which Break grades to show.
+    pub break_filter: RingFilter,
+    /// When to show a real timing direction on non-Break hits.
+    pub fast_late: RingFilter,
+    /// When to show a real timing direction on Break hits.
+    pub break_fast_late: RingFilter,
+    /// Which falling grades to show.
+    pub line_filter: LineFilter,
 }
 
 impl Default for GradeStyle {
@@ -38,6 +53,13 @@ impl Default for GradeStyle {
             perfect_label: choices.perfect_label[0].id,
             break_label: choices.break_label[0].id,
             hold_label: choices.hold_label[0].id,
+            note_filter: choices.ring_filter[0].id,
+            touch_filter: choices.ring_filter[0].id,
+            slide_filter: choices.ring_filter[0].id,
+            break_filter: choices.ring_filter[0].id,
+            fast_late: choices.timing_default,
+            break_fast_late: choices.timing_default,
+            line_filter: choices.line_filter[0].id,
         }
     }
 }
@@ -54,8 +76,40 @@ impl GradeStyle {
         }
     }
 
+    /// Apply the threshold for the judged part before formatting its label.
+    pub fn shows_ring(self, family: Family, grade: Grade) -> bool {
+        let filter = match family {
+            Family::Key => self.note_filter,
+            Family::Touch => self.touch_filter,
+            Family::Slide => self.slide_filter,
+            Family::Break => self.break_filter,
+        };
+        ring_accepts(filter, grade)
+    }
+
+    /// Use the direction supplied by the judge. Autoplay has no early or late input.
+    pub fn timing(self, family: Family, grade: Grade, direction: Option<Timing>) -> Option<Timing> {
+        let filter = if family == Family::Break {
+            self.break_fast_late
+        } else {
+            self.fast_late
+        };
+        direction.filter(|_| ring_accepts(filter, grade))
+    }
+
+    /// Falling judgments use a separate grade scale and have no Critical Perfect or Great.
+    pub fn shows_line(self, grade: LineGrade) -> bool {
+        match self.line_filter {
+            LineFilter::All => true,
+            LineFilter::BelowPerfect => grade != LineGrade::Perfect,
+            LineFilter::BelowGood => matches!(grade, LineGrade::Bad | LineGrade::Miss),
+            LineFilter::Miss => grade == LineGrade::Miss,
+            LineFilter::Off => false,
+        }
+    }
+
     pub(crate) fn accepts(self, mark: &Mark) -> bool {
-        !mark.is_press || self.hold_label == HoldLabel::Both
+        (!mark.is_press || self.hold_label == HoldLabel::Both) && self.shows_ring(mark.family, Grade::CriticalPerfect)
     }
 
     pub(crate) fn label(self, mark: Mark) -> String {
@@ -63,6 +117,17 @@ impl GradeStyle {
             self.perfect_label == PerfectLabel::Critical,
             self.break_label == BreakLabel::Score,
         )
+    }
+}
+
+fn ring_accepts(filter: RingFilter, grade: Grade) -> bool {
+    match filter {
+        RingFilter::All => true,
+        RingFilter::BelowCp => grade != Grade::CriticalPerfect,
+        RingFilter::BelowPerfect => !matches!(grade, Grade::CriticalPerfect | Grade::Perfect2 | Grade::Perfect3),
+        RingFilter::BelowGreat => matches!(grade, Grade::Good | Grade::Miss),
+        RingFilter::Miss => grade == Grade::Miss,
+        RingFilter::Off => false,
     }
 }
 

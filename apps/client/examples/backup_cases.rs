@@ -32,6 +32,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.path_flick = Some(urg_library::local::PathFlick::End);
         prefs.ring_grade = Some(urg_library::local::GradePosition::Hidden);
         prefs.hold_label = Some(urg_library::local::HoldLabel::Both);
+        prefs.note_filter = Some(urg_library::local::RingFilter::BelowCp);
+        prefs.fast_late = Some(urg_library::local::RingFilter::Off);
     })?;
     entry.marks.insert(
         entry.selected.clone(),
@@ -64,6 +66,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.drag_flick = Some(urg_library::local::DragFlick::Head);
         prefs.line_grade = Some(urg_library::local::GradePosition::Combo);
         prefs.break_label = Some(urg_library::local::BreakLabel::Grade);
+        prefs.line_filter = Some(urg_library::local::LineFilter::BelowGood);
+        prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
         prefs.perfect_label = Some(urg_library::local::PerfectLabel::Critical);
     })?;
     entry.visual_offsets_ms.insert("advanced".into(), -5);

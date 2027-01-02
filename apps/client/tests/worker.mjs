@@ -414,6 +414,7 @@ async function exchange(call, directory, original) {
     assert.deepEqual(entries[0].view_overrides, {
         remaster: {
             touch_line: false, ring_flicks: "break_ex", path_flick: "end", ring_grade: "hidden", hold_label: "both",
+            note_filter: "below_cp", fast_late: "off",
         },
     });
     assert.deepEqual(await op("original", { hash: originals[0].hash }), new Uint8Array(original));
@@ -425,6 +426,8 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.drag_flick = "head";
     entries[0].view_overrides.remaster.line_grade = "combo";
     entries[0].view_overrides.remaster.break_label = "grade";
+    entries[0].view_overrides.remaster.line_filter = "below_good";
+    entries[0].view_overrides.remaster.break_filter = "miss";
     entries[0].view_overrides.remaster.perfect_label = "critical";
     delete preferences.vsync;
     preferences.compatibility = true;

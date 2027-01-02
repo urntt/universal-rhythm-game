@@ -264,6 +264,40 @@ pub enum HoldLabel {
     Both,
 }
 
+/// A ring grade threshold. Apply to the original grade before shortening its label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RingFilter {
+    /// Show all grades.
+    All,
+    /// Exclude Critical Perfect.
+    BelowCp,
+    /// Show Great, Good and Miss.
+    BelowPerfect,
+    /// Show Good and Miss.
+    BelowGreat,
+    /// Show only missed notes.
+    Miss,
+    /// Hide all grades.
+    Off,
+}
+
+/// Grade thresholds available on falling notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineFilter {
+    /// Show all grades.
+    All,
+    /// Show Good, Bad and Miss.
+    BelowPerfect,
+    /// Show Bad and Miss.
+    BelowGood,
+    /// Show only missed notes.
+    Miss,
+    /// Hide all grades.
+    Off,
+}
+
 /// Explicit preferences for one difficulty. Each field belongs to a single playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -314,6 +348,27 @@ pub struct ViewOverrides {
     /// Whether to label the start of a ring Hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hold_label: Option<HoldLabel>,
+    /// Which regular ring grades to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_filter: Option<RingFilter>,
+    /// Which Touch grades to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub touch_filter: Option<RingFilter>,
+    /// Which path grades to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_filter: Option<RingFilter>,
+    /// Which Break grades to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_filter: Option<RingFilter>,
+    /// When to show a real timing direction on non-Break hits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast_late: Option<RingFilter>,
+    /// When to show a real timing direction on Break hits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_fast_late: Option<RingFilter>,
+    /// Which falling grades to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_filter: Option<LineFilter>,
 }
 
 impl ViewOverrides {
@@ -341,6 +396,13 @@ impl ViewOverrides {
         self.perfect_label = self.perfect_label.or(other.perfect_label);
         self.break_label = self.break_label.or(other.break_label);
         self.hold_label = self.hold_label.or(other.hold_label);
+        self.note_filter = self.note_filter.or(other.note_filter);
+        self.touch_filter = self.touch_filter.or(other.touch_filter);
+        self.slide_filter = self.slide_filter.or(other.slide_filter);
+        self.break_filter = self.break_filter.or(other.break_filter);
+        self.fast_late = self.fast_late.or(other.fast_late);
+        self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
+        self.line_filter = self.line_filter.or(other.line_filter);
     }
 }
 

@@ -126,6 +126,13 @@ impl Model {
             Setting::PerfectLabel => preview(&CHOICES.perfect_label, self.view_settings().perfect_label, s.language),
             Setting::BreakLabel => preview(&CHOICES.break_label, self.view_settings().break_label, s.language),
             Setting::HoldLabel => preview(&CHOICES.hold_label, self.view_settings().hold_label, s.language),
+            Setting::NoteFilter => preview(&CHOICES.ring_filter, self.view_settings().note_filter, s.language),
+            Setting::TouchFilter => preview(&CHOICES.ring_filter, self.view_settings().touch_filter, s.language),
+            Setting::SlideFilter => preview(&CHOICES.ring_filter, self.view_settings().slide_filter, s.language),
+            Setting::BreakFilter => preview(&CHOICES.ring_filter, self.view_settings().break_filter, s.language),
+            Setting::FastLate => preview(&CHOICES.ring_filter, self.view_settings().fast_late, s.language),
+            Setting::BreakFastLate => preview(&CHOICES.ring_filter, self.view_settings().break_fast_late, s.language),
+            Setting::LineFilter => preview(&CHOICES.line_filter, self.view_settings().line_filter, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -217,6 +224,13 @@ impl Model {
             Action::Adjust(Setting::PerfectLabel) => self.t("最高判定", "Top ring grade"),
             Action::Adjust(Setting::BreakLabel) => self.t("Break 判定", "Break judgment"),
             Action::Adjust(Setting::HoldLabel) => self.t("圆环长按判定", "Ring hold labels"),
+            Action::Adjust(Setting::NoteFilter) => self.t("普通筛选", "Key grades"),
+            Action::Adjust(Setting::TouchFilter) => self.t("Touch 筛选", "Touch grades"),
+            Action::Adjust(Setting::SlideFilter) => self.t("Slide 筛选", "Slide grades"),
+            Action::Adjust(Setting::BreakFilter) => self.t("Break 筛选", "Break grades"),
+            Action::Adjust(Setting::FastLate) => self.t("普通快慢", "Fast / Late"),
+            Action::Adjust(Setting::BreakFastLate) => self.t("Break 快慢", "Break Fast / Late"),
+            Action::Adjust(Setting::LineFilter) => self.t("下落筛选", "Falling grades"),
             Action::Unit => self.t("步进单位", "Step by"),
             Action::Browse(Browse::Filter) => self.t("显示", "Show"),
             Action::Browse(Browse::Order) => self.t("排序", "Sort by"),

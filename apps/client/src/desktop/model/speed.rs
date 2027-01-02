@@ -90,6 +90,13 @@ impl Model {
             perfect_label: prefs.perfect_label.unwrap_or(self.settings.perfect_label),
             break_label: prefs.break_label.unwrap_or(self.settings.break_label),
             hold_label: prefs.hold_label.unwrap_or(self.settings.hold_label),
+            note_filter: prefs.note_filter.unwrap_or(self.settings.note_filter),
+            touch_filter: prefs.touch_filter.unwrap_or(self.settings.touch_filter),
+            slide_filter: prefs.slide_filter.unwrap_or(self.settings.slide_filter),
+            break_filter: prefs.break_filter.unwrap_or(self.settings.break_filter),
+            fast_late: prefs.fast_late.unwrap_or(self.settings.fast_late),
+            break_fast_late: prefs.break_fast_late.unwrap_or(self.settings.break_fast_late),
+            line_filter: prefs.line_filter.unwrap_or(self.settings.line_filter),
             ..self.settings
         }
     }
@@ -113,6 +120,13 @@ impl Model {
             Setting::PerfectLabel => prefs.perfect_label.is_some(),
             Setting::BreakLabel => prefs.break_label.is_some(),
             Setting::HoldLabel => prefs.hold_label.is_some(),
+            Setting::NoteFilter => prefs.note_filter.is_some(),
+            Setting::TouchFilter => prefs.touch_filter.is_some(),
+            Setting::SlideFilter => prefs.slide_filter.is_some(),
+            Setting::BreakFilter => prefs.break_filter.is_some(),
+            Setting::FastLate => prefs.fast_late.is_some(),
+            Setting::BreakFastLate => prefs.break_fast_late.is_some(),
+            Setting::LineFilter => prefs.line_filter.is_some(),
             _ => return None,
         })
     }
@@ -156,6 +170,13 @@ impl Model {
             Setting::PerfectLabel => prefs.perfect_label = (!local).then_some(before.perfect_label),
             Setting::BreakLabel => prefs.break_label = (!local).then_some(before.break_label),
             Setting::HoldLabel => prefs.hold_label = (!local).then_some(before.hold_label),
+            Setting::NoteFilter => prefs.note_filter = (!local).then_some(before.note_filter),
+            Setting::TouchFilter => prefs.touch_filter = (!local).then_some(before.touch_filter),
+            Setting::SlideFilter => prefs.slide_filter = (!local).then_some(before.slide_filter),
+            Setting::BreakFilter => prefs.break_filter = (!local).then_some(before.break_filter),
+            Setting::FastLate => prefs.fast_late = (!local).then_some(before.fast_late),
+            Setting::BreakFastLate => prefs.break_fast_late = (!local).then_some(before.break_fast_late),
+            Setting::LineFilter => prefs.line_filter = (!local).then_some(before.line_filter),
             _ => {}
         })?;
         if before.layout_choices() != self.view_settings().layout_choices() {

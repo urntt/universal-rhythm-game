@@ -240,6 +240,40 @@ mod tests {
     use crate::{Language, Options};
 
     #[test]
+    fn each_grade_filter_follows_only_its_own_scope_without_remapping_the_chart() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use urg_library::local::RingFilter;
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx", "--at", "28.21"])?;
+        let mut model = Model::new(&options)?;
+        for key in [
+            Setting::NoteFilter,
+            Setting::TouchFilter,
+            Setting::SlideFilter,
+            Setting::BreakFilter,
+            Setting::FastLate,
+            Setting::BreakFastLate,
+            Setting::LineFilter,
+        ] {
+            let action = Action::Adjust(key);
+            let original = model.menu_choices(action);
+            assert!(original.is_some());
+            model.apply(Action::Scope(key), false, None)?;
+            assert_eq!(model.local_scope(key), Some(true));
+            model.apply(action, false, None)?;
+            assert_ne!(model.menu_choices(action), original);
+            assert_eq!(model.settings.note_filter, RingFilter::All);
+            assert_eq!(model.settings.fast_late, RingFilter::Off);
+            model.apply(Action::Scope(key), false, None)?;
+            assert_eq!(model.menu_choices(action), original);
+            assert!(model.layout.requested.is_none());
+        }
+        let song = model.song.as_ref().ok_or_else(|| anyhow!("missing preview"))?;
+        assert_eq!(song.player.frame(model.clock()).seconds, 28.21);
+        Ok(())
+    }
+
+    #[test]
     fn switching_slide_styles_keeps_each_flick_choice_and_the_same_playback_position() -> Result<()> {
         use crate::model::{Action, Setting};
         use anyhow::Context;

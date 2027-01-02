@@ -98,6 +98,12 @@ impl Preferences {
         let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
         let mut out = serde_json::Serializer::with_formatter(&mut bytes, formatter);
         self.serialize(&mut out).map_err(|_| Issue::Write)?;
+        // Indentation of 256 nested device records alone can exhaust the file budget.
+        // Preserve the readable form when it fits, without sacrificing valid devices to whitespace.
+        if bytes.len() as u64 >= LIMIT {
+            bytes.clear();
+            serde_json::to_writer(&mut bytes, self).map_err(|_| Issue::Write)?;
+        }
         bytes.push(b'\n');
         if bytes.len() as u64 > LIMIT {
             return Err(Issue::Invalid);

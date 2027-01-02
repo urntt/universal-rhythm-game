@@ -182,14 +182,27 @@ const viewFields = {
     perfectLabel: "perfect_label",
     breakLabel: "break_label",
     holdLabel: "hold_label",
+    noteFilter: "note_filter",
+    touchFilter: "touch_filter",
+    slideFilter: "slide_filter",
+    breakFilter: "break_filter",
+    fastLate: "fast_late",
+    breakFastLate: "break_fast_late",
+    lineFilter: "line_filter",
 };
+
+const ringFilters = new Set(["noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate"]);
+
+export function viewChoices(key) {
+    return ringFilters.has(key) ? options.ringFilter : options[key];
+}
 
 function validateViewField(key, value) {
     if (!Object.hasOwn(viewFields, key)) throw Error("Invalid chart setting");
     if (key === "touchLine") {
         if (typeof value === "boolean") return;
-    } else if (Array.isArray(options[key])) {
-        if (options[key].some(item => item.id === value)) return;
+    } else if (Array.isArray(viewChoices(key))) {
+        if (viewChoices(key).some(item => item.id === value)) return;
     } else if (containsSpeed(stepper(key), value)) return;
     throw Error("Invalid chart setting");
 }

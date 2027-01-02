@@ -139,6 +139,13 @@ impl Ui {
             (PerfectLabel, model.menu_title(Action::Adjust(PerfectLabel))),
             (BreakLabel, model.menu_title(Action::Adjust(BreakLabel))),
             (HoldLabel, model.menu_title(Action::Adjust(HoldLabel))),
+            (NoteFilter, model.menu_title(Action::Adjust(NoteFilter))),
+            (TouchFilter, model.menu_title(Action::Adjust(TouchFilter))),
+            (SlideFilter, model.menu_title(Action::Adjust(SlideFilter))),
+            (BreakFilter, model.menu_title(Action::Adjust(BreakFilter))),
+            (FastLate, model.menu_title(Action::Adjust(FastLate))),
+            (BreakFastLate, model.menu_title(Action::Adjust(BreakFastLate))),
+            (LineFilter, model.menu_title(Action::Adjust(LineFilter))),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
             (SlideStyle, model.menu_title(Action::Adjust(SlideStyle))),
         ];
@@ -294,7 +301,8 @@ impl Ui {
             Wave => toggle(s.wave),
             Density => toggle(s.density),
             RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick | RingGrade | LineGrade
-            | PerfectLabel | BreakLabel | HoldLabel => {
+            | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter | SlideFilter | BreakFilter
+            | FastLate | BreakFastLate | LineFilter => {
                 let selected = model
                     .menu_choices(Action::Adjust(key))
                     .and_then(|(names, index)| names.into_iter().nth(index?));

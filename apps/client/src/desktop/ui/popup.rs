@@ -77,6 +77,13 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(PerfectLabel, "最高判定", "Top ring grade"),
                 Row(BreakLabel, "Break 判定", "Break judgment"),
                 Row(HoldLabel, "圆环长按判定", "Ring hold labels"),
+                Row(NoteFilter, "普通筛选", "Key grades"),
+                Row(TouchFilter, "Touch 筛选", "Touch grades"),
+                Row(SlideFilter, "Slide 筛选", "Slide grades"),
+                Row(BreakFilter, "Break 筛选", "Break grades"),
+                Row(FastLate, "普通快慢", "Fast / Late"),
+                Row(BreakFastLate, "Break 快慢", "Break Fast / Late"),
+                Row(LineFilter, "下落筛选", "Falling grades"),
                 Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
                 Row(SlideStyle, "Slide → 下落", "Slide → Falling"),
             ];

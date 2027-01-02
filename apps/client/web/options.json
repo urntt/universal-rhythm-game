@@ -56,6 +56,22 @@
         { "id": "end", "zh": "仅结束", "en": "Release only" },
         { "id": "both", "zh": "起点和结束", "en": "Press and release" }
     ],
+    "ringFilter": [
+        { "id": "all", "zh": "全部", "en": "All" },
+        { "id": "below_cp", "zh": "低于 Critical Perfect", "en": "Below Critical Perfect" },
+        { "id": "below_perfect", "zh": "低于 Perfect", "en": "Below Perfect" },
+        { "id": "below_great", "zh": "低于 Great", "en": "Below Great" },
+        { "id": "miss", "zh": "仅失误", "en": "Miss only" },
+        { "id": "off", "zh": "关闭", "en": "Off" }
+    ],
+    "lineFilter": [
+        { "id": "all", "zh": "全部", "en": "All" },
+        { "id": "below_perfect", "zh": "低于 Perfect", "en": "Below Perfect" },
+        { "id": "below_good", "zh": "低于 Good", "en": "Below Good" },
+        { "id": "miss", "zh": "仅失误", "en": "Miss only" },
+        { "id": "off", "zh": "关闭", "en": "Off" }
+    ],
+    "timingDefault": "off",
     "syncSamples": 7200,
     "offsetLimitMs": 500,
     "calibrationTargets": [

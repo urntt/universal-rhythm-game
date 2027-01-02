@@ -103,6 +103,13 @@ pub enum Setting {
     PerfectLabel,
     BreakLabel,
     HoldLabel,
+    NoteFilter,
+    TouchFilter,
+    SlideFilter,
+    BreakFilter,
+    FastLate,
+    BreakFastLate,
+    LineFilter,
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -243,6 +250,13 @@ pub struct Settings {
     pub perfect_label: urg_library::local::PerfectLabel,
     pub break_label: urg_library::local::BreakLabel,
     pub hold_label: urg_library::local::HoldLabel,
+    pub note_filter: urg_library::local::RingFilter,
+    pub touch_filter: urg_library::local::RingFilter,
+    pub slide_filter: urg_library::local::RingFilter,
+    pub break_filter: urg_library::local::RingFilter,
+    pub fast_late: urg_library::local::RingFilter,
+    pub break_fast_late: urg_library::local::RingFilter,
+    pub line_filter: urg_library::local::LineFilter,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
     pub reduce_motion: bool,
@@ -295,6 +309,13 @@ impl Default for Settings {
             perfect_label: CHOICES.perfect_label[0].id,
             break_label: CHOICES.break_label[0].id,
             hold_label: CHOICES.hold_label[0].id,
+            note_filter: CHOICES.ring_filter[0].id,
+            touch_filter: CHOICES.ring_filter[0].id,
+            slide_filter: CHOICES.ring_filter[0].id,
+            break_filter: CHOICES.ring_filter[0].id,
+            fast_late: CHOICES.timing_default,
+            break_fast_late: CHOICES.timing_default,
+            line_filter: CHOICES.line_filter[0].id,
             hide: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -2027,6 +2048,20 @@ impl Model {
     fn adjust(&mut self, key: Setting, reverse: bool, fraction: Option<f64>) -> Result<()> {
         let picked = self.picked.take();
         let s = &mut self.settings;
+        // Keep all typed preview choices on the same write path. Layout choices also rebuild the view.
+        macro_rules! view_choice {
+            ($field:ident, $list:ident $(, $refresh:ident)?) => {{
+                let local = self.library.overrides().$field;
+                let value = pick_preview(&CHOICES.$list, local.unwrap_or(s.$field), reverse, picked);
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.$field = Some(value))?;
+                } else {
+                    s.$field = value;
+                }
+                $(self.$refresh();)?
+                return Ok(());
+            }};
+        }
         let volume = |value: f32| {
             fraction.map_or_else(
                 || {
@@ -2110,127 +2145,24 @@ impl Model {
             }
             Setting::Hide => s.hide = !s.hide,
             Setting::ReduceMotion => s.reduce_motion = !s.reduce_motion,
-            Setting::RingFlicks => {
-                let local = self.library.overrides().ring_flicks;
-                let value = pick_preview(&CHOICES.ring_flicks, local.unwrap_or(s.ring_flicks), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.ring_flicks = Some(value))?;
-                } else {
-                    s.ring_flicks = value;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
-            Setting::RingDrags => {
-                let local = self.library.overrides().ring_drags;
-                let value = pick_preview(&CHOICES.ring_drags, local.unwrap_or(s.ring_drags), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.ring_drags = Some(value))?;
-                } else {
-                    s.ring_drags = value;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
-            Setting::RingLanes => {
-                let local = self.library.overrides().ring_lanes;
-                let value = pick_preview(&CHOICES.ring_lanes, local.unwrap_or(s.ring_lanes), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.ring_lanes = Some(value))?;
-                } else {
-                    s.ring_lanes = value;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
-            Setting::SlideStyle => {
-                let local = self.library.overrides().slide_style;
-                let value = pick_preview(&CHOICES.slide_style, local.unwrap_or(s.slide_style), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.slide_style = Some(value))?;
-                } else {
-                    s.slide_style = value;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
-            Setting::PathFlick => {
-                let local = self.library.overrides().path_flick;
-                let value = pick_preview(&CHOICES.path_flick, local.unwrap_or(s.path_flick), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.path_flick = Some(value))?;
-                } else {
-                    s.path_flick = value;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
-            Setting::DragFlick => {
-                let local = self.library.overrides().drag_flick;
-                let value = pick_preview(&CHOICES.drag_flick, local.unwrap_or(s.drag_flick), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.drag_flick = Some(value))?;
-                } else {
-                    s.drag_flick = value;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
-            Setting::RingGrade => {
-                let local = self.library.overrides().ring_grade;
-                let value = pick_preview(&CHOICES.ring_grade, local.unwrap_or(s.ring_grade), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.ring_grade = Some(value))?;
-                } else {
-                    s.ring_grade = value;
-                }
-                return Ok(());
-            }
-            Setting::LineGrade => {
-                let local = self.library.overrides().line_grade;
-                let value = pick_preview(&CHOICES.line_grade, local.unwrap_or(s.line_grade), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.line_grade = Some(value))?;
-                } else {
-                    s.line_grade = value;
-                }
-                return Ok(());
-            }
-            Setting::PerfectLabel => {
-                let local = self.library.overrides().perfect_label;
-                let value = pick_preview(
-                    &CHOICES.perfect_label,
-                    local.unwrap_or(s.perfect_label),
-                    reverse,
-                    picked,
-                );
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.perfect_label = Some(value))?;
-                } else {
-                    s.perfect_label = value;
-                }
-                return Ok(());
-            }
-            Setting::BreakLabel => {
-                let local = self.library.overrides().break_label;
-                let value = pick_preview(&CHOICES.break_label, local.unwrap_or(s.break_label), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.break_label = Some(value))?;
-                } else {
-                    s.break_label = value;
-                }
-                return Ok(());
-            }
-            Setting::HoldLabel => {
-                let local = self.library.overrides().hold_label;
-                let value = pick_preview(&CHOICES.hold_label, local.unwrap_or(s.hold_label), reverse, picked);
-                if local.is_some() {
-                    self.edit_view(|prefs| prefs.hold_label = Some(value))?;
-                } else {
-                    s.hold_label = value;
-                }
-                return Ok(());
-            }
+            Setting::RingFlicks => view_choice!(ring_flicks, ring_flicks, remap_layout),
+            Setting::RingDrags => view_choice!(ring_drags, ring_drags, remap_layout),
+            Setting::RingLanes => view_choice!(ring_lanes, ring_lanes, remap_layout),
+            Setting::SlideStyle => view_choice!(slide_style, slide_style, remap_layout),
+            Setting::PathFlick => view_choice!(path_flick, path_flick, remap_layout),
+            Setting::DragFlick => view_choice!(drag_flick, drag_flick, remap_layout),
+            Setting::RingGrade => view_choice!(ring_grade, ring_grade),
+            Setting::LineGrade => view_choice!(line_grade, line_grade),
+            Setting::PerfectLabel => view_choice!(perfect_label, perfect_label),
+            Setting::BreakLabel => view_choice!(break_label, break_label),
+            Setting::HoldLabel => view_choice!(hold_label, hold_label),
+            Setting::NoteFilter => view_choice!(note_filter, ring_filter),
+            Setting::TouchFilter => view_choice!(touch_filter, ring_filter),
+            Setting::SlideFilter => view_choice!(slide_filter, ring_filter),
+            Setting::BreakFilter => view_choice!(break_filter, ring_filter),
+            Setting::FastLate => view_choice!(fast_late, ring_filter),
+            Setting::BreakFastLate => view_choice!(break_fast_late, ring_filter),
+            Setting::LineFilter => view_choice!(line_filter, line_filter),
             Setting::TouchLine => {
                 if let Some(local) = self.library.overrides().touch_line {
                     self.edit_view(|prefs| prefs.touch_line = Some(!local))?;

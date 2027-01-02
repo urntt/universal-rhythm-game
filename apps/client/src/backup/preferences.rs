@@ -137,6 +137,27 @@ pub struct Preferences {
     /// Whether to label the start of a ring Hold.
     #[serde(default, rename = "holdLabel", skip_serializing_if = "Option::is_none")]
     pub hold_label: Option<urg_library::local::HoldLabel>,
+    /// Which regular ring grades to show.
+    #[serde(default, rename = "noteFilter", skip_serializing_if = "Option::is_none")]
+    pub note_filter: Option<urg_library::local::RingFilter>,
+    /// Which Touch grades to show.
+    #[serde(default, rename = "touchFilter", skip_serializing_if = "Option::is_none")]
+    pub touch_filter: Option<urg_library::local::RingFilter>,
+    /// Which path grades to show.
+    #[serde(default, rename = "slideFilter", skip_serializing_if = "Option::is_none")]
+    pub slide_filter: Option<urg_library::local::RingFilter>,
+    /// Which Break grades to show.
+    #[serde(default, rename = "breakFilter", skip_serializing_if = "Option::is_none")]
+    pub break_filter: Option<urg_library::local::RingFilter>,
+    /// When to show a real timing direction on non-Break hits.
+    #[serde(default, rename = "fastLate", skip_serializing_if = "Option::is_none")]
+    pub fast_late: Option<urg_library::local::RingFilter>,
+    /// When to show a real timing direction on Break hits.
+    #[serde(default, rename = "breakFastLate", skip_serializing_if = "Option::is_none")]
+    pub break_fast_late: Option<urg_library::local::RingFilter>,
+    /// Which falling grades to show.
+    #[serde(default, rename = "lineFilter", skip_serializing_if = "Option::is_none")]
+    pub line_filter: Option<urg_library::local::LineFilter>,
     /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
     #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
     pub hud_layout: Option<crate::hud::HudLayout>,

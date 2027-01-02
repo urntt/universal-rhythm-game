@@ -232,6 +232,93 @@ fn a_break_touch_hold_and_slide_use_their_own_landing_and_filter() -> Result {
 }
 
 #[test]
+fn grade_filters_use_the_judged_bands_and_only_real_timing_directions() {
+    use urg_client::grades::{Family, GradeStyle};
+    use urg_gameplay::falling::Grade as LineGrade;
+    use urg_gameplay::ring::{Grade, Timing};
+    use urg_library::local::{LineFilter, RingFilter};
+
+    for (filter, first) in [
+        (RingFilter::All, 0),
+        (RingFilter::BelowCp, 1),
+        (RingFilter::BelowPerfect, 3),
+        (RingFilter::BelowGreat, 6),
+        (RingFilter::Miss, 7),
+        (RingFilter::Off, 8),
+    ] {
+        let style = GradeStyle {
+            note_filter: filter,
+            fast_late: filter,
+            ..GradeStyle::default()
+        };
+        for (rank, grade) in Grade::ALL.into_iter().enumerate() {
+            assert_eq!(style.shows_ring(Family::Key, grade), rank >= first);
+            for family in [Family::Touch, Family::Slide, Family::Break] {
+                assert!(style.shows_ring(family, grade));
+            }
+            assert_eq!(style.timing(Family::Key, grade, None), None);
+            for direction in [Timing::Fast, Timing::Late] {
+                let actual = style.timing(Family::Key, grade, Some(direction));
+                assert_eq!(actual, (rank >= first).then_some(direction));
+                assert_eq!(style.timing(Family::Break, grade, Some(direction)), None);
+            }
+        }
+    }
+    for (filter, first) in [
+        (LineFilter::All, 0),
+        (LineFilter::BelowPerfect, 1),
+        (LineFilter::BelowGood, 2),
+        (LineFilter::Miss, 3),
+        (LineFilter::Off, 4),
+    ] {
+        let style = GradeStyle {
+            line_filter: filter,
+            ..GradeStyle::default()
+        };
+        let grades = [LineGrade::Perfect, LineGrade::Good, LineGrade::Bad, LineGrade::Miss];
+        for (rank, grade) in grades.into_iter().enumerate() {
+            assert_eq!(style.shows_line(grade), rank >= first);
+        }
+    }
+}
+
+#[test]
+fn filtering_a_shortened_critical_or_break_value_leaves_the_demo_unchanged() -> Result {
+    use urg_library::local::{GradePosition, LineFilter, RingFilter};
+
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1b/C/3/4-8[4:1],,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    let size = [740.0, 500.0];
+    let mut reference = Stage::default();
+    let state = reference.draw(&player, 0.05, size, Layers::default());
+    assert_eq!(reference.labels.len(), 4);
+    stage.grade_style.note_filter = RingFilter::BelowCp;
+    stage.grade_style.touch_filter = RingFilter::Off;
+    assert_eq!(stage.draw(&player, 0.05, size, Layers::default()), state);
+    assert_eq!(stage.labels.len(), 1);
+    assert_eq!(stage.labels[0].text, "2600");
+    stage.grade_style.break_filter = RingFilter::Miss;
+    assert_eq!(stage.draw(&player, 0.05, size, Layers::default()), state);
+    assert!(stage.labels.is_empty());
+    assert_eq!(stage.batch, reference.batch);
+    stage.grade_style.ring_grade = GradePosition::Combo;
+    stage.draw(&player, 1.05, size, Layers::default());
+    assert!(stage.combo_grade.is_some());
+    stage.grade_style.slide_filter = RingFilter::BelowGreat;
+    stage.draw(&player, 1.05, size, Layers::default());
+    assert!(stage.combo_grade.is_none());
+
+    player.switch(Lines)?;
+    stage.grade_style.line_grade = GradePosition::Hit;
+    stage.draw(&player, 0.05, size, Layers::default());
+    assert!(!stage.labels.is_empty());
+    stage.grade_style.line_filter = LineFilter::BelowPerfect;
+    stage.draw(&player, 0.05, size, Layers::default());
+    assert!(stage.labels.is_empty());
+    Ok(())
+}
+
+#[test]
 fn grade_positions_only_change_the_labels_and_not_the_impacts_or_score() -> Result {
     use urg_library::local::{GradePosition, PerfectLabel};
 

@@ -8,6 +8,21 @@ import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
 
+test("grade filters restrict each family to the bands of its playfield", () => {
+    const entry = freshEntry(record());
+    const keys = ["noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate"];
+    for (const key of keys) {
+        assert.throws(() => changeOverride(entry, "hard", key, "below_good"));
+        for (const { id } of options.ringFilter) changeOverride(entry, "hard", key, id);
+    }
+    assert.throws(() => changeOverride(entry, "hard", "lineFilter", "below_cp"));
+    changeOverride(entry, "hard", "lineFilter", "below_good");
+    const saved = chartOverrides(entry, "hard");
+    assert.equal(saved.lineFilter, "below_good");
+    for (const key of keys) assert.equal(saved[key], "off");
+    assert.deepEqual(chartOverrides(entry, "easy"), {});
+});
+
 test("judgment placement and ring details can inherit independently on each difficulty", () => {
     const entry = freshEntry(record());
     const custom = {

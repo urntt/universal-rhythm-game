@@ -81,6 +81,12 @@ pub struct Choices {
     pub break_label: Vec<PreviewChoice<urg_library::local::BreakLabel>>,
     /// Whether to label the start of a ring Hold.
     pub hold_label: Vec<PreviewChoice<urg_library::local::HoldLabel>>,
+    /// Which ring grades to show, per note family.
+    pub ring_filter: Vec<PreviewChoice<urg_library::local::RingFilter>>,
+    /// Which falling grades to show.
+    pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
+    /// Initial threshold for both timing direction settings.
+    pub timing_default: urg_library::local::RingFilter,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.
