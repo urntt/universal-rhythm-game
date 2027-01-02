@@ -40,6 +40,29 @@ test("local audio and video use response bodies without fetching or including ne
     assert.equal(network.mock.callCount(), 0);
 });
 
+test("a stalled local response falls back to the selected bytes and never replaces them later", async (test) => {
+    const { mixer } = mediaTest(test);
+    const request = Promise.withResolvers();
+    test.mock.method(Response.prototype, "blob", () => request.promise, { times: 1 });
+    const create = test.mock.method(URL, "createObjectURL");
+    const musicBytes = new Uint8Array([12, 27, 65, 84]).subarray(1, 3);
+    const load = mixer.load({ media: { music: "name.wav" } }, { music: musicBytes });
+    const deadline = setTimeout.mock.calls.at(-1);
+    assert.ok(deadline && deadline.arguments[1] > 0 && deadline.arguments[1] < 3000);
+    deadline.arguments[0]();
+    await load;
+    assert.equal(create.mock.callCount(), 1);
+    const blob = create.mock.calls[0].arguments[0];
+    assert.equal(blob.type, "audio/wav");
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), musicBytes);
+    const url = music.src;
+    request.reject(Error("late read failed"));
+    await new Promise(setImmediate);
+    assert.equal(music.src, url);
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(elements.notice.hidden, true);
+});
+
 test("late media results cannot attach to or report errors on a newer chart", async (test) => {
     const { mixer } = mediaTest(test);
     const bytes = new Uint8Array(4);
@@ -464,7 +487,7 @@ test("an over-budget track stays silent without a second full-rate decode", asyn
 test("a slow decode reports progress only while the same recovery is pending", async (test) => {
     const { begin, mixer, ready } = recoveredMusic(test, Promise.resolve(samples));
     await begin();
-    const notify = setTimeout.mock.calls[0].arguments[0];
+    const notify = setTimeout.mock.calls.at(-1).arguments[0];
     assert.equal(elements.notice.hidden, true);
     notify();
     assert.match(elements.notice.textContent, /preparing/i);
@@ -596,9 +619,17 @@ test("a newer package cancels pending PCM recovery, including a late success", a
     assert.equal(elements.notice.hidden, true);
 });
 
+test("a failed local response still allows a direct preview", async (test) => {
+    test.mock.method(Response.prototype, "blob", async () => { throw Error("failed to read local body"); });
+    const bytes = new Uint8Array([5, 8]);
+    const blob = await mediaBlob("test.webm", bytes);
+    assert.equal(blob.type, "video/webm");
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+});
+
 test("unreadable local audio keeps the cover and reports the missing soundtrack", async (test) => {
     const { mixer } = mediaTest(test);
-    test.mock.method(Response.prototype, "blob", async () => { throw Error("private details"); });
+    test.mock.method(URL, "createObjectURL", () => { throw Error("private details"); }, { times: 1 });
     const bytes = new Uint8Array(4);
     const media = { music: "private.mp3", illustration: "picture.jpg" };
     await mixer.load({ media }, { music: bytes, illustration: bytes });

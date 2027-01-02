@@ -4762,6 +4762,14 @@ def chart_startup(page: Page, source: str):
             };
             restore.push(() => { target[key] = original; });
         };
+        patch(Response.prototype, "blob", function(read, args) {
+            const type = this.headers.get("Content-Type")?.split("/")[0];
+            if (type !== "audio" && type !== "video") return read.apply(this, args);
+            report(type + " start");
+            const result = read.apply(this, args);
+            result.then(() => report(type + " done"), () => report(type + " failed"));
+            return result;
+        });
         patch(Worker.prototype, "postMessage", function(post, args) {
             if (args[0]?.type === "open") {
                 report("open sent");
@@ -4800,7 +4808,8 @@ def chart_startup(page: Page, source: str):
 
     def trace(message):
         match = re.fullmatch(
-            r"urg-start (open sent|module|open reply|(?:open|preferred|opened|restore|load) (?:start|done|failed))",
+            r"urg-start (open sent|module|open reply|(?:open|preferred|opened|restore|load|audio|video) "
+            r"(?:start|done|failed))",
             message.text,
         )
         if match:
@@ -4827,7 +4836,7 @@ def chart_startup(page: Page, source: str):
     page.evaluate("() => window.stopStartupTrace()")
 
 
-def open_video(page: Page, url: str, clip: Path):
+def open_video(page: Page, url: str, clip: Path, *, stalled=False):
     # Exercise the actual player and worker with the same numbered frames as the mixer test.
     track = BytesIO()
     with wave.open(track, "wb") as sound:
@@ -4841,7 +4850,18 @@ def open_video(page: Page, url: str, clip: Path):
     if clip.suffix == ".mp4":
         # Give the second difficulty the same video and music.
         data += b"\n&lv_5=8\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n"
-    with chart_startup(page, "Video") as mark:
+    if stalled:
+        page.evaluate("""() => {
+            const original = Response.prototype.blob;
+            window.stalled = [];
+            Response.prototype.blob = function(...args) {
+                const type = this.headers.get("Content-Type");
+                if (!["audio/wav", "video/webm"].includes(type)) return original.apply(this, args);
+                window.stalled.push(type);
+                return new Promise(() => {});
+            };
+        }""")
+    with chart_startup(page, "Stalled media" if stalled else "Video") as mark:
         page.locator("#files").set_input_files([
             {"name": chart.name, "buffer": data, "mimeType": "text/plain"},
             {"name": "track.wav", "buffer": track.getvalue(), "mimeType": "audio/wav"},
@@ -4852,6 +4872,18 @@ def open_video(page: Page, url: str, clip: Path):
         mark("title")
         wait_for_player(page)
         mark("ready")
+
+
+def stalled_responses(page: Page, url: str, clip: Path):
+    open_video(page, url, clip, stalled=True)
+    assert sorted(page.evaluate("window.stalled")) == ["audio/wav", "video/webm"]
+    page.locator("#seek").evaluate("""node => {
+        node.valueAsNumber = 1.25;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    wait_for_paused_seek(page, 1.25)
+    expect(page.locator("#movie")).to_be_visible()
+    print("Verified paused music and video seeks when both local response bodies stall.")
 
 
 def extra_video_controls(page: Page, url: str, clip: Path):
@@ -5713,6 +5745,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "immediate.mp4")
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.mp4", delayed=True)
                 sparse_video_loop(context.pages[0], delayed=True)
+                stalled_responses(context.pages[0], origin, www / "player" / "numbered.webm")
                 extra_video_controls(context.pages[0], origin, www / "player" / "numbered.webm")
             assert not errors, errors
             return

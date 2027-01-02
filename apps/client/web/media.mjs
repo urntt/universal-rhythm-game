@@ -19,6 +19,7 @@ const illustration = $("illustration");
 const tracks = { music, video: movie, illustration };
 const hasPicture = () => movie.videoWidth > 0 && movie.videoHeight > 0;
 const RECOVERY_NOTICE_MS = 750;
+const LOCAL_RESPONSE_LIMIT_MS = 1000;
 const START_CHECK_MS = 16;
 // Allow half a polling interval of rounding before counting a stall.
 const START_PRECISION = START_CHECK_MS / 1000 / 2;
@@ -48,7 +49,21 @@ export async function mediaBlob(name, bytes) {
     // Firefox can suspend large in-memory Ogg blobs before reporting any metadata.
     // Reading a local response gives the browser a seekable media body without fetching a URL.
     if (type.startsWith("audio/") || type.startsWith("video/")) {
-        return new Response(bytes, { headers: { "Content-Type": type } }).blob();
+        // A browser can also leave that local read pending forever. The original bytes
+        // are still available, so never let this optimization block the whole player.
+        let timer;
+        try {
+            const late = new Promise((resolve) => {
+                timer = setTimeout(() => resolve(null), LOCAL_RESPONSE_LIMIT_MS);
+            });
+            const response = new Response(bytes, { headers: { "Content-Type": type } });
+            const body = await Promise.race([response.blob(), late]);
+            if (body) return body;
+        } catch {
+            // If direct construction also fails, the caller reports the affected track.
+        } finally {
+            clearTimeout(timer);
+        }
     }
     return new Blob([bytes], { type });
 }
