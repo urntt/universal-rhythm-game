@@ -140,6 +140,7 @@ impl Ui {
             (AllBreak, model.t("全 Break", "All Break")),
             (AllEx, model.t("全 EX", "All EX")),
             (AllTouch, model.t("全 Touch", "All Touch")),
+            (BreakFlick, model.t("下落 Break 转 Flick", "Falling Break to Flick")),
             (RingGrade, model.menu_title(Action::Adjust(RingGrade))),
             (LineGrade, model.menu_title(Action::Adjust(LineGrade))),
             (PerfectLabel, model.menu_title(Action::Adjust(PerfectLabel))),
@@ -385,6 +386,7 @@ impl Ui {
                 (selected.unwrap_or_default(), None)
             }
             TouchLine => toggle(model.view_settings().touch_line),
+            BreakFlick => toggle(model.view_settings().break_flick),
             AllBreak => toggle(model.view_settings().all_break),
             AllEx => toggle(model.view_settings().all_ex),
             AllTouch => toggle(model.view_settings().all_touch),
@@ -405,6 +407,7 @@ impl Ui {
             Wave => Some(s.wave),
             Density => Some(s.density),
             TouchLine => Some(model.view_settings().touch_line),
+            BreakFlick => Some(model.view_settings().break_flick),
             AllBreak => Some(model.view_settings().all_break),
             AllEx => Some(model.view_settings().all_ex),
             AllTouch => Some(model.view_settings().all_touch),

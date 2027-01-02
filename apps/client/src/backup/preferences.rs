@@ -107,6 +107,9 @@ pub struct Preferences {
     /// Draw falling Touch notes on the judgment line. Older backups leave it out.
     #[serde(default, rename = "touchLine", skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Turn falling Break taps and Slide heads into Flicks.
+    #[serde(default, rename = "breakFlick", skip_serializing_if = "Option::is_none")]
+    pub break_flick: Option<bool>,
     /// Mark ring notes and Slide tracks as Breaks.
     #[serde(default, rename = "allBreak", skip_serializing_if = "Option::is_none")]
     pub all_break: Option<bool>,

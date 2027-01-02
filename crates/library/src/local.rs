@@ -389,6 +389,9 @@ pub struct ViewOverrides {
     /// Map ring touches to the judgment line in the falling playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Turn falling Break taps and Slide heads into Flicks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_flick: Option<bool>,
     /// Mark ring notes and Slide tracks as Breaks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub all_break: Option<bool>,
@@ -496,6 +499,7 @@ impl ViewOverrides {
         self.touch_speed = self.touch_speed.or(other.touch_speed);
         self.scroll = self.scroll.or(other.scroll);
         self.touch_line = self.touch_line.or(other.touch_line);
+        self.break_flick = self.break_flick.or(other.break_flick);
         self.all_break = self.all_break.or(other.all_break);
         self.all_ex = self.all_ex.or(other.all_ex);
         self.all_touch = self.all_touch.or(other.all_touch);

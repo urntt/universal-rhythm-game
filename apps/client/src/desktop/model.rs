@@ -93,6 +93,7 @@ pub enum Setting {
     RingSpeed,
     TouchSpeed,
     TouchLine,
+    BreakFlick,
     AllBreak,
     AllEx,
     AllTouch,
@@ -260,6 +261,7 @@ pub struct Settings {
     pub monitor: bool,
     /// Approximated falling views put hovering Touches on the judgment line (D800).
     pub touch_line: bool,
+    pub break_flick: bool,
     pub all_break: bool,
     pub all_ex: bool,
     pub all_touch: bool,
@@ -331,6 +333,7 @@ impl Default for Settings {
             compatibility: false,
             monitor: false,
             touch_line: false,
+            break_flick: false,
             all_break: false,
             all_ex: false,
             all_touch: false,
@@ -414,6 +417,9 @@ impl Settings {
                 urg_library::local::DragFlick::Head => urg_converter::SlideFlickLayout::Head,
                 urg_library::local::DragFlick::End => urg_converter::SlideFlickLayout::End,
             };
+        }
+        if self.break_flick {
+            options.breaks = urg_converter::BreakLayout::Flick;
         }
         if self.touch_line {
             options.touches = urg_converter::TouchLayout::Line;
@@ -2359,6 +2365,7 @@ impl Model {
                 return Ok(());
             }
             Setting::TouchLine => view_toggle!(touch_line),
+            Setting::BreakFlick => view_toggle!(break_flick),
             Setting::AllBreak => view_toggle!(all_break),
             Setting::AllEx => view_toggle!(all_ex),
             Setting::AllTouch => view_toggle!(all_touch),

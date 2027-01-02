@@ -170,6 +170,7 @@ export function checkpoint(entry, id, visit, at) {
 
 // The on-disk names match the native library. A false value is distinct from inheritance.
 const viewFields = {
+    breakFlick: "break_flick",
     allBreak: "all_break",
     allEx: "all_ex",
     allTouch: "all_touch",
@@ -223,7 +224,7 @@ export function activeFeedback(player) {
     return Object.fromEntries(options.feedback.map(({ id }) => [id, player.viewValue(group + id)]));
 }
 
-export const mappingSwitches = ["touchLine", "allBreak", "allEx", "allTouch"];
+export const mappingSwitches = ["touchLine", "breakFlick", "allBreak", "allEx", "allTouch"];
 
 export function viewChoices(key) {
     if (key === "lineMirror" || key === "ringMirror") return options.mirror;

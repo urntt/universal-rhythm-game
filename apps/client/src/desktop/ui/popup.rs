@@ -83,6 +83,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(AllBreak, "全 Break", "All Break"),
                 Row(AllEx, "全 EX", "All EX"),
                 Row(AllTouch, "全 Touch", "All Touch"),
+                Row(BreakFlick, "下落 Break 转 Flick", "Falling Break to Flick"),
                 Row(RingGrade, "圆环判定", "Ring judgments"),
                 Row(LineGrade, "下落判定", "Falling judgments"),
                 Row(PerfectLabel, "最高判定", "Top ring grade"),

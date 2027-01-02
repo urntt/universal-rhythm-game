@@ -345,6 +345,7 @@ export class Player {
             ...(style === "independent" ? { slide_flicks: this.viewValue("dragFlick") } : {}),
             ...(style === "track" || style === "floating" ? { path_flick: this.viewValue("pathFlick") } : {}),
             touches: this.viewValue("touchLine") ? "line" : "converge",
+            breaks: this.viewValue("breakFlick") ? "flick" : "marker",
             fireworks: "lines", mines: "fake",
             flicks: this.viewValue("ringFlicks"),
             drags: this.viewValue("ringDrags"),

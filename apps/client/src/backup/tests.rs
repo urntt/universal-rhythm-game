@@ -557,6 +557,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         hide,
         reduce_motion,
         touch_line,
+        break_flick,
         all_break,
         all_ex,
         all_touch,
@@ -615,6 +616,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         Some(urg_library::local::RingRotation::try_from(3).unwrap())
     );
     assert_eq!(ring_mirror, Some(urg_library::local::Mirror::Vertical));
+    assert_eq!(break_flick, Some(true));
     assert_eq!(all_break, Some(true));
     assert_eq!(all_ex, Some(true));
     assert_eq!(all_touch, Some(true));

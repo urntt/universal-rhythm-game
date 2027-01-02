@@ -2330,3 +2330,70 @@ fn note_mods_preserve_kept_gestures_and_report_the_displayed_key_in_unary() -> R
     }
     Ok(())
 }
+
+#[test]
+fn break_flicks_replace_only_taps_on_the_line_and_never_double_a_slide_or_lose_a_firework() -> Result {
+    use urg_converter::{BreakLayout, SlideFlickLayout, TouchLayout};
+    let data = b"&first=1\n&inote_5=(120){4}1b,2bh[8:1],3b-7[4:1],,,,Cbf,Ch[8:1],,,E\n";
+    let mut player = Player::read(data, None, None)?;
+    let native = player.frame_at(0.98);
+    let options = Options {
+        touches: TouchLayout::Line,
+        breaks: BreakLayout::Flick,
+        slide_flicks: SlideFlickLayout::Head,
+        ..Default::default()
+    };
+    for mode in [
+        SlidePreview::Track,
+        SlidePreview::Original,
+        SlidePreview::Independent,
+        SlidePreview::Floating,
+        SlidePreview::StartFlick,
+        SlidePreview::EndFlick,
+    ] {
+        player.set_slide_preview(mode);
+        player.switch_with(Lines, &options)?;
+        let view = player.view();
+        let sounds = view.cues();
+        let at = |time| {
+            sounds
+                .iter()
+                .filter(|c| c.start == time)
+                .map(|c| c.sound)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(at(1.0), [Sound::Flick]);
+        assert_eq!(at(1.5), [Sound::Tap]);
+        let head = if mode == SlidePreview::Original {
+            Sound::Tap
+        } else {
+            Sound::Flick
+        };
+        assert_eq!(at(2.0), [head], "{mode:?}");
+        assert_eq!(
+            at(4.0),
+            [Sound::Flick],
+            "a Break Touch mapped to the line becomes a Tap first"
+        );
+        assert_eq!(at(4.5), [Sound::Tap]);
+        assert_eq!(view.line_fireworks(4.01, 1.0).len(), 1);
+    }
+    player.switch_with(
+        Lines,
+        &Options {
+            touches: TouchLayout::Converge,
+            ..options
+        },
+    )?;
+    let touches = player.view();
+    assert!(
+        touches
+            .cues()
+            .iter()
+            .any(|cue| cue.start == 4.0 && cue.sound == Sound::Drag)
+    );
+    assert_eq!(touches.line_fireworks(4.01, 1.0).len(), 1);
+    player.switch(Ring)?;
+    assert!(native == player.frame_at(0.98));
+    Ok(())
+}

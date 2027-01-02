@@ -290,6 +290,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "将按键和长按移到 A 区，Slide 保留路径",
             "Move presses and Holds to the A sensors. Keep Slide paths.",
         ),
+        Action::Adjust(Setting::BreakFlick) => t(
+            "适用于落到判定线的 Break 单击和 Slide 起点，长按不变",
+            "Turn Break taps and Slide heads on the line into Flicks. Keep Holds.",
+        ),
         Action::Adjust(Setting::TouchLine) => t(
             "下落式中将 Touch 和 Touch Hold 落到判定线，圆环原谱不变",
             "Map Touch and Touch Hold to the line in Falling. Ring stays unchanged.",

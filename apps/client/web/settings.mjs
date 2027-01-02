@@ -26,6 +26,7 @@ const defaults = {
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
     video: true, touchLine: false, hudLayout: {},
+    breakFlick: false,
     allBreak: false,
     allEx: false,
     allTouch: false,
@@ -662,12 +663,15 @@ function adjustmentEditor(player, option, title, value, update) {
 }
 
 const switchNames = {
+    breakFlick: ["下落 Break 转 Flick", "Falling Break to Flick"],
     touchLine: ["Touch 落到判定线", "Touches on the line"],
     allBreak: ["全 Break", "All Break"],
     allEx: ["全 EX", "All EX"],
     allTouch: ["全 Touch", "All Touch"],
 };
 const switchHelp = {
+    breakFlick: ["适用于落到判定线的 Break 单击和 Slide 起点，长按不变",
+        "Turn Break taps and Slide heads on the line into Flicks. Keep Holds."],
     touchLine: ["将 Touch 和 Touch Hold 落到判定线", "Map Touch and Touch Hold to the line in Falling."],
     allBreak: ["圆环音符和 Slide 路径都转为 Break", "Turn ring notes and Slide paths into Breaks."],
     allEx: ["圆环音符和 Slide 起点都加上 EX", "Apply EX to ring notes and Slide heads."],

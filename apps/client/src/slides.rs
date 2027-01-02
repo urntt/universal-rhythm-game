@@ -147,7 +147,17 @@ impl Slides {
             .ring
             .as_ref()
             .ok_or_else(|| PlayerError::NoPlayfield(id.to_owned()))?;
-        let layout = preview_lines(chart, field, options, target).map_err(ApiError::from)?;
+        // Original Slide heads are still pressed on the ring. Their hidden carriers must
+        // retain the Tap cue even when Breaks on the falling line become Flicks.
+        let mut input = std::borrow::Cow::Borrowed(field);
+        if mode == SlidePreview::Original && options.breaks == urg_converter::BreakLayout::Flick {
+            for (i, note) in field.notes.iter().enumerate() {
+                if note.modifiers.is_break && matches!(note.kind, RingNoteKind::Slide { .. }) {
+                    input.to_mut().notes[i].modifiers.is_break = false;
+                }
+            }
+        }
+        let layout = preview_lines(chart, &input, options, target).map_err(ApiError::from)?;
         let fireworks = layout
             .fireworks
             .into_iter()

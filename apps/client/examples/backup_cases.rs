@@ -135,6 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.line_fade = Some(urg_library::local::LineFade::FadeOut);
         prefs.ring_rotation = Some(turn);
         prefs.ring_mirror = Some(urg_library::local::Mirror::Horizontal);
+        prefs.break_flick = Some(false);
         prefs.all_break = Some(false);
         prefs.all_ex = Some(false);
         prefs.all_touch = Some(false);

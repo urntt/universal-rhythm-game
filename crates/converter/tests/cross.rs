@@ -1358,3 +1358,40 @@ fn retained_ring_gestures_do_not_claim_keys_merge_or_disappear_under_a_hold() {
     }
     assert_eq!(lines_to_ring(chart, lines, &opts).unwrap().0, original);
 }
+
+#[test]
+fn break_touches_become_flicks_only_in_the_on_line_preview_and_keep_their_fireworks() {
+    use urg_converter::{TouchLayout, preview_lines};
+    use urg_urc::line::LineNoteKind;
+
+    let document = Simai
+        .import(b"&inote_5=(120){4}Cbf,B2bh[4:1],,3b-7[4:1],,,,E\n")
+        .unwrap()
+        .document;
+    let chart = &document.charts[0];
+    let options = Options {
+        breaks: BreakLayout::Flick,
+        touches: TouchLayout::Line,
+        slide_flicks: urg_converter::SlideFlickLayout::Head,
+        ..Default::default()
+    };
+    let kinds = |field: &urg_urc::line::LinePlayfield| {
+        field
+            .lines
+            .iter()
+            .flat_map(|line| &line.notes)
+            .filter(|note| !note.is_fake)
+            .map(|note| note.kind)
+            .collect::<Vec<_>>()
+    };
+    let preview = preview_lines(chart, chart.ring.as_ref().unwrap(), &options, None).unwrap();
+    let played = kinds(&preview.field);
+    assert_eq!(played.iter().filter(|&&kind| kind == LineNoteKind::Flick).count(), 2);
+    assert_eq!(played.iter().filter(|&&kind| kind == LineNoteKind::Hold).count(), 1);
+    assert_eq!(preview.fireworks.len(), 1);
+    let (converted, _) = convert_with(&document, Target::Lines, &options).unwrap();
+    let exported = kinds(converted.charts[0].lines.as_ref().unwrap());
+    assert_eq!(played.len(), exported.len());
+    assert_eq!(exported.iter().filter(|&&kind| kind == LineNoteKind::Flick).count(), 1);
+    assert_eq!(exported.iter().filter(|&&kind| kind == LineNoteKind::Tap).count(), 1);
+}

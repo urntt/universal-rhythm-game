@@ -647,11 +647,21 @@ fn prepare_lines(
                         ..
                     }
                 );
-            if marked && options.breaks == BreakLayout::Flick && context.flick(produced[0]) {
-                let what = if matches!(note.kind, RingNoteKind::Slide { .. }) {
-                    "the break head of a slide became a flick"
-                } else {
-                    "a break tap became a flick"
+            // In the player a Touch sent to the line is a Tap before Break-to-Flick
+            // is applied (MajdataPlay's lane mode). Export keeps the original mapping.
+            let line_touch = is_preview
+                && options.touches == TouchLayout::Line
+                && note.modifiers.is_break
+                && matches!(note.kind, RingNoteKind::Touch { .. });
+            if (marked || line_touch)
+                && (!is_preview || !note.modifiers.is_mine)
+                && options.breaks == BreakLayout::Flick
+                && context.flick(produced[0])
+            {
+                let what = match note.kind {
+                    RingNoteKind::Slide { .. } => "the break head of a slide became a flick",
+                    RingNoteKind::Touch { .. } => "a break touch on the judgment line became a flick",
+                    _ => "a break tap became a flick",
                 };
                 context.entry(
                     ReportEntry::new(ChangeKind::Approximated, "convert.break_to_flick", what, source.clone())
