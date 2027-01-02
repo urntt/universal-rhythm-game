@@ -529,7 +529,7 @@ impl Ui {
         }
 
         let level = Self::level_label(model, song);
-        let width = (level.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
+        let width = (level.0.chars().count() as f32 * 8.4 + 46.0).clamp(102.0, 194.0);
         let level_box = boxes[Part::Difficulty as usize];
         let (dx, dy) = movable(self, Part::Difficulty, level_box);
         let x = left_edge + dx;
@@ -896,21 +896,39 @@ impl Ui {
         self.scene.styled_caption(label, weight, anchor);
     }
 
-    fn level_label(model: &Model, song: &Song) -> String {
-        match model
-            .library
-            .pending_difficulty()
-            .and_then(|i| song.player.source().document().charts.get(i))
+    fn level_label(model: &Model, song: &Song) -> (String, urg_client::hud::Badge) {
+        use urg_client::hud::Badge;
+
+        let charts = &song.player.source().document().charts;
+        if let Some(index) = model.library.pending_difficulty()
+            && let Some(chart) = charts.get(index)
         {
-            Some(chart) => format!("… {}", Song::level_name(chart)),
-            None => song.level(),
+            return (format!("… {}", Song::level_name(chart)), Badge::of(chart, index));
         }
+        let color = charts
+            .iter()
+            .enumerate()
+            .find(|(_, chart)| chart.id == song.player.id())
+            .map_or(Badge::PLAIN, |(index, chart)| Badge::of(chart, index));
+        (song.level(), color)
     }
 
-    fn level_badge(&mut self, song: &Song, level: String, badge: Rect, small: bool) {
+    fn level_badge(
+        &mut self,
+        song: &Song,
+        (level, colors): (String, urg_client::hud::Badge),
+        badge: Rect,
+        small: bool,
+    ) {
+        let colors = if self.scene.stage.grade_style.feedback.difficulty_color.unwrap_or(true) {
+            colors
+        } else {
+            urg_client::hud::Badge::PLAIN
+        };
         let multiple = song.player.source().document().charts.len() > 1;
-        self.scene.panel(badge, 9.0, Paint::hex(0x20182c).fade(0.92));
-        self.scene.panel(badge, 9.0, Paint::hex(PINK).fade(0.52).stroke(1.0));
+        self.scene.panel(badge, 9.0, Paint::hex(0x20182c).fade(0.94));
+        self.scene
+            .panel(badge, 9.0, Paint::hex(colors.accent).fade(0.72).stroke(1.0));
         let (pad, arrow) = if badge.w < 100.0 { (4.0, 12.0) } else { (10.0, 16.0) };
         let label = Rect::new(
             badge.x + pad,
@@ -922,13 +940,13 @@ impl Ui {
             label,
             level,
             if small { 12.0 } else { 13.0 },
-            0xffafd2,
+            colors.ink,
             700,
             Align::Center,
         );
         if multiple {
             self.scene
-                .icon(Icon::Down, badge.right() - arrow, badge.cy(), 14.0, PINK);
+                .icon(Icon::Down, badge.right() - arrow, badge.cy(), 14.0, colors.ink);
             self.bind(badge, Action::Difficulty);
         }
     }

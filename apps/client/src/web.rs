@@ -326,9 +326,11 @@ impl WebPlayer {
         let charts: Vec<_> = document
             .charts
             .iter()
-            .map(|chart| {
+            .enumerate()
+            .map(|(index, chart)| {
                 json!({
                     "id": chart.id,
+                    "badge": crate::hud::Badge::of(chart, index),
                     "name": chart.name,
                     "level": chart.level,
                     "designer": chart.designer,

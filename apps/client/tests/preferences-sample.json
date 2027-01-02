@@ -80,6 +80,7 @@
             "hold_size": 97,
             "touch_size": 120,
             "slide_size": 200,
+            "difficulty_color": false,
             "particles": false
         },
         "lineFeedback": {
@@ -99,6 +100,7 @@
             "lane_dividers": false,
             "lane_highlight": true,
             "follow_ring": true,
+            "difficulty_color": false,
             "particles": false
         },
         "hudLayout": {

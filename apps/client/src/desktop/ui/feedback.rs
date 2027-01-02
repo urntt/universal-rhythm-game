@@ -357,6 +357,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Use ring stats and visibility. Achievement and combo follow the original ring chart.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::DifficultyColor,
+            ..
+        }) => t(
+            "优先用谱面指定颜色，再按难度名称或排列顺序选色",
+            "Use the chart color, then its difficulty name or position in the song.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LaneHighlight,
             ..
         }) => t(

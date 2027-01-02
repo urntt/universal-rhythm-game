@@ -404,6 +404,11 @@
         {
             "id": "follow_ring", "mappedLinesOnly": true, "range": [0, 100], "initial": false,
             "section": "display", "line": ["沿用圆环读数", "Use ring stats"]
+        },
+        {
+            "id": "difficulty_color", "range": [0, 100], "initial": true, "section": "display",
+            "ring": ["圆环难度配色", "Ring difficulty color"],
+            "line": ["下落难度配色", "Falling difficulty color"]
         }
     ],
     "syncSamples": 7200,

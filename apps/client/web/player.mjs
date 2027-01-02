@@ -18,6 +18,7 @@ import { $, act, el, format, icon, notice, report, t, timerDelay, tip, updateTex
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
 const MIN_LOOP_INTERVAL_MS = 16;
+const cssColor = rgb => "#" + rgb.toString(16).padStart(6, "0");
 const PLAYBACK_OPTIONS = ["rate", "scroll", "ringSpeeds", "auto", "effects", "screenEffects", "contacts"];
 
 export class Player {
@@ -30,6 +31,7 @@ export class Player {
     #switchingViews;
     #layoutIntent;
     #choice;
+    #badge;
     #dirty = false;
     #tick = 0;
     #lastTick;
@@ -418,7 +420,17 @@ export class Player {
 
     #chartControl() {
         const chart = $("chart");
-        if (this.info) chart.value = this.#choice?.id ?? this.info.id;
+        if (this.info) {
+            chart.value = this.#choice?.id ?? this.info.id;
+            // Selection can be pending while the first worker still has no chart list.
+            const badge = this.info.charts?.find(item => item.id === chart.value)?.badge;
+            if (badge !== this.#badge) {
+                const tier = chart.closest(".tier");
+                tier.style.setProperty("--tier-ink", badge ? cssColor(badge.ink) : "");
+                tier.style.setProperty("--tier-edge", badge ? cssColor(badge.accent) + "b8" : "");
+                this.#badge = badge;
+            }
+        }
         chart.disabled = (this.openingChart && !this.#choice) || !(this.info?.charts?.length > 1);
     }
 
@@ -1083,6 +1095,7 @@ export class Player {
     #hud(hud, [width, height], scale, feedback) {
         const stage = $("stage");
         const editing = stage.classList.contains("editing-layout");
+        stage.classList.toggle("plain-tier", feedback.difficulty_color === false);
         const score = editing || feedback.show_score !== false;
         const progress = feedback.show_progress && hud.progress != null;
         const combo = editing || feedback.show_combo !== false;

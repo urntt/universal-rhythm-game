@@ -227,9 +227,19 @@ option { color: CanvasText; background: Canvas; }
     min-height: 29px;
     max-width: 100%;
 }
-.tier { min-width: 0; }
-.tier select { min-height: 28px; padding-inline: 10px 26px; text-overflow: ellipsis; }
+#stage .tier {
+    min-width: 0;
+    background: #20182cf0;
+    color: var(--tier-ink, white);
+    border-color: var(--tier-edge, #ada5bab8);
+}
+#stage.plain-tier .tier { color: white; border-color: #ada5bab8; }
+.tier select { color: inherit; min-height: 28px; padding-inline: 10px 26px; text-overflow: ellipsis; }
+.tier select:disabled { opacity: 1; -webkit-text-fill-color: currentColor; cursor: default; }
 .tier::after { right: 11px; }
+@media (hover: hover) {
+    #stage .tier:has(select:enabled):hover { box-shadow: 0 0 0 2px #ffffff40; }
+}
 #mapped {
     flex-shrink: 0;
     border-color: #ffc2616e;

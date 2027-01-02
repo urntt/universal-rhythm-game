@@ -46,6 +46,8 @@ pub enum Adjustment {
     LaneDividers,
     /// Light up active columns in a generated eight-lane preview.
     LaneHighlight,
+    /// Color the difficulty badge from chart metadata or a named tier.
+    DifficultyColor,
     /// Use source achievement and ring HUD choices on generated lanes.
     FollowRing,
 }
@@ -77,6 +79,7 @@ impl Adjustment {
             | Self::MultiHint
             | Self::SlideGuide
             | Self::SlideTrack
+            | Self::DifficultyColor
             | Self::LaneDividers => Some(true),
             Self::Rainbow | Self::ShowProgress | Self::FollowRing | Self::LaneHighlight => Some(false),
             _ => None,
@@ -123,6 +126,7 @@ impl Adjustment {
             | Self::SlideTrack
             | Self::LaneDividers
             | Self::FollowRing
+            | Self::DifficultyColor
             | Self::LaneHighlight => (0, 100),
         }
     }
@@ -193,6 +197,9 @@ pub struct Feedback {
     /// Light up active columns in a generated eight-lane preview.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane_highlight: Option<bool>,
+    /// Color the difficulty badge from chart metadata or a named tier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub difficulty_color: Option<bool>,
     /// Use source achievement and ring HUD choices on generated lanes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follow_ring: Option<bool>,
@@ -200,7 +207,7 @@ pub struct Feedback {
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 21] = [
+    pub const ALL: [Adjustment; 22] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -222,6 +229,7 @@ impl Feedback {
         Adjustment::LaneDividers,
         Adjustment::LaneHighlight,
         Adjustment::FollowRing,
+        Adjustment::DifficultyColor,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -288,6 +296,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size,
             Adjustment::LaneDividers => self.lane_dividers.map(|on| if on { 100 } else { 0 }),
             Adjustment::LaneHighlight => self.lane_highlight.map(|on| if on { 100 } else { 0 }),
+            Adjustment::DifficultyColor => self.difficulty_color.map(|on| if on { 100 } else { 0 }),
             Adjustment::FollowRing => self.follow_ring.map(|on| if on { 100 } else { 0 }),
         }
     }
@@ -315,6 +324,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size = value,
             Adjustment::LaneDividers => self.lane_dividers = value.map(|v| v != 0),
             Adjustment::LaneHighlight => self.lane_highlight = value.map(|v| v != 0),
+            Adjustment::DifficultyColor => self.difficulty_color = value.map(|v| v != 0),
             Adjustment::FollowRing => self.follow_ring = value.map(|v| v != 0),
         }
     }

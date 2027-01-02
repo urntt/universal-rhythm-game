@@ -18,7 +18,10 @@
 //! assert_eq!(layout.place(Part::Score, [190.0, 60.0], panel), Some(moved.area));
 //! ```
 
+mod difficulty;
 mod readings;
+
+pub use difficulty::Badge;
 
 pub use readings::Reading;
 use std::collections::BTreeMap;

@@ -368,6 +368,29 @@ fn progress_uses_the_score_group_even_when_the_score_itself_is_hidden() -> Resul
 }
 
 #[test]
+fn compact_and_full_difficulty_badges_use_independent_playfield_colors() -> Result<()> {
+    let mut ui = Ui::default();
+    let mut model = model()?;
+    model.settings.ring_feedback.difficulty_color = Some(false);
+    let label = model.song.as_ref().context("song")?.level();
+    for field in [Field::Ring, Field::Lines] {
+        model.apply(Action::Switch(field), false, None)?;
+        model.wait_for_layout();
+        for size in [[320.0, 589.0], [1280.0, 720.0]] {
+            ui.render(&mut model, size)?;
+            let badge = ui
+                .scene
+                .words
+                .iter()
+                .find(|word| word.value == label)
+                .context("difficulty")?;
+            assert_eq!(badge.color, if field == Field::Ring { 0xffffff } else { 0xffc0e5 });
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn ring_readings_follow_seeks_and_keep_a_zero_dx_loss_before_the_first_hit() -> Result<()> {
     use urg_library::local::RingMeter;
 
