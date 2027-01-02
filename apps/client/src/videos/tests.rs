@@ -117,3 +117,22 @@ fn an_attached_video_moves_turns_against_and_scales_with_its_line_and_takes_its_
     );
     assert!(close(still.half, [675.0, 450.0]));
 }
+
+#[test]
+fn an_uncolored_line_supplies_both_tint_and_alpha_only_to_attached_videos() {
+    let chart = player(STILL);
+    let videos = videos(
+        r#"{"bpm": 120, "videos": [
+        {"path": "a.mp4", "alpha": 0.5, "dim": 0.25, "attach": {"line": 0}},
+        {"path": "b.mp4", "alpha": 0.5, "dim": 0.25}]}"#,
+    );
+    let clip = Some(Clip {
+        duration: None,
+        size: [90.0, 60.0],
+    });
+    let placements = videos.place_with_indicator(scene(&chart), 1.0, [900.0, 600.0], &[clip, clip], [255, 0, 255, 102]);
+    assert_eq!(placements.len(), 2);
+    assert_eq!(placements[0].color, [0.75, 0.0, 0.75]);
+    assert!((placements[0].opacity - 0.2).abs() < 1e-6);
+    assert_eq!((placements[1].color, placements[1].opacity), ([0.75; 3], 0.5));
+}

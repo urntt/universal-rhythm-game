@@ -23,6 +23,7 @@
         "simultaneous": ["多押", "Multi"],
         "ring": ["圆环", "Ring"],
         "judgement_line": ["判定线", "Judgment line"],
+        "line_color": ["判定线颜色", "Line color"],
         "judgement_text": ["判定文字", "Judgment text"],
         "hit_effect": ["打击动画", "Hit animation"],
         "tap_sound": ["Tap 音", "Tap sound"],
@@ -178,6 +179,12 @@
         { "id": -5, "zh": "-5 键 · -225°", "en": "-5 keys · -225°" },
         { "id": -6, "zh": "-6 键 · -270°", "en": "-6 keys · -270°" },
         { "id": -7, "zh": "-7 键 · -315°", "en": "-7 keys · -315°" }
+    ],
+    "lineIndicator": [
+        { "id": "ap_fc", "zh": "AP / FC", "en": "AP / FC" },
+        { "id": "white", "zh": "白色", "en": "White" },
+        { "id": "achievement", "zh": "跟随达成率", "en": "Achievement" },
+        { "id": "judgment", "zh": "跟随判定", "en": "Judgment" }
     ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },

@@ -528,6 +528,16 @@ def check_line_sources(page: Page, url: str, wait_for_player):
     expect(page.locator("#song")).to_have_text("Mixed lines")
     wait_for_player(page)
     page.locator("#display").tap()
+    indicator = content.get_by_role("combobox", name="Line color", exact=True)
+    scope = content.locator(".view-scope[data-key=lineIndicator]")
+    expect(indicator).to_have_value("ap_fc")
+    scope.tap()
+    expect(scope).to_have_text("This chart")
+    for key in ("white", "achievement", "judgment"):
+        indicator.select_option(key)
+        expect(indicator).to_have_value(key)
+    scope.tap()
+    expect(indicator).to_have_value("ap_fc")
     press("Play skins")
     press("Asset sources")
     expect(content).to_contain_text("Chart 1 · Player 0 · Built in 2")
@@ -554,7 +564,26 @@ def check_line_sources(page: Page, url: str, wait_for_player):
     press("Asset sources")
     expect(content).to_contain_text("Chart 1 · Player 0 · Built in 2")
     page.locator("#close").tap()
-    print("Verified per-line chart textures, component priority and fallback after uninstall.")
+    palette = package("tints.zip", {
+        "info.yml": "name: Tints\nauthor: Lab\nhitFx: [1,1]\nholdAtlas: [1,1]\nholdAtlasMH: [1,1]\n"
+                    "colorPerfect: '#c480c8ff'\ncolorGood: '#f032abc4'\n",
+        "click.png": swatch([200, 209, 240, 255]),
+    })
+    page.locator("#display").tap()
+    press("Play skins")
+    page.locator("#skinFile").set_input_files(palette)
+    expect(content.get_by_role("button", name="Tints · 3")).to_be_visible()
+    scopes = page.locator("#skinScope")
+    # The broken reference falls back to the plain line. The chart's own red image keeps its colors.
+    scopes.select_option(label="Line color · Perfect · 2")
+    page.locator("#applySkin").tap()
+    expect(content).to_contain_text("Pinned · Tints")
+    expect(scopes.locator("option", has_text="Line color · Good")).to_have_count(1)
+    expect(scopes.locator("option", has_text="Part · Line color · 2")).to_have_count(1)
+    press("Tints · 3")
+    press("Remove local copy")
+    page.locator("#close").tap()
+    print("Verified line indicators, per-line chart textures, independently mixed colors and fallback after uninstall.")
 
 
 def check_texture_pixels(page: Page, chromium: bool):

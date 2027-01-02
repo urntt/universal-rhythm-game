@@ -22,8 +22,62 @@ pub(super) fn visibility(fade: urg_library::local::LineFade, until: f64) -> f64 
     }
 }
 
+// Both reference players keep status independent of hit effects. The achievement indicator
+// reads the maximum still possible, not the zero-based score accumulating during a song.
+fn status_color(
+    mode: urg_library::local::LineIndicator,
+    palette: [urg_resources::phira::Tint; 2],
+    worst_line: urg_gameplay::falling::Grade,
+    worst_ring: urg_gameplay::ring::Grade,
+    remaining: f64,
+) -> [u8; 4] {
+    use urg_gameplay::falling::Grade as Falling;
+    use urg_gameplay::ring::Grade as Ring;
+    use urg_library::local::LineIndicator;
+
+    const GOLD_LINE: [u8; 4] = [255, 209, 77, 230];
+    const NEUTRAL: [u8; 4] = [255; 4];
+    match mode {
+        LineIndicator::White => NEUTRAL,
+        LineIndicator::ApFc => {
+            let tint = match worst_line {
+                Falling::Perfect => palette[0],
+                Falling::Good => palette[1],
+                Falling::Bad | Falling::Miss => return NEUTRAL,
+            };
+            [tint.color.r, tint.color.g, tint.color.b, tint.alpha]
+        }
+        LineIndicator::Judgment => match worst_ring {
+            Ring::CriticalPerfect | Ring::Perfect2 | Ring::Perfect3 => GOLD_LINE,
+            Ring::Great1 | Ring::Great2 | Ring::Great3 => [199, 115, 255, 230],
+            Ring::Good => [102, 242, 115, 230],
+            Ring::Miss => NEUTRAL,
+        },
+        LineIndicator::Achievement if remaining >= 100.5 => GOLD_LINE,
+        LineIndicator::Achievement if remaining >= 100.0 => [102, 191, 255, 230],
+        LineIndicator::Achievement => NEUTRAL,
+    }
+}
+
 impl Stage {
-    pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine, textures: &LineTextures) {
+    /// RGBA fallback for normal lines. With no scoring session there is no AP or FC to advertise.
+    pub fn line_tint(&self, auto: bool) -> [u8; 4] {
+        if !auto {
+            return [255; 4];
+        }
+        // The M3 demonstration settles every target perfectly, regardless of seek position.
+        status_color(
+            self.grade_style.line_indicator,
+            self.skin
+                .as_deref()
+                .map_or(crate::skins::Skin::DEFAULT_COLORS, crate::skins::Skin::line_colors),
+            urg_gameplay::falling::Grade::Perfect,
+            urg_gameplay::ring::Grade::CriticalPerfect,
+            101.0,
+        )
+    }
+
+    pub(super) fn judgment_line(&mut self, space: Space, line: DrawnLine, textures: &LineTextures, tint: [u8; 4]) {
         // A line that paints shows its picture in its place, whatever its own opacity (D815).
         if let Some(dots) = &line.paint {
             for dot in dots {
@@ -46,7 +100,6 @@ impl Stage {
         let center = space.place(line.pose.x, line.pose.y);
         let turn = line.pose.rotation;
         let look = line.look;
-        let color = look.color.unwrap_or(LINE_COLOR);
         if let Some(text) = look.text {
             if !text.is_empty() {
                 self.labels.push(Label {
@@ -55,7 +108,7 @@ impl Stage {
                     angle: turn,
                     scale: [look.scale_x, look.scale_y],
                     size: space.scale * 36.0,
-                    color,
+                    color: look.color.unwrap_or([255; 3]),
                     opacity: line.opacity,
                 });
             }
@@ -81,7 +134,10 @@ impl Stage {
             return;
         }
         let w = w.abs();
-        let paint = Paint::rgb(color).fade(line.opacity);
+        // Authored color events replace both RGB and alpha of the automatic indicator.
+        let [r, g, b, a] = tint;
+        let (color, alpha) = look.color.map_or(([r, g, b], f64::from(a) / 255.0), |rgb| (rgb, 1.0));
+        let paint = Paint::rgb(color).fade(line.opacity * alpha);
         self.batch.rect(center, [w, h * 5.0], turn, h, paint.fade(0.16).glow());
         self.batch.rect(center, [w, h], turn, h * 0.25, paint);
     }
@@ -319,4 +375,90 @@ impl Stage {
 /// The light along a protected Hold's body (D828).
 fn halo(opacity: f64, width: f64) -> Paint {
     WHITE.fade(0.55 * opacity).stroke(width * 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use urg_gameplay::falling::Grade as Falling;
+    use urg_gameplay::ring::Grade as Ring;
+    use urg_library::local::LineIndicator::*;
+    use urg_resources::phira::Tint;
+
+    use super::*;
+
+    #[test]
+    fn status_recolors_only_plain_lines_and_never_changes_the_judgment() {
+        use urg_renderer::batch::STRIDE;
+
+        let mut player = Player::read(
+            br#"{"META":{"RPEVersion":150,"offset":0},"BPMList":[{"bpm":120,"startTime":[0,0,1]}],
+            "judgeLineList":[
+                {"eventLayers":[{"alphaEvents":[{"startTime":[0,0,1],"endTime":[8,0,1],"start":255,"end":255}]}],
+                 "notes":[{"type":1,"startTime":[2,0,1],"endTime":[2,0,1],"positionX":0,"above":1}]},
+                {"eventLayers":[{"alphaEvents":[{"startTime":[0,0,1],"endTime":[8,0,1],"start":255,"end":255}]}],
+                 "extended":{"colorEvents":[{"startTime":[0,0,1],"endTime":[8,0,1],
+                     "start":[255,0,0],"end":[255,0,0]}]},"notes":[]}
+            ]}"#,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut stage = Stage::default();
+        let sample = |stage: &mut Stage, player: &Player, mode| {
+            stage.grade_style.line_indicator = mode;
+            let score = stage.draw(player, 1.5, [1350.0, 900.0], Layers::default());
+            let lines: Vec<_> = stage
+                .batch
+                .data()
+                .as_chunks::<STRIDE>()
+                .0
+                .iter()
+                .filter(|row| row[4] > 100.0 && row[7] == 0.0)
+                .map(|row| [8, 9, 10, 11].map(|channel| (row[channel] * 255.0).round() as u8))
+                .collect();
+            assert_eq!(lines.len(), 2, "{lines:?}");
+            assert!(lines.contains(&[255, 0, 0, 255]));
+            (score, lines)
+        };
+        let (score, ap) = sample(&mut stage, &player, ApFc);
+        assert_eq!(score.unwrap().combo, 1);
+        assert!(ap.contains(&[255, 236, 159, 225]));
+        for mode in [Judgment, Achievement] {
+            let (next, values) = sample(&mut stage, &player, mode);
+            assert_eq!(next, score);
+            assert!(values.contains(&[255, 209, 77, 230]));
+        }
+        let (_, white) = sample(&mut stage, &player, White);
+        assert!(white.contains(&[255; 4]));
+        player.set_auto(false);
+        assert_eq!(sample(&mut stage, &player, ApFc), (None, white));
+    }
+
+    #[test]
+    fn indicators_distinguish_combo_loss_judgments_and_inclusive_achievement_bands() {
+        let palette = [Tint::from_argb(0xc1ffee11), Tint::from_argb(0xd21285ff)];
+        let ap_fc = |grade| status_color(ApFc, palette, grade, Ring::CriticalPerfect, 101.0);
+        assert_eq!(ap_fc(Falling::Perfect), [255, 238, 17, 193]);
+        assert_eq!(ap_fc(Falling::Good), [18, 133, 255, 210]);
+        assert_eq!(ap_fc(Falling::Bad), [255; 4]);
+        assert_eq!(ap_fc(Falling::Miss), [255; 4]);
+        let progress = |remaining| status_color(Achievement, palette, Falling::Perfect, Ring::Perfect2, remaining);
+        assert_eq!(progress(100.5), [255, 209, 77, 230]);
+        assert_eq!(progress(100.49999), [102, 191, 255, 230]);
+        assert_eq!(progress(100.0), progress(100.49999));
+        assert_eq!(progress(99.99999), [255; 4]);
+        let judgment = |grade| status_color(Judgment, palette, Falling::Perfect, grade, 99.0);
+        assert_eq!(judgment(Ring::Perfect3), progress(101.0));
+        for grade in [Ring::Great1, Ring::Great2, Ring::Great3] {
+            assert_eq!(judgment(grade), [199, 115, 255, 230]);
+        }
+        assert_eq!(judgment(Ring::Good), [102, 242, 115, 230]);
+        assert_eq!(judgment(Ring::Miss), [255; 4]);
+        let mut stage = Stage::default();
+        assert_eq!(stage.line_tint(true), [255, 236, 159, 225]);
+        for mode in [White, ApFc, Achievement, Judgment] {
+            stage.grade_style.line_indicator = mode;
+            assert_eq!(stage.line_tint(false), [255; 4]);
+        }
+    }
 }

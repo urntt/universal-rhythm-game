@@ -554,7 +554,13 @@ impl WebPlayer {
         let view = self.player.view();
         let videos: Vec<_> = match (view.videos(), view.scene()) {
             (Some(videos), crate::Scene::Lines(scene)) => videos
-                .place(scene, sample.visual, [width, height], &self.clips)
+                .place_with_indicator(
+                    scene,
+                    sample.visual,
+                    [width, height],
+                    &self.clips,
+                    self.stage.line_tint(self.player.is_auto()),
+                )
                 .into_iter()
                 .map(|placed| {
                     json!({

@@ -71,6 +71,8 @@ pub enum Part {
     Ring,
     /// The judgement line.
     JudgementLine,
+    /// Phira's independent Perfect and Good colors, even without a hit animation.
+    LineColor,
     /// The judgement text.
     JudgementText,
     /// A Break award of 2600 points.
@@ -142,6 +144,7 @@ impl Part {
     pub fn component(self) -> Component {
         match self.standard() {
             Some(part) => part.component(),
+            None if self == Self::LineColor => Component::JudgementAreas,
             None if self.is_fan_band() => Component::Tracks,
             None if Self::BREAK_SCORES.iter().any(|&(_, part)| part == self) => Component::JudgementText,
             None => Component::Notes,

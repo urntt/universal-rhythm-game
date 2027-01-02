@@ -52,6 +52,7 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
+    lineIndicator: options.lineIndicator[0].id,
     lineMirror: options.mirror[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
@@ -358,6 +359,10 @@ export function panels(player, library, refresh, offline, backups) {
             "每键 45°，正数顺时针，负数逆时针",
             "Each key is 45°. Positive steps turn clockwise and negative steps turn counterclockwise.",
         );
+        if (key === "lineIndicator") line.dataset.help = t(
+            "谱面指定颜色优先。自动演示按全 Perfect 着色，关闭演示后为白色",
+            "Chart colors win. Auto uses all Perfect. With Auto off, plain lines are white.",
+        );
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -645,7 +650,7 @@ const gradeKeys = [
     "ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel",
     "noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate", "lineFilter",
 ];
-const lineVisuals = ["lineFade", "lineMirror"];
+const lineVisuals = ["lineFade", "lineIndicator", "lineMirror"];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
@@ -668,6 +673,7 @@ const previewChoices = {
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
     lineFade: ["下落音符淡化", "Falling note fade"],
+    lineIndicator: ["判定线颜色", "Line color"],
     lineMirror: ["下落镜像", "Falling mirror"],
 };
 

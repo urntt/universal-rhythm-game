@@ -73,6 +73,8 @@ enum Line {
 #[derive(Default, Debug)]
 pub struct LineTextures {
     lines: Vec<Line>,
+    /// Plain or damaged lines that can use a status color when no player texture replaces them.
+    pub(super) colorable: usize,
     pixels: Option<Arc<RgbaImage>>,
 }
 
@@ -250,6 +252,7 @@ impl LineTextures {
             );
         }
         let Sheet { pixels, textures } = sheet(images);
+        let mut colorable = 0;
         let lines = lines
             .iter()
             .enumerate()
@@ -257,16 +260,24 @@ impl LineTextures {
                 if !visible(i) || !drawable(line) {
                     return Line::Other;
                 }
-                let Some(path) = line.texture.as_deref() else {
-                    return Line::Plain;
+                let texture = match line.texture.as_deref() {
+                    Some(path) => match files[path].and_then(|index| textures[index].clone()) {
+                        Ok(texture) => Line::Image(texture),
+                        Err(problem) => Line::Unavailable(problem),
+                    },
+                    None => Line::Plain,
                 };
-                match files[path].and_then(|index| textures[index].clone()) {
-                    Ok(texture) => Line::Image(texture),
-                    Err(problem) => Line::Unavailable(problem),
+                if !matches!(texture, Line::Image(_)) && line.extended.color.is_empty() {
+                    colorable += 1;
                 }
+                texture
             })
             .collect();
-        Self { lines, pixels }
+        Self {
+            lines,
+            colorable,
+            pixels,
+        }
     }
 
     /// The independent RGBA8 sheet for this chart, if it supplied any usable images.

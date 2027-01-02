@@ -309,6 +309,7 @@ mod tests {
             Setting::BreakFastLate,
             Setting::LineFilter,
             Setting::LineFade,
+            Setting::LineIndicator,
             Setting::LineMirror,
         ] {
             let action = Action::Adjust(key);

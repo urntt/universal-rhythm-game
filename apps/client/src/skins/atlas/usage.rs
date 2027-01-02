@@ -55,6 +55,11 @@ impl Skin {
                 if slot.part.is_sound() || group[..index].contains(&slot) || detailed == Some(slot.part) {
                     continue;
                 }
+                if slot.part == Part::LineColor
+                    && (builtin_lines == 0 || (!self.requested(slot) && !self.supplied_colors().any(|s| s == slot)))
+                {
+                    continue;
+                }
                 let shine = matches!(
                     slot.variant,
                     Variant::Shine | Variant::PerfectShine | Variant::CriticalPerfectShine
@@ -99,7 +104,11 @@ impl Skin {
                     count
                 },
                 id: self.mix.selected(Scope::Variant(slot)).map(str::to_owned),
-                problem: self.sprite(slot).err(),
+                problem: if slot.part == Part::LineColor && self.supplied_colors().any(|s| s == slot) {
+                    None
+                } else {
+                    self.sprite(slot).err()
+                },
                 replacement,
             })
             .collect()

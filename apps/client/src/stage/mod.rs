@@ -64,8 +64,11 @@ impl Default for Layers {
     }
 }
 
-/// The color of a judgment line without color events.
-pub const LINE_COLOR: [u8; 3] = [255, 247, 215];
+/// The RGB fallback for a plain line under the default automatic demonstration.
+pub const LINE_COLOR: [u8; 3] = {
+    let color = crate::skins::Skin::DEFAULT_COLORS[0].color;
+    [color.r, color.g, color.b]
+};
 
 /// Text placed by a line event. The host shapes the string with its available fonts.
 #[derive(Debug, Clone, PartialEq)]
@@ -195,6 +198,7 @@ impl Stage {
             .frame(seconds, player.transport().rate(), player.preview, Some(clock));
         let center = Point(size[0] * 0.5, size[1] * 0.5);
         let screen = size[0].min(size[1]);
+        let line_tint = self.line_tint(player.is_auto());
         match (player.view().scene(), frame.picture) {
             (Scene::Ring { scene, fingers }, Picture::Ring { notes, gestures, .. }) => {
                 let space = Space {
@@ -210,7 +214,7 @@ impl Stage {
                         scale: (size[0] / width).min(size[1] / height),
                     };
                     for line in gestures.field.lines {
-                        self.judgment_line(line_space, line, player.view().line_textures());
+                        self.judgment_line(line_space, line, player.view().line_textures(), line_tint);
                     }
                     for note in &gestures.field.notes {
                         let first = self.batch.instances();
@@ -293,7 +297,7 @@ impl Stage {
                 let poses: std::collections::HashMap<_, _> =
                     field.lines.iter().map(|line| (line.line, line.pose)).collect();
                 for line in field.lines {
-                    self.judgment_line(space, line, view.line_textures());
+                    self.judgment_line(space, line, view.line_textures(), line_tint);
                 }
                 if view.slides.is_some() {
                     self.slide_paths(space, player, seconds, scene, layers, counter.as_deref_mut());

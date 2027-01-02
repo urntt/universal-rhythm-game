@@ -475,6 +475,7 @@ export class Player {
             breakFastLate: this.viewValue("breakFastLate"),
             lineFilter: this.viewValue("lineFilter"),
             lineFade: this.viewValue("lineFade"),
+            lineIndicator: this.viewValue("lineIndicator"),
             lineMirror: this.viewValue("lineMirror"),
             outerDistance: this.viewValue("outerDistance"),
             innerDistance: this.viewValue("innerDistance"),

@@ -87,7 +87,13 @@ impl View {
     pub fn play_skin_counts(&self, style: GradeStyle) -> Counts {
         let multi = style.feedback.highlights_multi();
         let tracks = style.feedback.shows_track();
-        let mut result = if multi && tracks {
+        let colorable =
+            if self.touch_counts.preview.is_auto && style.line_indicator == urg_library::local::LineIndicator::ApFc {
+                self.line_textures().colorable
+            } else {
+                0
+            };
+        let mut result = if multi && tracks && colorable == 0 {
             self.skin_counts().clone()
         } else {
             // Reclassify only the appearances. Preserve protected layers, shared stars,
@@ -95,6 +101,15 @@ impl View {
             let mut singles = Counts::default();
             let mut plain = Vec::new();
             for (group, count) in self.skin_counts().groups() {
+                if colorable > 0 && group == [LineTextures::SLOT] {
+                    // The same line uses the texture and palette slots. A replacement at
+                    // the judgment-area level must count it only once.
+                    singles.record(&[LineTextures::SLOT, Skin::LINE_COLORS[0]], colorable);
+                    if count > colorable {
+                        singles.record(group, count - colorable);
+                    }
+                    continue;
+                }
                 if !tracks && group.iter().any(|slot| slot.part == Part::SlidePath) {
                     continue;
                 }

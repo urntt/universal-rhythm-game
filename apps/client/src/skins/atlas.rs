@@ -8,7 +8,7 @@ use image::{ImageReader, Limits, RgbaImage};
 use urg_renderer::batch::{ATLAS_EDGE, Region};
 use urg_resources::mix::{Mix, Part, Problem, Scope, Slot, Variant};
 use urg_resources::pack::{Asset, Pack};
-use urg_resources::phira::Info;
+use urg_resources::phira::{Info, Tint};
 
 #[cfg(test)]
 mod tests;
@@ -172,6 +172,8 @@ fn stretch(slot: Slot, asset: &Asset, height: u32, info: Option<&Info>) -> Resul
 pub struct Skin {
     pixels: Option<Arc<RgbaImage>>,
     effect_size: Option<u16>,
+    // A resource pack can customize a line without supplying any hit sprites.
+    line_colors: [Option<Tint>; 2],
     /// Preference for lines with a chart image and a usable skin replacement.
     pub line_priority: urg_resources::skin::Prefer,
     /// Selected hit sounds and effective component priority.
@@ -276,6 +278,15 @@ impl Skin {
     pub fn build(mix: &Mix, packs: &BTreeMap<String, Pack>) -> Result<Self, AtlasError> {
         let mut skin = Self {
             sounds: super::HitSounds::collect(mix, packs),
+            line_colors: Self::LINE_COLORS.map(|slot| {
+                let id = mix.selected(Scope::Variant(slot))?;
+                let info = packs.get(id)?.phira.as_ref()?;
+                if slot.variant == Variant::Perfect {
+                    info.color_perfect
+                } else {
+                    info.color_good
+                }
+            }),
             mix: mix.clone(),
             installed: packs.keys().cloned().collect(),
             ..Self::default()
@@ -325,6 +336,34 @@ impl Skin {
     /// Selected pixels or no texture when every sprite falls back.
     pub fn pixels(&self) -> Option<&Arc<RgbaImage>> {
         self.pixels.as_ref()
+    }
+
+    pub(super) const LINE_COLORS: [Slot; 2] = [
+        Slot {
+            part: Part::LineColor,
+            variant: Variant::Perfect,
+        },
+        Slot {
+            part: Part::LineColor,
+            variant: Variant::Good,
+        },
+    ];
+
+    pub(crate) const DEFAULT_COLORS: [Tint; 2] = [
+        Tint::from_argb(urg_resources::phira::DEFAULT_PERFECT_COLOR),
+        Tint::from_argb(urg_resources::phira::DEFAULT_GOOD_COLOR),
+    ];
+
+    /// Independently mixed AP and FC colors. An uninstalled pack falls back to Phira's own defaults.
+    pub fn line_colors(&self) -> [Tint; 2] {
+        [0, 1].map(|i| self.line_colors[i].unwrap_or(Self::DEFAULT_COLORS[i]))
+    }
+
+    pub(super) fn supplied_colors(&self) -> impl Iterator<Item = Slot> {
+        Self::LINE_COLORS
+            .into_iter()
+            .zip(self.line_colors)
+            .filter_map(|(slot, color)| color.map(|_| slot))
     }
 
     /// A missing held sprite can use the resting body. A generic URS label can stand

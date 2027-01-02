@@ -581,6 +581,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         break_fast_late,
         line_filter,
         line_fade,
+        line_indicator,
         ring_rotation,
         ring_mirror,
         line_mirror,
@@ -612,6 +613,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(break_fast_late, Some(urg_library::local::RingFilter::BelowCp));
     assert_eq!(line_filter, Some(urg_library::local::LineFilter::BelowGood));
     assert_eq!(line_fade, Some(urg_library::local::LineFade::FadeIn));
+    assert_eq!(line_indicator, Some(urg_library::local::LineIndicator::Achievement));
     assert_eq!(
         ring_rotation,
         Some(urg_library::local::RingRotation::try_from(3).unwrap())

@@ -48,7 +48,9 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     assert.throws(() => changeOverride(entry, "hard", "lineFilter", "below_cp"));
     changeOverride(entry, "hard", "lineFilter", "below_good");
     assert.throws(() => changeOverride(entry, "hard", "lineFade", "both"));
+    assert.throws(() => changeOverride(entry, "hard", "lineIndicator", "bogus"));
     changeOverride(entry, "hard", "lineFade", "fade_out");
+    changeOverride(entry, "hard", "lineIndicator", "judgment");
     assert.throws(() => changeOverride(entry, "hard", "lineMirror", "flip"));
     changeOverride(entry, "hard", "lineMirror", "vertical");
     for (const invalid of [8, -8, 1.5, "3", null]) {
@@ -59,6 +61,7 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     const saved = chartOverrides(entry, "hard");
     assert.equal(saved.lineFilter, "below_good");
     assert.equal(saved.lineFade, "fade_out");
+    assert.equal(saved.lineIndicator, "judgment");
     assert.equal(saved.lineMirror, "vertical");
     assert.equal(saved.ringMirror, "horizontal");
     assert.equal(saved.ringRotation, -7);

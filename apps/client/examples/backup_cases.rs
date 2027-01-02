@@ -133,6 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.break_label = Some(urg_library::local::BreakLabel::Grade);
         prefs.line_filter = Some(urg_library::local::LineFilter::BelowGood);
         prefs.line_fade = Some(urg_library::local::LineFade::FadeOut);
+        prefs.line_indicator = Some(urg_library::local::LineIndicator::Judgment);
         prefs.ring_rotation = Some(turn);
         prefs.ring_mirror = Some(urg_library::local::Mirror::Horizontal);
         prefs.break_flick = Some(false);

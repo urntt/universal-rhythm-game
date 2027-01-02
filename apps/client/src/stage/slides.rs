@@ -72,10 +72,14 @@ impl Stage {
             let half = 4.0 * LANE_SPACING;
             let left = space.place(-half, y);
             let right = space.place(half, y);
-            self.batch.line(left, right, 11.0 * space.scale, SKY.fade(0.15).glow());
-            self.batch.line(left, right, 2.5 * space.scale, SKY.fade(0.85));
+            // MajdataPlay dev's floating line follows the main color at 45% of its opacity.
+            let [r, g, b, a] = self.line_tint(player.is_auto());
+            let color = Paint::rgb([r, g, b]).fade(0.45 * f64::from(a) / 255.0);
+            self.batch
+                .line(left, right, 11.0 * space.scale, color.fade(0.16).glow());
+            self.batch.line(left, right, 2.5 * space.scale, color);
             for edge in [left, right] {
-                self.batch.circle(edge, 5.0 * space.scale, WHITE);
+                self.batch.circle(edge, 5.0 * space.scale, color);
             }
         }
         let Some(now) = scene.scroll_distance(0, at) else {

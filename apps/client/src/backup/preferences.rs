@@ -179,6 +179,9 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Fallback color of a plain judgment line.
+    #[serde(default, rename = "lineIndicator", skip_serializing_if = "Option::is_none")]
+    pub line_indicator: Option<urg_library::local::LineIndicator>,
     /// Signed rotation in steps of one ring key.
     #[serde(default, rename = "ringRotation", skip_serializing_if = "Option::is_none")]
     pub ring_rotation: Option<urg_library::local::RingRotation>,

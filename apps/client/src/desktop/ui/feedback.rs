@@ -258,6 +258,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "每键 45°，正数顺时针，负数逆时针",
             "Each key is 45°. Positive steps turn clockwise and negative steps turn counterclockwise.",
         ),
+        Action::Adjust(Setting::LineIndicator) => t(
+            "谱面指定颜色优先。自动演示按全 Perfect 着色，关闭演示后为白色",
+            "Chart colors win. Auto uses all Perfect. With Auto off, plain lines are white.",
+        ),
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",

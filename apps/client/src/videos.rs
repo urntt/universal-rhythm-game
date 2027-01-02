@@ -88,6 +88,25 @@ impl Videos {
     /// lines of `scene`, given what the host knows of each, by its place in the file. A video the host has not opened
     /// is left out.
     pub fn place(&self, scene: &LineScene, seconds: f64, size: [f64; 2], clips: &[Option<Clip>]) -> Vec<Placed> {
+        let [r, g, b] = LINE_COLOR;
+        self.place_with_indicator(
+            scene,
+            seconds,
+            size,
+            clips,
+            [r, g, b, crate::skins::Skin::DEFAULT_COLORS[0].alpha],
+        )
+    }
+
+    /// Like [`Self::place`], using the player's effective line tint when a video follows a line without color events.
+    pub fn place_with_indicator(
+        &self,
+        scene: &LineScene,
+        seconds: f64,
+        size: [f64; 2],
+        clips: &[Option<Clip>],
+        tint: [u8; 4],
+    ) -> Vec<Placed> {
         let (width, height) = scene.canvas_size();
         let scale = (size[0] / width).min(size[1] / height);
         if !(scale.is_finite() && scale > 0.0 && seconds.is_finite()) {
@@ -113,6 +132,7 @@ impl Videos {
             let mut origin = [0.0, 0.0];
             let mut angle = 0.0;
             let mut color = [1.0; 3];
+            let mut opacity = 1.0;
             if let Some(attach) = video.attach {
                 let Some((pose, look)) = scene.line_state(attach.line, seconds) else {
                     continue;
@@ -122,10 +142,12 @@ impl Videos {
                     -pose.y * attach.position_y_factor * scale,
                 ];
                 angle = -pose.rotation * attach.rotation_factor;
-                color = look
-                    .color
-                    .unwrap_or(LINE_COLOR)
-                    .map(|channel| f64::from(channel) / 255.0);
+                let [r, g, b, a] = tint;
+                let rgb = look.color.unwrap_or_else(|| {
+                    opacity = f64::from(a) / 255.0;
+                    [r, g, b]
+                });
+                color = rgb.map(|channel| f64::from(channel) / 255.0);
                 for (axis, (mode, factor)) in [(attach.scale_x_mode, look.scale_x), (attach.scale_y_mode, look.scale_y)]
                     .into_iter()
                     .enumerate()
@@ -145,7 +167,7 @@ impl Videos {
                     }
                 }
             }
-            let alpha = video.alpha_at(time);
+            let alpha = video.alpha_at(time) * opacity;
             let gain = 1.0 - video.dim_at(time);
             // Where the picture does not reach, Phira draws nothing, so the drawn part narrows to the picture.
             let reach = share.map(|share| 1.0f64.min(1.0 / share.abs()));

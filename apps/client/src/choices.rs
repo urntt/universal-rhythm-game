@@ -133,6 +133,8 @@ pub struct Choices {
     pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
     /// Visibility as falling notes approach their onset.
     pub line_fade: Vec<PreviewChoice<urg_library::local::LineFade>>,
+    /// Fallback color of a plain judgment line.
+    pub line_indicator: Vec<PreviewChoice<urg_library::local::LineIndicator>>,
     /// Signed rotation in steps of one ring key.
     pub ring_rotation: Vec<PreviewChoice<urg_library::local::RingRotation>>,
     /// Shared reflection choices for either playfield.

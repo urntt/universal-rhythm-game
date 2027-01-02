@@ -306,6 +306,21 @@ pub enum LineFilter {
     Off,
 }
 
+/// How to color a plain judgment line without an authored color (D886).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineIndicator {
+    /// Follow the skin's colors for all Perfect and Full Combo.
+    #[default]
+    ApFc,
+    /// Never show progress through the line's color.
+    White,
+    /// Follow the remaining achievement, starting at 101%.
+    Achievement,
+    /// Follow the lowest judgment so far.
+    Judgment,
+}
+
 /// Song-time visibility of falling notes, independent of scroll speed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -458,6 +473,9 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Fallback color of a plain judgment line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_indicator: Option<LineIndicator>,
     /// Signed rotation in steps of one ring key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring_rotation: Option<RingRotation>,
@@ -522,6 +540,7 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.line_indicator = self.line_indicator.or(other.line_indicator);
         self.ring_rotation = self.ring_rotation.or(other.ring_rotation);
         self.ring_mirror = self.ring_mirror.or(other.ring_mirror);
         self.line_mirror = self.line_mirror.or(other.line_mirror);

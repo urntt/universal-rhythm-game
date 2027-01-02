@@ -46,6 +46,9 @@ pub struct GradeStyle {
     /// Optional song-time fade on approaching notes, including Holds.
     #[serde(default)]
     pub line_fade: urg_library::local::LineFade,
+    /// Fallback color of a plain judgment line.
+    #[serde(default)]
+    pub line_indicator: urg_library::local::LineIndicator,
     /// Axes to reflect in the falling playfield.
     #[serde(default)]
     pub line_mirror: urg_library::local::Mirror,
@@ -76,6 +79,7 @@ impl Default for GradeStyle {
             break_fast_late: choices.timing_default,
             line_filter: choices.line_filter[0].id,
             line_fade: choices.line_fade[0].id,
+            line_indicator: choices.line_indicator[0].id,
             line_mirror: choices.mirror[0].id,
             outer_distance: choices.grade_distance,
             inner_distance: choices.grade_distance,

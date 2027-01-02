@@ -125,3 +125,35 @@ fn too_large_images_and_mixes_are_refused_before_allocating_a_texture() {
     );
     assert_eq!(enough[3].1.region.y, 2048);
 }
+
+#[test]
+fn line_colors_mix_without_any_hit_animation_and_fall_back_individually() {
+    let pack = |colors: &str| {
+        let info = format!("hitFx: [1, 1]\nholdAtlas: [2, 2]\nholdAtlasMH: [2, 4]\n{colors}");
+        Pack::from_files(vec![
+            file("info.yml", info.as_bytes().to_vec()),
+            file("click.png", image(10, 6, 30)),
+        ])
+        .unwrap()
+    };
+    let first = pack("colorPerfect: '#80ab1223'\ncolorGood: '#cdeeff'");
+    let second = pack("colorGood: '#44112233'");
+    let mut packs = BTreeMap::from([("first".to_string(), first), ("second".to_string(), second)]);
+    let mut mix = base();
+    let [ap, fc] = Skin::LINE_COLORS;
+    let red = Tint::from_argb(0x80ab1223);
+    let blue = Tint::from_argb(0x44112233);
+    assert_eq!(
+        Skin::build(&mix, &packs).unwrap().line_colors(),
+        [red, Tint::from_argb(0xffcdeeff)]
+    );
+    mix.assign(Scope::Variant(fc), "second", Decision::Keep, &BTreeMap::new())
+        .unwrap();
+    let skin = Skin::build(&mix, &packs).unwrap();
+    assert_eq!(skin.line_colors(), [red, blue]);
+    assert_eq!(skin.supplied_colors().collect::<Vec<_>>(), [ap, fc]);
+    packs.remove("first");
+    let skin = Skin::build(&mix, &packs).unwrap();
+    assert_eq!(skin.line_colors(), [Skin::DEFAULT_COLORS[0], blue]);
+    assert_eq!(skin.supplied_colors().collect::<Vec<_>>(), [fc]);
+}

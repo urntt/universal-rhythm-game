@@ -394,7 +394,7 @@ impl Catalog {
         let mut single = BTreeMap::from([(id.clone(), pack)]);
         let skin = Skin::build(&mix, &single)?;
         let pack = single.remove(&id).ok_or(ImportError::Empty)?;
-        let (slots, invalid): (Vec<_>, Vec<_>) = pack.slots().partition(|&slot| {
+        let (mut slots, invalid): (Vec<_>, Vec<_>) = pack.slots().partition(|&slot| {
             if slot.part.is_sound() {
                 super::SKIN_SOUNDS
                     .iter()
@@ -403,6 +403,7 @@ impl Catalog {
                 skin.sprite(slot).is_ok()
             }
         });
+        slots.extend(skin.supplied_colors());
         if slots.is_empty() {
             return Err(ImportError::Empty);
         }

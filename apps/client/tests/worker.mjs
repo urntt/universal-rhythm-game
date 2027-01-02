@@ -485,6 +485,7 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.break_label = "grade";
     entries[0].view_overrides.remaster.line_filter = "below_good";
     entries[0].view_overrides.remaster.line_fade = "fade_out";
+    entries[0].view_overrides.remaster.line_indicator = "judgment";
     entries[0].view_overrides.remaster.ring_rotation = -5;
     entries[0].view_overrides.remaster.ring_mirror = "horizontal";
     entries[0].view_overrides.remaster.break_flick = false;

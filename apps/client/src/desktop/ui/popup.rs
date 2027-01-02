@@ -145,6 +145,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
         ViewSection::Falling => {
             rows.extend([
                 Row(LineFade, "下落音符淡化", "Falling note fade"),
+                Row(LineIndicator, "判定线颜色", "Line color"),
                 Row(LineMirror, "下落镜像", "Falling mirror"),
                 Row(BreakFlick, "下落 Break 转 Flick", "Falling Break to Flick"),
             ]);

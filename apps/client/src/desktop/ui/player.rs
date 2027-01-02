@@ -279,6 +279,11 @@ impl Ui {
             w: self.feedback.game_width(game.w, target.w),
             ..game
         };
+        self.scene.stage.skin = model.skins.ready();
+        self.scene.stage.grade_style = urg_client::grades::GradeStyle {
+            feedback,
+            ..view.grade_style(ring)
+        };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {
             let clips: Vec<_> = extras
@@ -287,7 +292,8 @@ impl Ui {
                 .collect();
             let size = [f64::from(game.w), f64::from(game.h)];
             self.scene.clip(Some(r));
-            for placed in videos.place(scene, sampled.visual, size, &clips) {
+            let tint = self.scene.stage.line_tint(player.is_auto());
+            for placed in videos.place_with_indicator(scene, sampled.visual, size, &clips, tint) {
                 if let Some(Some((image, _))) = extras.get(placed.index) {
                     self.scene.video(image.clone(), (game.x, game.y), placed);
                 }
@@ -298,11 +304,6 @@ impl Ui {
         {
             self.scene.drawn_visual = Some(sampled.visual);
         }
-        self.scene.stage.skin = model.skins.ready();
-        self.scene.stage.grade_style = urg_client::grades::GradeStyle {
-            feedback,
-            ..view.grade_style(ring)
-        };
         let result = self.scene.stage.draw_with_notes(
             player,
             sampled.visual,
