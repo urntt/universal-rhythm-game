@@ -418,20 +418,26 @@ def check_routes(primary: bytes, selected: bytes, period: float):
     if len(primary) != expected or len(selected) != expected or not 0 < period < ROUTE_FRAMES / RATE:
         raise ValueError("Incomplete output pair or invalid click period")
 
-    def levels(data):
-        # Do not downmix. Even a single channel routed to the wrong sink should fail.
-        stereo = np.frombuffer(data, dtype="<i2").astype(np.int32).reshape(-1, CHANNELS)
-        return np.abs(stereo).max(axis=1)
+    def stereo(data):
+        # Widen before taking absolute values so a signed minimum cannot disappear.
+        return np.frombuffer(data, dtype="<i2").astype(np.int32).reshape(-1, CHANNELS)
 
-    default_peak = int(levels(primary).max())
+    default_peak = int(np.abs(stereo(primary)).max())
     if default_peak > 1:  # Allow one quantization step of silence.
         raise AssertionError(f"Sound reached the default output (peak {default_peak})")
-    audible = np.flatnonzero(levels(selected) >= QUIET_LEVEL * 32768)
+    samples = stereo(selected)
+    active = np.abs(samples) >= QUIET_LEVEL * 32768
+    audible = np.flatnonzero(active.any(axis=1))
     # Group the lobes of each tone, allowing a brief gap at a device period boundary.
     beat = period * RATE
     groups = np.split(audible, np.flatnonzero(np.diff(audible) > beat / 4) + 1)
     if len(groups) != 2 or any(len(group) < QUIET_FRAMES or group[-1] - group[0] > beat / 4 for group in groups):
         raise AssertionError("Expected two distinct clicks on the selected output")
+    # The mixer sends the same mono tone to each channel. Two clicks on alternating ears or
+    # opposite-polarity samples must not pass by virtue of having the expected peak envelope.
+    together = active.all(axis=1) & ((samples[:, 0] < 0) == (samples[:, 1] < 0))
+    if any(np.count_nonzero(together[group]) < QUIET_FRAMES for group in groups):
+        raise AssertionError("Expected each click in phase on both channels of the selected output")
     separation = int(groups[1][0] - groups[0][0])
     if abs(separation - beat) > beat / 4:
         raise AssertionError(f"Unexpected click separation on the selected output ({separation} frames)")

@@ -316,7 +316,7 @@ URG_LOOP_VIDEO_SIZE=720p cargo nextest run --locked -p urg-client --features des
 
 为减少并行测量相互影响，[nextest 配置](../../.config/nextest.toml)让交互视频、循环音乐、设备试音去向与三路音量四项测试在 `playback` 组中依次运行。其他测试可并行。
 
-另可单独核对[设备试音的实际去向](m3-review.md#试音的两路数字输出)。沿用上面的 Linux 环境和 Python 工具，无需图形窗口。仅当设置 `URG_OUTPUT_ROUTES=1` 时，同时读取本次测试创建的 `urg.monitor` 和 `urg_headphones.monitor`。每路先读取 50 毫秒确认就绪，随后各取 4 秒，在内存中检查默认输出和所选耳机的信号。测试不访问系统默认录音源。
+另可单独核对[设备试音的实际去向](m3-review.md#试音的两路数字输出)。沿用上面的 Linux 环境和 Python 工具，无需图形窗口。仅当设置 `URG_OUTPUT_ROUTES=1` 时，同时读取本次测试创建的 `urg.monitor` 和 `urg_headphones.monitor`。每路先读取 50 毫秒确认就绪，随后各取 4 秒，在内存中检查默认输出和所选耳机的信号。每个试音都要在所选端点的左右声道同时同相出现，详见[双声道核对](m3-review.md#试音的两路数字输出)。测试不访问系统默认录音源。
 
 ```bash
 URG_OUTPUT_ROUTES=1 cargo nextest run --locked -p urg-client --features desktop --bin urg-player \

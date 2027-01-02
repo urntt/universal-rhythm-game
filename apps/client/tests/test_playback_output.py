@@ -176,6 +176,28 @@ class OutputRouting(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "default"):
             self.check(self.quiet, self.clicks)
 
+    def test_each_centered_click_must_reach_both_channels_together(self):
+        for issue in ("left", "right", "alternating", "inverted", "staggered"):
+            selected = self.clicks.copy()
+            if issue == "left":
+                selected[:, 0] = 0
+            elif issue == "right":
+                selected[:, 1] = 0
+            elif issue == "alternating":
+                selected[:output.RATE, 0] = 0
+                selected[output.RATE:, 1] = 0
+            elif issue == "inverted":
+                selected[output.RATE:, 0] *= -1
+            else:
+                selected[output.QUIET_FRAMES * 2:, 1] = self.clicks[:-output.QUIET_FRAMES * 2, 1]
+            with self.subTest(issue=issue), self.assertRaisesRegex(AssertionError, "both channels"):
+                self.check(self.quiet, selected)
+
+        # One quantization step of independent dither does not move the two audible onsets.
+        self.clicks[:, 0] += 1
+        self.clicks[:, 1] -= 1
+        self.assertEqual(self.check(self.quiet, self.clicks)["selectedClicks"], 2)
+
     def test_rejects_silence_swapped_or_mirrored_devices_and_unrelated_sounds(self):
         single = self.clicks.copy()
         single[output.RATE:] = 0
