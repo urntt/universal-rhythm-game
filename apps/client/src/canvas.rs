@@ -76,6 +76,10 @@ impl Canvas {
         }
     }
 
+    pub(crate) fn bounded(&self, aspect: LineAspect) -> bool {
+        Limit::selected(self.limit, aspect).is_some()
+    }
+
     pub(crate) fn project<'a>(&self, scene: &'a LineScene, size: [f64; 2], aspect: LineAspect) -> Cow<'a, LineScene> {
         let Some(ratio) = Limit::selected(self.limit, aspect).and_then(|limit| limit.fit(size)) else {
             return Cow::Borrowed(scene);

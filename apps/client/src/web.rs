@@ -569,6 +569,7 @@ impl WebPlayer {
             Score::Points(value) => f64::from(value),
         }));
         hud["fixed"] = json!(self.stage.fixed_instances);
+        hud["inset"] = json!(self.stage.inset);
         if observe {
             hud["visibleNotes"] = json!(self.notes.count());
             hud["visualClipped"] = json!(sample.visual_clipped);

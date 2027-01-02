@@ -679,6 +679,10 @@ impl View {
         }
     }
 
+    pub(crate) fn clips_lines(&self, aspect: urg_library::local::LineAspect) -> bool {
+        self.report().is_none() && self.canvas.bounded(aspect)
+    }
+
     /// Whether the notes are drawn on the ring, where MajdataPlay's tap speed sets how fast they come (D813).
     pub fn is_ring(&self) -> bool {
         matches!(self.scene, Scene::Ring { .. })

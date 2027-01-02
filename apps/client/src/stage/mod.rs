@@ -104,6 +104,8 @@ pub struct Stage {
     /// Leading instances that remain fixed across song positions for the same stage and viewport.
     /// Hosts may cache these separately without changing the order of the complete batch.
     pub fixed_instances: usize,
+    /// Symmetric horizontal and vertical margins in stage pixels. Clip chart layers to the remaining area.
+    pub inset: [f64; 2],
     /// Text events on judgment lines.
     pub labels: Vec<Label>,
     /// Effective display settings, independent of the score and hit effects.
@@ -120,6 +122,7 @@ pub struct Stage {
 impl PartialEq for Stage {
     fn eq(&self, other: &Self) -> bool {
         self.fixed_instances == other.fixed_instances
+            && self.inset == other.inset
             && self.batch == other.batch
             && self.chart_sheet == other.chart_sheet
             && self.labels == other.labels
@@ -147,6 +150,7 @@ impl Stage {
         self.batch.clear();
         self.chart_sheet = None;
         self.fixed_instances = 0;
+        self.inset = [0.0; 2];
         self.labels.clear();
         self.combo_grade = None;
         self.line_labels = 0;
@@ -313,6 +317,17 @@ impl Stage {
                     scale: (size[0] / width).min(size[1] / height),
                 };
                 let view = player.view();
+                if view.clips_lines(self.grade_style.line_aspect) {
+                    // Keep a fitted canvas inside the stage. Long lines, text, and textures can all
+                    // exceed the nominal width even when the note centers stay on the canvas.
+                    self.inset = std::array::from_fn(|i| {
+                        let gap = size[i] - [width, height][i] * space.scale;
+                        if gap >= 1.0 { gap / 2.0 } else { 0.0 }
+                    });
+                    if let Some(notes) = &mut counter {
+                        notes.inset = self.inset;
+                    }
+                }
                 let axes = self.grade_style.line_mirror.axes();
                 if view.report().is_some() {
                     self.lanes(space, player, seconds, scene);

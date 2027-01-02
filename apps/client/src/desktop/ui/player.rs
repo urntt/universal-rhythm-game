@@ -349,13 +349,20 @@ impl Ui {
         self.scene.stage.grade_style = urg_client::grades::GradeStyle { feedback, ..style };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         let size = [f64::from(game.w), f64::from(game.h)];
+        let result = self.scene.stage.draw_with_notes(
+            player,
+            sampled.visual,
+            size,
+            settings.active_layers(),
+            model.sample_draw.then_some(&mut self.scene.notes),
+        );
         let lines = player.view().lines_with_aspect(size, style.line_aspect);
         if let (Some(videos), Some(scene)) = (player.view().videos(), lines.as_deref()) {
             let clips: Vec<_> = extras
                 .iter()
                 .map(|frame| frame.as_ref().map(|(_, clip)| *clip))
                 .collect();
-            self.scene.clip(Some(r));
+            self.scene.clip(Some(r.intersection(self.scene.stage_clip(game))));
             let tint = self.scene.stage.line_tint(player.is_auto());
             for placed in videos.place_with_indicator(scene, sampled.visual, size, &clips, tint) {
                 if let Some(Some((image, _))) = extras.get(placed.index) {
@@ -368,13 +375,6 @@ impl Ui {
         {
             self.scene.drawn_visual = Some(sampled.visual);
         }
-        let result = self.scene.stage.draw_with_notes(
-            player,
-            sampled.visual,
-            size,
-            settings.active_layers(),
-            model.sample_draw.then_some(&mut self.scene.notes),
-        );
         // Lines of a chart shown as written can carry parts of the HUD (D808).
         let carried = urg_client::attach::carried_on(player, lines.as_deref(), sampled.visual, size);
         let carry = |element| carried.iter().copied().find(|part: &Carried| part.element == element);

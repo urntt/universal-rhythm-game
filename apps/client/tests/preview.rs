@@ -1727,10 +1727,20 @@ fn aspect_choices_override_forced_metadata_without_changing_mapped_touch_layouts
         stage.draw(&player, 2.13, size, Layers::default());
         let label = stage.labels.iter().find(|l| l.text == "PERFECT").ok_or("grade")?;
         let used = (size[0] / ratio).min(size[1]);
+        let inset = if aspect == Original {
+            [0.0; 2]
+        } else {
+            [(size[0] - used * ratio) / 2.0, (size[1] - used) / 2.0]
+        };
+        for (actual, expected) in stage.inset.into_iter().zip(inset) {
+            assert!((actual - expected).abs() < 1e-6);
+        }
         assert!((label.center.1 - (500.0 + used * 0.25 - 800.0 * 0.055)).abs() < 1e-6);
     }
     let mut mapped = Player::read(&unary("Unary.adx")?, Some(Format::Adx), Some("remaster"))?;
     assert!(mapped.view().lines_with_aspect(size, Screen).is_none());
+    stage.draw(&mapped, 0.0, size, Layers::default());
+    assert_eq!(stage.inset, [0.0; 2]);
     mapped.switch(Lines)?;
     let original = mapped.view().lines_for(size).ok_or("converted lines")?;
     let chosen = mapped
@@ -1738,6 +1748,9 @@ fn aspect_choices_override_forced_metadata_without_changing_mapped_touch_layouts
         .lines_with_aspect(size, Ratio9x16)
         .ok_or("converted lines")?;
     assert_eq!(original.canvas_size(), chosen.canvas_size());
+    stage.grade_style.line_aspect = Ratio9x16;
+    stage.draw(&mapped, 0.0, size, Layers::default());
+    assert_eq!(stage.inset, [0.0; 2]);
     Ok(())
 }
 

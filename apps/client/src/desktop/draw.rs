@@ -540,6 +540,7 @@ impl Painter {
                     }
                 }
                 Layer::Stage(area, notes) => {
+                    let viewport = scene.stage_clip(*area);
                     let skin = scene.stage.skin.as_ref().and_then(|skin| skin.pixels());
                     let chart = scene.stage.chart_sheet.as_ref();
                     let material = match (skin, chart) {
@@ -590,7 +591,7 @@ impl Painter {
                                 range,
                                 vertices,
                                 material,
-                                clip: Some(*area),
+                                clip: Some(viewport),
                                 stage_notes: *notes,
                             });
                         }
@@ -621,7 +622,7 @@ impl Painter {
                             sx.signum() as f32,
                             sy.signum() as f32,
                         ];
-                        self.art(index, instance, Some(*area));
+                        self.art(index, instance, Some(viewport));
                     }
                 }
             }

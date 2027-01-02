@@ -154,6 +154,12 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Chart layers may have a narrower viewport than the stage that positions them.
+    pub fn stage_clip(&self, area: Rect) -> Rect {
+        let [x, y] = self.stage.inset;
+        area.inset(x as f32, y as f32)
+    }
+
     /// Where the chart was drawn in this frame.
     pub fn stage_area(&self) -> Option<Rect> {
         self.layers.iter().find_map(|layer| match layer {

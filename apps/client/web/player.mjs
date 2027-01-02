@@ -1030,7 +1030,7 @@ export class Player {
             }
             let drawn = labels.length > 0;
             for (const element of elements) {
-                if (!this.#paintElement(context, element, graphics, scale)) continue;
+                if (!this.#paintElement(context, element, graphics, scale, hud.inset)) continue;
                 covered.push(element);
                 drawn = true;
             }
@@ -1053,11 +1053,11 @@ export class Player {
 
     // Copy one element of the page into `context`, in the stage's pixels, if it lies inside the stage's canvas. An
     // element a line carries (D808) is drawn turned, scaled and tinted as the page shows it.
-    #paintElement(context, element, graphics, scale) {
+    #paintElement(context, element, graphics, scale, [dx, dy] = [0, 0]) {
         const box = element.getBoundingClientRect();
         // Only what lies inside the stage's canvas can go under its effects. The rest stays on the page.
-        if (!box.width || box.left < graphics.left || box.top < graphics.top || box.right > graphics.right ||
-            box.bottom > graphics.bottom) return false;
+        if (!box.width || box.left < graphics.left + dx / scale || box.top < graphics.top + dy / scale ||
+            box.right > graphics.right - dx / scale || box.bottom > graphics.bottom - dy / scale) return false;
         const style = getComputedStyle(element);
         if (style.visibility === "hidden" && !element.classList.contains("in-canvas")) return false;
         let opacity = 1;
@@ -1163,6 +1163,14 @@ export class Player {
 
     #hud(hud, [width, height], scale, feedback) {
         const stage = $("stage");
+        // Clip the chart's three layers together. Keep the backdrop and HUD in their usual positions.
+        const [left, top] = hud.inset ?? [0, 0];
+        const field = $("playfield");
+        const clip = left || top ? `inset(${top * 100 / height}% ${left * 100 / width}%)` : "";
+        if (field && field.dataset.viewport !== clip) {
+            field.style.clipPath = clip;
+            field.dataset.viewport = clip;
+        }
         const editing = stage.classList.contains("editing-layout");
         stage.classList.toggle("plain-tier", feedback.difficulty_color === false);
         const score = editing || feedback.show_score !== false;

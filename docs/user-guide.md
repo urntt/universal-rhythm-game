@@ -83,7 +83,7 @@
 
 在“预览选项 → 下落映射”中调整“下落画布比例”。默认“跟随谱面”。按原谱预览 Phira 谱包时，画布宽高比以 `aspectRatio` 为上限（缺省 16∶9）。打开侧栏或换到竖屏时，画布随可用区域收窄。谱包设置 `forceAspectRatio: true` 时保持指定比例，居中显示。判定线移动、音符接近距离和随线移动的界面会一起调整，音符图案保持原有形状。裸谱默认沿用原画布（D924）。
 
-选择“原始画布”可忽略谱包的比例设置，直接使用谱面格式的画布。“适应可用区域”随窗口和面板宽度调整。也可以固定为 16∶9、16∶10、4∶3、1∶1 或 9∶16。这些选项会覆盖谱包的强制比例，可只为当前难度保存。圆环谱切到下落式时仍沿用八轨布局（D925）。
+选择“原始画布”可忽略谱包的比例设置，直接使用谱面格式的画布。“适应可用区域”随窗口和面板宽度调整。也可以固定为 16∶9、16∶10、4∶3、1∶1 或 9∶16。这些选项会覆盖谱包的强制比例，可只为当前难度保存。判定线、音符和谱面附加视频只在画布内显示，曲绘和播放器控件仍可使用周围空间。圆环谱切到下落式时仍沿用八轨布局（D925）。
 
 下落式预览时，可以在“画面与控件”打开“判定线编号”。编号从 0 开始，跟随谱面中的线序和位置，透明线也会标出。重叠的原点共用一个标签，例如 `1-3` 表示第 1、2、3 号线。镜像后数字仍正向显示。此项默认关闭，可以只给当前难度打开。
 
@@ -1118,7 +1118,7 @@ Under Ring mapping, choose Chained Slide arrows. Separate segments, the default,
 
 Choose Falling aspect ratio under Preview options → Falling mapping. The default is Follow chart. When you open a Phira package in its native falling view, `aspectRatio` sets the maximum width-to-height ratio (16:9 by default). The canvas adapts to narrower layouts, including portrait screens and open side panels. With `forceAspectRatio: true`, the canvas stays centered at the specified ratio. Line motion, note travel and attached HUD elements adjust together while note artwork keeps its shape. Standalone charts keep their own canvas by default (D924).
 
-Original canvas ignores the package ratio and uses the chart format’s coordinates. Fit stage adapts to the window and open panels. Choose 16:9, 16:10, 4:3, 1:1 or 9:16 for a fixed ratio. These choices override even a forced ratio and can be saved for the current difficulty. Falling previews of ring charts keep their eight lanes (D925).
+Original canvas ignores the package ratio and uses the chart format’s coordinates. Fit stage adapts to the window and open panels. Choose 16:9, 16:10, 4:3, 1:1 or 9:16 for a fixed ratio. These choices override even a forced ratio and can be saved for the current difficulty. Judgment lines, notes and extra chart videos stay inside the canvas. Artwork and player controls can still use the surrounding space. Falling previews of ring charts keep their eight lanes (D925).
 
 In Falling, turn on Line numbers under Display & controls to track the origin of each judgment line, including transparent ones. Indices start at 0 in chart order. Lines with the same origin share a label such as `1-3` for lines 1, 2 and 3. Numbers stay upright when mirrored. This starts off and can be enabled for just one difficulty.
 

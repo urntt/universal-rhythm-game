@@ -132,6 +132,7 @@ function checkFrame(player, view, frame, name) {
     assert.equal(hud.at, at, where);
     assert.ok(Number.isInteger(hud.visibleNotes) && hud.visibleNotes <= data.length / 12, where);
     assert.equal(hud.visibleNotes, frame.visibleNotes, where);
+    compare(hud.inset, frame.inset, where + " viewport");
     assert.ok(Number.isInteger(hud.fixed) && hud.fixed >= 0 && hud.fixed * 12 <= data.length, where);
     assert.equal(hud.fixed > 0, view.field === "ring", where);
     assert.equal(hud.measure, frame.measure, where);

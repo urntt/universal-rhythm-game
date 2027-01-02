@@ -733,6 +733,18 @@ def check_line_sources(page: Page, url: str, wait_for_player):
     for key in ("original", "screen", "16:9", "16:10", "4:3", "1:1", "9:16"):
         aspect.select_option(key)
         expect(aspect).to_have_value(key)
+        if ":" in key:
+            w, h = map(int, key.split(":"))
+            page.wait_for_function(r"""ratio => {
+                const field = document.getElementById("playfield");
+                const {width, height} = field.getBoundingClientRect();
+                const clip = getComputedStyle(field).clipPath;
+                const [dy, dx] = clip === "none" ? [0, 0] : clip.slice(6, -1).split(/\s+/).map(parseFloat);
+                const w = width * (1 - dx / 50), h = height * (1 - dy / 50);
+                return h > 0 && Math.abs(w - ratio * h) < 4;
+            }""", arg=w / h)
+        else:
+            expect(page.locator("#playfield")).to_have_css("clip-path", "none")
     aspect_scope.tap()
     expect(aspect).to_have_value("chart")
     indicator = content.get_by_role("combobox", name="Line color", exact=True)

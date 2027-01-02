@@ -196,7 +196,7 @@ fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
                 "at":at, "size":size, "measure":location.measure, "beat":location.beat_in_measure,
                 "rate":rate, "scroll":scroll, "combo":state.combo, "score":score, "last":state.last.map(|hit| hit.at),
                 "labels":labels, "data":stage.batch.data(), "truncated":stage.batch.is_truncated(),
-                "visibleNotes":notes.count(), "loopSeconds":loop_seconds,
+                "visibleNotes":notes.count(), "inset":stage.inset, "loopSeconds":loop_seconds,
             }));
         }
     }
