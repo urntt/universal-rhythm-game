@@ -262,6 +262,14 @@ export const act = (task) => async (...args) => {
 // The same native dialog hosts several pages. close() removes the open state
 // synchronously, but its event can arrive after a different dialog has opened.
 let panelSession;
+let panelPage;
+
+// Closing and reopening the dialog, or navigating within it, retires the previous page.
+// Capture a visit before awaiting work. Its completion may update data but must not steal focus.
+export function panelVisit() {
+    const page = panelPage;
+    return () => page === panelPage && $("panel").open;
+}
 
 function finishPanel() {
     const session = panelSession;
@@ -333,6 +341,7 @@ function sectionMenu(content, sections) {
 export function panel(title, children, side = false, sections = []) {
     const dialog = $("panel");
     if (!dialog.open) finishPanel();
+    panelPage = Symbol();
     dialog.classList.toggle("side", side);
     if (!watchingPanel && dialog.addEventListener) {
         watchingPanel = true;

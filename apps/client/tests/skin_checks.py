@@ -339,6 +339,42 @@ def check_skins(page: Page, url: str, preview, seek_music):
     expect(page.locator("#seek")).to_have_value("26.66")
     print("Verified isolated play skin edits, conflict decisions, reinstall and chart inheritance offline.")
 
+def delay_skin_completion(page: Page, method: str):
+    """Finish the real operation, but let the user leave before its caller resumes."""
+    page.evaluate("""async method => {
+        const { LocalSkins } = await import("./skins.mjs");
+        const original = LocalSkins.prototype[method];
+        LocalSkins.prototype[method] = async function(...args) {
+            LocalSkins.prototype[method] = original;
+            const value = await original.apply(this, args);
+            return new Promise(resolve => {
+                window.finishSkin = () => {
+                    delete window.finishSkin;
+                    resolve(value);
+                };
+            });
+        };
+    }""", method)
+
+
+def leave_pending_skin_page(page: Page, back=False):
+    page.wait_for_function("() => Boolean(window.finishSkin)")
+    panel = page.locator("#panelContent")
+    if back:
+        panel.get_by_role("button", name="Back", exact=True).tap()
+    else:
+        page.locator("#close").tap()
+        page.locator("#display").tap()
+    auto = panel.get_by_role("switch", name="Auto play", exact=True)
+    expect(auto).to_be_visible()
+    same_view = auto.evaluate("""async control => {
+        window.finishSkin();
+        await new Promise(requestAnimationFrame);
+        return control.isConnected;
+    }""")
+    assert same_view, "A completed skin request replaced the new view options"
+
+
 def check_ring_skin(page: Page, url: str, wait_for_player):
     """Use a partial and a complete set of states on the same EX Hold."""
     page.goto(url + "#convert")
@@ -374,6 +410,9 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
         page.locator("#applySkin").tap()
 
     page.locator("#display").tap()
+    delay_skin_completion(page, "open")
+    press("Play skins")
+    leave_pending_skin_page(page)
     press("Play skins")
     install("Dawn", ["", "_ex"])
     select("Part · Hold", "Dawn")
@@ -386,6 +425,10 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
         select("Hold · " + variant, "Dawn")
         expect(content).to_contain_text("Pinned · Dawn")
     install("Dusk", ["", "_ex", "_on"])
+    delay_skin_completion(page, "edit")
+    select("Part · Hold", "Dusk")
+    leave_pending_skin_page(page)
+    press("Play skins")
     select("Part · Hold", "Dusk")
     expect(content).to_contain_text("2 custom choices affect 1 object")
     press("Replace together")
@@ -396,6 +439,7 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
     for name in ["Dawn · 3", "Dusk · 4"]:
         press(name)
         press("Remove local copy")
+        expect(page.locator("#skinScope")).to_be_visible()
         expect(content.get_by_role("button", name=name, exact=True)).to_have_count(0)
     data = BytesIO()
     with ZipFile(data, "w") as archive:
@@ -404,9 +448,12 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
             "WifiSkins/wifi_0", "SlideSkins/slide",
         ]):
             archive.writestr("Bands/" + path + ".png", swatch([10, index, 155, 255]))
+    delay_skin_completion(page, "install")
     page.locator("#skinFile").set_input_files({
         "name": "Bands.zip", "mimeType": "application/zip", "buffer": data.getvalue(),
     })
+    leave_pending_skin_page(page, back=True)
+    press("Play skins")
     expect(content.get_by_role("button", name="Bands · 5", exact=True)).to_be_visible()
     page.locator("#skinScope").select_option(index=0)
     page.locator("#skinSource").select_option(label="Bands")
@@ -463,8 +510,9 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
     press("Reset base skin")
     expect(detail).to_have_count(0)
     press("Bands · 5")
+    delay_skin_completion(page, "remove")
     press("Remove local copy")
-    expect(content.get_by_role("button", name="Bands · 5", exact=True)).to_have_count(0)
+    leave_pending_skin_page(page)
     page.locator("#close").tap()
     for enabled in (False, True):
         page.locator("#display").tap()
@@ -514,6 +562,7 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
     expect(grade).to_have_text("2600")
     press("Award · 2")
     press("Remove local copy")
+    expect(page.locator("#skinScope")).to_be_visible()
     page.locator("#close").tap()
     page.locator("#display").tap()
     position.select_option("hidden")

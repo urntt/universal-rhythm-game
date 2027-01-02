@@ -1,7 +1,7 @@
 import * as db from "./database.mjs";
 import options from "./options.mjs";
 import { SkinAudio } from "./skin-audio.mjs";
-import { $, act, button, choice, el, onPanelClose, panel, row, slider, t, tip } from "./ui.mjs";
+import { $, act, button, choice, el, onPanelClose, panel, panelVisit, row, slider, t, tip } from "./ui.mjs";
 
 function issue(error) {
     const messages = {
@@ -220,10 +220,12 @@ function assignPanel(local, refresh, target) {
     name.placeholder = t("新预设名称", "New preset name");
     tip(name, name.placeholder);
     const allowed = ["global", "playfield", ...(status.canAssignChart ? ["chart"] : [])];
-    const use = async (value) => {
-        await local.edit({ action: "use", name: value, target });
-        refresh();
+    const save = async (action, value) => {
+        const current = panelVisit();
+        await local.edit({ action, name: value, target });
+        if (current()) refresh();
     };
+    const use = value => save("use", value);
     const assigned = status.assigned[target];
     panel(t("管理预设", "Manage presets"), [
         hint(t("单谱优先，其次是玩法和全局。编辑预设会影响使用它的所有谱面。",
@@ -235,10 +237,7 @@ function assignPanel(local, refresh, target) {
         ...(target === "global" ? [] : [button(t("恢复继承", "Follow parent"), () => use(null),
             "", assigned === null ? "primary" : "")]),
         row(t("独立副本", "Separate copy"), name),
-        button(t("复制当前预设并应用", "Copy current preset and apply"), async () => {
-            await local.edit({ action: "copy", name: name.value, target });
-            refresh();
-        }),
+        button(t("复制当前预设并应用", "Copy current preset and apply"), () => save("copy", name.value)),
         button(t("返回", "Back"), refresh),
     ], true);
 }
@@ -256,8 +255,9 @@ function packDetails(local, pack, refresh) {
         hint(t("只移除本地副本。重新安装相同文件会恢复预设中的选择。",
             "Only the local copy is removed. Reinstall the same file to restore your choices.")),
         button(t("移除本地副本", "Remove local copy"), async () => {
+            const current = panelVisit();
             await local.remove(id);
-            refresh();
+            if (current()) refresh();
         }),
         button(t("返回", "Back"), refresh),
     ], true);
@@ -361,7 +361,7 @@ function sizeEditor(local, component, value, name, refresh) {
         try {
             await local.edit({ action: "scale", component, percent: input.valueAsNumber });
         } catch (error) {
-            refresh();
+            if (input.isConnected) refresh();
             throw error;
         }
     });
@@ -373,15 +373,17 @@ export async function skinPanel(player, back) {
     const local = player.skins;
     const session = player.chartSession;
     const active = () => local === player.skins && session === player.chartSession && $("panel").open;
+    const origin = panelVisit();
     await local.open();
-    if (!active()) return;
+    if (!active() || !origin()) return;
     let selected = 0;
     let packId;
     let installedName;
     const change = async (action) => {
         installedName = undefined;
+        const current = panelVisit();
         const conflict = await local.edit(action);
-        if (!active()) return;
+        if (!active() || !current()) return;
         if (conflict) {
             promptConflict(conflict, (decision) => change({ ...action, decision }), display);
         } else display();
@@ -414,7 +416,7 @@ export async function skinPanel(player, back) {
             const file = input === folder ? [...input.files] : input.files[0];
             input.value = "";
             const installed = await local.install(file);
-            if (!active()) return;
+            if (!active() || !input.isConnected) return;
             packId = installed.id;
             installedName = packName(installed);
             selected = 0;
