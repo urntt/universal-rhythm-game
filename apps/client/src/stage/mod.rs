@@ -32,6 +32,10 @@ const VIOLET: Paint = Paint::hex(0xb298ff);
 const MINE: Paint = Paint::rgb(urg_converter::MINE_TINT);
 /// The corners of a Touch Hold, clockwise from the top, so its four sides tell it from a Touch (D806).
 const HOLD_CORNERS: [Paint; 4] = [PINK, GOLD, MINT, VIOLET];
+const TOUCH_BORDER_WIDTH: f64 = 3.66;
+// The MajdataPlay border is 2.4 world units across. Preserve the contact offsets of its
+// TouchDrop and TouchHoldDrop at the size of the URG progress ring, even on helper lines.
+const MAJ_TOUCH_UNIT: f64 = TOUCH_BORDER_WIDTH / 2.4;
 const TRACE_SAMPLES: usize = 9;
 const TRAIL_SECONDS: f64 = 0.12;
 
@@ -392,8 +396,13 @@ impl Stage {
         sprite: Option<(sprites::Stamp, f64)>,
     ) {
         if let Some((sprite, turn)) = sprite {
-            let center = apex.turned(angle, 0.0, size * 0.22);
-            sprite.draw(&mut self.batch, center, [size * 1.55; 2], turn, opacity);
+            let (inset, width) = if sprite.is_majdata() {
+                (1.0 - 0.226 * MAJ_TOUCH_UNIT, 1.12 * MAJ_TOUCH_UNIT)
+            } else {
+                (0.22, 1.55)
+            };
+            let center = apex.turned(angle, 0.0, size * inset);
+            sprite.draw(&mut self.batch, center, [size * width; 2], turn, opacity);
             return;
         }
         let reach = size * 0.72 * std::f64::consts::FRAC_1_SQRT_2;
@@ -413,7 +422,12 @@ impl Stage {
 
     fn touch_point(&mut self, center: Point, size: f64, edge: Paint, opacity: f64, image: Option<sprites::Stamp>) {
         if let Some(image) = image {
-            image.draw(&mut self.batch, center, [size * 0.52; 2], 0.0, opacity);
+            let width = if image.is_majdata() {
+                0.43 * MAJ_TOUCH_UNIT
+            } else {
+                0.52
+            };
+            image.draw(&mut self.batch, center, [size * width; 2], 0.0, opacity);
         } else {
             self.batch.circle(center, size * 0.2, edge);
             self.batch.circle(center, size * 0.14, WHITE.fade(opacity));
@@ -439,7 +453,7 @@ impl Stage {
         if let Some(progress) = hold {
             let radius = size * 1.7;
             if let Some(border) = images.border {
-                border.draw(&mut self.batch, center, [size * 3.66; 2], 0.0, opacity);
+                border.draw(&mut self.batch, center, [size * TOUCH_BORDER_WIDTH; 2], 0.0, opacity);
             } else {
                 self.batch
                     .circle(center, radius, DARK.fade(0.6 * opacity).stroke(size * 0.26));

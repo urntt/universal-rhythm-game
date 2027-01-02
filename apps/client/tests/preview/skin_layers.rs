@@ -266,6 +266,15 @@ fn touch_hold_keeps_four_independent_corners_before_and_after_arrival_in_both_vi
             assert_eq!(ids(&layers), expected, "{field:?} at {at}");
             let position = |id| layers.iter().find(|i| i.id == id).unwrap().placement;
             let [x, y, ..] = position(2);
+            // MajdataPlay starts with a downward-pointing image. Assert the transformation
+            // as well as the position: a symmetric test texture cannot reveal a wrong turn.
+            for (id, cos, sin) in [(3, -1.0, 0.0), (4, 0.0, -1.0), (5, 1.0, 0.0), (6, 0.0, 1.0)] {
+                let [_, _, c, s, ..] = position(id);
+                assert!(
+                    (c - cos).abs() < 1e-5 && (s - sin).abs() < 1e-5,
+                    "{field:?} {id} {c} {s}"
+                );
+            }
             assert!(position(3)[1] < y && position(4)[0] > x);
             assert!(position(5)[1] > y && position(6)[0] < x);
             assert_eq!(ids(&images(&mut partial, &player, at)), [1, 1, 1, 5]);
@@ -303,6 +312,13 @@ fn touch_center_and_corners_keep_the_original_break_or_each_on_falling_helper_li
             let hold = usize::from(notes.starts_with('C'));
             assert_eq!(count(corner), 4 - hold, "{field:?} {notes}");
             assert_eq!(count(6), hold);
+            if hold == 0 {
+                let point = layers.iter().find(|layer| layer.id == point).unwrap().placement;
+                for row in layers.iter().filter(|row| row.id == corner) {
+                    let [x, y, cos, sin, ..] = row.placement;
+                    assert!((x - point[0]) * -sin + (y - point[1]) * cos > 0.0, "{field:?} {notes}");
+                }
+            }
         }
     }
     Ok(())

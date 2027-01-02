@@ -32,16 +32,19 @@ pub(super) struct Touch {
 }
 
 impl Touch {
-    /// The four quadrant images face diagonally in their sources. Rotate their diamond as
-    /// a unit. With a repeated image, rotate each copy to the appropriate side instead.
+    /// MajdataPlay's Touch and Touch Hold prefabs rotate a downward-facing image around
+    /// the center. AstroDX instead supplies individual quadrants or a repeated Break/mine.
     pub fn corner(&self, side: usize, angle: f64) -> Option<(Stamp, f64)> {
         match self.corners[side] {
+            Some(sprite) if sprite.is_majdata() => Some((sprite, angle + 180.0)),
             Some(sprite) => {
                 let repeated = self.shared && sprite.source.format == urg_resources::pack::Format::AstroDx;
                 let turn = if repeated { angle } else { 0.0 };
                 Some((sprite, turn - 45.0))
             }
-            None => self.base.map(|sprite| (sprite, angle)),
+            None => self
+                .base
+                .map(|sprite| (sprite, if sprite.is_majdata() { angle + 180.0 } else { angle })),
         }
     }
 }
