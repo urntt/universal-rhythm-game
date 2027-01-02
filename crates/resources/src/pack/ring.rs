@@ -122,7 +122,33 @@ const GRADES: &[(Variant, &str)] = &[
     (Variant::Miss, "judge_text_miss"),
     (Variant::Fast, "fast"),
     (Variant::Late, "late"),
+    (Variant::CriticalPerfectFast, "judge_text_cPerfect_fast"),
+    (Variant::CriticalPerfectLate, "judge_text_cPerfect_late"),
+    (Variant::PerfectFast, "judge_text_perfect_fast"),
+    (Variant::PerfectLate, "judge_text_perfect_late"),
+    (Variant::GreatFast, "judge_text_great_fast"),
+    (Variant::GreatLate, "judge_text_great_late"),
+    (Variant::GoodFast, "judge_text_good_fast"),
+    (Variant::GoodLate, "judge_text_good_late"),
+    (Variant::CriticalPerfectShine, "judge_text_cPerfect_break"),
+    (Variant::PerfectShine, "judge_text_perfect_break"),
 ];
+
+fn break_scores() -> impl Iterator<Item = (Slot, String)> {
+    Part::BREAK_SCORES.into_iter().flat_map(|(points, part)| {
+        let normal = (Variant::Normal, "");
+        let timing = [(Variant::Fast, "_fast"), (Variant::Late, "_late")];
+        std::iter::once(normal)
+            .chain(timing.into_iter().filter(move |_| points != 0))
+            .chain((part == Part::Break2600).then_some((Variant::Shine, "_shine")))
+            .map(move |(variant, suffix)| {
+                (
+                    Slot { part, variant },
+                    format!("JudgeTextSkins/judge_text_break_{points}{suffix}.png"),
+                )
+            })
+    })
+}
 
 fn notes() -> impl Iterator<Item = (Slot, &'static str, &'static str, &'static str)> {
     NOTES.iter().flat_map(|&(part, astro, maj)| {
@@ -202,6 +228,7 @@ fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
         .chain(touch_holds(false))
         .chain(fans)
         .chain(grades)
+        .chain(break_scores())
         .chain([(Slot::normal(Part::Ring), String::from("outline.png"))])
 }
 

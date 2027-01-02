@@ -76,6 +76,28 @@ pub enum Variant {
     Fast,
     /// Late timing mark.
     Late,
+    /// Critical Perfect Fast combined timing label.
+    CriticalPerfectFast,
+    /// Critical Perfect Late combined timing label.
+    CriticalPerfectLate,
+    /// Perfect Fast combined timing label.
+    PerfectFast,
+    /// Perfect Late combined timing label.
+    PerfectLate,
+    /// Great Fast combined timing label.
+    GreatFast,
+    /// Great Late combined timing label.
+    GreatLate,
+    /// Good Fast combined timing label.
+    GoodFast,
+    /// Good Late combined timing label.
+    GoodLate,
+    /// Highlight over a Break's Critical Perfect label.
+    CriticalPerfectShine,
+    /// Highlight over a Break's Perfect label.
+    PerfectShine,
+    /// Highlight over a Break's numeric label.
+    Shine,
 }
 
 /// An exact asset identity, independent of the file name and its source pack.

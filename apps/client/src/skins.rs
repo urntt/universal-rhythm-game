@@ -87,6 +87,31 @@ impl View {
     }
 }
 
+impl crate::grades::Award {
+    /// The base image and optional highlight. Numeric labels never borrow an unrelated word.
+    pub(crate) fn art(self) -> Option<(Slot, Option<Slot>)> {
+        let (part, variant, overlay) = match self {
+            Self::Points(points) => {
+                let &(_, part) = Part::BREAK_SCORES.iter().find(|&&(value, _)| value == points)?;
+                (
+                    part,
+                    Variant::Normal,
+                    (part == Part::Break2600).then_some(Variant::Shine),
+                )
+            }
+            Self::Word { critical, shine } => {
+                let (base, highlight) = if critical {
+                    (Variant::CriticalPerfect, Variant::CriticalPerfectShine)
+                } else {
+                    (Variant::Perfect, Variant::PerfectShine)
+                };
+                (Part::JudgementText, base, shine.then_some(highlight))
+            }
+        };
+        Some((Slot { part, variant }, overlay.map(|variant| Slot { part, variant })))
+    }
+}
+
 pub(crate) fn line_slot(kind: LineNoteKind, each: bool) -> Slot {
     let part = match kind {
         LineNoteKind::Tap => Part::Tap,

@@ -40,7 +40,15 @@
         "fan11": ["扇形 11", "Fan 11"],
         "touch_second": ["Touch 第 2 层", "Touch layer 2"],
         "touch_third": ["Touch 第 3 层", "Touch layer 3"],
-        "touch_arrival": ["Touch 到点", "Touch arrival"]
+        "touch_arrival": ["Touch 到点", "Touch arrival"],
+        "break2600": ["Break 2600", "Break 2600"],
+        "break2550": ["Break 2550", "Break 2550"],
+        "break2500": ["Break 2500", "Break 2500"],
+        "break2000": ["Break 2000", "Break 2000"],
+        "break1500": ["Break 1500", "Break 1500"],
+        "break1250": ["Break 1250", "Break 1250"],
+        "break1000": ["Break 1000", "Break 1000"],
+        "break0": ["Break 0", "Break 0"]
     },
     "skinVariants": {
         "normal": ["普通", "Normal"],
@@ -70,7 +78,18 @@
         "bad": ["Bad", "Bad"],
         "miss": ["Miss", "Miss"],
         "fast": ["Fast", "Fast"],
-        "late": ["Late", "Late"]
+        "late": ["Late", "Late"],
+        "critical_perfect_fast": ["Critical Perfect Fast", "Critical Perfect Fast"],
+        "critical_perfect_late": ["Critical Perfect Late", "Critical Perfect Late"],
+        "perfect_fast": ["Perfect Fast", "Perfect Fast"],
+        "perfect_late": ["Perfect Late", "Perfect Late"],
+        "great_fast": ["Great Fast", "Great Fast"],
+        "great_late": ["Great Late", "Great Late"],
+        "good_fast": ["Good Fast", "Good Fast"],
+        "good_late": ["Good Late", "Good Late"],
+        "critical_perfect_shine": ["Critical Perfect 高光", "Critical Perfect shine"],
+        "perfect_shine": ["Perfect 高光", "Perfect shine"],
+        "shine": ["高光", "Shine"]
     },
     "ringFlicks": [
         { "id": "break_ex", "zh": "Break EX Tap", "en": "Break EX Tap" },

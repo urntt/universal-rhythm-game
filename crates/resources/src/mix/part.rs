@@ -73,6 +73,22 @@ pub enum Part {
     JudgementLine,
     /// The judgement text.
     JudgementText,
+    /// A Break award of 2600 points.
+    Break2600,
+    /// A Break award of 2550 points.
+    Break2550,
+    /// A Break award of 2500 points.
+    Break2500,
+    /// A Break award of 2000 points.
+    Break2000,
+    /// A Break award of 1500 points.
+    Break1500,
+    /// A Break award of 1250 points.
+    Break1250,
+    /// A Break award of 1000 points.
+    Break1000,
+    /// A Break award of 0 points.
+    Break0,
     /// The effect when a note is hit.
     HitEffect,
     /// The sound of a hit, as for Tap, Hold, Slide and Touch notes.
@@ -84,6 +100,18 @@ pub enum Part {
 }
 
 impl Part {
+    /// Break point labels supplied by a MajdataPlay skin, independent of the scoring rules.
+    pub const BREAK_SCORES: [(u64, Self); 8] = [
+        (2600, Self::Break2600),
+        (2550, Self::Break2550),
+        (2500, Self::Break2500),
+        (2000, Self::Break2000),
+        (1500, Self::Break1500),
+        (1250, Self::Break1250),
+        (1000, Self::Break1000),
+        (0, Self::Break0),
+    ];
+
     /// The optional fan Slide bands from the narrow end toward the three finishing keys.
     pub const FAN_BANDS: [Self; 11] = [
         Self::Fan01,
@@ -115,6 +143,7 @@ impl Part {
         match self.standard() {
             Some(part) => part.component(),
             None if self.is_fan_band() => Component::Tracks,
+            None if Self::BREAK_SCORES.iter().any(|&(_, part)| part == self) => Component::JudgementText,
             None => Component::Notes,
         }
     }

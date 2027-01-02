@@ -58,17 +58,12 @@ pub(super) struct Hold {
 }
 
 impl Stage {
-    /// Use the displayed grade. A Break's points stay numeric unless the source actually
-    /// supplies that number, and a generic URS replacement can stand in for any word.
-    pub(super) fn grade_sprite(&self, text: &str) -> Option<Stamp> {
-        let variant = match text {
-            "PERFECT" => Variant::Perfect,
-            "CRITICAL PERFECT" => Variant::CriticalPerfect,
-            _ => return None,
-        };
-        let part = Part::JudgementText;
-        self.stamp(Slot { part, variant })
-            .or_else(|| self.stamp(Slot::normal(part)))
+    pub(super) fn grade_sprites(&self, award: crate::grades::Award) -> Option<(Stamp, Option<Stamp>)> {
+        let (slot, overlay) = award.art()?;
+        let base = self
+            .stamp(slot)
+            .or_else(|| self.stamp(self.skin.as_ref()?.replacement(slot)?))?;
+        Some((base, overlay.and_then(|slot| self.stamp(slot))))
     }
 
     /// Original hit duration, in seconds, for the selected asset or the actual built-in fallback.
@@ -170,6 +165,12 @@ impl Stamp {
         let [u, v] = self.source.anchor;
         let center = at.turned(turn, width * (0.5 - u), height * (0.5 - v));
         batch.sprite(center, [width, height], turn, self.frame, self.paint(opacity));
+    }
+
+    /// Square or very tall replacements must not cover several neighbouring labels.
+    pub(super) fn fit(self, batch: &mut Batch, at: Point, bounds: [f64; 2], opacity: f64) {
+        let width = bounds[0].min(bounds[1] * f64::from(self.frame.width) / f64::from(self.frame.height));
+        self.draw(batch, at, [width; 2], 0.0, opacity);
     }
 
     pub(super) fn fan_band(

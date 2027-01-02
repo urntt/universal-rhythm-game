@@ -484,3 +484,52 @@ fn overlap_sprites_count_one_source_through_speed_changes_promotions_and_cached_
     assert_eq!(count(&player, Part::TouchThird), 1);
     Ok(())
 }
+
+#[test]
+fn break_text_follows_the_earned_points_and_only_shines_at_settlement() -> Result {
+    use urg_library::local::{BreakLabel, HoldLabel, PerfectLabel, RingFilter};
+
+    let player = chart("1bh[4:2],,,2")?;
+    let mut stage = stage(&[
+        ("JudgeTextSkins/judge_text_break_2600.png", 1),
+        ("JudgeTextSkins/judge_text_break_2600_shine.png", 2),
+        ("JudgeTextSkins/judge_text_perfect.png", 3),
+        ("JudgeTextSkins/judge_text_perfect_break.png", 4),
+        ("JudgeTextSkins/judge_text_cPerfect.png", 5),
+        ("JudgeTextSkins/judge_text_cPerfect_break.png", 6),
+        ("JudgeTextSkins/judge_text_break_2600_late.png", 7),
+        ("JudgeTextSkins/judge_text_perfect_fast.png", 8),
+    ])?;
+    stage.grade_style.hold_label = HoldLabel::Both;
+    let ids = |stage: &mut Stage, at| images(stage, &player, at).into_iter().map(|i| i.id).collect::<Vec<_>>();
+    assert_eq!(ids(&mut stage, 1.02), [3]);
+    let settled = images(&mut stage, &player, 2.02);
+    assert_eq!(settled.iter().map(|i| i.id).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(settled[0].placement, settled[1].placement);
+    assert!(stage.labels.is_empty());
+    assert_eq!(ids(&mut stage, 2.52), [3]);
+    assert_eq!(images(&mut stage, &player, 2.02), settled);
+    stage.grade_style.break_label = BreakLabel::Grade;
+    assert_eq!(ids(&mut stage, 2.02), [3, 4]);
+    stage.grade_style.perfect_label = PerfectLabel::Critical;
+    assert_eq!(ids(&mut stage, 2.02), [5, 6]);
+    assert_eq!(ids(&mut stage, 1.02), [5]);
+    stage.grade_style.break_filter = RingFilter::BelowCp;
+    assert!(ids(&mut stage, 2.02).is_empty());
+    assert_eq!(ids(&mut stage, 2.52), [5]);
+    Ok(())
+}
+
+#[test]
+fn missing_break_digits_do_not_use_words_or_a_highlight_alone() -> Result {
+    let player = chart("1b")?;
+    let mut stage = stage(&[
+        ("JudgeTextSkins/judge_text_break_2600_shine.png", 1),
+        ("JudgeTextSkins/judge_text_perfect.png", 2),
+        ("JudgeTextSkins/judge_text_break_2550.png", 3),
+    ])?;
+    assert!(images(&mut stage, &player, 1.02).is_empty());
+    assert_eq!(stage.labels.len(), 1);
+    assert_eq!(stage.labels[0].text, "2600");
+    Ok(())
+}

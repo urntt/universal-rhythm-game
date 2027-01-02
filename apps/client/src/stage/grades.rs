@@ -7,7 +7,7 @@ use urg_library::local::GradePosition;
 use super::*;
 use urg_library::local::Adjustment;
 
-use crate::grades::{LABEL_SECONDS, Landing};
+use crate::grades::{Award, LABEL_SECONDS, Landing};
 
 impl Stage {
     pub(super) fn grades(&mut self, player: &Player, at: f64, size: [f64; 2]) {
@@ -22,6 +22,9 @@ impl Stage {
         let side = size[0].min(size[1]);
         let radius = side * 0.402;
         let ring = Space { center, scale: radius };
+        // Image labels occupy the same budget as built-in text even though only the latter
+        // are passed to the host's font renderer.
+        let mut remaining = LABEL_LIMIT.saturating_sub(self.labels.len());
         match view.scene() {
             Scene::Ring { .. } => {
                 let labels = view.ring_marks().latest(at - life, at, |mark| style.accepts(mark));
@@ -33,11 +36,7 @@ impl Stage {
                         center,
                         scale: (size[0] / width).min(size[1] / height),
                     };
-                    let text = if style.perfect_label == urg_library::local::PerfectLabel::Critical {
-                        "CRITICAL PERFECT"
-                    } else {
-                        "PERFECT"
-                    };
+                    let award = Award::plain(style.perfect_label == urg_library::local::PerfectLabel::Critical);
                     let mut seen = HashSet::new();
                     for hit in view.demo().settled(at - life, at).iter().rev() {
                         if !matches!(hit.target, urg_gameplay::demo::Target::Line { .. }) {
@@ -49,26 +48,32 @@ impl Stage {
                             if labels.last().is_some_and(|mark| mark.at >= hit.at) {
                                 break;
                             }
-                            self.combo_grade = Some(style.combo(text.to_owned(), progress));
+                            self.combo_grade = Some(style.combo(award.text(), progress));
                             return;
                         }
-                        if style.outer_distance == 0 || self.labels.len() >= LABEL_LIMIT {
+                        if style.outer_distance == 0 || remaining == 0 {
                             break;
                         }
                         if let Some(pose) = scene.impact(hit.id, hit.at) {
                             let spot = space.place(pose.x, pose.y);
                             if seen.insert((spot.0.round() as i64, spot.1.round() as i64)) {
                                 let gap = 2.0 - f64::from(style.outer_distance.min(100)) / 100.0;
-                                self.grade_at(spot.offset(0.0, -side * 0.055 * gap), text.to_owned(), progress, size);
+                                self.grade_at(
+                                    spot.offset(0.0, -side * 0.055 * gap),
+                                    award,
+                                    progress,
+                                    size,
+                                    &mut remaining,
+                                );
                             }
                         }
                     }
                 }
                 for mark in labels.into_iter().rev() {
                     let progress = (at - mark.at) / life;
-                    let text = style.label(mark);
+                    let award = style.award(mark);
                     if placement == GradePosition::Combo {
-                        self.combo_grade = Some(style.combo(text, progress));
+                        self.combo_grade = Some(style.combo(award.text(), progress));
                         return;
                     }
                     let distance = match mark.landing {
@@ -89,7 +94,7 @@ impl Stage {
                         }
                         Landing::Touch(_) => ring.place(point.x, point.y).offset(0.0, -radius * 0.13 * gap),
                     };
-                    self.grade_at(spot, text, progress, size);
+                    self.grade_at(spot, award, progress, size, &mut remaining);
                 }
             }
             Scene::Lines(scene) => {
@@ -108,7 +113,7 @@ impl Stage {
                         self.combo_grade = Some(style.combo("PERFECT".to_owned(), progress));
                         return;
                     }
-                    if self.labels.len() >= LABEL_LIMIT {
+                    if remaining == 0 {
                         break;
                     }
                     let Some(pose) = scene.impact(hit.id, hit.at) else {
@@ -129,15 +134,21 @@ impl Stage {
                     };
                     // Different lines may cross at the exact same pixel. Show one label there.
                     if seen.insert((spot.0.round() as i64, spot.1.round() as i64)) {
-                        self.grade_at(spot.offset(0.0, -side * 0.055), "PERFECT".to_owned(), progress, size);
+                        self.grade_at(
+                            spot.offset(0.0, -side * 0.055),
+                            Award::plain(false),
+                            progress,
+                            size,
+                            &mut remaining,
+                        );
                     }
                 }
             }
         }
     }
 
-    fn grade_at(&mut self, point: Point, text: String, progress: f64, size: [f64; 2]) {
-        if self.labels.len() >= LABEL_LIMIT || !(0.0..1.0).contains(&progress) {
+    fn grade_at(&mut self, point: Point, award: Award, progress: f64, size: [f64; 2], remaining: &mut usize) {
+        if *remaining == 0 || !(0.0..1.0).contains(&progress) {
             return;
         }
         let [w, h] = size;
@@ -146,7 +157,8 @@ impl Stage {
         }
         let font = (w.min(h) * 0.026).clamp(10.0, 20.0) * self.grade_style.feedback.factor(Adjustment::GradeSize);
         let opacity = self.grade_style.grade_alpha(progress);
-        let wide = text.len() > 10;
+        *remaining -= 1;
+        let wide = matches!(award, Award::Word { critical: true, .. });
         let extent = (font * if wide { 5.6 } else { 3.0 }).min(w / 2.0);
         let cap = font.min(h / 2.0);
         let opening = (1.0 - progress * 4.5).max(0.0).powi(2);
@@ -155,14 +167,17 @@ impl Stage {
             point.0.clamp(extent, w - extent),
             (point.1 + opening * font * 0.28).clamp(cap, h - cap),
         );
-        if let Some(sprite) = self.grade_sprite(&text) {
-            let width = (extent * 1.86 * scale).min(w);
-            sprite.draw(&mut self.batch, center, [width; 2], 0.0, opacity);
+        if let Some((base, overlay)) = self.grade_sprites(award) {
+            let bounds = [(extent * 1.86 * scale).min(w), (cap * 1.8 * scale).min(h)];
+            base.fit(&mut self.batch, center, bounds, opacity);
+            if let Some(shine) = overlay {
+                shine.fit(&mut self.batch, center, bounds, opacity * (1.0 - progress).powi(2));
+            }
             return;
         }
         self.labels.push(Label {
             center,
-            text,
+            text: award.text(),
             angle: 0.0,
             scale: [scale * if wide { 0.8 } else { 1.0 }, scale],
             size: font,

@@ -136,8 +136,8 @@ impl GradeStyle {
         (!mark.is_press || self.hold_label == HoldLabel::Both) && self.shows_ring(mark.family, Grade::CriticalPerfect)
     }
 
-    pub(crate) fn label(self, mark: Mark) -> String {
-        mark.text(
+    pub(crate) fn award(self, mark: Mark) -> Award {
+        mark.award(
             self.perfect_label == PerfectLabel::Critical,
             self.break_label == BreakLabel::Score,
         )
@@ -222,16 +222,40 @@ pub struct Mark {
     pub part: Part,
 }
 
+/// Keep the earned points typed until drawing. The displayed word may be shorter than the grade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Award {
+    Word { critical: bool, shine: bool },
+    Points(u64),
+}
+
+impl Award {
+    pub fn plain(critical: bool) -> Self {
+        Self::Word { critical, shine: false }
+    }
+
+    pub fn text(self) -> String {
+        match self {
+            Self::Points(points) => points.to_string(),
+            Self::Word { critical: true, .. } => "CRITICAL PERFECT".to_owned(),
+            Self::Word { critical: false, .. } => "PERFECT".to_owned(),
+        }
+    }
+}
+
 impl Mark {
     /// Automatic play always earns Critical Perfect. Its shorter presentation and a Break's
     /// earned points are display choices, and never change the result stored in the demo.
     pub fn text(self, critical: bool, break_score: bool) -> String {
-        if self.family == Family::Break && break_score && !self.is_press {
-            Kind::Break.judgment_points(Grade::CriticalPerfect).to_string()
-        } else if critical {
-            "CRITICAL PERFECT".to_owned()
+        self.award(critical, break_score).text()
+    }
+
+    fn award(self, critical: bool, break_score: bool) -> Award {
+        let shine = self.family == Family::Break && !self.is_press;
+        if shine && break_score {
+            Award::Points(Kind::Break.judgment_points(Grade::CriticalPerfect))
         } else {
-            "PERFECT".to_owned()
+            Award::Word { critical, shine }
         }
     }
 }

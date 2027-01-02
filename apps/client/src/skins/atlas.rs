@@ -327,11 +327,14 @@ impl Skin {
         self.pixels.as_ref()
     }
 
-    /// For an absent held sprite, report the resting image used in its place, if available.
-    /// A missing body uses the built-in drawing instead.
+    /// A missing held sprite can use the resting body. A generic URS label can stand
+    /// in for a word, never for a Break's points or their highlight.
     pub fn replacement(&self, slot: Slot) -> Option<Slot> {
-        slot.resting()
-            .filter(|&body| self.sprite(body).is_ok() && self.sprite(slot).is_err())
+        let candidate = match (slot.part, slot.variant) {
+            (Part::JudgementText, Variant::Perfect | Variant::CriticalPerfect) => Slot::normal(slot.part),
+            _ => slot.resting()?,
+        };
+        (self.sprite(candidate).is_ok() && self.sprite(slot).is_err()).then_some(candidate)
     }
 
     /// The composed image for one exact slot. Missing variants never borrow an unrelated image.

@@ -489,3 +489,36 @@ fn touch_borders_preserve_each_and_mine_specific_file_names_and_alternate_spelli
         assert_eq!(shared.asset(Slot::normal(part)).unwrap().1, b"same");
     }
 }
+
+#[test]
+fn majdata_keeps_break_points_timing_and_shine_in_the_text_component() {
+    let pack = files(&[
+        ("JudgeTextSkins/judge_text_break_2600.png", "score"),
+        ("JudgeTextSkins/judge_text_break_2600_shine.png", "shine"),
+        ("JudgeTextSkins/judge_text_break_2550_fast.png", "early"),
+        ("JudgeTextSkins/judge_text_break_1250_late.png", "late"),
+        ("JudgeTextSkins/judge_text_break_0.png", "zero"),
+        ("JudgeTextSkins/judge_text_break_0_late.png", "unused"),
+        ("JudgeTextSkins/judge_text_cPerfect_break.png", "cp shine"),
+        ("JudgeTextSkins/judge_text_perfect_break.png", "perfect shine"),
+        ("JudgeTextSkins/judge_text_good_fast.png", "good fast"),
+        ("JudgeTextSkins/judge_text_cPerfect_late.png", "cp late"),
+    ])
+    .unwrap();
+    let expected = [
+        (Part::Break2600, Variant::Normal, "score"),
+        (Part::Break2600, Variant::Shine, "shine"),
+        (Part::Break2550, Variant::Fast, "early"),
+        (Part::Break1250, Variant::Late, "late"),
+        (Part::Break0, Variant::Normal, "zero"),
+        (Part::JudgementText, Variant::CriticalPerfectShine, "cp shine"),
+        (Part::JudgementText, Variant::PerfectShine, "perfect shine"),
+        (Part::JudgementText, Variant::GoodFast, "good fast"),
+        (Part::JudgementText, Variant::CriticalPerfectLate, "cp late"),
+    ];
+    assert_eq!(pack.slots().count(), expected.len());
+    for (part, variant, payload) in expected {
+        assert_eq!(part.component(), crate::skin::Component::JudgementText);
+        assert_eq!(pack.asset(Slot { part, variant }).unwrap().1, payload.as_bytes());
+    }
+}
