@@ -1878,7 +1878,14 @@ def double_pause(page: Page):
     play.tap()
     assert play.evaluate("node => node.promptSeen") == "Press again to pause"
     expect(play).to_have_attribute("data-icon", "pause")
-    play.press("Space")
+    play.focus()
+    # The focused Play button must act on keydown even when a browser drops its native click after touch.
+    page.keyboard.down("Space")
+    try:
+        expect(play).to_have_attribute("data-icon", "play")
+        page.keyboard.down("Space")
+    finally:
+        page.keyboard.up("Space")
     expect(play).to_have_attribute("data-icon", "play")
     play.tap()
     expect(play).to_have_attribute("data-icon", "pause")

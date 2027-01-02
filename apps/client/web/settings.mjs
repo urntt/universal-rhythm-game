@@ -1370,7 +1370,9 @@ export function playbackControls(player, library) {
             r: () => nextRate(back), s: () => nextSpeed(back), d: () => cycle($("chart"), back),
             u: () => cycle(unit, back), B: nextMark,
         };
-        if (!event.target.closest("button, a")) actions[" "] = () => player.toggle();
+        // Chromium can drop the focused button's synthetic click right after a touch.
+        // Use the same keydown as the waveform, retaining native activation on every other control.
+        if (event.target === play || !event.target.closest("button, a")) actions[" "] = () => player.toggle();
         // With Shift, B goes to the next bookmark. Caps Lock alone changes nothing.
         const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
         const action = actions[event.shiftKey && name === "b" ? "B" : name];
