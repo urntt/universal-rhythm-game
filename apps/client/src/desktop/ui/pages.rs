@@ -146,6 +146,8 @@ impl Ui {
             (FastLate, model.menu_title(Action::Adjust(FastLate))),
             (BreakFastLate, model.menu_title(Action::Adjust(BreakFastLate))),
             (LineFilter, model.menu_title(Action::Adjust(LineFilter))),
+            (OuterDistance, model.t("外圈距离", "Key distance")),
+            (InnerDistance, model.t("内圈距离", "Touch distance")),
             (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
             (SlideStyle, model.menu_title(Action::Adjust(SlideStyle))),
         ];
@@ -298,6 +300,8 @@ impl Ui {
             Hud => toggle(s.hud),
             Video => layer(s.video),
             Brightness => number((s.brightness / 100.0) as f32),
+            OuterDistance => number(f32::from(model.view_settings().outer_distance) / 100.0),
+            InnerDistance => number(f32::from(model.view_settings().inner_distance) / 100.0),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
             RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick | RingGrade | LineGrade

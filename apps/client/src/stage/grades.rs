@@ -33,10 +33,23 @@ impl Stage {
                         });
                         return;
                     }
+                    let distance = match mark.landing {
+                        Landing::Key(_) => style.outer_distance,
+                        Landing::Touch(_) => style.inner_distance,
+                    };
+                    // Like the reference ring settings, zero hides this group. As the percentage
+                    // decreases, move further away from the impact without moving the effect.
+                    if distance == 0 {
+                        continue;
+                    }
+                    let gap = 2.0 - f64::from(distance.min(100)) / 100.0;
                     let point = mark.landing.point();
                     let spot = match mark.landing {
-                        Landing::Key(_) => ring.place(point.x * 0.78, point.y * 0.78),
-                        Landing::Touch(_) => ring.place(point.x, point.y).offset(0.0, -radius * 0.13),
+                        Landing::Key(_) => {
+                            let inward = 1.0 - 0.22 * gap;
+                            ring.place(point.x * inward, point.y * inward)
+                        }
+                        Landing::Touch(_) => ring.place(point.x, point.y).offset(0.0, -radius * 0.13 * gap),
                     };
                     self.grade_at(spot, text, progress, size);
                 }

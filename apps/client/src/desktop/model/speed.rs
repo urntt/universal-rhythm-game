@@ -97,6 +97,8 @@ impl Model {
             fast_late: prefs.fast_late.unwrap_or(self.settings.fast_late),
             break_fast_late: prefs.break_fast_late.unwrap_or(self.settings.break_fast_late),
             line_filter: prefs.line_filter.unwrap_or(self.settings.line_filter),
+            outer_distance: prefs.outer_distance.unwrap_or(self.settings.outer_distance),
+            inner_distance: prefs.inner_distance.unwrap_or(self.settings.inner_distance),
             ..self.settings
         }
     }
@@ -127,6 +129,8 @@ impl Model {
             Setting::FastLate => prefs.fast_late.is_some(),
             Setting::BreakFastLate => prefs.break_fast_late.is_some(),
             Setting::LineFilter => prefs.line_filter.is_some(),
+            Setting::OuterDistance => prefs.outer_distance.is_some(),
+            Setting::InnerDistance => prefs.inner_distance.is_some(),
             _ => return None,
         })
     }
@@ -177,6 +181,8 @@ impl Model {
             Setting::FastLate => prefs.fast_late = (!local).then_some(before.fast_late),
             Setting::BreakFastLate => prefs.break_fast_late = (!local).then_some(before.break_fast_late),
             Setting::LineFilter => prefs.line_filter = (!local).then_some(before.line_filter),
+            Setting::OuterDistance => prefs.outer_distance = (!local).then_some(before.outer_distance),
+            Setting::InnerDistance => prefs.inner_distance = (!local).then_some(before.inner_distance),
             _ => {}
         })?;
         if before.layout_choices() != self.view_settings().layout_choices() {

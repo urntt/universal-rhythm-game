@@ -46,6 +46,8 @@
         "fastLate": "all",
         "breakFastLate": "below_cp",
         "lineFilter": "below_good",
+        "outerDistance": 70,
+        "innerDistance": 0,
         "hudLayout": {
             "title": [0.25, 0.75],
             "combo": { "side": "right", "at": 0.5 }

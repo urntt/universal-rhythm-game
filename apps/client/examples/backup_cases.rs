@@ -34,6 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.hold_label = Some(urg_library::local::HoldLabel::Both);
         prefs.note_filter = Some(urg_library::local::RingFilter::BelowCp);
         prefs.fast_late = Some(urg_library::local::RingFilter::Off);
+        prefs.outer_distance = Some(0);
     })?;
     entry.marks.insert(
         entry.selected.clone(),
@@ -68,6 +69,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.break_label = Some(urg_library::local::BreakLabel::Grade);
         prefs.line_filter = Some(urg_library::local::LineFilter::BelowGood);
         prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
+        prefs.inner_distance = Some(37);
         prefs.perfect_label = Some(urg_library::local::PerfectLabel::Critical);
     })?;
     entry.visual_offsets_ms.insert("advanced".into(), -5);

@@ -8,6 +8,16 @@ import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
 
+test("ring distances keep explicit zero and reject invalid percentages", () => {
+    const entry = freshEntry(record());
+    changeOverride(entry, "hard", "outerDistance", 0);
+    changeOverride(entry, "hard", "innerDistance", 100);
+    for (const value of [-1, 101, 3.5, "80", null, NaN]) {
+        assert.throws(() => changeOverride(entry, "hard", "outerDistance", value));
+    }
+    assert.deepEqual(chartOverrides(entry, "hard"), { outerDistance: 0, innerDistance: 100 });
+});
+
 test("grade filters restrict each family to the bands of its playfield", () => {
     const entry = freshEntry(record());
     const keys = ["noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate"];

@@ -301,6 +301,8 @@ impl Ui {
             fast_late: view.fast_late,
             break_fast_late: view.break_fast_late,
             line_filter: view.line_filter,
+            outer_distance: view.outer_distance,
+            inner_distance: view.inner_distance,
         };
         let result = self.scene.stage.draw_with_notes(
             player,

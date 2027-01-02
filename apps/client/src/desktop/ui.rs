@@ -94,6 +94,8 @@ impl Hit {
                         | Setting::Offset
                         | Setting::ChartOffset
                         | Setting::Brightness
+                        | Setting::OuterDistance
+                        | Setting::InnerDistance
                         | Setting::NoteSpeed
                         | Setting::RingSpeed
                         | Setting::TouchSpeed

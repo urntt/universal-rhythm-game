@@ -572,6 +572,8 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         fast_late,
         break_fast_late,
         line_filter,
+        outer_distance,
+        inner_distance,
         hud_layout,
     } = sample.clone();
     assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
@@ -595,6 +597,8 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(fast_late, Some(urg_library::local::RingFilter::All));
     assert_eq!(break_fast_late, Some(urg_library::local::RingFilter::BelowCp));
     assert_eq!(line_filter, Some(urg_library::local::LineFilter::BelowGood));
+    assert_eq!(outer_distance, Some(70));
+    assert_eq!(inner_distance, Some(0));
     assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
     let data = write(Export::plan(12, Selection::ALL, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
     assert_eq!(open(&data).snapshot(Selection::ALL).unwrap().preferences, Some(sample));

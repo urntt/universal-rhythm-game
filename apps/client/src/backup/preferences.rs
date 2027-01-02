@@ -158,6 +158,12 @@ pub struct Preferences {
     /// Which falling grades to show.
     #[serde(default, rename = "lineFilter", skip_serializing_if = "Option::is_none")]
     pub line_filter: Option<urg_library::local::LineFilter>,
+    /// Placement of key grades near the rim, in percent. Zero hides them.
+    #[serde(default, rename = "outerDistance", skip_serializing_if = "Option::is_none")]
+    pub outer_distance: Option<u8>,
+    /// Placement of Touch grades, in percent. Zero hides them.
+    #[serde(default, rename = "innerDistance", skip_serializing_if = "Option::is_none")]
+    pub inner_distance: Option<u8>,
     /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
     #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
     pub hud_layout: Option<crate::hud::HudLayout>,
@@ -183,6 +189,8 @@ impl Preferences {
             && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset)
             && [self.music, self.hits, self.guide].into_iter().all(percent)
             && self.brightness.is_none_or(percent)
+            && self.outer_distance.is_none_or(|value| value <= 100)
+            && self.inner_distance.is_none_or(|value| value <= 100)
             && self.hud_layout.is_none_or(|layout| layout == layout.checked())
     }
 }

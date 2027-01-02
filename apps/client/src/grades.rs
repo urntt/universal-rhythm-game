@@ -41,6 +41,10 @@ pub struct GradeStyle {
     pub break_fast_late: RingFilter,
     /// Which falling grades to show.
     pub line_filter: LineFilter,
+    /// Placement of key grades near the rim, in percent. Zero hides them.
+    pub outer_distance: u8,
+    /// Placement of Touch grades, in percent. Zero hides them.
+    pub inner_distance: u8,
 }
 
 impl Default for GradeStyle {
@@ -60,6 +64,8 @@ impl Default for GradeStyle {
             fast_late: choices.timing_default,
             break_fast_late: choices.timing_default,
             line_filter: choices.line_filter[0].id,
+            outer_distance: choices.grade_distance,
+            inner_distance: choices.grade_distance,
         }
     }
 }

@@ -319,6 +319,44 @@ fn filtering_a_shortened_critical_or_break_value_leaves_the_demo_unchanged() -> 
 }
 
 #[test]
+fn the_two_ring_distances_move_only_their_own_labels_and_zero_hides_them() -> Result {
+    use urg_library::local::GradePosition;
+    let player = Player::read(b"&first=0\n&inote_5=(120){4}1b/C,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    let draw = |stage: &mut Stage| stage.draw(&player, 0.14, [600.0, 600.0], Layers::default());
+    let state = draw(&mut stage);
+    let find = |stage: &Stage, text: &str| {
+        stage
+            .labels
+            .iter()
+            .find(|label| label.text == text)
+            .map(|label| label.center)
+    };
+    let key = find(&stage, "2600").ok_or("key")?;
+    let touch = find(&stage, "PERFECT").ok_or("touch")?;
+    stage.grade_style.inner_distance = 50;
+    assert_eq!(draw(&mut stage), state);
+    assert_eq!(find(&stage, "2600"), Some(key));
+    let moved = find(&stage, "PERFECT").ok_or("moved touch")?;
+    assert!(moved.1 < touch.1);
+    stage.grade_style.outer_distance = 25;
+    assert_eq!(draw(&mut stage), state);
+    assert_eq!(find(&stage, "PERFECT"), Some(moved));
+    assert!(find(&stage, "2600").ok_or("moved key")?.0 < key.0);
+    stage.grade_style.outer_distance = 0;
+    draw(&mut stage);
+    assert_eq!(stage.labels.len(), 1);
+    assert_eq!(find(&stage, "PERFECT"), Some(moved));
+    stage.grade_style.inner_distance = 0;
+    assert_eq!(draw(&mut stage), state);
+    assert!(stage.labels.is_empty());
+    stage.grade_style.ring_grade = GradePosition::Combo;
+    assert_eq!(draw(&mut stage), state);
+    assert!(stage.combo_grade.is_some());
+    Ok(())
+}
+
+#[test]
 fn grade_positions_only_change_the_labels_and_not_the_impacts_or_score() -> Result {
     use urg_library::local::{GradePosition, PerfectLabel};
 

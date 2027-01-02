@@ -240,6 +240,28 @@ mod tests {
     use crate::{Language, Options};
 
     #[test]
+    fn ring_grade_sliders_restore_the_effective_value_after_dropping_an_override() -> Result<()> {
+        use crate::model::{Action, Setting};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let outer = Setting::OuterDistance;
+        let inner = Setting::InnerDistance;
+        model.apply(Action::Adjust(outer), false, Some(0.71))?;
+        model.apply(Action::Scope(outer), false, None)?;
+        model.apply(Action::Adjust(outer), false, Some(0.0))?;
+        model.apply(Action::Adjust(inner), true, None)?;
+        assert_eq!(model.settings.outer_distance, 71);
+        assert_eq!(model.view_settings().outer_distance, 0);
+        assert_eq!(model.local_scope(outer), Some(true));
+        assert_eq!(model.view_settings().inner_distance, 95);
+        model.apply(Action::Scope(outer), false, None)?;
+        assert_eq!(model.view_settings().outer_distance, 71);
+        assert_eq!(model.view_settings().inner_distance, 95);
+        Ok(())
+    }
+
+    #[test]
     fn each_grade_filter_follows_only_its_own_scope_without_remapping_the_chart() -> Result<()> {
         use crate::model::{Action, Setting};
         use urg_library::local::RingFilter;

@@ -762,6 +762,8 @@ export class Player {
                 fastLate: this.viewValue("fastLate"),
                 breakFastLate: this.viewValue("breakFastLate"),
                 lineFilter: this.viewValue("lineFilter"),
+                outerDistance: this.viewValue("outerDistance"),
+                innerDistance: this.viewValue("innerDistance"),
             };
             const request = { now, audible, offset, laps, size: viewport, grades: JSON.stringify(grades) };
             // What the page knows of the package's videos, once it changes (D810).

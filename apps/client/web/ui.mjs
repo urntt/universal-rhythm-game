@@ -367,6 +367,11 @@ function sliderReading(value, unit) {
 }
 
 export function slider(title, value, change, min = 0, max = 100, unit = "%") {
+    return sliderEditor(title, value, change, min, max, unit).root;
+}
+
+// A scope change refreshes both the thumb and its readout without writing another change.
+export function sliderEditor(title, value, change, min = 0, max = 100, unit = "%") {
     const input = el("input");
     input.type = "range";
     input.min = min;
@@ -393,7 +398,13 @@ export function slider(title, value, change, min = 0, max = 100, unit = "%") {
         show();
         change(input.valueAsNumber);
     };
-    return label;
+    return {
+        root: label,
+        update(next) {
+            input.valueAsNumber = next;
+            show();
+        },
+    };
 }
 
 export function choice(title, choices, value, change) {

@@ -87,6 +87,8 @@ pub struct Choices {
     pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
     /// Initial threshold for both timing direction settings.
     pub timing_default: urg_library::local::RingFilter,
+    /// Default placement for both ring judgment distances, in percent.
+    pub grade_distance: u8,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.

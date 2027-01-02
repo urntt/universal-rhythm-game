@@ -110,6 +110,8 @@ pub enum Setting {
     FastLate,
     BreakFastLate,
     LineFilter,
+    OuterDistance,
+    InnerDistance,
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -257,6 +259,8 @@ pub struct Settings {
     pub fast_late: urg_library::local::RingFilter,
     pub break_fast_late: urg_library::local::RingFilter,
     pub line_filter: urg_library::local::LineFilter,
+    pub outer_distance: u8,
+    pub inner_distance: u8,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
     pub reduce_motion: bool,
@@ -316,6 +320,8 @@ impl Default for Settings {
             fast_late: CHOICES.timing_default,
             break_fast_late: CHOICES.timing_default,
             line_filter: CHOICES.line_filter[0].id,
+            outer_distance: CHOICES.grade_distance,
+            inner_distance: CHOICES.grade_distance,
             hide: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -390,6 +396,8 @@ impl Settings {
             && self.outputs.valid()
             && self.music_loading.valid()
             && (0.0..=100.0).contains(&self.brightness)
+            && self.outer_distance <= 100
+            && self.inner_distance <= 100
             && self.unit < UNITS.len()
             && CHOICES.rate.contains(self.rate)
             && CHOICES.scroll.contains(self.scroll)
@@ -2163,6 +2171,24 @@ impl Model {
             Setting::FastLate => view_choice!(fast_late, ring_filter),
             Setting::BreakFastLate => view_choice!(break_fast_late, ring_filter),
             Setting::LineFilter => view_choice!(line_filter, line_filter),
+            Setting::OuterDistance | Setting::InnerDistance => {
+                let outer = key == Setting::OuterDistance;
+                let prefs = self.library.overrides();
+                let (local, global) = if outer {
+                    (prefs.outer_distance, &mut s.outer_distance)
+                } else {
+                    (prefs.inner_distance, &mut s.inner_distance)
+                };
+                let value = (100.0 * volume(f32::from(local.unwrap_or(*global)) / 100.0)).round() as u8;
+                if local.is_none() {
+                    *global = value;
+                } else if outer {
+                    self.edit_view(|prefs| prefs.outer_distance = Some(value))?;
+                } else {
+                    self.edit_view(|prefs| prefs.inner_distance = Some(value))?;
+                }
+                return Ok(());
+            }
             Setting::TouchLine => {
                 if let Some(local) = self.library.overrides().touch_line {
                     self.edit_view(|prefs| prefs.touch_line = Some(!local))?;

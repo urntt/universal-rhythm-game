@@ -84,6 +84,8 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(FastLate, "普通快慢", "Fast / Late"),
                 Row(BreakFastLate, "Break 快慢", "Break Fast / Late"),
                 Row(LineFilter, "下落筛选", "Falling grades"),
+                Row(OuterDistance, "外圈距离", "Key distance"),
+                Row(InnerDistance, "内圈距离", "Touch distance"),
                 Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
                 Row(SlideStyle, "Slide → 下落", "Slide → Falling"),
             ];

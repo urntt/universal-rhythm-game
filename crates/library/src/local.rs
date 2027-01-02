@@ -369,6 +369,12 @@ pub struct ViewOverrides {
     /// Which falling grades to show.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_filter: Option<LineFilter>,
+    /// Placement of key grades near the rim, in percent. Zero hides them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outer_distance: Option<u8>,
+    /// Placement of Touch grades, in percent. Zero hides them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner_distance: Option<u8>,
 }
 
 impl ViewOverrides {
@@ -377,6 +383,8 @@ impl ViewOverrides {
             .into_iter()
             .flatten()
             .all(|speed| speed.is_finite() && speed > 0.0)
+            && self.outer_distance.is_none_or(|value| value <= 100)
+            && self.inner_distance.is_none_or(|value| value <= 100)
     }
 
     /// Fill gaps from a backup without overriding a value chosen on this device.
@@ -403,6 +411,8 @@ impl ViewOverrides {
         self.fast_late = self.fast_late.or(other.fast_late);
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
+        self.outer_distance = self.outer_distance.or(other.outer_distance);
+        self.inner_distance = self.inner_distance.or(other.inner_distance);
     }
 }
 

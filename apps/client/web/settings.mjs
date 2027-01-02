@@ -1,9 +1,10 @@
 import { logEvent } from "./journal.mjs";
 import {
-    $, act, button, choice, el, format, icon, notice, onPanelClose, panel, report, row, slider, t, toggle, translate,
+    $, act, button, choice, el, format, icon, notice, onPanelClose, panel, report, row, slider, sliderEditor, t, toggle,
+    translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
-import { viewChoices } from "./catalog.mjs";
+import { gradeDistances, viewChoices } from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
@@ -42,6 +43,8 @@ const defaults = {
     fastLate: options.timingDefault,
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
+    outerDistance: options.gradeDistance,
+    innerDistance: options.gradeDistance,
 };
 
 export function preferences(saved) {
@@ -57,6 +60,9 @@ export function preferences(saved) {
         if (!["dark", "light"].includes(result.theme)) result.theme = defaults.theme;
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
+        for (const key of gradeDistances) {
+            if (!Number.isInteger(result[key]) || result[key] < 0 || result[key] > 100) result[key] = defaults[key];
+        }
         for (const key of Object.keys(previewChoices)) {
             if (!viewChoices(key).some(item => item.id === result[key])) result[key] = defaults[key];
         }
@@ -281,6 +287,26 @@ export function panels(player, library, refresh, offline, backups) {
         line.append(label, editor.root);
         return line;
     };
+    const distance = (key) => {
+        const session = player.chartSession;
+        let revision = 0;
+        const sync = () => editor.update(player.viewValue(key));
+        const update = async value => {
+            if (session !== player.chartSession || player.openingChart) return;
+            const current = ++revision;
+            try {
+                if (isLocal(player, key)) await player.setOverride(key, value, session);
+                else set(key, value);
+                if (session === player.chartSession) player.invalidate();
+            } finally {
+                if (revision === current && session === player.chartSession) sync();
+            }
+        };
+        const editor = sliderEditor(distanceTitle(key), player.viewValue(key), value => update(value).catch(report));
+        const group = el("div", undefined, "scope-toggle");
+        group.append(editor.root, scopeButton(player, key, sync));
+        return group;
+    };
     const mapping = (key, afterSync) => {
         const session = player.chartSession;
         const update = async (value) => {
@@ -408,6 +434,7 @@ export function panels(player, library, refresh, offline, backups) {
         mapping("touchLine"),
         ...slideOptions(),
         ...gradeKeys.map(key => mapping(key)),
+        ...gradeDistances.map(distance),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],
@@ -542,12 +569,14 @@ async function refreshMapping(player, key) {
     await player.refreshMapping(target);
 }
 
+const distanceTitle = key => key === "outerDistance" ? t("外圈距离", "Key distance") : t("内圈距离", "Touch distance");
 const touchTitle = () => t("Touch 落到判定线", "Touches on the line");
 const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
 
 function scopeButton(player, key, sync) {
     const session = player.chartSession;
     const label = key === "touchLine" ? touchTitle() :
+        gradeDistances.includes(key) ? distanceTitle(key) :
         previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
     const update = () => {
         const local = isLocal(player, key);
@@ -567,7 +596,8 @@ function scopeButton(player, key, sync) {
             if (session !== player.chartSession) return;
             update();
             sync();
-            if (key === "touchLine" || Object.hasOwn(previewChoices, key)) {
+            if (gradeDistances.includes(key)) player.invalidate();
+            else if (key === "touchLine" || Object.hasOwn(previewChoices, key)) {
                 if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);
         } finally {

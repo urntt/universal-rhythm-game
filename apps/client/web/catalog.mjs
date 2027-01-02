@@ -189,9 +189,13 @@ const viewFields = {
     fastLate: "fast_late",
     breakFastLate: "break_fast_late",
     lineFilter: "line_filter",
+    outerDistance: "outer_distance",
+    innerDistance: "inner_distance",
 };
 
 const ringFilters = new Set(["noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate"]);
+
+export const gradeDistances = ["outerDistance", "innerDistance"];
 
 export function viewChoices(key) {
     return ringFilters.has(key) ? options.ringFilter : options[key];
@@ -201,6 +205,8 @@ function validateViewField(key, value) {
     if (!Object.hasOwn(viewFields, key)) throw Error("Invalid chart setting");
     if (key === "touchLine") {
         if (typeof value === "boolean") return;
+    } else if (gradeDistances.includes(key)) {
+        if (Number.isInteger(value) && value >= 0 && value <= 100) return;
     } else if (Array.isArray(viewChoices(key))) {
         if (viewChoices(key).some(item => item.id === value)) return;
     } else if (containsSpeed(stepper(key), value)) return;

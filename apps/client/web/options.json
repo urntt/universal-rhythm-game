@@ -72,6 +72,7 @@
         { "id": "off", "zh": "关闭", "en": "Off" }
     ],
     "timingDefault": "off",
+    "gradeDistance": 100,
     "syncSamples": 7200,
     "offsetLimitMs": 500,
     "calibrationTargets": [

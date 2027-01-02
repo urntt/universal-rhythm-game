@@ -558,8 +558,21 @@ fn settings_fit_after_scrolling_and_sliders_respond_to_keyboard_and_pointer() ->
     }
     assert!(!reached.contains(&Setting::DragFlick));
     ui.render(&mut model, [1280.0, 800.0])?;
+    assert!(ui.scroll_limit < limit);
+    assert!(model.settings_scroll <= ui.scroll_limit);
+    // A longer preference list can still scroll at 800 px. Grow by the actual remaining height.
+    let full_height = 800.0 + ui.scroll_limit;
+    ui.render(&mut model, [1280.0, full_height])?;
     assert_eq!(model.settings_scroll, 0.0);
     assert_eq!(ui.scroll_limit, 0.0);
+    for key in [Setting::OuterDistance, Setting::InnerDistance] {
+        let slider = ui
+            .hits
+            .iter()
+            .find(|hit| hit.action == Action::Adjust(key))
+            .context("distance")?;
+        assert_eq!(slider.fraction(slider.area.cx()), Some(0.5));
+    }
     let hit = ui
         .hits
         .iter()
