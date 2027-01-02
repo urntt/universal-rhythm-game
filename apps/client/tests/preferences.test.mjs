@@ -17,6 +17,19 @@ test("the old effect switch seeds both new controls without coupling subsequent 
     }
 });
 
+test("hit group preferences survive a portable round trip without changing the master or guide", () => {
+    const local = preferences({ hits: 40, guide: 20, "hitLevels.break": 0, "hitLevels.tap": 200,
+        "hitLevels.drag": 201, "hitLevels.slide": 4.25 });
+    const packed = portablePreferences(local);
+    assert.deepEqual(packed.hitLevels, { tap: 200, slide: 100, drag: 100, flick: 100, ex: 100, break: 0, touch: 100 });
+    assert.equal(Object.hasOwn(packed, "hitLevels.tap"), false);
+    const restored = preferences(packed);
+    assert.equal(restored["hitLevels.break"], 0);
+    assert.equal(restored["hitLevels.tap"], 200);
+    assert.equal(restored.hits, 40);
+    assert.equal(restored.guide, 20);
+});
+
 test("feedback settings validate portable groups and preserve unrelated local values", () => {
     const values = preferences({
         ringFeedback: { grade_size: 125, hit_duration: 240, particles: false },

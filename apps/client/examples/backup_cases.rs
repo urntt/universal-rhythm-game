@@ -81,6 +81,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     entry.managed = true;
     entry.card.favorite = true;
     entry.set_visual_offset_ms(-18)?;
+    let mut levels = urg_library::local::HitLevels::default();
+    levels.set(urg_library::local::HitGroup::Break, Some(0))?;
     entry.edit_overrides(|prefs| {
         prefs.touch_line = Some(false);
         prefs.ring_flicks = Some(urg_library::local::RingFlicks::BreakEx);
@@ -94,6 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.slide_fade_ms = Some(-149);
         prefs.brightness = Some(31.5);
         prefs.music_offset = Some(-16);
+        prefs.hit_levels = levels;
         prefs.skip_video = Some(true);
     })?;
     entry.marks.insert(
@@ -129,6 +132,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     preferences.offset = 22;
     entry.set_visual_offset_ms(33)?;
     let turn = urg_library::local::RingRotation::try_from(-5)?;
+    levels.set(urg_library::local::HitGroup::Tap, Some(125))?;
     entry.edit_overrides(|prefs| {
         prefs.scroll = Some(1.5);
         prefs.ring_drags = Some(urg_library::local::RingDrags::Tap);
@@ -159,6 +163,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.slide_fade_ms = Some(5000);
         prefs.brightness = Some(0.0);
         prefs.music_offset = Some(25);
+        prefs.hit_levels = levels;
         prefs.skip_video = Some(false);
         prefs.ring_feedback.hit_duration = Some(100);
         prefs.line_feedback.particles = Some(false);

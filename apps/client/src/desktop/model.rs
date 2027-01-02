@@ -81,6 +81,7 @@ pub enum Setting {
     Music,
     ChartMusic,
     Hits,
+    HitLevel(urg_library::local::HitGroup),
     Guide,
     OutputDevice,
     MusicLoading,
@@ -275,6 +276,8 @@ pub struct Settings {
     pub language: Language,
     pub light: bool,
     pub controls: Controls,
+    #[serde(skip_serializing_if = "urg_library::local::HitLevels::is_empty")]
+    pub hit_levels: urg_library::local::HitLevels,
     pub offset_ms: i32,
     #[serde(skip_serializing_if = "OutputOffsets::is_default")]
     pub outputs: OutputOffsets,
@@ -432,6 +435,7 @@ impl Default for Settings {
             outer_distance: CHOICES.grade_distance,
             inner_distance: CHOICES.grade_distance,
             ring_feedback: Default::default(),
+            hit_levels: Default::default(),
             line_feedback: Default::default(),
             hide: false,
             input_markers: false,
@@ -1692,6 +1696,7 @@ impl Model {
             self.prepare_output()?;
         }
         let controls = self.playback_controls();
+        let hit_levels = self.view_settings().hit_levels;
         let Some(song) = &mut self.song else { return Ok(()) };
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
@@ -1705,6 +1710,7 @@ impl Model {
             None => Plan::new(&song.player, controls),
         });
         plan.update(&song.player, controls);
+        plan.set_hit_levels(hit_levels);
         let actual = self.profile.tuning(output.endpoint().key);
         plan.set_output_profile(actual.profile())?;
         if mix_only {
@@ -2090,6 +2096,7 @@ impl Model {
                         | Setting::Music
                         | Setting::ChartMusic
                         | Setting::Hits
+                        | Setting::HitLevel(_)
                         | Setting::Guide
                 ) {
                     return Ok(());
@@ -2419,6 +2426,21 @@ impl Model {
                 }
             }
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
+            Setting::HitLevel(group) => {
+                let mut local = self.library.overrides().hit_levels;
+                let old = local.get(group).or_else(|| s.hit_levels.get(group)).unwrap_or(100);
+                let max = urg_library::local::HitLevels::MAX;
+                let value = fraction.map_or_else(
+                    || old.saturating_add_signed(if reverse { -5 } else { 5 }).min(max),
+                    |f| (f.clamp(0.0, 1.0) * f64::from(max)).round() as u8,
+                );
+                if local.get(group).is_some() {
+                    local.set(group, Some(value)).map_err(anyhow::Error::msg)?;
+                    self.edit_view(|prefs| prefs.hit_levels = local)?;
+                } else {
+                    s.hit_levels.set(group, Some(value)).map_err(anyhow::Error::msg)?;
+                }
+            }
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
             Setting::OutputDevice => return self.perform(Action::Page(Page::Outputs), reverse, None),
             Setting::MusicLoading | Setting::MusicCache => {

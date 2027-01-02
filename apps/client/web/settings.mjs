@@ -5,13 +5,15 @@ import {
 } from "./ui.mjs";
 import options from "./options.mjs";
 import {
-    feedbackFields, followsRing, gradeDistances, mappingSwitches, ringMeters, statSwitches, validFeedback, viewChoices,
+    feedbackFields, followsRing, gradeDistances, mappingSwitches, ringMeters, scopedFields, statSwitches,
+    validFeedback, viewChoices,
 } from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
 import { diagnostics } from "./diagnostics.mjs";
 import { ZOOM_LEVELS } from "./timeline.mjs";
+import { hitKeys } from "./hit-levels.mjs";
 import {
     SPEED_KEYS, clampSpeed, containsSpeed, movedRate, movedSpeed, readSpeed, speedEditor, speedLabel, speedTitle,
     MOTION_KEYS, playbackRate, stepper,
@@ -67,7 +69,7 @@ const defaults = {
     lineMirror: options.mirror[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
-    ...Object.fromEntries(Object.entries(feedbackFields).map(([key, option]) => [key, option.initial])),
+    ...Object.fromEntries(Object.entries(scopedFields).map(([key, option]) => [key, option.initial])),
 };
 
 export function preferences(saved) {
@@ -87,7 +89,7 @@ export function preferences(saved) {
         for (const key of gradeDistances) {
             if (!Number.isInteger(result[key]) || result[key] < 0 || result[key] > 100) result[key] = defaults[key];
         }
-        for (const [key, option] of Object.entries(feedbackFields)) {
+        for (const [key, option] of Object.entries(scopedFields)) {
             const value = Object.hasOwn(saved, option.portable) ? saved[option.portable]?.[option.id] : result[key];
             result[key] = validFeedback(option, value) ? value : option.initial;
         }
@@ -112,7 +114,7 @@ export function preferences(saved) {
 // The decoder and output-specific calibrations belong to this device. The general offset remains portable.
 export function portablePreferences(saved) {
     const result = preferences(saved);
-    for (const [key, { portable, id }] of Object.entries(feedbackFields)) {
+    for (const [key, { portable, id }] of Object.entries(scopedFields)) {
         (result[portable] ??= {})[id] = result[key];
         delete result[key];
     }
@@ -411,7 +413,8 @@ export function panels(player, library, refresh, offline, backups) {
             }
         };
         const group = el("div", undefined, "scope-toggle");
-        const option = feedbackFields[key];
+        const option = scopedFields[key];
+        if (option?.group === "hit_levels") group.classList.add("hit-level");
         const title = option ? t(...option.names) : percentageTitle(key);
         const editor = adjustmentEditor(player, option, title, player.viewValue(key), update);
         group.append(editor.root, scopeButton(player, key, sync));
@@ -503,9 +506,9 @@ export function panels(player, library, refresh, offline, backups) {
         const { info, chartSession } = player;
         const limit = options.offsetLimitMs;
         const total = el("p", undefined, "hint");
-        let adjustment = offsets.current(chartSession);
+        let chartMs = offsets.current(chartSession);
         const sum = () => {
-            const ms = outputOffset(prefs) + adjustment;
+            const ms = outputOffset(prefs) + chartMs;
             const level = $("chart").selectedOptions[0]?.textContent ?? info.id;
             total.textContent = level + t(" · 合计 ", " · Total ") + (ms > 0 ? "+" : "") + ms + " ms";
         };
@@ -521,10 +524,10 @@ export function panels(player, library, refresh, offline, backups) {
             output.replaceChildren(slider(t("画面偏移", "Visual offset"), outputOffset(prefs), (n) => {
                 set(key, n);
                 inherit.disabled = false;
-                if (Number.isInteger(adjustment)) sum();
+                if (Number.isInteger(chartMs)) sum();
             }, -limit, limit, " ms"));
             if (key !== "offset") output.append(inherit);
-            if (Number.isInteger(adjustment)) sum();
+            if (Number.isInteger(chartMs)) sum();
         };
         updateOutput();
         const pitchName = () => prefs.nightcore
@@ -566,9 +569,9 @@ export function panels(player, library, refresh, offline, backups) {
             }),
             output,
         ];
-        if (Number.isInteger(adjustment)) {
-            const { chart, reset } = offsets.controls(chartSession, adjustment, (n) => {
-                adjustment = n;
+        if (Number.isInteger(chartMs)) {
+            const { chart, reset } = offsets.controls(chartSession, chartMs, (n) => {
+                chartMs = n;
                 sum();
             });
             controls.push(chart, total, reset);
@@ -584,6 +587,10 @@ export function panels(player, library, refresh, offline, backups) {
             el("p", t("画面偏晚时调大偏移。切换方案不更改声音输出。",
                 "Increase the offset if notes appear late. Profiles leave audio routing unchanged."), "hint"),
             launch,
+            el("h3", t("打击音分组", "Hit groups")),
+            el("p", t("相对于打击音音量。100% 保持原样。", "Relative to Hit sounds. 100% keeps the original level."),
+                "hint"),
+            ...hitKeys.map(key => adjustment(key)),
         );
         panel(title, controls, true);
         return launch;
@@ -899,6 +906,10 @@ function adjustmentEditor(player, option, title, value, update) {
         return [percent + "%\n" + duration + " ms", percent + "% · " + duration + t(" 毫秒", " milliseconds")];
     } : option?.units > 1 ? n => [n / option.units + "%", n / option.units + "%"] : "%";
     const editor = sliderEditor(title, value, n => update(n).catch(report), min, max, reading);
+    if (option?.group === "hit_levels") editor.root.dataset.help = t(
+        "按当前演示动作调整。0% 静音，100% 保持原样，最高 200%",
+        "Adjust this action. 0% mutes it, 100% leaves it unchanged. Maximum 200%.",
+    );
     if (option?.id === "finger_radius") editor.root.dataset.help = t(
         "按圆环半径计算。设为 0% 时只取中心，再加各区的附加范围。",
         "Relative to the ring. At 0% only the center and group extensions count.",
@@ -955,7 +966,7 @@ const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
 
 function scopeButton(player, key, sync) {
     const session = player.chartSession;
-    const label = feedbackFields[key] ? t(...feedbackFields[key].names) :
+    const label = scopedFields[key] ? t(...scopedFields[key].names) :
         mappingSwitches.includes(key) ? t(...switchNames[key]) :
         gradeDistances.includes(key) || key === "brightness" ? percentageTitle(key) :
         previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
@@ -977,7 +988,7 @@ function scopeButton(player, key, sync) {
             if (session !== player.chartSession) return;
             update();
             sync();
-            if (gradeDistances.includes(key) || key === "brightness" || feedbackFields[key]) player.invalidate();
+            if (gradeDistances.includes(key) || key === "brightness" || scopedFields[key]) player.invalidate();
             else if (mappingSwitches.includes(key) || Object.hasOwn(previewChoices, key)) {
                 if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);

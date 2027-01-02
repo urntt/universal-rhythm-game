@@ -28,6 +28,24 @@ test("feedback keeps per-field overrides isolated even at defaults and cleans up
     assert.equal(entry.view_overrides, undefined);
 });
 
+test("group levels keep mute and neutral independent and validate each chart edit", () => {
+    const entry = freshEntry(record());
+    const keys = options.hitGroups.map(({ id }) => "hitLevels." + id);
+    const expected = {};
+    for (const [index, key] of keys.entries()) {
+        const value = expected[key] = (index % 3) * 100;
+        changeOverride(entry, "hard", key, value);
+        assert.deepEqual(chartOverrides(entry, "hard"), expected);
+        for (const bad of [false, 0.25, -1, 201, Infinity, "100"]) {
+            assert.throws(() => changeOverride(entry, "hard", key, bad));
+        }
+        assert.deepEqual(chartOverrides(entry, "hard"), expected);
+    }
+    assert.throws(() => changeOverride(entry, "hard", "hitLevels.unknown", 100));
+    for (const key of keys) changeOverride(entry, "hard", key);
+    assert.equal(entry.view_overrides, undefined);
+});
+
 test("music offsets are signed whole percentage points and clearing one preserves other chart settings", () => {
     const entry = freshEntry(record());
     changeOverride(entry, "hard", "brightness", 40);

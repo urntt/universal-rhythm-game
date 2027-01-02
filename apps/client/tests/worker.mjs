@@ -505,6 +505,7 @@ async function exchange(call, directory, original) {
             note_filter: "below_cp", fast_late: "off", outer_distance: 0,
             appear_rate: 0.337, slide_fade_ms: -149,
             brightness: 31.5, skip_video: true, music_offset: -16,
+            hit_levels: { break: 0 },
         },
     });
     assert.deepEqual(await op("original", { hash: originals[0].hash }), new Uint8Array(original));
@@ -515,6 +516,7 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.slide_fade_ms = 5000;
     entries[0].view_overrides.remaster.brightness = 0;
     entries[0].view_overrides.remaster.music_offset = 25;
+    entries[0].view_overrides.remaster.hit_levels.tap = 125;
     entries[0].view_overrides.remaster.skip_video = false;
     entries[0].view_overrides.remaster.ring_drags = "tap";
     entries[0].view_overrides.remaster.slide_style = "original";

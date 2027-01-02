@@ -1339,6 +1339,22 @@ dialog.log-view { width: min(690px, 94vw); }
 .scope-label { display: grid; justify-items: start; gap: 4px; }
 .scope-toggle { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 .scope-toggle .row { flex: 1; }
+/* Keep all seven faders aligned even when the label wraps or the scope changes. */
+#panelContent .hit-level .row {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding-top: 5px;
+}
+#panelContent .hit-level input[type=range] {
+    grid-column: 1/-1;
+    grid-row: 2;
+    margin: 0;
+    width: 100%;
+    min-height: 30px;
+}
+.hit-level button.view-scope { width: 80px; padding-inline: 4px; }
 button.view-scope {
     min-height: 26px;
     border-radius: 8px;

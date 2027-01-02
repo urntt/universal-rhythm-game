@@ -506,6 +506,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Map Touch and Touch Hold to the line. Simultaneous keys take priority. Keep all fireworks.",
         ),
         Action::Adjust(Setting::ChartOffset) => t("只校正当前难度的画面", "Adjust visuals for this difficulty only"),
+        Action::Adjust(Setting::HitLevel(_)) => t(
+            "相对于打击音音量。0% 静音，100% 保持原样，最高 200%",
+            "Relative to Hit sounds. 0% mutes this group, 100% leaves it unchanged. Maximum 200%.",
+        ),
         Action::Adjust(Setting::ChartMusic) => t(
             "在音乐音量上加减，静音时保持静音。松开后应用",
             "Add to Music for this difficulty. Muting Music takes priority. Release to apply.",

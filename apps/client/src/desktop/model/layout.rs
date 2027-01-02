@@ -345,6 +345,41 @@ mod tests {
     }
 
     #[test]
+    fn group_faders_edit_the_displayed_source_and_keep_the_other_channels() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use urg_library::local::HitGroup::{Break, Drag};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let master = model.playback_controls();
+        let group = Setting::HitLevel(Break);
+        let edit = Action::Adjust(group);
+        model.apply(edit, false, Some(0.75))?;
+        assert_eq!(model.settings.hit_levels.get(Break), Some(150));
+        model.apply(Action::Scope(group), false, None)?;
+        assert_eq!(model.library.overrides().hit_levels.get(Break), Some(150));
+        model.apply(edit, false, Some(0.0))?;
+        model.apply(Action::Adjust(Setting::HitLevel(Drag)), false, Some(1.0))?;
+        assert_eq!(model.local_scope(group), Some(true));
+        assert_eq!(model.view_settings().hit_levels.get(Break), Some(0));
+        assert_eq!(model.settings.hit_levels.get(Drag), Some(200));
+        assert_eq!(model.settings.hit_levels.get(Break), Some(150));
+        model.apply(Action::Difficulty, false, None)?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.local_scope(group), Some(false));
+        assert_eq!(model.view_settings().hit_levels.get(Break), Some(150));
+        model.apply(edit, true, None)?;
+        model.apply(Action::Difficulty, true, None)?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.view_settings().hit_levels.get(Break), Some(0));
+        model.apply(Action::Scope(group), false, None)?;
+        assert!(model.library.overrides().hit_levels.is_empty());
+        assert_eq!(model.view_settings().hit_levels.get(Break), Some(145));
+        assert_eq!(model.playback_controls(), master);
+        Ok(())
+    }
+
+    #[test]
     fn chart_music_changes_only_the_track_and_respects_profile_mute_and_difficulty() -> Result<()> {
         use crate::model::{Action, Setting};
 

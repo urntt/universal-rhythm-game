@@ -62,7 +62,17 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                     "Timing calibration",
                     Action::Page(Page::Calibration),
                 ),
+                Hint(
+                    "分组音量以打击音为准，100% 保持原音量。",
+                    "Hit groups follow Hit sounds. 100% keeps the original level.",
+                ),
             ]);
+            lines.extend(
+                CHOICES
+                    .hit_groups
+                    .iter()
+                    .map(|item| Row(HitLevel(item.id), &item.zh, &item.en)),
+            );
             lines
         }
         Popup::Skins => skins::rows(model),
@@ -245,13 +255,23 @@ impl Ui {
         let lines = lines(popup, model);
         let content: f32 = lines.iter().map(height).sum();
         let width = size[0] - EDGE - popup_left(model, size)?;
-        let room = size[1] - 2.0 * EDGE - HEAD - 12.0;
+        // The original toolbar button also dismisses the panel. Keep it clear even when the panel grows,
+        // unless doing so would leave less than two rows on a very short display.
+        let bottom = self
+            .hits
+            .iter()
+            .find(|hit| hit.action == Action::Popup(popup))
+            .map(|hit| hit.area.y - 8.0)
+            .filter(|&edge| edge >= EDGE + HEAD + 12.0 + 2.0 * ROW)
+            .unwrap_or(size[1] - EDGE)
+            .min(size[1] - EDGE);
+        let room = bottom - EDGE - HEAD - 12.0;
         let scale = (room / content).clamp(MIN_SCALE, 1.0);
         let card_h = HEAD + (content * scale).min(room) + 12.0;
         // On the right of the window, as the user chose, so the chart stays in view while it is adjusted (D829).
         let card = Rect::new(
             size[0] - width - EDGE,
-            ((size[1] - card_h) * 0.5).max(EDGE),
+            ((size[1] - card_h) * 0.5).min(bottom - card_h).max(EDGE),
             width,
             card_h,
         );

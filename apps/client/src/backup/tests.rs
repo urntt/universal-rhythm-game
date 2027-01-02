@@ -583,6 +583,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         unit: _,
         music: _,
         hits: _,
+        hit_levels,
         guide: _,
         pitch: _,
         nightcore: _,
@@ -690,6 +691,9 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));
     assert_eq!(ring_feedback.unwrap().hit_duration, Some(80));
+    let levels = hit_levels.unwrap();
+    assert_eq!(levels.get(urg_library::local::HitGroup::Break), Some(150));
+    assert_eq!(levels.get(urg_library::local::HitGroup::Drag), Some(0));
     assert_eq!(line_feedback.unwrap().particles, Some(false));
     assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
     let data = write(Export::plan(12, Selection::STANDARD, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());

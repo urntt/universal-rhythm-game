@@ -61,6 +61,14 @@ impl SettingsBlock {
             SettingsSection::View(section) => popup::view_settings(model, section),
             SettingsSection::Skins => Vec::new(),
         };
+        if id == SettingsSection::Audio {
+            params.extend(
+                CHOICES
+                    .hit_groups
+                    .iter()
+                    .map(|item| (HitLevel(item.id), model.t(&item.zh, &item.en))),
+            );
+        }
         if model.library.active().is_none() {
             params.retain(|(setting, _)| !matches!(setting, ChartOffset | ChartMusic));
         }
@@ -399,6 +407,13 @@ impl Ui {
                 Some((f32::from(chart_music) + 100.0) / 200.0),
             ),
             Hits => number(s.controls.hits),
+            HitLevel(group) => {
+                let level = model.view_settings().hit_levels.get(group).unwrap_or(100);
+                (
+                    format!("{level}%"),
+                    Some(f32::from(level) / f32::from(urg_library::local::HitLevels::MAX)),
+                )
+            }
             Guide => number(s.controls.guide),
             OutputDevice => (model.output_label().to_owned(), None),
             MusicLoading => (model.loading_label().to_owned(), None),

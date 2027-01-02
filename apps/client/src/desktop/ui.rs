@@ -91,6 +91,7 @@ impl Hit {
                     Setting::Music
                         | Setting::ChartMusic
                         | Setting::Hits
+                        | Setting::HitLevel(_)
                         | Setting::Guide
                         | Setting::Offset
                         | Setting::ChartOffset

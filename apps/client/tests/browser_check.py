@@ -1035,16 +1035,34 @@ def chart_music_levels(page: Page):
 
     page.locator("#audio").tap()
     original = int(music.input_value())
+    group = page.get_by_role("slider", name="Break", exact=True)
+    scope = page.locator('.view-scope[data-key="hitLevels.break"]')
+    expect(group).to_have_value("100")
+    expect(scope).to_have_text("Global")
+    set_value(group, 150)
+    scope.tap()
+    expect(scope).to_have_text("This chart")
+    group.press("Home")
+    expect(group).to_have_value("0")
     expect(trim).to_have_value("0")
     set_value(music, 75)
     set_value(trim, -35)
     level(40)
     expect(trim).to_have_attribute("aria-valuetext", "-35%, total 40%")
     switch(another)
+    expect(scope).to_have_text("Global")
+    expect(group).to_have_value("150")
+    group.press("End")
+    expect(group).to_have_value("200")
     expect(trim).to_have_value("0")
     level(75)
     set_value(music, 60)
     switch(current)
+    expect(group).to_have_value("0")
+    scope.tap()
+    expect(scope).to_have_text("Global")
+    expect(group).to_have_value("200")
+    set_value(group, 100)
     expect(trim).to_have_value("-35")
     level(25)
     set_value(trim, 100)
@@ -1055,6 +1073,10 @@ def chart_music_levels(page: Page):
         expect(reset).to_be_visible()
         assert page.locator("#panelContent").evaluate("p => p.scrollWidth <= p.clientWidth + 1")
         assert trim.evaluate("n => n.getBoundingClientRect().width >= 130")
+        widths = page.locator("#panelContent .hit-level input").evaluate_all(
+            "inputs => inputs.map(n => n.getBoundingClientRect().width)"
+        )
+        assert len(widths) == 7 and min(widths) >= 130 and max(widths) - min(widths) < 1, widths
     finally:
         page.set_viewport_size(viewport)
     set_value(music, 0)
@@ -1064,7 +1086,7 @@ def chart_music_levels(page: Page):
     level(original)
     expect(trim).to_have_value("0")
     page.locator("#close").tap()
-    print("Verified per-chart music changes, global mute and a narrow mixer with shared media.")
+    print("Verified per-chart music and hit groups, global mute and a narrow mixer with shared media.")
 
 
 def chart_panels(page: Page):

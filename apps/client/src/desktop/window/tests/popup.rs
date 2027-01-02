@@ -94,6 +94,36 @@ fn the_panels_open_over_the_playing_chart_and_close_without_stopping_it() -> Res
 }
 
 #[test]
+fn grouped_audio_controls_stay_above_the_toolbar_and_scroll_into_reach() -> Result<()> {
+    use urg_library::local::HitGroup;
+    let mut app = player()?;
+    let open = Action::Popup(Popup::Mixer);
+    let trigger = control(&app, open)?.area;
+    tap(&mut app, 1, open)?;
+    let card = control(&app, Action::CloseMenu)?.area;
+    assert!(card.bottom() <= trigger.y, "{card:?} and {trigger:?}");
+    app.scroll(app.ui.scroll_limit);
+    app.ui.render(&mut app.model, SIZE)?;
+    for group in HitGroup::ALL {
+        let action = Setting::HitLevel(group);
+        let slider = control(&app, Action::Adjust(action))?;
+        assert!(slider.fraction(slider.area.cx()).is_some());
+        control(&app, Action::Scope(action))?;
+    }
+    let level = Setting::HitLevel(HitGroup::Touch);
+    tap(&mut app, 2, Action::Scope(level))?;
+    let slider = control(&app, Action::Adjust(level))?.area;
+    let point = [slider.x + 0.75 * slider.w, slider.cy()];
+    app.touch(3, Started, point);
+    app.touch(3, Ended, point);
+    assert_eq!(app.model.view_settings().hit_levels.get(HitGroup::Touch), Some(150));
+    assert_eq!(app.model.settings.hit_levels.get(HitGroup::Touch), None);
+    tap(&mut app, 4, open)?;
+    assert_eq!(app.model.popup, None);
+    Ok(())
+}
+
+#[test]
 fn the_panel_rows_are_the_settings_rows_and_change_the_same_values() -> Result<()> {
     let mut app = player()?;
     tap(&mut app, 1, Action::Popup(Popup::Mixer))?;

@@ -1,5 +1,6 @@
 // Pure operations on the portable index. Treat every level ID as data, including "__proto__".
 import { digest } from "./originals.mjs";
+import { hitKeys } from "./hit-levels.mjs";
 import options from "./options.mjs";
 import { containsSpeed, stepper } from "./speed.mjs";
 
@@ -229,6 +230,13 @@ export const feedbackFields = Object.fromEntries(["ring", "line"].flatMap(field 
     }),
 ));
 
+export const scopedFields = {
+    ...feedbackFields,
+    ...Object.fromEntries(options.hitGroups.map(({ id, zh, en }, index) => [hitKeys[index], {
+        id, names: [zh, en], group: "hit_levels", portable: "hitLevels", initial: 100, range: [0, 200],
+    }])),
+};
+
 export function validFeedback(option, value) {
     if (typeof option.initial === "boolean") return typeof value === "boolean";
     return Number.isInteger(value) && value >= option.range[0] && value <= option.range[1];
@@ -292,7 +300,7 @@ export function chartOverrides(entry, id) {
     const prefs = {};
     if (!table || !Object.hasOwn(table, id)) return prefs;
     const row = table[id];
-    for (const [key, option] of Object.entries(feedbackFields)) {
+    for (const [key, option] of Object.entries(scopedFields)) {
         if (!Object.hasOwn(row, option.group)) continue;
         const values = row[option.group];
         if (!values || typeof values !== "object" || Array.isArray(values)) throw Error("Invalid feedback settings");
@@ -310,7 +318,7 @@ export function chartOverrides(entry, id) {
 }
 
 export function changeOverride(entry, id, key, value) {
-    const option = Object.hasOwn(feedbackFields, key) ? feedbackFields[key] : null;
+    const option = Object.hasOwn(scopedFields, key) ? scopedFields[key] : null;
     if (!entry.ids.includes(id) || (!option && !Object.hasOwn(viewFields, key))) throw Error("Unknown chart setting");
     const table = { ...entry.view_overrides };
     const row = Object.hasOwn(table, id) ? { ...table[id] } : {};

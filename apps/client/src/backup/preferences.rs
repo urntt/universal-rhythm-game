@@ -70,6 +70,9 @@ pub struct Preferences {
     pub music: f64,
     /// Hit sound gain.
     pub hits: f64,
+    /// Relative levels by action. Older backups keep the receiving device's existing mix.
+    #[serde(default, rename = "hitLevels", skip_serializing_if = "Option::is_none")]
+    pub hit_levels: Option<urg_library::local::HitLevels>,
     /// Timing guide gain.
     pub guide: f64,
     /// Keep pitch while changing speed.

@@ -129,6 +129,7 @@ impl Model {
             outer_distance: prefs.outer_distance.unwrap_or(self.settings.outer_distance),
             inner_distance: prefs.inner_distance.unwrap_or(self.settings.inner_distance),
             ring_feedback: prefs.ring_feedback.over(self.settings.ring_feedback),
+            hit_levels: prefs.hit_levels.over(self.settings.hit_levels),
             line_feedback: prefs.line_feedback.over(self.settings.line_feedback),
             ..self.settings
         }
@@ -143,6 +144,7 @@ impl Model {
             Setting::NoteSpeed => prefs.scroll.is_some(),
             Setting::AppearRate => prefs.appear_rate.is_some(),
             Setting::SlideFadeMs => prefs.slide_fade_ms.is_some(),
+            Setting::HitLevel(group) => prefs.hit_levels.get(group).is_some(),
             Setting::Brightness => prefs.brightness.is_some(),
             Setting::TouchLine => prefs.touch_line.is_some(),
             Setting::BreakFlick => prefs.break_flick.is_some(),
@@ -211,6 +213,17 @@ impl Model {
             return Ok(());
         };
         let before = self.view_settings();
+        if let Setting::HitLevel(group) = key {
+            let mut levels = self.library.overrides().hit_levels;
+            let value = (!local).then_some(before.hit_levels.get(group).unwrap_or(100));
+            levels.set(group, value).map_err(anyhow::Error::msg)?;
+            self.edit_view(|prefs| prefs.hit_levels = levels)?;
+            let at = self.audible();
+            if let Err(error) = self.sync(at, false, true) {
+                self.output_failure(at, error);
+            }
+            return Ok(());
+        }
         self.edit_view(|prefs| match key {
             Setting::RingSpeed => prefs.ring_speed = (!local).then_some(before.ring_speed),
             Setting::TouchSpeed => prefs.touch_speed = (!local).then_some(before.touch_speed),

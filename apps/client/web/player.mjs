@@ -7,6 +7,7 @@ import { activeFeedback, followsRing } from "./catalog.mjs";
 import { screenFilter } from "./screen-effects.mjs";
 import { playbackRate } from "./speed.mjs";
 import { Mixer } from "./media.mjs";
+import { hitKeys } from "./hit-levels.mjs";
 import { ExtraVideos } from "./extra-videos.mjs";
 import { tintFilter } from "./tint.mjs";
 import { loopEnd } from "./media-clock.mjs";
@@ -72,6 +73,7 @@ export class Player {
         this.#viewOverrides = values;
         // Apply pending edits immediately and roll back the media as well as the controls on a failed save.
         if (!this.openingChart && (before?.musicOffset !== values?.musicOffset ||
+            hitKeys.some(key => before?.[key] !== values?.[key]) ||
             before?.brightness !== values?.brightness ||
             before?.skipVideo !== values?.skipVideo)) this.appearance();
     }
