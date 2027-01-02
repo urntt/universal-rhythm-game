@@ -48,17 +48,55 @@ impl Stage {
         }
         let w = line.length * space.scale * look.scale_x.abs();
         let h = 4.0 * space.scale * look.scale_y.abs();
+        if let Some(sprite) = self.stamp(urg_resources::mix::Slot::normal(
+            urg_resources::conversion::Part::JudgementLine,
+        )) {
+            let height = line.length * space.scale * look.scale_y;
+            sprite
+                .tinted(look.color)
+                .draw(&mut self.batch, center, [w, height], turn, line.opacity);
+            return;
+        }
         let paint = Paint::rgb(color).fade(line.opacity);
         self.batch.rect(center, [w, h * 5.0], turn, h, paint.fade(0.16).glow());
         self.batch.rect(center, [w, h], turn, h * 0.25, paint);
     }
 
-    pub(super) fn falling_note(&mut self, space: Space, note: &DrawnNote, is_each: bool, is_ex: bool) {
+    pub(super) fn falling_note(
+        &mut self,
+        space: Space,
+        note: &DrawnNote,
+        is_each: bool,
+        is_ex: bool,
+        canvas_width: f64,
+    ) {
         let point = space.place(note.x, note.y);
         let w = note.width.abs() * space.scale;
         let h = space.scale * 22.0 * note.height_scale.abs();
         let turn = note.rotation;
         let face = turn + if note.is_mirrored { 180.0 } else { 0.0 };
+        if let Some(sprite) = self.stamp(crate::skins::line_slot(note.kind, is_each)) {
+            let height = canvas_width * urg_urc::line::NOTE_WIDTH * space.scale * note.height_scale.abs();
+            let sprite = sprite.tinted(note.tint);
+            if let Some(hold) = note.hold {
+                let end = space.place(hold.top_x, hold.top_y);
+                sprite.hold(
+                    &mut self.batch,
+                    sprites::Hold {
+                        head: point,
+                        end,
+                        turn,
+                        width: w,
+                        has_head: hold.has_head,
+                        opacity: note.opacity,
+                    },
+                );
+            } else {
+                let height = if note.is_mirrored { -height } else { height };
+                sprite.draw(&mut self.batch, point, [w, height], turn, note.opacity);
+            }
+            return;
+        }
         let color = note
             .tint
             .map(Paint::rgb)
@@ -153,12 +191,26 @@ impl Stage {
         };
         let landing = pose.map_or((note.x, note.y), |pose| (pose.x, pose.y));
         let center = space.place(landing.0 - dx * half, landing.1 - dy * half);
+        let sprite = self.stamp(urg_resources::mix::Slot::note(
+            urg_resources::conversion::Part::Touch,
+            piece.is_each,
+        ));
         if is_hold && at >= piece.start {
             // Held: the corners have met. Only the judged piece is still drawn, so it draws all four.
             if piece.is_judged {
                 let progress = (at - piece.start) / (piece.end - piece.start);
                 let colors = [0, 1, 2, 3].map(corner);
-                self.touch(center, 0.0, size, 0.0, colors, edge, Some(progress), note.opacity);
+                self.touch(
+                    center,
+                    0.0,
+                    size,
+                    0.0,
+                    colors,
+                    edge,
+                    Some(progress),
+                    note.opacity,
+                    sprite,
+                );
                 if piece.firework {
                     self.firework_mark(center, size, note.opacity);
                 }
@@ -172,7 +224,7 @@ impl Stage {
             TouchSide::Left => 3,
         };
         let apex = space.place(note.x, note.y);
-        self.touch_corner(apex, angle, size, [corner(side), edge], note.opacity);
+        self.touch_corner(apex, angle, size, [corner(side), edge], note.opacity, sprite);
         if piece.is_ex && side == 0 {
             // A protected Touch keeps the ring's halo around its middle (D818, D828), drawn once, by its top piece.
             for (radius, opacity) in [(1.42, 0.62), (1.62, 0.34), (1.82, 0.14)] {

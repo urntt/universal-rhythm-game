@@ -1,6 +1,8 @@
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
 use urg_renderer::ring::{DrawnEachLine, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
+use urg_resources::conversion::Part as Asset;
+use urg_resources::mix::Slot;
 use urg_urc::geometry::{Path, Point as ChartPoint};
 use urg_urc::ring::TapStyle;
 
@@ -23,6 +25,10 @@ const RAINBOW: [[u8; 3]; 7] = [
 impl Stage {
     pub(super) fn disc(&mut self, space: Space) {
         let Space { center, scale: r } = space;
+        if let Some(sprite) = self.stamp(Slot::normal(Asset::Ring)) {
+            sprite.draw(&mut self.batch, center, [r * 2.2; 2], 0.0, 1.0);
+            return;
+        }
         let batch = &mut self.batch;
         batch.circle(center, r * 1.24, VIOLET.fade(0.17).glow());
         batch.circle(center, r * 1.095, DARK.fade(0.40));
@@ -156,6 +162,20 @@ impl Stage {
         let turn = note.rotation;
         let point = space.place(note.x, note.y);
         let r = space.scale * 0.084 * note.scale;
+        let asset = match note.part {
+            RingPart::Tap {
+                style: TapStyle::Ring, ..
+            } => Asset::Tap,
+            RingPart::Tap { .. } | RingPart::SlideStar { .. } => Asset::Slide,
+            RingPart::Hold { .. } => Asset::Hold,
+            RingPart::SlidePath { .. } => Asset::SlidePath,
+            RingPart::Touch { .. } => Asset::Touch,
+        };
+        let sprite = if note.modifiers.is_mine {
+            None
+        } else {
+            self.stamp(crate::skins::ring_slot(asset, note.modifiers, note.is_each))
+        };
         // A Break flashes as a whole, as MajdataPlay's Break material does; the rest of the notes keep their colors.
         let shine = if note.modifiers.is_break { shine } else { 0.0 };
         let color = if note.modifiers.is_mine {
@@ -201,14 +221,21 @@ impl Stage {
             }
             _ => {}
         }
-        match note.part {
-            RingPart::SlidePath { track, passed, .. } => {
+        match (&note.part, sprite) {
+            (&RingPart::SlidePath { track, passed, .. }, sprite) => {
                 for path in scene.slide_paths(note.id, track) {
-                    rail(batch, space, path, passed, color);
+                    rail(
+                        batch,
+                        space,
+                        path,
+                        passed,
+                        color,
+                        sprite.map(|image| (image, note.opacity)),
+                    );
                 }
                 return;
             }
-            RingPart::Touch { spread, hold, .. } => {
+            (&RingPart::Touch { spread, hold, .. }, sprite) => {
                 // Four corners close in from the four sides and meet as a diamond at its time (D806). A Touch Hold
                 // has a color for each corner and fills a ring as it is held; an EACH one has a gold outline.
                 let colors = if hold.is_some() && !note.modifiers.is_break {
@@ -218,16 +245,47 @@ impl Stage {
                 };
                 let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
                 // Upright in every area, as the user chose (D806).
-                self.touch(point, 0.0, r * 1.3, spread * 1.3, colors, edge, hold, note.opacity);
+                self.touch(
+                    point,
+                    0.0,
+                    r * 1.3,
+                    spread * 1.3,
+                    colors,
+                    edge,
+                    hold,
+                    note.opacity,
+                    sprite,
+                );
                 if let RingPart::Touch { firework: true, .. } = note.part {
                     self.firework_mark(point, r * 1.3, note.opacity);
                 }
             }
-            RingPart::SlideStar { .. }
-            | RingPart::Tap {
-                style: TapStyle::Star | TapStyle::RotatingStar,
-                ..
-            } => {
+            (_, Some(sprite)) => {
+                if let RingPart::Hold { tail_x, tail_y, .. } = note.part {
+                    sprite.hold(
+                        batch,
+                        sprites::Hold {
+                            head: point,
+                            end: space.place(tail_x, tail_y),
+                            turn,
+                            width: r * 2.3,
+                            has_head: true,
+                            opacity: note.opacity,
+                        },
+                    );
+                } else {
+                    let width = r * if asset == Asset::Slide { 2.7 } else { 2.3 };
+                    sprite.draw(batch, point, [width; 2], turn, note.opacity);
+                }
+            }
+            (
+                RingPart::SlideStar { .. }
+                | RingPart::Tap {
+                    style: TapStyle::Star | TapStyle::RotatingStar,
+                    ..
+                },
+                None,
+            ) => {
                 // A solid five-pointed star with a white edge inside a dark outline, as the user chose (D825).
                 batch.circle(point, r * 1.9, color.glow());
                 batch.star(point, r * 1.36, turn, dark);
@@ -241,7 +299,7 @@ impl Stage {
                     spin_mark(batch, point, r, turn, white, dark);
                 }
             }
-            RingPart::Tap { .. } | RingPart::Hold { .. } => {
+            (RingPart::Tap { .. } | RingPart::Hold { .. }, None) => {
                 if let RingPart::Hold { tail_x, tail_y, .. } = note.part {
                     let tail = space.place(tail_x, tail_y);
                     batch.line(point, tail, 1.92 * r, dark);
@@ -284,7 +342,7 @@ impl Stage {
     ) {
         let rate = player.transport().rate();
         if layers.effects {
-            let duration = FLASH_SECONDS * rate;
+            let duration = self.impact_duration(FLASH_SECONDS) * rate;
             for (finger, elapsed) in fingers.sustained(at) {
                 let point = space.place(finger.point.x, finger.point.y);
                 self.sustain(space, point, elapsed / rate, finger.track.is_some());
@@ -319,7 +377,14 @@ impl Stage {
 
 // Space the chevrons by arc length, independent of the number of vertices per curve. Walk each
 // polyline once for all arrows, including the two additional paths of a fan.
-fn rail(batch: &mut Batch, space: Space, path: &Path, passed: f64, color: Paint) {
+fn rail(
+    batch: &mut Batch,
+    space: Space,
+    path: &Path,
+    passed: f64,
+    color: Paint,
+    sprite: Option<(sprites::Stamp, f64)>,
+) {
     let length = path.length();
     if !length.is_finite() || length <= 0.0 {
         return;
@@ -361,6 +426,11 @@ fn rail(batch: &mut Batch, space: Space, path: &Path, passed: f64, color: Paint)
                 space.place(x + dx * f, y + dy * f)
             };
             let turn = (-direction.1).atan2(direction.0).to_degrees();
+            if let Some((sprite, opacity)) = sprite {
+                sprite.draw(batch, point, [r * 2.0; 2], turn, opacity);
+                index += 1.0;
+                continue;
+            }
             let tip = point.turned(turn, r * 0.5, 0.0);
             for side in [-1.0, 1.0] {
                 let tail = point.turned(turn, -r * 0.44, side * r);
@@ -409,7 +479,7 @@ mod tests {
             center: Point(200.0, 200.0),
             scale: 100.0,
         };
-        rail(&mut batch, space, &path, 0.0, SKY);
+        rail(&mut batch, space, &path, 0.0, SKY, None);
         batch
     }
 

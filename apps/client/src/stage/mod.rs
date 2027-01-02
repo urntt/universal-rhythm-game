@@ -9,6 +9,7 @@ pub const LABEL_LIMIT: usize = 64;
 mod lines;
 mod ring;
 mod slides;
+mod sprites;
 
 use std::sync::Arc;
 
@@ -84,6 +85,9 @@ pub struct Label {
 /// Reusable per-frame output. Background media, transport controls and HUD are separate from the chart.
 #[derive(Debug, Clone, Default)]
 pub struct Stage {
+    /// The prepared play skin. Replacing it is independent of the transport and the effect clock.
+    pub skin: Option<Arc<crate::skins::Skin>>,
+    skin_frame: u32,
     /// Device-independent shape instances in draw order.
     pub batch: Batch,
     /// Leading instances that remain fixed across song positions for the same stage and viewport.
@@ -109,6 +113,7 @@ impl PartialEq for Stage {
             && self.labels == other.labels
             && self.combo_grade == other.combo_grade
             && self.line_labels == other.line_labels
+            && self.skin.as_ref().and_then(|s| s.pixels()) == other.skin.as_ref().and_then(|s| s.pixels())
     }
 }
 
@@ -157,6 +162,7 @@ impl Stage {
         if !size.iter().all(|n| n.is_finite() && *n > 0.0) || !seconds.is_finite() {
             return None;
         }
+        self.skin_frame = sprites::frame_at(seconds);
         if self
             .live
             .as_ref()
@@ -168,10 +174,13 @@ impl Stage {
             self.live
                 .get_or_insert_with(|| (player.effect_run.clone(), EffectClock::default()));
         }
-        let clock = self.live.as_mut().map(|(_, clock)| clock);
+        let duration = self.impact_duration(urg_renderer::lines::HIT_EFFECT_DURATION);
+        let mut fresh = EffectClock::default();
+        let clock = self.live.as_mut().map_or(&mut fresh, |(_, clock)| clock);
+        clock.set_duration(duration);
         let frame = player
             .view()
-            .frame(seconds, player.transport().rate(), player.preview, clock);
+            .frame(seconds, player.transport().rate(), player.preview, Some(clock));
         let center = Point(size[0] * 0.5, size[1] * 0.5);
         let screen = size[0].min(size[1]);
         match (player.view().scene(), frame.picture) {
@@ -246,7 +255,7 @@ impl Stage {
                     }
                     let first = self.batch.instances();
                     let is_each = view.is_each(note.id).unwrap_or(note.is_each);
-                    self.falling_note(space, note, is_each, view.is_ex(note.id));
+                    self.falling_note(space, note, is_each, view.is_ex(note.id), width);
                     if view
                         .slides
                         .as_ref()
@@ -326,7 +335,20 @@ impl Stage {
     /// One corner of a Touch (D806): two arms from `apex` back toward the Touch at 45 degrees on each side of the
     /// direction `angle` it faces, clockwise from up. Four of them meet as a diamond at the Touch's time.
     /// An EACH Touch passes a gold `edge` in place of the dark outline.
-    fn touch_corner(&mut self, apex: Point, angle: f64, size: f64, [color, edge]: [Paint; 2], opacity: f64) {
+    fn touch_corner(
+        &mut self,
+        apex: Point,
+        angle: f64,
+        size: f64,
+        [color, edge]: [Paint; 2],
+        opacity: f64,
+        sprite: Option<sprites::Stamp>,
+    ) {
+        if let Some(sprite) = sprite {
+            let center = apex.turned(angle, 0.0, size * 0.22);
+            sprite.draw(&mut self.batch, center, [size * 1.55; 2], angle, opacity);
+            return;
+        }
         let reach = size * 0.72 * std::f64::consts::FRAC_1_SQRT_2;
         let width = size * 0.34;
         let ends = [-1.0, 1.0].map(|side| apex.turned(angle, side * reach, reach));
@@ -357,6 +379,7 @@ impl Stage {
         edge: Paint,
         hold: Option<f64>,
         opacity: f64,
+        sprite: Option<sprites::Stamp>,
     ) {
         if let Some(progress) = hold {
             let radius = size * 1.7;
@@ -373,7 +396,7 @@ impl Stage {
         for (index, color) in colors.into_iter().enumerate() {
             let angle = turn + index as f64 * 90.0;
             let apex = center.turned(angle, 0.0, -size * (1.0 + spread));
-            self.touch_corner(apex, angle, size, [color, edge], opacity);
+            self.touch_corner(apex, angle, size, [color, edge], opacity, sprite);
         }
         self.batch.circle(center, size * 0.2, edge);
         self.batch.circle(center, size * 0.14, WHITE.fade(opacity));

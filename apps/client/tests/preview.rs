@@ -13,7 +13,7 @@ use urg_wasm::{Chart, Format};
 #[path = "../../../tests/support/unary_touch.rs"]
 mod unary_touch;
 
-type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const SLIDE: &[u8] = b"&first=0\n&inote_5=(120){4}1-5[4:2],,3h[4:2],,4b,E\n";
 
@@ -1569,5 +1569,101 @@ fn a_falling_preview_keeps_the_marks_of_protected_firework_and_mine_notes() -> R
     assert!(!made(2).is_empty());
     assert!(made(2).iter().all(|&id| !view.is_ex(id)));
     assert_eq!(player.view().demo().at(20.0).combo, 3, "the mine is never judged");
+    Ok(())
+}
+
+fn play_skin(path: &str, scope: urg_resources::mix::Scope) -> Result<std::sync::Arc<urg_client::skins::Skin>> {
+    use std::collections::BTreeMap;
+    use std::io::Cursor;
+
+    use urg_resources::mix::{Decision, Mix};
+    use urg_resources::pack::Pack;
+
+    let mut bytes = Cursor::new(Vec::new());
+    let image = image::RgbaImage::from_pixel(40, 12, image::Rgba([216, 39, 102, 250]));
+    image.write_to(&mut bytes, image::ImageFormat::Png)?;
+    let mut files = vec![(path.to_owned(), bytes.into_inner())];
+    if !path.contains('/') {
+        let info = "hitFx: [1, 1]\nholdAtlas: [1, 2]\nholdAtlasMH: [1, 2]\n";
+        files.push(("info.yml".to_owned(), info.as_bytes().to_vec()));
+    }
+    let pack = Pack::from_files(files)?;
+    let mut mix = Mix::default();
+    mix.assign(scope, "rose", Decision::Ask, &BTreeMap::new())?;
+    let packs = BTreeMap::from([("rose".to_owned(), pack)]);
+    Ok(std::sync::Arc::new(urg_client::skins::Skin::build(&mix, &packs)?))
+}
+
+#[test]
+fn unary_replacing_multi_flick_changes_only_its_images_at_the_cross_line_pair() -> Result {
+    use urg_renderer::batch::STRIDE;
+    use urg_resources::conversion::Part;
+    use urg_resources::mix::{Scope, Slot};
+    use urg_urc::line::LineNoteKind;
+
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let at = 45.5 * 60.0 / 102.0 - 0.1;
+    player.seek(0.0, at)?;
+    let position = player.transport().position(0.0);
+    let Picture::Lines { field, .. } = player.frame_at(at).picture else {
+        unreachable!()
+    };
+    let matching: Vec<_> = field
+        .notes
+        .iter()
+        .filter(|note| note.kind == LineNoteKind::Flick && note.is_each && note.opacity > 0.0)
+        .collect();
+    assert!(matching.iter().any(|note| note.line == 4));
+    assert!(
+        field
+            .notes
+            .iter()
+            .any(|note| note.line == 0 && note.kind == LineNoteKind::Tap && note.is_each)
+    );
+    let mut stage = Stage::default();
+    let draw = |state: &mut Stage, time| state.draw(&player, time, [1080.0, 720.0], Layers::default());
+    let demo = draw(&mut stage, at);
+    let plain = stage.clone();
+    stage.skin = Some(play_skin(
+        "flick_mh.png",
+        Scope::Variant(Slot::note(Part::Flick, true)),
+    )?);
+    assert_eq!(draw(&mut stage, at), demo);
+    let rows = stage.batch.data().as_chunks::<STRIDE>().0;
+    assert_eq!(rows.iter().filter(|row| row[6] <= -4.0).count(), matching.len());
+    assert_eq!(stage.labels, plain.labels);
+    let saved = stage.clone();
+    draw(&mut stage, 0.0);
+    draw(&mut stage, at);
+    assert_eq!(stage, saved);
+    stage.skin = None;
+    assert_eq!(draw(&mut stage, at), demo);
+    assert_eq!(stage, plain);
+    assert_eq!(player.transport().position(0.0), position);
+    Ok(())
+}
+
+#[test]
+fn slide_arrows_and_star_heads_can_be_replaced_independently() -> Result {
+    use urg_renderer::batch::STRIDE;
+    use urg_resources::mix::Scope;
+
+    let player = Player::read(SLIDE, None, None)?;
+    let mut stage = Stage::default();
+    let mut count = |path| -> Result<usize> {
+        stage.skin = Some(play_skin(path, Scope::Whole)?);
+        stage.draw(&player, 0.15, [760.0, 600.0], Layers::default());
+        Ok(stage
+            .batch
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .filter(|row| row[6] <= -4.0)
+            .count())
+    };
+    assert_eq!(count("StarSkins/star.png")?, 1);
+    assert!(count("SlideSkins/slide.png")? > 1);
+    assert_eq!(count("SlideSkins/slide_each.png")?, 0);
     Ok(())
 }

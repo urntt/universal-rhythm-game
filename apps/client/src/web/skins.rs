@@ -1,0 +1,123 @@
+//! Play-skin preparation stays in the player worker. Pixels cross the boundary only when the mix changes.
+
+use std::sync::Arc;
+
+use serde_json::json;
+use urg_resources::mix::Scope;
+use wasm_bindgen::prelude::*;
+
+use super::{WebPlayer, error};
+use crate::skins::{Assignment, Book, Catalog, Context, Edit, EditError, ImportError, Profile, Skin};
+
+/// Media installations for one web worker, reusable across layout and difficulty changes.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct WebSkins {
+    catalog: Catalog,
+    cached: Option<(Profile, Arc<Skin>)>,
+}
+
+#[wasm_bindgen]
+impl WebSkins {
+    /// Start with no selected media.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Verify an original. Return only stable error codes, never archive paths or YAML contents.
+    pub fn install(&mut self, bytes: &[u8]) -> Result<String, JsError> {
+        let count = self.catalog.entries().count();
+        let entry = self.catalog.install(bytes).map_err(|issue| {
+            error(match issue {
+                ImportError::Pack(_) => "skin-invalid",
+                ImportError::Empty => "skin-empty",
+                ImportError::TooLarge | ImportError::Atlas(_) => "skin-size",
+            })
+        })?;
+        if self.catalog.entries().count() != count {
+            self.cached = None;
+        }
+        serde_json::to_string(&entry).map_err(error)
+    }
+
+    /// Uninstall bytes without rewriting any presets.
+    pub fn remove(&mut self, id: &str) {
+        self.catalog.remove(id);
+        self.cached = None;
+    }
+}
+
+#[wasm_bindgen]
+impl WebPlayer {
+    /// Apply a candidate only after all selected images are ready. Asking about a conflict does not
+    /// change the current stage, audio, clock or stored preferences.
+    #[wasm_bindgen(js_name = playSkin)]
+    pub fn play_skin(&mut self, library: &mut WebSkins, saved: &str, edit: Option<String>) -> Result<String, JsError> {
+        let key = self.inventory().ok().and_then(|p| p.key().ok());
+        let view = self.player.view();
+        let context = Context::new(view.field(), key.as_deref(), self.player.id());
+        let mut book: Book = serde_json::from_str(saved).map_err(|_| error("skin-settings"))?;
+        if let Some(action) = edit {
+            let edit: Edit = serde_json::from_str(&action).map_err(|_| error("skin-settings"))?;
+            match book.edited(&context, view.skin_counts(), edit) {
+                Ok(next) => book = next,
+                Err(EditError::Conflicts(conflict)) => return Ok(json!({ "conflict": conflict }).to_string()),
+                Err(EditError::Name) => return Err(error("skin-name")),
+                Err(_) => return Err(error("skin-settings")),
+            }
+        }
+        let profile = book.profile(&context);
+        let skin = match &library.cached {
+            Some((saved, skin)) if *saved == profile => skin.clone(),
+            _ => {
+                let skin = library.catalog.prepare(&profile).map_err(|_| error("skin-size"))?;
+                library.cached = Some((profile.clone(), skin.clone()));
+                skin
+            }
+        };
+        let changed = self
+            .stage
+            .skin
+            .as_ref()
+            .is_none_or(|previous| !Arc::ptr_eq(previous, &skin));
+        let (name, target) = book.current(&context);
+        let counts: Vec<_> = view
+            .skin_counts()
+            .iter()
+            .map(|(slot, count)| {
+                json!({
+                    "slot": slot, "count": count,
+                    "id": profile.mix.selected(Scope::Variant(*slot)),
+                    "problem": skin.sprite(*slot).err(),
+                })
+            })
+            .collect();
+        let size = skin.pixels().map(|image| image.dimensions());
+        let status = json!({
+            "book": book,
+            "profile": profile,
+            "name": name,
+            "target": target,
+            "assigned": {
+                "global": book.assigned(&context, Assignment::Global).unwrap_or_default(),
+                "playfield": book.assigned(&context, Assignment::Playfield),
+                "chart": book.assigned(&context, Assignment::Chart),
+            },
+            "canAssignChart": context.chart.is_some(),
+            "packs": library.catalog.entries().collect::<Vec<_>>(),
+            "selections": library.catalog.selections(&profile, view.skin_counts()),
+            "counts": counts,
+            "size": size,
+            "changed": changed,
+        });
+        self.stage.skin = Some(skin);
+        Ok(status.to_string())
+    }
+
+    /// One tightly packed, unpremultiplied RGBA8 sheet.
+    #[wasm_bindgen(js_name = skinPixels)]
+    pub fn skin_pixels(&self) -> Option<Vec<u8>> {
+        Some(self.stage.skin.as_ref()?.pixels()?.as_raw().clone())
+    }
+}

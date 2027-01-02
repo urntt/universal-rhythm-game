@@ -19,7 +19,7 @@ layout(location = 1) in vec4 style;
 layout(location = 2) in vec4 tint;
 uniform vec2 viewport;
 out vec2 local;
-out vec4 shape;
+flat out vec4 shape;
 out vec4 color;
 
 void main() {
@@ -34,8 +34,9 @@ void main() {
 const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 local;
-in vec4 shape;
+flat in vec4 shape;
 in vec4 color;
+uniform highp sampler2D atlas;
 out vec4 outputColor;
 
 // A five-pointed star pointing up (D825), as the desktop's star_distance.
@@ -53,6 +54,19 @@ float star(vec2 p, float r, float sharpness) {
 }
 
 void main() {
+    if (shape.z <= -4.0) {
+        bool flip = shape.w < 0.0;
+        vec2 axes = vec2(-4.0 - shape.z, flip ? -1.0 - shape.w : shape.w);
+        vec2 extent = floor(axes / 4096.0);
+        vec2 start = axes - extent * 4096.0;
+        vec2 pos = (local / (2.0 * shape.xy) * vec2(1.0, flip ? -1.0 : 1.0) + 0.5) * (extent + 1.0);
+        vec2 uv = (start + clamp(pos, vec2(0.5), extent + 0.5)) / vec2(textureSize(atlas, 0));
+        vec4 pixel = textureLod(atlas, uv, 0.0) * color;
+        vec2 edge = abs(local) - shape.xy;
+        float alpha = pixel.a * (1.0 - smoothstep(-0.75, 0.75, max(edge.x, edge.y)));
+        outputColor = vec4(pixel.rgb * alpha, alpha);
+        return;
+    }
     vec2 q = abs(local) - shape.xy + shape.z;
     float d = shape.z < 0.0 ? star(local, shape.x, -shape.z)
         : length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - shape.z;
@@ -140,6 +154,32 @@ function webgl(gl) {
         gl.vertexAttribDivisor(i, 1);
     }
     const viewport = gl.getUniformLocation(pipeline, "viewport");
+    // Screen effects and video use unit zero. Keep the play atlas on its own unit,
+    // including a complete 1x1 texture for frames with only procedural shapes.
+    gl.uniform1i(gl.getUniformLocation(pipeline, "atlas"), 1);
+    let atlas;
+    let skin;
+    function upload() {
+        atlas = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE1);
+        try {
+            gl.bindTexture(gl.TEXTURE_2D, atlas);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, skin?.width ?? 1, skin?.height ?? 1, 0, gl.RGBA,
+                gl.UNSIGNED_BYTE, skin?.pixels ?? null);
+        } finally {
+            gl.activeTexture(gl.TEXTURE0);
+        }
+    }
+    function clearAtlas() {
+        if (atlas) gl.deleteTexture(atlas);
+        atlas = null;
+        // Equal geometry does not imply equal pixels after a skin change.
+        layer.clear();
+    }
     let capacity = 0;
     let counts;
     let timer;
@@ -157,17 +197,23 @@ function webgl(gl) {
     const effects = screenEffects(gl);
     function release() {
         resize.clear();
-        layer.clear();
+        clearAtlas();
         effects.release();
         timer?.clear();
     }
     return {
         name: "WebGL 2",
         resize,
+        skin(next) {
+            if (skin === next) return;
+            clearAtlas();
+            skin = next;
+        },
         programs(list) {
             effects.programs(list);
         },
         draw(data, width, height, fixed, measure, screen, backdrop, overlay, floor = 0) {
+            if (!atlas) upload();
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             if (measure) {
                 timer ??= gpuTimer(gl);
@@ -215,7 +261,9 @@ function webgl(gl) {
                 if (measure) timer.end();
             }
             resize.submitted();
-            if (counts) counts.graphicsBytes = capacity + layer.bytes() + effects.bytes();
+            if (counts) {
+                counts.graphicsBytes = capacity + layer.bytes() + effects.bytes() + (skin?.pixels.byteLength ?? 0);
+            }
             return counts;
         },
         clearTiming() { timer?.clear(); },
@@ -267,10 +315,64 @@ function starPath(ctx, reach, band) {
     }
 }
 
+// Crop before scaling so neighbouring frames never bleed into a sprite. Multiply unpremultiplied
+// RGB in the same byte space as the GPU paths, including fully transparent edge pixels.
+function frameCache() {
+    const frames = new Map();
+    const limit = 8 * 1024 * 1024;
+    let total = 0;
+    let sheet;
+    function clear() {
+        frames.clear();
+        total = 0;
+    }
+    return {
+        clear,
+        skin(next) {
+            clear();
+            sheet = next;
+        },
+        get(u, v, r, g, b) {
+            if (!sheet) return;
+            const key = [u, v, r, g, b].join("/");
+            if (frames.has(key)) return frames.get(key);
+            const x = u % 4096, y = v % 4096;
+            const w = Math.floor(u / 4096) + 1, h = Math.floor(v / 4096) + 1;
+            if (x + w > sheet.width || y + h > sheet.height) return;
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            const frame = ctx.createImageData(w, h);
+            const data = frame.data;
+            for (let i = 0; i < h; ++i) {
+                const start = ((y + i) * sheet.width + x) * 4;
+                data.set(sheet.pixels.subarray(start, start + w * 4), i * w * 4);
+            }
+            if (r !== 1 || g !== 1 || b !== 1) {
+                for (let i = 0; i < data.length; i += 4) {
+                    data[i] *= r;
+                    data[i + 1] *= g;
+                    data[i + 2] *= b;
+                }
+            }
+            ctx.putImageData(frame, 0, 0);
+            // Retain at most one image larger than the normal budget.
+            if (total + data.length > limit || frames.size >= 256) clear();
+            frames.set(key, canvas);
+            total += data.length;
+            return canvas;
+        },
+    };
+}
+
 function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
+    const cache = frameCache();
     return {
         name: "Canvas 2D",
+        skin: cache.skin,
+        release: cache.clear,
         draw(data, width, height, _fixed, measure, _screen, _backdrop, overlay, floor = 0) {
             ctx.resetTransform();
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -288,6 +390,19 @@ function fallback(ctx) {
             for (let i = 0; i < data.length; i += STRIDE) {
                 if (i === split) under();
                 const [x, y, c, s, w, h, radius, stroke, r, g, b, a] = data.subarray(i, i + STRIDE);
+                if (radius <= -4) {
+                    const flip = stroke < 0 ? -1 : 1;
+                    const source = cache.get(-4 - radius, stroke < 0 ? -1 - stroke : stroke, r, g, b);
+                    if (source) {
+                        ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX * flip, c * scaleY * flip,
+                            x * scaleX, y * scaleY);
+                        ctx.globalAlpha = a;
+                        ctx.drawImage(source, -w, -h, 2 * w, 2 * h);
+                        ctx.globalAlpha = 1;
+                        paths++;
+                    }
+                    continue;
+                }
                 const rgb = [r, g, b].map((n) => Math.round(n * 255)).join(",");
                 ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX, c * scaleY, x * scaleX, y * scaleY);
                 if (stroke < 0 && (w !== h || radius !== w)) {
@@ -326,7 +441,7 @@ function fallback(ctx) {
             if (split === data.length) under();
             if (measure) return { paths };
         },
-        dispose() {},
+        dispose() { cache.skin(null); },
     };
 }
 
@@ -352,6 +467,9 @@ export function createPainter(container, compatibility, onLoss) {
     return {
         name: renderer.name,
         reason,
+        skin(sheet) {
+            renderer.skin(sheet);
+        },
         size(playbackTime) {
             const width = Math.max(container.clientWidth, 1);
             const height = Math.max(container.clientHeight, 1);

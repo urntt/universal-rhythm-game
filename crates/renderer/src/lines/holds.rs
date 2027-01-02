@@ -20,6 +20,7 @@ pub enum EffectPhase {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EffectClock {
     previous: Option<f64>,
+    duration: Option<f64>,
     held: HashMap<ObjectId, Pending>,
     pub(super) visible: Vec<Particle>,
 }
@@ -39,6 +40,17 @@ pub(super) struct Particle {
 }
 
 impl EffectClock {
+    /// Duration of one particle, in real seconds. Changing the image lifetime must not reschedule
+    /// the next press or pulse. Invalid values restore the default.
+    pub fn set_duration(&mut self, duration: f64) {
+        self.duration = (duration > 0.0 && duration.is_finite()).then_some(duration);
+    }
+
+    /// Real duration used to normalize the effect's progress, independently of the music rate.
+    pub fn duration(&self) -> f64 {
+        self.duration.unwrap_or(HIT_EFFECT_DURATION)
+    }
+
     /// Forget a previous run, so the next sample reconstructs the target position.
     pub fn reset(&mut self) {
         self.previous = None;
@@ -51,11 +63,12 @@ impl EffectClock {
             self.reset();
         }
         let previous = self.previous.replace(at);
+        let duration = self.duration();
         if let Some(last) = previous {
             let elapsed = (at - last) / rate;
             self.visible.retain_mut(|particle| {
                 particle.age += elapsed;
-                particle.age < HIT_EFFECT_DURATION
+                particle.age < duration
             });
         }
         previous
@@ -63,7 +76,7 @@ impl EffectClock {
 
     pub(super) fn update(&mut self, id: ObjectId, from: f64, to: f64, previous: Option<f64>, at: f64, rate: f64) {
         let Some(last) = previous else {
-            let next = reconstruct(from, to, at, rate, |phase, time| {
+            let next = reconstruct(from, to, at, rate, self.duration(), |phase, time| {
                 self.visible.push(Particle {
                     id,
                     phase,
@@ -114,9 +127,16 @@ impl EffectClock {
 
 /// Rebuild just the visible part of a steady-rate Hold, returning its first pending deadline.
 /// Infinite `to` denotes an ongoing Hold. Only automatic settlements generate a release effect.
-pub(super) fn reconstruct(from: f64, to: f64, at: f64, rate: f64, mut emit: impl FnMut(EffectPhase, f64)) -> f64 {
+pub(super) fn reconstruct(
+    from: f64,
+    to: f64,
+    at: f64,
+    rate: f64,
+    duration: f64,
+    mut emit: impl FnMut(EffectPhase, f64),
+) -> f64 {
     let interval = HOLD_EFFECT_INTERVAL / rate;
-    let life = HIT_EFFECT_DURATION * rate;
+    let life = duration * rate;
     if at <= from || life == 0.0 {
         return from;
     }

@@ -1,0 +1,357 @@
+import * as db from "./database.mjs";
+import { $, act, button, choice, el, panel, row, slider, t, tip } from "./ui.mjs";
+
+function issue(error) {
+    const messages = {
+        "skin-invalid": ["无法读取，请选一份有效的皮肤包", "Select one valid play-skin archive."],
+        "skin-empty": ["没有可用的游玩素材", "No usable play assets."],
+        "skin-size": ["资源过大，请减少图片尺寸或移除不用的包", "Use smaller images or remove unused packs."],
+        "skin-name": ["请使用不重复的名称，最多 48 个字符", "Choose a unique name up to 48 characters."],
+        "skin-settings": ["皮肤设置无效，请检查后重试", "Check the skin settings and try again."],
+    };
+    return Object.hasOwn(messages, error.message) ? Error(t(...messages[error.message])) : error;
+}
+
+// One worker owns the atomic composition for the visible preview. Changes are serialized so an old
+// completion can never replace a newer selection. A failed write restores the previous composition.
+export class LocalSkins {
+    #client;
+    #revision = 0;
+    #busy = false;
+    #change;
+    status;
+    sheet;
+    missing = [];
+
+    constructor(client, change) {
+        this.#client = client;
+        this.#change = change;
+    }
+
+    accept(state) {
+        if (state.changed) this.sheet = state.sheet;
+        delete state.sheet;
+        this.status = state;
+    }
+
+    async #install(file) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return this.#client.call("skinInstall", { bytes }, [bytes.buffer]);
+    }
+
+    async restore(signal) {
+        let saved;
+        try {
+            saved = await db.skinState();
+        } catch {
+            // Reading the chart must still work with site storage disabled.
+            return;
+        }
+        if (!saved) return;
+        // Until the saved book has been applied, do not let an edit replace unreadable preferences.
+        this.#revision = null;
+        for (const id of saved.ids) {
+            signal?.throwIfAborted();
+            try {
+                const file = await db.skinFile(id);
+                const installed = await this.#install(file);
+                if (installed.id !== id) {
+                    if (!saved.ids.includes(installed.id)) await this.#client.call("skinRemove", { id: installed.id });
+                    this.missing.push(id);
+                }
+            } catch {
+                this.missing.push(id);
+            }
+        }
+        signal?.throwIfAborted();
+        this.accept(await this.#client.call("skin", { book: saved.book }));
+        this.#revision = saved.revision;
+    }
+
+    async #apply(params) {
+        const result = await this.#client.call("skin", params);
+        if (result.conflict) return result.conflict;
+        this.accept(result);
+        this.#change(this);
+    }
+
+    async #run(task) {
+        if (this.#busy) throw Error(t("请等待当前皮肤操作完成", "Wait for the current skin change."));
+        this.#busy = true;
+        try {
+            return await task();
+        } catch (error) {
+            throw issue(error);
+        } finally {
+            this.#busy = false;
+        }
+    }
+
+    async open() {
+        if (!this.status) await this.#run(() => this.#apply({}));
+    }
+
+    async edit(edit) {
+        return this.#run(async () => {
+            const book = this.status.book;
+            const conflict = await this.#apply({ edit });
+            if (conflict) return conflict;
+            try {
+                this.#revision = await db.saveSkins(this.#revision, this.status.book);
+            } catch (error) {
+                await this.#apply({ book });
+                throw error;
+            }
+        });
+    }
+
+    async install(file) {
+        return this.#run(async () => {
+            if (file.size > 128 * 1024 * 1024) throw Error("skin-size");
+            const installed = await this.#install(file);
+            if (this.status.packs.some((pack) => pack.id === installed.id)) return installed;
+            try {
+                await this.#apply({});
+                const add = { id: installed.id, file: file.slice() };
+                this.#revision = await db.saveSkins(this.#revision, this.status.book, add);
+                this.missing = this.missing.filter((id) => id !== installed.id);
+                return installed;
+            } catch (error) {
+                await this.#client.call("skinRemove", { id: installed.id });
+                await this.#apply({});
+                throw error;
+            }
+        });
+    }
+
+    async remove(id) {
+        return this.#run(async () => {
+            this.#revision = await db.saveSkins(this.#revision, this.status.book, null, id);
+            this.missing = this.missing.filter((key) => key !== id);
+            await this.#client.call("skinRemove", { id });
+            await this.#apply({});
+        });
+    }
+}
+
+
+function label(key) {
+    const labels = {
+        whole: ["整套", "Whole skin"], notes: ["音符", "Notes"], tracks: ["轨迹", "Tracks"],
+        special_notes: ["特殊音符", "Special notes"], judgement_areas: ["判定区", "Judgment areas"],
+        judgement_text: ["判定文字", "Judgment text"], effects: ["打击特效", "Hit effects"],
+        hit_sounds: ["打击音", "Hit sounds"], hit_effect: ["打击动画", "Hit animation"],
+        ring: ["圆环", "Ring"], judgement_line: ["判定线", "Judgment line"], slide: ["星形头", "Star"],
+        slide_path: ["滑条箭头", "Slide arrows"], normal: ["普通", "Normal"], simultaneous: ["多押", "Multi"],
+        tap_sound: ["Tap 音", "Tap sound"], drag_sound: ["Drag 音", "Drag sound"],
+        flick_sound: ["Flick 音", "Flick sound"], ex: ["EX", "EX"], break_ex: ["Break EX", "Break EX"],
+        critical_perfect: ["Critical Perfect", "Critical Perfect"],
+        global: ["全局", "Global"], playfield: ["当前玩法", "This playfield"], chart: ["当前难度", "This chart"],
+    };
+    return Object.hasOwn(labels, key) ? t(...labels[key]) : key[0].toUpperCase() + key.slice(1);
+}
+
+function scopeLabel(scope) {
+    if (scope === "whole") return label("whole");
+    if (scope.component) return t("分组", "Group") + " · " + label(scope.component);
+    if (scope.part) return t("部件", "Part") + " · " + label(scope.part);
+    return label(scope.variant.part) + " · " + label(scope.variant.variant);
+}
+
+const hint = (text) => el("p", text, "hint");
+const presetName = (name) => name || t("初始预设", "Initial preset");
+const packName = (pack) => pack.metadata.name || pack.metadata.format + " · " + pack.id.slice(0, 6);
+const title = () => t("游玩皮肤", "Play skins");
+
+function promptConflict(conflict, retry, cancel) {
+    const count = conflict.settings.length;
+    const items = count === 1 ? "1 custom choice affects" : count + " custom choices affect";
+    const objects = conflict.affected === 1 ? "1 object" : conflict.affected + " objects";
+    const text = t(`有 ${count} 项单独设置，涉及当前谱面的 ${conflict.affected} 个对象。`,
+        `${items} ${objects} in this chart.`);
+    const list = el("ul", undefined, "skin-conflicts");
+    for (const scope of conflict.settings) list.append(el("li", scopeLabel(scope)));
+    panel(t("保留单独设置？", "Keep individual choices?"), [
+        el("p", text), list,
+        button(t("保留单独设置", "Keep individual choices"), () => retry("keep"), "", "primary"),
+        button(t("一并替换", "Replace together"), () => retry("replace")),
+        button(t("取消", "Cancel"), cancel),
+    ], true);
+}
+
+function assignPanel(local, refresh, target) {
+    const { status } = local;
+    const { presets } = status.book;
+    const names = ["", ...Object.keys(presets).filter(Boolean)];
+    const name = el("input");
+    name.type = "text";
+    name.maxLength = 48;
+    name.placeholder = t("新预设名称", "New preset name");
+    tip(name, name.placeholder);
+    const allowed = ["global", "playfield", ...(status.canAssignChart ? ["chart"] : [])];
+    const use = async (value) => {
+        await local.edit({ action: "use", name: value, target });
+        refresh();
+    };
+    const assigned = status.assigned[target];
+    panel(t("管理预设", "Manage presets"), [
+        hint(t("单谱优先，其次是玩法和全局。编辑预设会影响使用它的所有谱面。",
+            "Chart overrides playfield, then global. Edits apply everywhere this preset is used.")),
+        choice(t("应用范围", "Apply to"), allowed.map((key) => [key, label(key)]), target,
+            (value) => assignPanel(local, refresh, value)),
+        ...names.map((key) => button(presetName(key) + (key === assigned ? " ✓" : ""), () => use(key),
+            "", key === assigned ? "primary" : "")),
+        ...(target === "global" ? [] : [button(t("恢复继承", "Follow parent"), () => use(null),
+            "", assigned === null ? "primary" : "")]),
+        row(t("独立副本", "Separate copy"), name),
+        button(t("复制当前预设并应用", "Copy current preset and apply"), async () => {
+            await local.edit({ action: "copy", name: name.value, target });
+            refresh();
+        }),
+        button(t("返回", "Back"), refresh),
+    ], true);
+}
+
+function packDetails(local, pack, refresh) {
+    const { metadata, invalid, slots, skipped, id } = pack;
+    const credit = [metadata.author, metadata.license, metadata.format.toUpperCase()].filter(Boolean).join(" · ");
+    const show = (slot) => scopeLabel({ variant: slot });
+    panel(packName(pack), [
+        hint(credit),
+        el("strong", t("识别的素材", "Recognized assets") + " · " + slots.length),
+        hint(slots.map(show).join(" / ")),
+        ...(invalid.length ? [hint(t("无法使用 ", "Unavailable ") + invalid.map(show).join(" / "))] : []),
+        ...(skipped ? [hint(t(`跳过 ${skipped} 个不安全路径或链接`, `Skipped ${skipped} unsafe paths or links.`))] : []),
+        hint(t("只移除本地副本。重新安装相同文件会恢复预设中的选择。",
+            "Only the local copy is removed. Reinstall the same file to restore your choices.")),
+        button(t("移除本地副本", "Remove local copy"), async () => {
+            await local.remove(id);
+            refresh();
+        }),
+        button(t("返回", "Back"), refresh),
+    ], true);
+}
+
+
+function sizeEditor(local, component, value, name, refresh) {
+    const control = slider(name, value, () => {}, 25, 200);
+    const input = control.querySelector("input");
+    input.onchange = act(async () => {
+        try {
+            await local.edit({ action: "scale", component, percent: input.valueAsNumber });
+        } catch (error) {
+            refresh();
+            throw error;
+        }
+    });
+    return control;
+}
+
+// The player remains visible in the quick overlay. No command here controls chart transport.
+export async function skinPanel(player, back) {
+    const local = player.skins;
+    const session = player.chartSession;
+    const active = () => local === player.skins && session === player.chartSession && $("panel").open;
+    await local.open();
+    if (!active()) return;
+    let selected = 0;
+    let packId;
+    let installedName;
+    const change = async (action) => {
+        installedName = undefined;
+        const conflict = await local.edit(action);
+        if (!active()) return;
+        if (conflict) {
+            promptConflict(conflict, (decision) => change({ ...action, decision }), display);
+        } else display();
+    };
+    function display() {
+        if (!active()) return;
+        const { name, target, selections, packs, profile, counts } = local.status;
+        const byId = new Map(packs.map((pack) => [pack.id, pack]));
+        const missing = (id) => t("未安装", "Not installed") + " · " + id.slice(0, 6);
+        const showPack = (id) => byId.has(id) ? packName(byId.get(id)) : missing(id);
+        const scope = selections[selected] ?? selections[0];
+        const available = scope.available.filter((id) => byId.has(id));
+        if (!available.includes(packId)) {
+            packId = available.includes(scope.selected) ? scope.selected : available[0];
+        }
+        const picker = el("input");
+        picker.type = "file";
+        picker.id = "skinFile";
+        picker.hidden = true;
+        picker.accept = ".urs,.zip,.adx,.prpr";
+        picker.onchange = act(async () => {
+            const file = picker.files[0];
+            picker.value = "";
+            if (!file) return;
+            const installed = await local.install(file);
+            if (!active()) return;
+            packId = installed.id;
+            installedName = packName(installed);
+            selected = 0;
+            display();
+        });
+        const heading = el("div", undefined, "skin-heading");
+        const preset = el("div");
+        preset.append(el("small", label(target)), el("strong", presetName(name)));
+        heading.append(preset, button(t("管理预设", "Presets"),
+            () => assignPanel(local, () => { selected = 0; display(); }, target)));
+        const source = scope.selected ? showPack(scope.selected) : t("内置", "Built in");
+        const mode = scope.explicit ? t("单独指定", "Pinned") : t("跟随上级", "Inherited");
+        const description = [scope.scope === "whole" ? t("基础皮肤", "Base") : mode, source];
+        const caption = t("替换范围", "Replace");
+        const scopes = choice(caption, selections.map(({ scope, count }, index) =>
+            [index, scopeLabel(scope) + (count ? " · " + count : "")]), selected, (key) => {
+            selected = Number(key);
+            display();
+            $("skinScope")?.focus({ preventScroll: true });
+        });
+        scopes.querySelector("select").id = "skinScope";
+        const pick = button(t("应用所选素材", "Apply selection"), () => change({
+            action: "pick", scope: scope.scope, id: packId, decision: "ask",
+        }), "", "primary");
+        pick.id = "applySkin";
+        const choices = choice(t("资源包", "Pack"), available.map((id) => [id, showPack(id)]), packId,
+            (id) => { packId = id; });
+        choices.querySelector("select").id = "skinSource";
+        const missingAssets = counts.filter(({ id, problem }) => id && problem);
+        const fallback = missingAssets.map(({ slot, count, problem }) => {
+            const cause = {
+                missing: t("缺件", "Missing"), invalid: t("无效", "Invalid"),
+                incompatible: t("不兼容", "Incompatible"), uninstalled: t("未安装", "Not installed"),
+            }[problem];
+            return scopeLabel({ variant: slot }) + " × " + count + " · " + cause;
+        });
+        const details = el("details", undefined, "skin-details");
+        details.append(el("summary", t("使用内置素材", "Using built-in assets") + " · " + fallback.length));
+        for (const line of fallback) details.append(hint(line));
+        const rows = [
+            heading,
+            picker,
+            button(t("安装本地皮肤包", "Install local skin"), () => picker.click(), "folder"),
+            ...(installedName ? [hint(t(`已安装「${installedName}」，选择替换范围后应用`,
+                `Installed “${installedName}”. Choose a scope and apply.`))] : []),
+            ...(!packs.length ? [hint(t("选择 .urs、Phira ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 .adx。只保存在这台设备。",
+                "Choose a .urs, Phira ZIP, MajdataPlay skin ZIP or AstroDX skin .adx. Stored on this device."))] : []),
+            ...(local.missing.length ? [hint(t("部分安装文件无法读取，请重新安装原包。",
+                "Some local copies could not be read. Reinstall the original archives."))] : []),
+            scopes,
+            hint(description.join(" · ")),
+            ...(available.length ? [choices, pick] : packs.length ? [
+                hint(t("已安装的包不含这一项", "No installed pack contains this asset.")),
+            ] : []),
+            ...(scope.explicit ? [button(scope.scope === "whole" ? t("恢复内置基础皮肤", "Reset base skin")
+                : t("恢复跟随上级", "Follow parent"), () => change({ action: "inherit", scope: scope.scope }))] : []),
+            ...(fallback.length ? [details] : []),
+            sizeEditor(local, "notes", profile.note_size, t("音符尺寸", "Note size"), display),
+            sizeEditor(local, "effects", profile.effect_size, t("特效尺寸", "Effect size"), display),
+            ...(packs.length ? [el("strong", t("本地资源包", "Local packs")),
+                ...packs.map((pack) => button(packName(pack) + " · " + pack.slots.length,
+                    () => packDetails(local, pack, () => { selected = 0; display(); }), "", "skin-pack"))] : []),
+            button(t("返回", "Back"), back),
+        ];
+        panel(title(), rows, true);
+    }
+    display();
+}

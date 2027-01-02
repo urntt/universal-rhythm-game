@@ -10,6 +10,11 @@ use urg_urc::{Chart, ObjectId};
 
 use crate::{Scene, TouchPiece, View};
 
+mod atlas;
+mod library;
+pub use atlas::{AtlasError, Impact, Skin, Sprite, Stretch};
+pub use library::{Assignment, Book, Catalog, Context, Edit, EditError, ImportError, Installed, Profile, Selection};
+
 /// Occurrences in the current layout, counted once per visible note head or track.
 pub type Counts = BTreeMap<Slot, usize>;
 
@@ -73,6 +78,9 @@ pub(crate) fn counts(
         }
         Scene::Ring { scene, .. } => {
             let eaches = scene.eaches();
+            for (modifiers, each) in scene.path_appearances() {
+                add(ring_slot(Part::SlidePath, modifiers, each));
+            }
             for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
                 let each = eaches.contains(&note.id);
                 let part = match &note.kind {
@@ -82,16 +90,11 @@ pub(crate) fn counts(
                     RingNoteKind::Tap { .. } => Part::Slide,
                     RingNoteKind::Hold { .. } => Part::Hold,
                     RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } => Part::Touch,
-                    RingNoteKind::Slide { tracks, head, .. } => {
-                        for track in tracks {
-                            add(ring_slot(Part::SlidePath, track.modifiers, false));
-                        }
-                        match head {
-                            SlideHead::Tap => Part::Tap,
-                            SlideHead::Star => Part::Slide,
-                            SlideHead::Hidden { .. } => continue,
-                        }
-                    }
+                    RingNoteKind::Slide { head, .. } => match head {
+                        SlideHead::Tap => Part::Tap,
+                        SlideHead::Star => Part::Slide,
+                        SlideHead::Hidden { .. } => continue,
+                    },
                     RingNoteKind::Raw { .. } => continue,
                 };
                 add(ring_slot(part, note.modifiers, each));

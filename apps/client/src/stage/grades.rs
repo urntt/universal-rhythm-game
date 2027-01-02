@@ -115,11 +115,17 @@ impl Stage {
         let cap = font.min(h / 2.0);
         let opening = (1.0 - progress * 4.5).max(0.0).powi(2);
         let scale = 1.0 + 0.13 * opening;
+        let center = Point(
+            point.0.clamp(extent, w - extent),
+            (point.1 + opening * font * 0.28).clamp(cap, h - cap),
+        );
+        if let Some(sprite) = self.grade_sprite(&text) {
+            let width = (extent * 1.86 * scale).min(w);
+            sprite.draw(&mut self.batch, center, [width; 2], 0.0, opacity(progress));
+            return;
+        }
         self.labels.push(Label {
-            center: Point(
-                point.0.clamp(extent, w - extent),
-                (point.1 + opening * font * 0.28).clamp(cap, h - cap),
-            ),
+            center,
             text,
             angle: 0.0,
             scale: [scale * if wide { 0.8 } else { 1.0 }, scale],

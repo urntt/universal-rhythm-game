@@ -507,6 +507,39 @@ fn notes_that_share_their_time_with_any_other_note_are_marked() {
 }
 
 #[test]
+fn skin_lifetimes_change_visibility_but_keep_hold_deadlines_and_real_time() {
+    let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [4, 9, 10]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let mut clock = EffectClock::default();
+    clock.set_duration(1.0);
+    let visible = scene.auto_effects_with_clock(2.5, 1.0, &mut clock);
+    assert_eq!(visible.len(), 4);
+    assert!(close(visible[0].progress, 0.5));
+    assert_eq!(scene.auto_effects_with_clock(2.5, 1.0, &mut clock), visible);
+    clock.set_duration(0.1);
+    let short = scene.auto_effects_with_clock(2.5, 1.0, &mut clock);
+    assert_eq!(short.len(), 1);
+    assert_eq!(short[0].phase, EffectPhase::Release);
+    assert!(close(short[0].progress, 0.5));
+    clock.reset();
+    assert_eq!(scene.auto_effects_with_clock(2.5, 1.0, &mut clock), short);
+    clock.set_duration(1.0);
+    clock.reset();
+    let fast = scene.auto_effects_with_clock(2.5, 2.0, &mut clock);
+    assert!(close(fast[0].progress, 0.25));
+    clock.reset();
+    assert_eq!(scene.auto_effects_with_clock(2.01, 1.0, &mut clock).len(), 1);
+    clock.set_duration(0.02);
+    assert!(scene.auto_effects_with_clock(2.10, 1.0, &mut clock).is_empty());
+    clock.set_duration(0.75);
+    let next = scene.auto_effects_with_clock(2.16, 1.0, &mut clock);
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].phase, EffectPhase::Pulse);
+    clock.set_duration(f64::NAN);
+    assert_eq!(clock.duration(), HIT_EFFECT_DURATION);
+}
+
+#[test]
 fn a_hold_replaces_the_last_pulse_with_one_release_and_uses_the_music_rate() {
     let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [4, 9, 10]"#])]);
     let scene = LineScene::new(&chart).unwrap();

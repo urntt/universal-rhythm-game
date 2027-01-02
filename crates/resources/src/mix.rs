@@ -94,7 +94,8 @@ pub enum Scope {
 }
 
 impl Scope {
-    fn parent(self) -> Option<Self> {
+    /// The next broader play selection, if any. The application theme is a separate root.
+    pub fn parent(self) -> Option<Self> {
         match self {
             Self::Whole | Self::Component(Component::Theme) => None,
             Self::Component(_) => Some(Self::Whole),
@@ -163,6 +164,14 @@ impl From<Preset> for Mix {
 }
 
 impl Mix {
+    /// Select a base pack with no lower-level overrides.
+    pub fn whole(id: &str) -> Self {
+        Self {
+            base: Some(id.to_owned()),
+            ..Self::default()
+        }
+    }
+
     /// The explicit selection at this level, even if equal to its parent's.
     pub fn explicit(&self, scope: Scope) -> Option<&str> {
         match scope {
@@ -204,17 +213,21 @@ impl Mix {
         }
     }
 
-    /// List the choices affected by changing this parent. Selection counts include unloaded packs.
-    pub fn conflicts(&self, scope: Scope, id: &str, counts: &BTreeMap<Slot, usize>) -> Conflicts {
+    /// Explicit component, part and variant selections, including uninstalled packages.
+    pub fn overrides(&self) -> impl Iterator<Item = Scope> + '_ {
         let components = self.components.keys().copied().map(Scope::Component);
         let parts = self.parts.keys().copied().map(Scope::Part);
         let variants = self
             .variants
             .iter()
             .flat_map(|(&part, map)| map.keys().map(move |&variant| Scope::Variant(Slot { part, variant })));
-        let settings: Vec<_> = components
-            .chain(parts)
-            .chain(variants)
+        components.chain(parts).chain(variants)
+    }
+
+    /// List the choices affected by changing this parent. Selection counts include unloaded packs.
+    pub fn conflicts(&self, scope: Scope, id: &str, counts: &BTreeMap<Slot, usize>) -> Conflicts {
+        let settings: Vec<_> = self
+            .overrides()
             .filter(|&child| {
                 let mut parent = child.parent();
                 while let Some(current) = parent {

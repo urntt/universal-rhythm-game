@@ -38,10 +38,17 @@ impl Uploaded {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Material {
+    Shapes,
+    Picture(usize),
+    Skin(usize),
+}
+
 struct Draw {
     range: Range<u32>,
     vertices: Range<u32>,
-    art: Option<usize>,
+    material: Material,
     clip: Option<Rect>,
     stage_notes: Option<usize>,
 }
@@ -67,6 +74,7 @@ pub struct StageDraw {
 
 pub struct Painter {
     shapes: RenderPipeline,
+    skinned: RenderPipeline,
     picture: RenderPipeline,
     sampler: Sampler,
     image_layout: BindGroupLayout,
@@ -225,6 +233,7 @@ impl Painter {
         });
         Self {
             shapes: pipeline(device, &shader, format, &[&layout], "shape"),
+            skinned: pipeline(device, &shader, format, &[&layout, &image_layout], "skinned"),
             picture: pipeline(device, &shader, format, &[&layout, &image_layout], "picture"),
             globals,
             bindings,
@@ -341,7 +350,7 @@ impl Painter {
             self.draws.push(Draw {
                 range: first..first + 1,
                 vertices: QUAD,
-                art: Some(index),
+                material: Material::Picture(index),
                 clip,
                 stage_notes: None,
             });
@@ -471,7 +480,7 @@ impl Painter {
                     self.draws.push(Draw {
                         range: first..self.count(),
                         vertices: QUAD,
-                        art: None,
+                        material: Material::Shapes,
                         clip: *clip,
                         stage_notes: None,
                     });
@@ -504,6 +513,10 @@ impl Painter {
                     self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
                 }
                 Layer::Stage(area, notes) => {
+                    let material = match scene.stage.skin.as_ref().and_then(|skin| skin.pixels()) {
+                        Some(image) => Material::Skin(self.upload(device, queue, image, false)),
+                        None => Material::Shapes,
+                    };
                     let begin = self.data.len();
                     self.data.extend_from_slice(scene.stage.batch.data());
                     for instance in self.data[begin..].as_chunks_mut::<STRIDE>().0 {
@@ -539,7 +552,7 @@ impl Painter {
                             self.draws.push(Draw {
                                 range,
                                 vertices,
-                                art: None,
+                                material,
                                 clip: Some(*area),
                                 stage_notes: *notes,
                             });
@@ -586,7 +599,7 @@ impl Painter {
             self.draws.push(Draw {
                 range: first..self.count(),
                 vertices: QUAD,
-                art: None,
+                material: Material::Shapes,
                 clip: None,
                 stage_notes: None,
             });
@@ -630,11 +643,16 @@ impl Painter {
                 }
                 pass.set_scissor_rect(x, y, right - x, bottom - y);
             }
-            if let Some(index) = draw.art {
-                pass.set_pipeline(&self.picture);
-                pass.set_bind_group(1, &self.images[index].texture, &[]);
-            } else {
-                pass.set_pipeline(&self.shapes);
+            match draw.material {
+                Material::Shapes => pass.set_pipeline(&self.shapes),
+                Material::Picture(index) => {
+                    pass.set_pipeline(&self.picture);
+                    pass.set_bind_group(1, &self.images[index].texture, &[]);
+                }
+                Material::Skin(index) => {
+                    pass.set_pipeline(&self.skinned);
+                    pass.set_bind_group(1, &self.images[index].texture, &[]);
+                }
             }
             if let Some(notes) = draw.stage_notes {
                 self.stage.notes = notes;

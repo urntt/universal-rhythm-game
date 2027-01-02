@@ -2,7 +2,7 @@
 struct Vertex {
     @builtin(position) position: vec4f,
     @location(0) local: vec2f,
-    @location(1) style: vec4f,
+    @location(1) @interpolate(flat) style: vec4f,
     @location(2) tint: vec4f,
 };
 
@@ -82,8 +82,7 @@ fn output(rgb: vec3f, alpha: f32) -> vec4f {
     return vec4f(rgb, alpha);
 }
 
-@fragment
-fn shape(v: Vertex) -> @location(0) vec4f {
+fn draw_shape(v: Vertex) -> vec4f {
     var d = shape_distance(v.local, v.style);
     if v.style.w > 0.0 {
         d = max(d, -d - v.style.w);
@@ -93,6 +92,30 @@ fn shape(v: Vertex) -> @location(0) vec4f {
         alpha = pow(clamp(-d / max(0.01, min(v.style.x, v.style.y)), 0.0, 1.0), 2.2);
     }
     return output(v.tint.rgb, alpha * v.tint.a);
+}
+
+@fragment
+fn shape(v: Vertex) -> @location(0) vec4f {
+    return draw_shape(v);
+}
+
+@fragment
+fn skinned(v: Vertex) -> @location(0) vec4f {
+    if v.style.z > -4.0 {
+        return draw_shape(v);
+    }
+    // The two packed axes are documented on Batch::sprite. Clamp to the outer
+    // texel centres of this frame so filtering cannot bleed from a neighbour.
+    let flip = v.style.w < 0.0;
+    let axes = vec2f(-4.0 - v.style.z, select(v.style.w, -1.0 - v.style.w, flip));
+    let extent = floor(axes / 4096.0);
+    let start = axes - extent * 4096.0;
+    let scale = vec2f(1.0, select(1.0, -1.0, flip));
+    let pos = (v.local / (2.0 * v.style.xy) * scale + 0.5) * (extent + 1.0);
+    let uv = (start + clamp(pos, vec2f(0.5), extent + 0.5)) / vec2f(textureDimensions(art));
+    let texel = textureSampleLevel(art, filtering, uv, 0.0);
+    let edge = abs(v.local) - v.style.xy;
+    return output(texel.rgb * v.tint.rgb, texel.a * v.tint.a * cover(max(edge.x, edge.y)));
 }
 
 @fragment

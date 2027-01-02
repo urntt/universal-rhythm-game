@@ -2,10 +2,26 @@
 //!
 //! A solid, a stroke or a soft glow uses one rounded box. Circles, rings and capsules are special cases,
 //! so a GPU backend can draw a whole layer in a single instanced draw without a tessellation pass. A five-pointed
-//! star is the one other shape, marked by a negative corner radius (D825).
+//! star has a negative corner radius (D825). Sprites keep the same stride and draw order as shapes.
 
 /// Number of consecutive floats for one instance. See [`Batch::data`] for the layout.
 pub const STRIDE: usize = 12;
+
+/// Maximum width and height of a sprite atlas. Each source axis fits exactly in a 24-bit float mantissa.
+pub const ATLAS_EDGE: u32 = 4096;
+
+/// A source rectangle in pixels, measured from the atlas's upper-left corner.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct Region {
+    /// Left edge.
+    pub x: u32,
+    /// Top edge.
+    pub y: u32,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+}
 
 /// How sharp a [`Batch::star`] is, as the backends' star distance takes it: with this value the inner corners lie
 /// 0.45 of the way from the center to the points, as in the SVG pictures. A backend reads the negated corner
@@ -115,7 +131,9 @@ impl Batch {
     /// 1. Center x and y, cosine and sine of the clockwise angle.
     /// 2. Half width and half height, corner radius, stroke thickness (0 for fill, -1 for glow). A negative corner
     ///    radius marks a five-pointed star pointing up, whose half width is the distance to its points and whose
-    ///    negated radius is [`STAR_SHARPNESS`].
+    ///    negated radius is [`STAR_SHARPNESS`]. For a sprite the last two values are instead
+    ///    `-4 - x - (width - 1) * 4096` and `y + (height - 1) * 4096` in source pixels. A vertically
+    ///    mirrored sprite stores `-1 - value` for the second coordinate.
     /// 3. Red, green, blue and alpha in the range 0 to 1.
     pub fn data(&self) -> &[f32] {
         &self.data
@@ -141,6 +159,22 @@ impl Batch {
     /// With stroked paint the band lies inside its edge, at the same width all the way round.
     pub fn star(&mut self, center: Point, radius: f64, degrees: f64, paint: Paint) {
         self.push(center, [radius; 2], degrees, -STAR_SHARPNESS, paint);
+    }
+
+    /// Place a tinted image in the same stream as surrounding shapes. Stroke and glow are ignored.
+    /// Negative destination height mirrors the image vertically. Zero-sized or out-of-range
+    /// regions are omitted. The host binds one atlas per batch.
+    pub fn sprite(&mut self, center: Point, size: [f64; 2], degrees: f64, region: Region, mut paint: Paint) {
+        let axis = |start: u32, length: u32| {
+            // Pack start and length on the *same* axis. The bound on their sum leaves room for
+            // the marker even with a full 4096-pixel image, without rounding the encoded integer.
+            (length > 0 && start.saturating_add(length) <= ATLAS_EDGE)
+                .then(|| f64::from(start + (length - 1) * ATLAS_EDGE))
+        };
+        if let (Some(u), Some(v)) = (axis(region.x, region.width), axis(region.y, region.height)) {
+            paint.stroke = if size[1] < 0.0 { -1.0 - v } else { v };
+            self.push(center, [size[0] * 0.5, size[1].abs() * 0.5], degrees, -4.0 - u, paint);
+        }
     }
 
     fn push(&mut self, center: Point, [w, h]: [f64; 2], degrees: f64, radius: f64, paint: Paint) {
@@ -207,6 +241,50 @@ impl Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atlas_rectangles_keep_their_exact_pixel_edges_and_order() {
+        let mut batch = Batch::default();
+        let paint = Paint::hex(0x336699);
+        let center = Point(10.0, 20.0);
+        batch.star(center, 3.0, 0.0, paint);
+        let regions = [
+            Region {
+                x: 0,
+                y: 0,
+                width: 4096,
+                height: 4096,
+            },
+            Region {
+                x: 4095,
+                y: 4095,
+                width: 1,
+                height: 1,
+            },
+            Region {
+                x: 813,
+                y: 123,
+                width: 2108,
+                height: 5,
+            },
+        ];
+        for region in regions {
+            batch.sprite(center, [80.0, 24.0], 0.0, region, paint.fade(0.5));
+        }
+        for width in [0, 2, u32::MAX] {
+            batch.sprite(center, [1.0; 2], 0.0, Region { width, ..regions[1] }, paint);
+        }
+        let instances = batch.data().as_chunks::<STRIDE>().0;
+        assert_eq!(instances.len(), 4);
+        assert!(instances[0][6] > -4.0);
+        for (region, shape) in regions.into_iter().zip(&instances[1..]) {
+            let [u, v] = [(-shape[6] - 4.0) as u32, shape[7] as u32];
+            assert_eq!([u % 4096, v % 4096], [region.x, region.y]);
+            assert_eq!([u / 4096 + 1, v / 4096 + 1], [region.width, region.height]);
+            assert_eq!(&shape[4..6], &[40.0, 12.0]);
+            assert_eq!(shape[11], 0.5);
+        }
+    }
 
     #[test]
     fn a_shining_paint_brightens_then_washes_toward_gray_as_majdataplay_flashes_a_break() {

@@ -124,6 +124,11 @@ pub enum Error {
 type Entries = BTreeMap<Slot, Result<Asset, Problem>>;
 
 impl Pack {
+    /// Number of encoded bytes held in memory, counting shared files only once.
+    pub fn encoded_size(&self) -> u64 {
+        self.files.values().map(|data| data.len() as u64).sum()
+    }
+
     /// Read a ZIP, URS or ADX skin without extracting its contents.
     ///
     /// # Errors

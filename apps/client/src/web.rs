@@ -2,6 +2,7 @@
 
 mod backups;
 mod diagnostics;
+mod skins;
 mod transport;
 
 use std::io::{BufWriter, Cursor, Write};
@@ -194,17 +195,24 @@ fn field_name(field: PlayfieldKind) -> &'static str {
     }
 }
 
-#[wasm_bindgen]
 impl WebPlayer {
-    /// Create the same portable record as the desktop host without sending the original bytes back to JS.
-    pub fn record(&self, now: f64) -> Result<String, JsError> {
+    // Both library records and chart-specific presets use the sorted sidecar inventory.
+    fn inventory(&self) -> Result<Package, JsError> {
         let package = self
             .package
             .clone()
             .ok_or_else(|| JsError::new("missing file inventory"))?;
+        Package::new(package.files, package.selector).map_err(error)
+    }
+}
+
+#[wasm_bindgen]
+impl WebPlayer {
+    /// Create the same portable record as the desktop host without sending the original bytes back to JS.
+    pub fn record(&self, now: f64) -> Result<String, JsError> {
         let source = self.player.source();
         let entry = Entry::opened(
-            Package::new(package.files, package.selector).map_err(error)?,
+            self.inventory()?,
             source.document(),
             source.format().name(),
             "local",

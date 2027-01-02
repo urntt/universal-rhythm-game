@@ -557,6 +557,15 @@ impl RingScene {
             .collect()
     }
 
+    /// Slide paths have their own simultaneous groups, independent of the heads sharing their IDs.
+    /// Report one entry per track, including tracks with no visible head.
+    pub fn path_appearances(&self) -> impl Iterator<Item = (NoteModifiers, bool)> + '_ {
+        self.notes.iter().filter_map(|note| match &note.shape {
+            SceneShape::Path { modifiers, is_each, .. } => Some((*modifiers, *is_each)),
+            _ => None,
+        })
+    }
+
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {

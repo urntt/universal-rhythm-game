@@ -73,3 +73,28 @@ test("the 2D fallback still draws the ring's combo when only the fixed shapes ar
     assert.equal(fills.length, 2);
     assert.ok(fills[1] < image, calls.join(" "));
 });
+
+
+test("the 2D path crops the selected atlas region, tints it once and forgets a replaced skin", () => {
+    const { painter, calls } = fallbackPainter();
+    const frames = [];
+    const pixels = new Uint8Array([0, 0, 0, 0, 200, 100, 50, 128, 0, 0, 0, 0, 40, 20, 0, 255]);
+    const context = {
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: ({ data }) => frames.push([...data]),
+    };
+    globalThis.document.createElement = () => ({ getContext: () => context });
+    const sprite = new Float32Array([10, 10, 1, 0, 5, 5, -5, -4097, 0.5, 1, 1, 0.75]);
+    painter.skin({ width: 2, height: 2, pixels });
+    painter.draw(sprite, 200, 100);
+    painter.draw(sprite, 200, 100);
+    assert.deepEqual(frames, [[100, 100, 50, 128, 20, 20, 0, 255]]);
+    assert.equal(calls.filter((name) => name === "drawImage").length, 2);
+    pixels[4] = 88;
+    painter.skin({ width: 2, height: 2, pixels });
+    painter.draw(sprite, 200, 100);
+    assert.equal(frames[1][0], 44);
+    painter.skin(null);
+    painter.draw(sprite, 200, 100);
+    assert.equal(calls.filter((name) => name === "drawImage").length, 3);
+});

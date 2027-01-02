@@ -15,6 +15,7 @@ import {
     stepper,
 } from "./speed.mjs";
 import { bindHudLayout, checkedLayout } from "./hud-layout.mjs";
+import { skinPanel } from "./skins.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -415,6 +416,8 @@ export function panels(player, library, refresh, offline, backups) {
     const display = () => chartPanel(player, t("预览选项", "View options"), showDisplay, true);
     const showDisplay = (title) => panel(title, [
         ...(player.info && !$("player").hidden ? [zoom()] : []),
+        ...(player.skins && !$("player").hidden ? [button(t("游玩皮肤", "Play skins"),
+            () => skinPanel(player, display))] : []),
         check(t("自动演示", "Auto play"), "auto"),
         ...SPEED_KEYS.map(speed),
         check(t("判定和分数", "Judgment and score"), "hud"),
@@ -493,6 +496,8 @@ export function panels(player, library, refresh, offline, backups) {
             settings();
         }),
         el("p", t("绘制后端 ", "Renderer ") + player.backend, "hint"),
+        ...(player.skins && !$("player").hidden ? [button(t("游玩皮肤", "Play skins"),
+            () => skinPanel(player, settings))] : []),
         button(t("预览选项", "View options"), display, "sliders"),
         button(t("音量和同步", "Mixer & sync"), audio, "volume"),
         button(t("快捷键", "Shortcuts"), shortcuts, "keys"),

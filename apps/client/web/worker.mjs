@@ -1,6 +1,6 @@
 import init, {
-    LoosePackage, WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions, playerModule,
-    stretchLoop, summarizeSync,
+    LoosePackage, WebDocument, WebLogs, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment, logOptions,
+    playerModule, stretchLoop, summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE } from "./pcm.mjs";
@@ -12,6 +12,24 @@ const downloads = new ArchiveDownloads();
 
 let logs;
 let player;
+let skinLibrary;
+let skinBook = "{}";
+
+function playSkin(current, transfer, { book, edit } = {}) {
+    skinLibrary ??= new WebSkins();
+    const saved = book ? JSON.stringify(book) : skinBook;
+    const status = JSON.parse(current.playSkin(skinLibrary, saved, edit && JSON.stringify(edit)));
+    if (!status.conflict) {
+        skinBook = JSON.stringify(status.book);
+        if (status.changed && status.size) {
+            const [width, height] = status.size;
+            const pixels = current.skinPixels();
+            status.sheet = { width, height, pixels };
+            transfer.push(pixels.buffer);
+        }
+    }
+    return status;
+}
 let source;
 let ready;
 const buffers = (media) => Object.values(media).filter(Boolean).map((bytes) => bytes.buffer);
@@ -38,6 +56,7 @@ function describe(includeMedia, current = player, reusable) {
         }
     }
     const transfer = buffers(media);
+    if (skinLibrary) info.skin = playSkin(current, transfer);
     // The package's videos come with every chart it opens, by their place in `extra.json` (D810).
     const extras = includeMedia ? (info.videos ?? []).map((name) => current.resource(name) ?? null) : [];
     for (const bytes of extras) if (bytes) transfer.push(bytes.buffer);
@@ -82,6 +101,16 @@ function gathered(files) {
 function run(request, memory) {
     const { type, field, id, settings, now, size, audible, command, a, b } = request;
     switch (type) {
+        case "skinInstall":
+            skinLibrary ??= new WebSkins();
+            return [JSON.parse(skinLibrary.install(request.bytes))];
+        case "skinRemove":
+            skinLibrary?.remove(id);
+            return [null];
+        case "skin": {
+            const transfer = [];
+            return [playSkin(player, transfer, request), transfer];
+        }
         case "logOptions":
             return [JSON.parse(logOptions())];
         case "logStart":

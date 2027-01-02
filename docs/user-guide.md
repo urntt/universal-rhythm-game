@@ -208,6 +208,15 @@
 - **站点存储。** 在“设置 → 离线使用”点“站点存储”，查看浏览器估计的用量和额度。这里可能包含本站其他应用的数据。设备实际可用空间可能更少。支持时可点“申请持久存储”，减少浏览器自动清理本站数据的机会。如果申请未获批准，仍可下载。手动清除站点数据仍会删除文件，请另存备份。点“刷新”复查，点“返回下载”继续管理文件。
 - **网页有新版本时。** 若下载失败并提示站点文件可能已有更新，请联网点“重试”。应用会先检查新版，当前窗口仍可使用。看到“新版已就绪”后，列表显示新版文件的下载进度。等需要的项目显示已就绪，关闭本站的所有标签页和应用窗口再打开，即可使用新版本。移除下载会同时清理这两个版本中对应的可选文件。更新中断后也可以移除，下一次更新不会因为残留的副本重新下载它们。若重新使用相关功能或选择下载，应用会再次保存所需文件。
 
+### 网页游玩皮肤
+
+1. 打开谱面，在“预览选项 → 游玩皮肤”边播边试，也可进入“设置 → 游玩皮肤”暂停调整。选择“安装本地皮肤包”，打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。安装后再选择应用范围，不会自动替换整套。
+2. 以《Unary》PEZ 为例，在“替换范围”选“Flick · 多押 · 46”，选择提供该图的包，再点“应用所选素材”。在 0:26.66 左右对照同拍的 Tap 和 Flick。整套、分组、部件和变体分别保存。改上级时如有冲突，可取消、保留单独选择或一起替换。选“恢复跟随上级”只清除当前一级的选择。
+3. 调整音符和特效尺寸时，100% 表示包内原始比例。更换素材保留相对比例。点“管理预设”可复制当前预设，命名后应用到全局、当前玩法或当前难度。当前难度优先，其次是玩法、全局。修改共享预设会影响所有使用它的谱面。
+4. 展开“使用内置素材”查看当前音符缺件或解码失败的原因。点本地资源包查看署名和可识别的素材。移除本地副本会保留选择，重装同一文件即可恢复。只在当前浏览器的本站数据中保存，请另存原包。网页离线备份暂不包含皮肤和预设。
+
+当前能替换部分音符、轨迹、判定和特效图像。资源包列出的声音暂不参与播放。各格式的[素材对应关系和限制](development/m3-player-plan.md#已验证的资源读取)仍在完善。
+
 ### 网页日志和诊断
 
 打开“设置 → 日志与诊断”。日志内容使用英文。首次使用播放器模块后，浏览器按当前级别把事件时间与代码存入独立的 IndexedDB。离线使用前需下载播放器模块。日志和记录策略不随曲库备份迁移。
@@ -1136,6 +1145,15 @@ The number next to Library shows how many packages match your filters. Large lib
 - **Manage downloads.** To free up space, remove samples or optional modules separately. This keeps your favorites, history and settings. It cancels matching downloads in other tabs on this site. An open preview can continue. Reconnect before using a removed feature again. Check site permissions if your browser blocks local storage. Even if online previews work, wait for Ready before going offline. Closing the dialog leaves the download running. Reopen Offline use to see the result without starting over. If the browser supports cross-tab notifications, open panels recheck local files after another window downloads or removes them. With Web Locks, downloading the same group again during an update waits for the previous removal to finish. Otherwise wait for removal to finish before downloading again. In Firefox, when an update is ready, close all tabs and app windows for this site so the new version can take over. Reopen the site online to check before disconnecting.
 - **Site storage.** Open Settings → Offline use → Site storage to see the browser’s estimates of usage and quota. These can include other apps on this site. Your device may have less space available. Where supported, select Request persistent storage to help protect the site’s data from automatic cleanup. You can still download files if the browser declines. Clearing site data yourself still deletes files, so keep a separate backup. Select Refresh to check again or Back to downloads to manage files.
 - **Updates.** If a download fails and the app says files may have changed, reconnect and select Retry. The app checks for an update first. You can keep using this window. When an update is ready, the download list shows files for the next version. Wait for the items you need to show Ready. Close all tabs and app windows for this site, then reopen it to use the update. Removing a download clears the corresponding optional files from both versions. You can also remove it after an interrupted update. Leftover copies will no longer trigger another download on the next update. Opening the feature again or requesting a download can save the files again.
+
+### Browser play skins
+
+1. Open a chart. Use View options → Play skins while playing, or Settings → Play skins to pause first. Choose Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. Installing a pack leaves the current selection intact.
+2. For Unary PEZ, set Replace to Flick · Multi · 46. Choose a pack with that image and press Apply selection. Compare the simultaneous Tap and Flick around 0:26.66. The base skin, group, part and variant are independent choices. If changing a parent would displace custom choices, cancel, keep them or replace them together. Follow parent clears only the selected level.
+3. Note size and Effect size are relative to the original at 100%. Changing packs preserves these percentages. Open Presets to copy, name and assign the current preset globally, to this playfield or to this chart difficulty. The chart takes precedence over the playfield, then the global choice. Editing a shared preset changes it everywhere it is used.
+4. Expand Using built-in assets to check missing or damaged note graphics. Select a local pack to see credits and recognized assets. Removing a local copy preserves your choices. Reinstall the same file to restore them. Keep the original archives. This browser stores its copies and presets in site data, outside the current offline backup.
+
+The player currently replaces selected note, track, judgment and effect graphics. Listed sounds do not play yet. Check the [asset mappings and limitations](development/m3-player-plan.md#已验证的资源读取) for each format.
 
 ### Browser logs and diagnostics
 

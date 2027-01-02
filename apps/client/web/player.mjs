@@ -1,6 +1,7 @@
 import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
+import { LocalSkins } from "./skins.mjs";
 import { grayscaleOf } from "./screen-effects.mjs";
 import { Mixer } from "./media.mjs";
 import { ExtraVideos } from "./extra-videos.mjs";
@@ -52,6 +53,7 @@ export class Player {
     source;
     chartOffsetMs;
     viewOverrides;
+    skins;
 
     viewValue(key) {
         return this.viewOverrides?.[key] ?? this.prefs[key];
@@ -104,6 +106,7 @@ export class Player {
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
         this.#painter.programs(this.info?.screenPrograms);
+        this.#painter.skin(this.skins?.sheet);
         journal.renderer = this.#painter.name;
         this.#configureMonitor(true);
         logEvent("rendererReady");
@@ -213,6 +216,8 @@ export class Player {
 
     #acceptView(info) {
         this.info = info;
+        if (info.skin) this.skins.accept(info.skin);
+        this.#painter?.skin(this.skins?.sheet);
         $("backdrop")?.style.setProperty("--shade", String(this.#shade()));
         this.#painter?.programs(info.screenPrograms);
         // The new title and score label can appear before the worker returns its first draw.
@@ -290,6 +295,21 @@ export class Player {
                 }
             }
             signal?.throwIfAborted();
+            const skins = new LocalSkins(candidate, (current) => {
+                if (this.skins !== current) return;
+                this.#revision++;
+                this.#painter?.skin(current.sheet);
+                this.invalidate();
+            });
+            try {
+                await skins.restore(signal);
+            } catch (error) {
+                signal?.throwIfAborted();
+                notice(t("部分皮肤无法恢复，保留原设置并使用默认外观",
+                    "Could not restore the skin. Using built-in art and keeping your settings."));
+            }
+            signal?.throwIfAborted();
+            this.skins = skins;
             this.#client.dispose();
             this.#client = candidate;
             return result;

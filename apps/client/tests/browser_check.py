@@ -18,6 +18,7 @@ from zipfile import ZipFile
 from playwright.sync_api import Page, expect, sync_playwright
 
 from playback_output import Output, PRIVATE_SINK
+from skin_checks import check_skins
 from storage_server import SPARSE_FRAMES, Handler, loopback, storage_case, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
@@ -3655,6 +3656,15 @@ def chart_selection(page: Page, url: str):
         data.items.clear();
     }""", [[file["name"], file["buffer"].decode()] for file in [attachments[0], source, attachments[1]]])
     expect(page.locator("#song")).to_have_text("Dropped")
+    panel = page.locator("#panelContent")
+    page.locator("#display").tap()
+    button(page, "Play skins").tap()
+    button(page, "Presets").tap()
+    panel.get_by_role("combobox", name="Apply to", exact=True).select_option("chart")
+    panel.get_by_placeholder("New preset name").fill("Sidecars")
+    button(page, "Copy current preset and apply").tap()
+    expect(panel.locator(".skin-heading")).to_contain_text("Sidecars")
+    page.locator("#close").tap()
     library = page.locator('nav a[href="#library"]')
     library.tap()
     card = page.locator("#library .song-banner").filter(has_text="Dropped")
@@ -3680,7 +3690,11 @@ def chart_selection(page: Page, url: str):
     picker.value.set_files([*reversed(attachments), source])
     expect(page.locator("#player")).to_be_visible()
     expect(page.locator("#song")).to_have_text("Dropped")
-    print("Verified preview from Convert, navigation, competing selections, drop and temporary library reopens.")
+    page.locator("#display").tap()
+    button(page, "Play skins").tap()
+    expect(panel.locator(".skin-heading")).to_contain_text("Sidecars")
+    page.locator("#close").tap()
+    print("Verified preview, competing selections, drop and chart presets across reordered sidecars.")
 
 
 def remove_samples(page: Page, url: str):
@@ -3690,7 +3704,12 @@ def remove_samples(page: Page, url: str):
     expect(button(page, "Download Both Unary samples")).to_be_enabled()
     expect(button(page, "Ready Full app")).to_be_disabled()
     page.locator("#close").tap()
-    page.goto(url + "#unary-pez")
+    # Reopening the same hash does not dispatch hashchange. Force a fresh offline launch in that case.
+    target = url + "#unary-pez"
+    if page.url == target:
+        page.reload()
+    else:
+        page.goto(target)
     page.locator("#library").wait_for()
     expect(page.locator("#notice")).to_contain_text("Settings → Offline use")
     print("Verified recovery guidance for a missing sample after removing just the sample cache.")
@@ -4665,6 +4684,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             strict_export_diagnostics(page)
             timing_links(page)
             chart_selection(page, url)
+            check_skins(page, url, preview, seek_music)
             remove_samples(page, url)
             missing_shell(page)
     assert not errors, errors

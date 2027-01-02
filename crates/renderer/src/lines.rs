@@ -666,11 +666,19 @@ impl LineScene {
             let mut draw = |phase, time: f64| {
                 if phase != EffectPhase::Release {
                     let age = (at - time) / rate;
-                    self.push_effect(&mut effects, line, note, time, age, phase, hit.is_perfect);
+                    self.push_effect(
+                        &mut effects,
+                        line,
+                        note,
+                        time,
+                        age / HIT_EFFECT_DURATION,
+                        phase,
+                        hit.is_perfect,
+                    );
                 }
             };
             if note.kind == LineNoteKind::Hold {
-                holds::reconstruct(hit.from, hit.to, at, rate, draw);
+                holds::reconstruct(hit.from, hit.to, at, rate, HIT_EFFECT_DURATION, draw);
             } else {
                 draw(EffectPhase::Hit, hit.from);
             }
@@ -694,7 +702,8 @@ impl LineScene {
             return effects;
         }
         let previous = clock.begin(at, rate);
-        let life = HIT_EFFECT_DURATION * rate;
+        let duration = clock.duration();
+        let life = duration * rate;
         for (line, scene) in self.lines.iter().enumerate() {
             let notes = &self.playfield.lines[line].notes;
             for timed in &scene.notes {
@@ -708,7 +717,15 @@ impl LineScene {
                     }
                 } else if at - timed.time < life {
                     let age = (at - timed.time) / rate;
-                    self.push_effect(&mut effects, line, note, timed.time, age, EffectPhase::Hit, true);
+                    self.push_effect(
+                        &mut effects,
+                        line,
+                        note,
+                        timed.time,
+                        age / duration,
+                        EffectPhase::Hit,
+                        true,
+                    );
                 }
             }
         }
@@ -720,7 +737,7 @@ impl LineScene {
                     line,
                     note,
                     particle.at,
-                    particle.age,
+                    particle.age / duration,
                     particle.phase,
                     true,
                 );
@@ -736,11 +753,10 @@ impl LineScene {
         line: usize,
         note: &LineNote,
         left: f64,
-        age: f64,
+        progress: f64,
         phase: EffectPhase,
         is_perfect: bool,
     ) {
-        let progress = age / HIT_EFFECT_DURATION;
         if !(0.0..1.0).contains(&progress) {
             return;
         }

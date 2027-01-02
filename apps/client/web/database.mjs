@@ -85,6 +85,32 @@ export const legacyFiles = (key) => get("files", key);
 export const object = (hash) => get("objects", hash);
 export const settings = () => get("meta", "settings");
 
+// Play skins stay out of the chart object store. Deleting a chart or clearing its history must
+// not remove shared media. A stale tab cannot overwrite another tab's presets or installations.
+export const skinState = () => get("meta", "skin-state");
+export const skinFile = (id) => get("meta", "skin:" + id);
+
+export function saveSkins(revision, book, add, remove) {
+    return atomic(["meta"], "readwrite", (s) => [s.meta.get("skin-state")], (s, previous) => {
+        if ((previous?.revision ?? 0) !== revision) {
+            throw Error(t("皮肤设置已在其他页面更改，请重新打开谱面",
+                "Skin settings changed in another tab. Reopen the chart."));
+        }
+        const ids = new Set(previous?.ids);
+        if (add) {
+            s.meta.put(add.file, "skin:" + add.id);
+            ids.add(add.id);
+        }
+        if (remove) {
+            s.meta.delete("skin:" + remove);
+            ids.delete(remove);
+        }
+        const value = { revision: revision + 1, ids: [...ids], book };
+        s.meta.put(value, "skin-state");
+        return value.revision;
+    });
+}
+
 // Replace a damaged mapping only if it is still the one we verified. Early v2 blobs did not
 // have a token. Their first replacement always carries a fresh token or an OPFS name.
 export async function publish(hash, value, previous) {
