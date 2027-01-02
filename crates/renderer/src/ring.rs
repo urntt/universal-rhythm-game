@@ -60,6 +60,18 @@ const FAN_START: f64 = 0.30;
 /// How fast a slide head with a rotating star (Simai `$$`) turns, in degrees per second clockwise.
 const FAKE_SPIN: f64 = 440.0;
 
+/// Live changes to a preview's appearance. Unset or invalid fields keep the scene's values.
+/// Moving the arrows in time never retimes the guide stars or changes a note's judgment.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RingMotion {
+    /// Growth per unit of travel before a head leaves the center. Must be positive and finite.
+    pub appear_rate: Option<f64>,
+    /// Seconds to delay the first visible path arrows. Negative values show them earlier.
+    pub slide_fade_in_offset: Option<f64>,
+    /// Whether star-shaped heads spin during their approach.
+    pub is_star_rotation: Option<bool>,
+}
+
 /// The player's settings that change how ring notes move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RingSettings {
@@ -570,13 +582,6 @@ impl RingScene {
         notes.sort_by(|a, b| a.time.total_cmp(&b.time));
         mark_eaches(&mut notes);
         let pairs = each_pairs(&notes);
-        if !settings.is_star_rotation {
-            for note in &mut notes {
-                if let SceneShape::Tap { spin, .. } = &mut note.shape {
-                    *spin = 0.0;
-                }
-            }
-        }
         let mut paths = HashMap::new();
         for (index, note) in notes.iter().enumerate() {
             if let SceneShape::Path { track, .. } = note.shape {
@@ -672,7 +677,7 @@ impl RingScene {
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
-        self.frame_with(at, None, |note| played(note.id), |_, _| None)
+        self.frame_with(at, None, RingMotion::default(), |note| played(note.id), |_, _| None)
     }
 
     /// What is drawn at song time `at`, as [`RingScene::frame`] gives it, with the arrows of each slide path hidden
@@ -685,7 +690,7 @@ impl RingScene {
         played: impl Fn(ObjectId) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
-        self.frame_with(at, None, |note| played(note.id), passed)
+        self.frame_with(at, None, RingMotion::default(), |note| played(note.id), passed)
     }
 
     /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
@@ -698,9 +703,17 @@ impl RingScene {
     /// Unplayed Touch notes fade after their onset, without an implied judgment.
     #[must_use]
     pub fn preview_frame(&self, at: f64, settings: crate::Preview) -> RingFrame {
+        self.preview_with_motion(at, settings, RingMotion::default())
+    }
+
+    /// As [`Self::preview_frame`], with live changes to the appearance of heads and paths.
+    /// Changing the preview never rewrites the chart or the scene's original settings.
+    #[must_use]
+    pub fn preview_with_motion(&self, at: f64, settings: crate::Preview, motion: RingMotion) -> RingFrame {
         self.frame_with(
             at,
             Some(settings),
+            motion,
             |note| {
                 if !settings.is_auto || note.time > at || (note.modifiers.is_mine && note.end() > at) {
                     Played::Waiting
@@ -801,12 +814,21 @@ impl RingScene {
         &self,
         at: f64,
         preview: Option<crate::Preview>,
+        motion: RingMotion,
         played: impl Fn(&SceneNote) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
         let scroll = preview.map_or([1.0; 2], |p| self.scrolls(p));
         let fades_unplayed = preview.is_some_and(|p| !p.is_auto);
-        let rate = self.settings.appear_rate;
+        let rate = motion
+            .appear_rate
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .unwrap_or(self.settings.appear_rate);
+        let fade_offset = motion
+            .slide_fade_in_offset
+            .filter(|value| value.is_finite())
+            .unwrap_or(self.settings.slide_fade_in_offset);
+        let rotating = motion.is_star_rotation.unwrap_or(self.settings.is_star_rotation);
         let mut drawn: Vec<(u8, f64, DrawnRingNote)> = Vec::new();
         let visuals = &self.visuals;
         for note in &self.notes {
@@ -868,7 +890,7 @@ impl RingScene {
                         continue;
                     };
                     let angle = key_angle(*key);
-                    let rotation = angle + spin * approach.shown;
+                    let rotation = if rotating { angle + spin * approach.shown } else { angle };
                     let part = RingPart::Tap {
                         key: *key,
                         style: *style,
@@ -990,20 +1012,20 @@ impl RingScene {
                     let Some(progress) = timing.progress(at) else {
                         continue;
                     };
-                    let fade_in = note.time - 3.926_913 / (speed * scroll[0]) + self.settings.slide_fade_in_offset;
-                    let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
-                        continue;
-                    };
-                    let first = path.point_at(0.0);
-                    let passed = passed(note.id, *track)
-                        .filter(|passed| passed.is_finite())
-                        .map_or(progress, |passed| passed.clamp(0.0, 1.0));
-                    let part = RingPart::SlidePath {
-                        track: *track,
-                        progress,
-                        passed,
-                    };
-                    push(0, part, first, 0.0, 1.0, opacity, *modifiers, *is_each);
+                    // Only the arrows follow the fade offset. A delayed track can start after its guide.
+                    let fade_in = note.time - 3.926_913 / (speed * scroll[0]) + fade_offset;
+                    if let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) {
+                        let first = path.point_at(0.0);
+                        let passed = passed(note.id, *track)
+                            .filter(|passed| passed.is_finite())
+                            .map_or(progress, |passed| passed.clamp(0.0, 1.0));
+                        let part = RingPart::SlidePath {
+                            track: *track,
+                            progress,
+                            passed,
+                        };
+                        push(0, part, first, 0.0, 1.0, opacity, *modifiers, *is_each);
+                    }
                     if *has_star && at > note.time {
                         let (alpha, scale) = if at <= timing.start {
                             let wait = timing.start - note.time;

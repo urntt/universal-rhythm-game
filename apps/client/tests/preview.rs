@@ -2670,3 +2670,38 @@ fn falling_size_scales_the_pressable_head_and_moving_stars_without_retiming_a_sl
     }
     Ok(())
 }
+
+#[test]
+fn turning_star_heads_can_be_frozen_without_rotating_the_guide_on_either_ring() -> Result {
+    use urg_renderer::batch::{STAR_SHARPNESS, STRIDE};
+
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1-5[4:2],,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    player.set_slide_preview(SlidePreview::Original);
+    for field in [Ring, Lines, Ring] {
+        player.switch(field)?;
+        let mut stars = |at, spin| {
+            stage.grade_style.feedback.star_rotation = spin;
+            let score = stage.draw(&player, at, [1350.0, 900.0], Layers::default());
+            let shape = stage
+                .batch
+                .data()
+                .as_chunks::<STRIDE>()
+                .0
+                .iter()
+                .find(|row| row[6] == -(STAR_SHARPNESS as f32))
+                .expect("visible star");
+            (score, *shape)
+        };
+        let (score, normal) = stars(0.95, None);
+        let (steady, frozen) = stars(0.95, Some(false));
+        assert_eq!(score, steady);
+        assert_eq!(&normal[..2], &frozen[..2]);
+        assert_eq!(&normal[4..], &frozen[4..]);
+        assert_ne!(&normal[2..4], &frozen[2..4]);
+        assert_eq!(&frozen[2..4], &stars(0.90, Some(false)).1[2..4]);
+        assert_eq!(stars(1.75, Some(true)), stars(1.75, Some(false)));
+        assert_eq!(stars(0.95, Some(true)).1, normal);
+    }
+    Ok(())
+}

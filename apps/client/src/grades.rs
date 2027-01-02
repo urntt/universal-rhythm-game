@@ -113,6 +113,13 @@ impl Default for GradeStyle {
 }
 
 impl GradeStyle {
+    pub(crate) fn ring_motion(self) -> urg_renderer::ring::RingMotion {
+        urg_renderer::ring::RingMotion {
+            is_star_rotation: self.feedback.star_rotation,
+            ..Default::default()
+        }
+    }
+
     pub(crate) fn grade_alpha(self, progress: f64) -> f64 {
         opacity(progress) * self.feedback.factor(Adjustment::GradeOpacity)
     }

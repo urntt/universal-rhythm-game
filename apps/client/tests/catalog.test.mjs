@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    SongIndex, bookmarks, changeMark, changeOffset, chartOffset, checkpoint, legacyIdentity, recordView,
+    SongIndex, activeFeedback, bookmarks, changeMark, changeOffset, chartOffset, checkpoint, legacyIdentity, recordView,
     changeOverride, chartOverrides, resumePosition, visit,
 } from "../web/catalog.mjs";
 import { freshEntry, keepEntry } from "../web/database.mjs";
@@ -443,4 +443,30 @@ test("only a valid adjacent kana and voicing mark combine, even after an earlier
         assert.deepEqual(find("σοσ"), []);
         assert.deepEqual(find("1"), []);
     }
+});
+
+
+test("only original Slides borrow ring-only motion and sizes over generated lanes", () => {
+    const entry = freshEntry(record());
+    const spin = "ringFeedback.star_rotation";
+    for (const invalid of [1, 0, "true", null]) {
+        assert.throws(() => changeOverride(entry, "hard", spin, invalid));
+    }
+    assert.throws(() => changeOverride(entry, "hard", "lineFeedback.star_rotation", false));
+    for (const [key, value] of [[spin, false], ["ringFeedback.tap_size", 70], ["ringFeedback.slide_size", 80]]) {
+        changeOverride(entry, "hard", key, value);
+    }
+    const prefs = chartOverrides(entry, "hard");
+    const info = { field: "lines", mapping: {} };
+    const player = { info, viewValue: key => prefs[key] };
+    assert.equal(activeFeedback(player).star_rotation, undefined);
+    prefs.slideStyle = "original";
+    const original = activeFeedback(player);
+    assert.equal(original.star_rotation, false);
+    assert.equal(original.tap_size, 70);
+    assert.equal(original.slide_size, 80);
+    info.mapping = null;
+    assert.equal(activeFeedback(player).star_rotation, undefined);
+    changeOverride(entry, "hard", spin, undefined);
+    assert.equal(Object.hasOwn(chartOverrides(entry, "hard"), spin), false);
 });

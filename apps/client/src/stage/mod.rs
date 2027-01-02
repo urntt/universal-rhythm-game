@@ -194,9 +194,13 @@ impl Stage {
         let mut fresh = EffectClock::default();
         let clock = self.live.as_mut().map_or(&mut fresh, |(_, clock)| clock);
         clock.set_duration(duration);
-        let frame = player
-            .view()
-            .frame(seconds, player.transport().rate(), player.preview, Some(clock));
+        let frame = player.view().frame(
+            seconds,
+            player.transport().rate(),
+            player.preview,
+            self.grade_style.ring_motion(),
+            Some(clock),
+        );
         let center = Point(size[0] * 0.5, size[1] * 0.5);
         let screen = size[0].min(size[1]);
         let line_tint = self.line_tint(player.is_auto());

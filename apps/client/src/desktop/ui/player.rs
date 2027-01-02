@@ -274,7 +274,8 @@ impl Ui {
         let layout = settings.hud_layout;
         let editing = model.editing_layout && compact.is_none();
         let view = model.view_settings();
-        let mut feedback = if ring { view.ring_feedback } else { view.line_feedback };
+        let style = view.grade_style(ring);
+        let mut feedback = style.feedback;
         if !ring && player.view().report().is_some() && feedback.follow_ring == Some(true) {
             feedback.show_score = view.ring_feedback.show_score;
             feedback.show_progress = view.ring_feedback.show_progress;
@@ -319,10 +320,7 @@ impl Ui {
             ..game
         };
         self.scene.stage.skin = model.skins.ready();
-        self.scene.stage.grade_style = urg_client::grades::GradeStyle {
-            feedback,
-            ..view.grade_style(ring)
-        };
+        self.scene.stage.grade_style = urg_client::grades::GradeStyle { feedback, ..style };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {
             let clips: Vec<_> = extras

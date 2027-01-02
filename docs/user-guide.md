@@ -58,6 +58,8 @@
 
 “Slide 引导星”控制沿路径移动的星星，“Slide 轨迹”控制路径箭头和扇形图层。两者默认打开，可按玩法和难度分别设置。关闭后仍保留起点、判定、音效和自动演示的触摸轨迹。下落式只在显示路径时使用这两项，转成独立 Drag 或 Flick 的音符照常显示。
 
+“圆环星星头自转”默认打开。关闭后，星形起点向外移动时保持方向，沿路径移动的引导星不受影响。在下落式中选择保留原圆环 Slide 时，仍沿用圆环的自转、Tap 尺寸和 Slide 箭头尺寸。
+
 “圆环镜像”和“圆环旋转”默认关闭。可先左右或上下翻转，再顺时针（正数）或逆时针（负数）转 1 到 7 键，每键 45°。例如左右翻转后再转 +2 键，1 键会落到 2 键。键位、Touch、Slide 轨迹和判定落点同步变化。下落谱转到圆环也可用，保留在原判定线上的 Flick 和 Drag 不动。
 
 “下落镜像”默认关闭。选“左右”“上下”或“上下左右”，音符、判定线及其文字与打击位置会一起翻转。判定结果仍正向显示，背景、视频和控件不动。播放中也能切换，不会修改原谱。
@@ -1067,6 +1069,8 @@ Enable Falling Break to Flick to turn Break taps, Slide heads and Break Touches 
 All Break, All EX and All Touch start off and can be combined. The first two apply flags to ring notes in that order. All Break also affects Slide paths. All Touch then moves presses, Holds and Slide heads to the matching A sensors, keeping flags and Slide paths. These options apply before converting a ring to Falling or after converting a falling chart to Ring. Native falling layouts, retained Flicks and Drags, and mines are unaffected. Auto play uses the modified notes. Source files and exports stay unchanged.
 
 Slide guide shows the moving star. Slide path shows the arrows and fan bands. Both start on and can be set separately for each playfield and difficulty. Turning them off keeps the tap head, judgments, sounds and auto-play touch trails. In Falling, these settings affect visible paths. Independent Drags and Flicks stay visible.
+
+Ring star rotation is on by default. Turn it off to keep star heads at a fixed angle as they approach the rim. The guides still follow their paths. Slides kept on the original ring in a falling preview use the ring's star rotation, Tap size and Slide arrow size.
 
 Ring mirror and Ring rotation start off. Reflect the chart left to right, top to bottom or both, then turn it by 1 to 7 keys clockwise (positive) or counterclockwise (negative). Each step is 45°. For example, reflecting left to right and turning +2 takes key 1 to key 2. Keys, Touches, Slide paths and hit positions move together. This also works on a ring converted from a falling chart. Flicks and Drags kept on their original judgment lines stay in place.
 

@@ -306,6 +306,36 @@ mod tests {
     }
 
     #[test]
+    fn original_slide_heads_reuse_ring_motion_without_writing_a_duplicate_override() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use urg_library::local::{Adjustment, SlideStyle};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let spin = Setting::Feedback {
+            ring: true,
+            key: Adjustment::StarRotation,
+        };
+        model.apply(Action::Scope(spin), false, None)?;
+        model.apply(Action::Adjust(spin), false, None)?;
+        let mut settings = model.view_settings();
+        assert_eq!(settings.grade_style(true).feedback.star_rotation, Some(false));
+        settings.ring_feedback.tap_size = Some(70);
+        settings.ring_feedback.slide_size = Some(80);
+        settings.slide_style = SlideStyle::Original;
+        let original = settings.grade_style(false).feedback;
+        assert_eq!(original.star_rotation, Some(false));
+        assert_eq!(original.tap_size, Some(70));
+        assert_eq!(original.slide_size, Some(80));
+        assert_eq!(settings.line_feedback.star_rotation, None);
+        settings.slide_style = SlideStyle::Floating;
+        assert_eq!(settings.grade_style(false).feedback, settings.line_feedback);
+        model.apply(Action::Scope(spin), false, None)?;
+        assert_eq!(model.view_settings().ring_feedback.star_rotation, None);
+        Ok(())
+    }
+
+    #[test]
     fn ring_grade_sliders_restore_the_effective_value_after_dropping_an_override() -> Result<()> {
         use crate::model::{Action, Setting};
 

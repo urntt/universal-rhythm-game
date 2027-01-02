@@ -245,6 +245,12 @@ export function activeFeedback(player) {
     for (const [key, { id }] of keys) {
         values[id] = player.viewValue(follow && statSwitches.includes(id) ? "ringFeedback." + id : key);
     }
+    // Original Slides keep the ring head and arrow sizes and the approach spin, even over falling lanes.
+    if (player.info?.field === "lines" && player.info.mapping && player.viewValue("slideStyle") === "original") {
+        for (const id of ["tap_size", "slide_size", "star_rotation"]) {
+            values[id] = player.viewValue("ringFeedback." + id);
+        }
+    }
     return values;
 }
 

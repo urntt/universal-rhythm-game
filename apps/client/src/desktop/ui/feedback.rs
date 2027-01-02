@@ -371,6 +371,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Color the two stats separately by achievement or share of the maximum score.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::StarRotation,
+            ..
+        }) => t(
+            "星星头向外圈移动时自转。沿路径移动的引导星不受影响。",
+            "Spin star heads on approach. Moving guides keep following their paths.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LaneHighlight,
             ..
         }) => t(

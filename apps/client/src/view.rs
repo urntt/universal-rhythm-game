@@ -706,10 +706,17 @@ impl View {
         })
     }
 
-    pub(super) fn frame(&self, seconds: f64, rate: f64, preview: Preview, clock: Option<&mut EffectClock>) -> Frame {
+    pub(super) fn frame(
+        &self,
+        seconds: f64,
+        rate: f64,
+        preview: Preview,
+        motion: urg_renderer::ring::RingMotion,
+        clock: Option<&mut EffectClock>,
+    ) -> Frame {
         let picture = match &self.scene {
             Scene::Ring { scene, fingers } => Picture::Ring {
-                notes: scene.preview_frame(seconds, preview),
+                notes: scene.preview_with_motion(seconds, preview, motion),
                 gestures: self.gestures.frame(seconds, rate, preview, clock),
                 fingers: if preview.is_auto {
                     self.gestures.contacts(fingers, seconds)

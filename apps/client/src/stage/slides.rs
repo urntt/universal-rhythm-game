@@ -30,7 +30,7 @@ impl Stage {
                 center: space.center,
                 scale: size[0].min(size[1]) * 0.402,
             };
-            let notes = ring.preview_frame(at, player.preview);
+            let notes = ring.preview_with_motion(at, player.preview, self.grade_style.ring_motion());
             self.batch.circle(space.center, space.scale, SKY.fade(0.34).stroke(2.0));
             for note in notes.notes.iter().filter(|note| slides.sources.contains(&note.id)) {
                 let first = self.batch.instances();

@@ -747,6 +747,7 @@ impl Player {
 
     /// Sample an explicit song time, for example the audible position of the host's output.
     pub fn frame_at(&self, seconds: f64) -> Frame {
-        self.view().frame(seconds, self.transport.rate(), self.preview, None)
+        self.view()
+            .frame(seconds, self.transport.rate(), self.preview, Default::default(), None)
     }
 }

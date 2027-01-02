@@ -417,6 +417,13 @@ impl Settings {
     }
 
     pub fn grade_style(self, ring: bool) -> urg_client::grades::GradeStyle {
+        let mut feedback = if ring { self.ring_feedback } else { self.line_feedback };
+        if !ring && self.slide_preview() == urg_client::SlidePreview::Original {
+            // Original Slides keep the ring-only appearance settings over falling lanes.
+            feedback.tap_size = self.ring_feedback.tap_size;
+            feedback.slide_size = self.ring_feedback.slide_size;
+            feedback.star_rotation = self.ring_feedback.star_rotation;
+        }
         urg_client::grades::GradeStyle {
             hud: self.hud,
             ring_grade: self.ring_grade,
@@ -440,7 +447,7 @@ impl Settings {
             line_mirror: self.line_mirror,
             outer_distance: self.outer_distance,
             inner_distance: self.inner_distance,
-            feedback: if ring { self.ring_feedback } else { self.line_feedback },
+            feedback,
         }
     }
 

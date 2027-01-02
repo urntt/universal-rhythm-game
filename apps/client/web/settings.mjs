@@ -750,6 +750,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "score_color" ? t(
             "分数按达成率或满分占比着色，副项单独计算",
             "Color the two stats separately by achievement or share of the maximum score.",
+        ) : option.id === "star_rotation" ? t(
+            "星星头向外圈移动时自转。沿路径移动的引导星不受影响。",
+            "Spin star heads on approach. Moving guides keep following their paths.",
         ) : option.id === "lane_highlight" ? t(
             "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
             "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",

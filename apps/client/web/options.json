@@ -414,6 +414,10 @@
             "id": "score_color", "range": [0, 100], "initial": false, "section": "display",
             "ring": ["圆环分数配色", "Ring score color"],
             "line": ["下落分数配色", "Falling score color"]
+        },
+        {
+            "id": "star_rotation", "range": [0, 100], "initial": true, "section": "display",
+            "ring": ["圆环星星头自转", "Ring star rotation"]
         }
     ],
     "syncSamples": 7200,

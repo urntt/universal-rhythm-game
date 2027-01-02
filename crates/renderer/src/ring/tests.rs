@@ -766,3 +766,75 @@ fn slide_sections_retain_real_joints_even_when_a_curve_passes_other_keys() {
         assert!(scene.slide_sections(track.id, 1).is_empty());
     }
 }
+
+#[test]
+fn delaying_arrows_keeps_the_guide_star_on_its_own_clock() {
+    let doc = urg_format_simai::Simai
+        .import(b"&inote_5=(120){4},1-5[4:1],E\n")
+        .unwrap()
+        .document;
+    let build = |slide_fade_in_offset| {
+        let settings = RingSettings {
+            slide_fade_in_offset,
+            ..RingSettings::default()
+        };
+        RingScene::new(&doc.charts[0], settings).unwrap()
+    };
+    let original = build(0.0);
+    let late = build(1.5);
+    for at in [0.75, 1.25, 1.499, 1.5] {
+        let mut wanted = original.auto_frame(at);
+        wanted
+            .notes
+            .retain(|note| !matches!(note.part, RingPart::SlidePath { .. }));
+        assert_eq!(wanted.notes.is_empty(), at >= 1.5);
+        assert_eq!(late.auto_frame(at), wanted, "guide at {at}");
+    }
+}
+
+#[test]
+fn live_motion_matches_a_fresh_scene_in_both_directions_and_survives_seeks() {
+    let doc = urg_format_simai::Simai
+        .import(b"&inote_5=(120){4},1-5[4:1]/3h[4:1],4$$/C,2w6[4:1],E\n")
+        .unwrap()
+        .document;
+    let compiled = |settings| RingScene::new(&doc.charts[0], settings).unwrap();
+    let normal = RingSettings::default();
+    let custom = RingSettings {
+        is_star_rotation: false,
+        appear_rate: 0.535,
+        slide_fade_in_offset: -0.153,
+        ..normal
+    };
+    for (from, to) in [(normal, custom), (custom, normal)] {
+        let original = compiled(from);
+        let wanted = compiled(to);
+        let motion = RingMotion {
+            is_star_rotation: Some(to.is_star_rotation),
+            appear_rate: Some(to.appear_rate),
+            slide_fade_in_offset: Some(to.slide_fade_in_offset),
+        };
+        for is_auto in [false, true] {
+            let options = crate::Preview {
+                is_auto,
+                tap_speed: Some(6.75),
+                ..Default::default()
+            };
+            for i in (0..260).rev() {
+                let at = f64::from(i) * 0.01;
+                let frame = original.preview_with_motion(at, options, motion);
+                assert_eq!(frame, wanted.preview_frame(at, options), "live at {at}");
+                let invalid = RingMotion {
+                    is_star_rotation: None,
+                    appear_rate: Some(if i % 2 == 0 { 0.0 } else { f64::NAN }),
+                    slide_fade_in_offset: Some(f64::INFINITY),
+                };
+                assert_eq!(
+                    original.preview_with_motion(at, options, invalid),
+                    original.preview_frame(at, options)
+                );
+            }
+        }
+        assert_eq!(original.settings(), from);
+    }
+}
