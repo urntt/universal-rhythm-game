@@ -6,6 +6,8 @@ import struct
 import wave
 import zlib
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from playwright.sync_api import Page, expect
@@ -165,6 +167,36 @@ def check_skins(page: Page, url: str, preview, seek_music):
     press("Kit · 2")
     press("Remove local copy")
     expect(content.get_by_role("button", name="Kit · 2")).to_have_count(0)
+    if page.locator("#skinFolder").count():
+        with TemporaryDirectory() as path:
+            folder = Path(path)
+            with ZipFile(BytesIO(rose["buffer"])) as original:
+                for name in ("info.yml", "flick_mh.png"):
+                    (folder / name).write_bytes(original.read(name))
+            (folder / "LICENSE").write_text("CC0", encoding="utf-8")
+            (folder / "private.txt").write_text("ignored", encoding="utf-8")
+            (folder / "other.png").write_bytes(swatch((10, 230, 20, 255)))
+            page.locator("#skinFolder").set_input_files(folder)
+            expect(content.get_by_role("button", name="Rose · 1")).to_be_visible()
+            copy = page.evaluate("""async () => {
+                const db = await import("./database.mjs");
+                const { ids } = await db.skinState();
+                if (ids.length !== 1) throw Error("Expected one imported folder");
+                return Array.from(new Uint8Array(await (await db.skinFile(ids[0])).arrayBuffer()));
+            }""")
+            with ZipFile(BytesIO(bytes(copy))) as archive:
+                assert sorted(archive.namelist()) == ["LICENSE", "flick_mh.png", "info.yml"]
+        scope("Flick · Multi · 46")
+        press("Apply selection")
+        expect(content).to_contain_text("Pinned · Rose")
+        page.reload()
+        show()
+        scope("Flick · Multi · 46")
+        expect(content).to_contain_text("Pinned · Rose")
+        press("Follow parent")
+        press("Rose · 1")
+        press("Remove local copy")
+        expect(content.get_by_role("button", name="Rose · 1")).to_have_count(0)
     page.locator("#close").tap()
     expect(page.locator("#combo")).to_have_text("120")
     expect(page.locator("#seek")).to_have_value("26.66")

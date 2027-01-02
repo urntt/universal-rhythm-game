@@ -237,6 +237,12 @@ pub(super) fn rows(model: &Model) -> Vec<Line> {
                 info(model.skin_current()),
                 button(Icon::Bookmark, "管理预设", "Presets", Command::Show(Tab::Presets)),
                 button(Icon::Folder, "安装本地皮肤包", "Install local skin", Command::Install),
+                button(
+                    Icon::Folder,
+                    "从文件夹安装",
+                    "Install from folder",
+                    Command::InstallFolder,
+                ),
             ]);
             if let Some(id) = skins.last_install() {
                 rows.push(info(format!(

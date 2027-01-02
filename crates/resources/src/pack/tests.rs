@@ -184,3 +184,124 @@ fn selected_files_cannot_bypass_the_limits_or_folded_name_check() {
         Err(Error::Archive(PackError::ClashingFiles(_, _)))
     ));
 }
+
+fn collect(folder: &str, input: &[(&str, &str)]) -> (Vec<String>, Vec<u8>) {
+    let listing = input.iter().map(|(name, data)| ((*name).to_owned(), data.len() as u64));
+    let mut copy = Folder::new(folder, listing).unwrap();
+    let mut requested = Vec::new();
+    while let Some(index) = copy.next_file() {
+        let (name, bytes) = input[index];
+        requested.push(name.to_owned());
+        copy.append(bytes.as_bytes()).unwrap();
+    }
+    (requested, copy.finish().unwrap())
+}
+
+#[test]
+fn the_portable_copy_reads_only_selected_media_and_attribution_in_stable_order() {
+    let mut entries = [
+        ("click.png", "solo"),
+        ("info.yml", INFO),
+        ("flick_mh.png", "multi"),
+        ("flick.ogg", "sound"),
+        ("LICENSE.txt", "CC BY"),
+        ("editor.psd", "private"),
+        ("photo.png", "unrelated"),
+        ("draft/credits.txt", "unrelated"),
+        ("../drag.png", "out of bounds"),
+        ("hold\\bad.png", "backslash"),
+    ];
+    let (requests, first) = collect("Work", &entries);
+    assert_eq!(
+        requests,
+        ["info.yml", "LICENSE.txt", "click.png", "flick.ogg", "flick_mh.png"]
+    );
+    entries.reverse();
+    assert_eq!(collect("Elsewhere", &entries).1, first);
+    let skin = Pack::read(Cursor::new(first)).unwrap();
+    assert_eq!(skin.asset(Slot::note(Part::Flick, true)).unwrap().1, b"multi");
+    assert_eq!(skin.metadata.name, "Mist");
+    let nested = [
+        ("Work/info.yml", INFO),
+        ("Work/flick.ogg", "sound"),
+        ("Work/credits.md", "author"),
+        ("click.png", "unrelated"),
+    ];
+    assert_eq!(
+        collect("Parent", &nested).0,
+        ["Work/info.yml", "Work/credits.md", "Work/flick.ogg"]
+    );
+}
+
+#[test]
+fn manifestless_folders_keep_only_the_skin_name_and_match_their_wrapped_form() {
+    let entries = [("TapSkins/tap_each.PNG", "dual"), ("other.png", "ignored")];
+    let (requests, first) = collect("Pale", &entries);
+    assert_eq!(requests, ["TapSkins/tap_each.PNG"]);
+    assert_eq!(collect("Parent", &[("Pale/TapSkins/tap_each.PNG", "dual")]).1, first);
+    let skin = Pack::read(Cursor::new(first)).unwrap();
+    assert_eq!(skin.metadata.name, "Pale");
+    assert_eq!(skin.asset(Slot::note(Part::Tap, true)).unwrap().1, b"dual");
+}
+
+#[test]
+fn a_manifest_cannot_request_unrelated_documents_or_parent_paths_from_a_folder() {
+    let mut desc = urs::Description::new("iris", "Iris");
+    desc.parts.insert(Part::Tap, Look::image("files/icon.png"));
+    desc.parts.insert(Part::Hold, Look::image("notes.txt"));
+    desc.parts.insert(Part::Drag, Look::image("../photo.png"));
+    let text = serde_json::to_string(&desc).unwrap();
+    let (requests, data) = collect(
+        "Iris",
+        &[
+            ("pack.json", &text),
+            ("files/icon.png", "tap"),
+            ("notes.txt", "private"),
+            ("../photo.png", "unrelated"),
+        ],
+    );
+    assert_eq!(requests, ["pack.json", "files/icon.png"]);
+    assert_eq!(Pack::read(Cursor::new(data)).unwrap().metadata.format, Format::Urs);
+    let (requests, _) = collect(
+        "Astro",
+        &[
+            (
+                "skin.json",
+                r#"{"name":"Mist","designer":"A","tap":{"path":"notes.txt"}}"#,
+            ),
+            ("notes.txt", "personal"),
+            ("ring.png", "frame"),
+        ],
+    );
+    assert_eq!(requests, ["skin.json", "ring.png"]);
+}
+
+#[test]
+fn incomplete_and_oversized_folders_stop_before_the_next_read() {
+    let layout = |n| {
+        [
+            ("info.yml".into(), INFO.len() as u64),
+            ("click.png".into(), n),
+            ("notes.txt".into(), u64::MAX),
+        ]
+    };
+    let mut large = Folder::new("Sample", layout(MAX_ASSET_SIZE + 1)).unwrap();
+    assert_eq!(large.next_file(), Some(0));
+    assert!(matches!(
+        large.append(INFO.as_bytes()),
+        Err(Error::Archive(PackError::TooLarge))
+    ));
+    let mut small = Folder::new("Sample", layout(5)).unwrap();
+    assert!(matches!(small.append(b""), Err(Error::Incomplete)));
+    let mut copy = Folder::new("Sample", layout(5)).unwrap();
+    copy.append(INFO.as_bytes()).unwrap();
+    assert_eq!(copy.next_file(), Some(1));
+    assert!(matches!(copy.finish(), Err(Error::Incomplete)));
+    let clashing = [("info.yml".into(), 0), ("INFO.yml".into(), 0)];
+    assert!(matches!(
+        Folder::new("S", clashing),
+        Err(Error::Archive(PackError::ClashingFiles(_, _)))
+    ));
+    let unsafe_label = [("TapSkins/tap.png".into(), 1)];
+    assert!(matches!(Folder::new("../Data", unsafe_label), Err(Error::Description)));
+}

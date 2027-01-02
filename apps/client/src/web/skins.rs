@@ -4,10 +4,47 @@ use std::sync::Arc;
 
 use serde_json::json;
 use urg_resources::mix::{Scope, Slot};
+use urg_resources::pack::Folder;
 use wasm_bindgen::prelude::*;
 
 use super::{WebPlayer, error};
 use crate::skins::{Assignment, Book, Catalog, Context, Edit, EditError, ImportError, Profile, Skin};
+
+fn folder_error(issue: urg_resources::pack::Error) -> JsError {
+    match issue {
+        urg_resources::pack::Error::Archive(urg_resources::urs::PackError::TooLarge) => error("skin-size"),
+        _ => error("skin-folder"),
+    }
+}
+
+/// Collect only the files requested by the shared folder reader, one asynchronous Blob at a time.
+#[wasm_bindgen]
+pub struct WebSkinFolder(Folder);
+
+#[wasm_bindgen]
+impl WebSkinFolder {
+    /// Read the folder's display name, relative paths and declared sizes without reading any media.
+    #[wasm_bindgen(constructor)]
+    pub fn new(label: &str, names: &str) -> Result<WebSkinFolder, JsError> {
+        let listing: Vec<(String, u64)> = serde_json::from_str(names).map_err(|_| error("skin-folder"))?;
+        Ok(Self(Folder::new(label, listing).map_err(folder_error)?))
+    }
+
+    /// Original picker index to load next.
+    pub fn next_file(&self) -> Option<usize> {
+        self.0.next_file()
+    }
+
+    /// Supply the exact bytes of the requested file.
+    pub fn append(&mut self, bytes: &[u8]) -> Result<(), JsError> {
+        self.0.append(bytes).map_err(folder_error)
+    }
+
+    /// Complete the local copy for regular installation and offline backups.
+    pub fn finish(self) -> Result<Vec<u8>, JsError> {
+        self.0.finish().map_err(folder_error)
+    }
+}
 
 /// Media installations for one web worker, reusable across layout and difficulty changes.
 #[wasm_bindgen]

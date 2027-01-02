@@ -35,6 +35,7 @@ pub enum Tab {
 pub enum Command {
     Show(Tab),
     Install,
+    InstallFolder,
     Scope,
     Source,
     Apply,
@@ -202,7 +203,11 @@ impl Skins {
     }
 
     pub fn install(&mut self, path: PathBuf) {
-        self.begin(Change::Install(path));
+        self.begin(Change::Install { path, directory: false });
+    }
+
+    pub fn install_folder(&mut self, path: PathBuf) {
+        self.begin(Change::Install { path, directory: true });
     }
 }
 
@@ -353,7 +358,7 @@ impl Model {
         let skins = &mut self.skins;
         let edit = match cmd {
             Command::Show(tab) => return self.skin_tab(tab),
-            Command::Install => return,
+            Command::Install | Command::InstallFolder => return,
             Command::Scope => {
                 if let Some(row) = picked.and_then(|i| skins.selections.get(i)) {
                     skins.selected = Some(row.scope);

@@ -22,7 +22,7 @@ Universal Rhythm Game（URG）是本地优先的开源音游。圆环式和下�
 1. **获取播放器。** 登录 GitHub，在 [Try-out builds](https://github.com/urntt/universal-rhythm-game/actions/workflows/tryout.yml?query=branch%3Afeat%2Fplayer) 选 `feat/player` 最近一次成功的构建。按[试玩说明](docs/development/m3-tryout.md#拿到最新版本)下载 Windows、macOS、Linux 或网页版。测试包未签名，保留 14 天。
 2. **打开《Unary》。** 在曲库中选择 AstroDX 的 Re:Master 14 或 Phira 的 IN Lv.14。普通打开停在开头。按空格播放或暂停，有进度时也可以点“续播”直接播放。
 3. **切换视图。** 按 `V` 在圆环式与下落式之间切换。音乐和进度保持不变，切回原视图就能对照原谱。拖动波形可反复看同一段。试试《Unary》ADX Re:Master 14 的 1:08.25，在“预览选项”里切换 Slide 的下落方式。
-4. **混搭皮肤。** 打开“预览选项 → 游玩皮肤”，安装本地资源包。试着只替换下落式的多押 Flick，其他音符保持原样。打开“素材来源”可试听打击音，查看每条判定线使用的是谱面图还是皮肤图。参阅[桌面](docs/user-guide.md#桌面游玩皮肤)或[网页](docs/user-guide.md#网页游玩皮肤)操作。
+4. **混搭皮肤。** 打开“预览选项 → 游玩皮肤”，安装本地资源包或选择解压后的文件夹。试着只替换下落式的多押 Flick，其他音符保持原样。打开“素材来源”可试听打击音，查看每条判定线使用的是谱面图还是皮肤图。参阅[桌面](docs/user-guide.md#桌面游玩皮肤)或[网页](docs/user-guide.md#网页游玩皮肤)操作。
 5. **试试转换。** 打开“转换”，选择样例和目标格式，查看转换报告，再打开成品对照。两端都能校验、打包和解包，详见[转换操作](docs/user-guide.md#在应用中转换谱面)。
 
 ### 命令行转换
@@ -109,7 +109,7 @@ The same [sample chart](tests/samples/simai/features/maidata.txt#L11) at 6.65 se
 1. **Get the player.** Sign in to GitHub and open the latest successful `feat/player` run under [Try-out builds](https://github.com/urntt/universal-rhythm-game/actions/workflows/tryout.yml?query=branch%3Afeat%2Fplayer). Follow the [download instructions](docs/development/m3-tryout.md#拿到最新版本) for Windows, macOS, Linux or the web. These unsigned test builds expire after 14 days.
 2. **Open Unary.** In the library, choose Re:Master 14 in the AstroDX package or IN Lv.14 in the Phira package. The chart opens paused at the beginning. Press Space to play or pause, or choose Resume to play from a saved position.
 3. **Switch views.** Press `V` to switch between Ring and Falling without interrupting the music or changing position. Switch back to compare the original. Drag the waveform to revisit a passage. Try 1:08.25 in Unary ADX Re:Master 14 and change Slide → Falling in View options.
-4. **Mix skins.** Open View options → Play skins and install a local pack. Try replacing only the multi-note Flick graphics in Falling. Open Asset sources to audition hit sounds and check which judgment lines use chart or skin images. See the [desktop](docs/user-guide.md#desktop-play-skins) or [browser](docs/user-guide.md#browser-play-skins) instructions.
+4. **Mix skins.** Open View options → Play skins and install a local pack or select an unpacked folder. Try replacing only the multi-note Flick graphics in Falling. Open Asset sources to audition hit sounds and check which judgment lines use chart or skin images. See the [desktop](docs/user-guide.md#desktop-play-skins) or [browser](docs/user-guide.md#browser-play-skins) instructions.
 5. **Try a conversion.** Open Convert, choose a sample and a target format, read the conversion report and open the result to compare. Both players can also validate, pack and unpack charts. See [in-app conversion](docs/user-guide.md#convert-a-chart-in-the-app).
 
 ### Command-line conversion

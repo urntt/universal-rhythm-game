@@ -491,17 +491,23 @@ impl App {
             Action::Backup(command @ (Backup::Inspect | Backup::Export | Backup::Increment)) => {
                 self.backup_dialog(command);
             }
-            Action::Skin(crate::skins::Command::Install) => {
+            Action::Skin(command @ (crate::skins::Command::Install | crate::skins::Command::InstallFolder)) => {
                 if self.model.popup == Some(crate::model::Popup::Skins)
                     && !self.model.skins.busy()
                     && !self.model.skins.disabled()
                 {
-                    let title = self.model.t("安装本地皮肤包", "Install local skin");
-                    let picker = rfd::FileDialog::new()
-                        .set_title(title)
-                        .add_filter(title, &["urs", "zip", "adx"]);
-                    if let Some(path) = picker.pick_file() {
-                        self.model.skins.install(path);
+                    let picker = rfd::FileDialog::new();
+                    if command == crate::skins::Command::InstallFolder {
+                        let title = self.model.t("选择一个皮肤文件夹", "Choose a skin folder");
+                        if let Some(path) = picker.set_title(title).pick_folder() {
+                            self.model.skins.install_folder(path);
+                        }
+                    } else {
+                        let title = self.model.t("安装本地皮肤包", "Install local skin");
+                        let types = ["urs", "zip", "adx", "prpr"];
+                        if let Some(path) = picker.set_title(title).add_filter(title, &types).pick_file() {
+                            self.model.skins.install(path);
+                        }
                     }
                 }
             }

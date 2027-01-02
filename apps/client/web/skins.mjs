@@ -5,6 +5,7 @@ import { $, act, button, choice, el, onPanelClose, panel, row, slider, t, tip } 
 function issue(error) {
     const messages = {
         "skin-invalid": ["无法读取，请选一份有效的皮肤包", "Select one valid play-skin archive."],
+        "skin-folder": ["请选择一个完整的皮肤文件夹", "Choose one complete skin folder."],
         "skin-empty": ["没有可用的游玩素材", "No usable play assets."],
         "skin-size": ["资源过大，请减少图片尺寸或移除不用的包", "Use smaller images or remove unused packs."],
         "skin-name": ["请使用不重复的名称，最多 48 个字符", "Choose a unique name up to 48 characters."],
@@ -123,10 +124,19 @@ export class LocalSkins {
         });
     }
 
-    async install(file) {
+    async install(source) {
         return this.#run(async () => {
-            if (file.size > 128 * 1024 * 1024) throw Error("skin-size");
-            const installed = await this.#install(file);
+            let file = source;
+            let installed;
+            if (Array.isArray(source)) {
+                const entries = source.map(item => [item.webkitRelativePath, item]);
+                const result = await this.#client.call("skinFolder", { entries });
+                file = new Blob([result.bytes], { type: "application/zip" });
+                installed = result.installed;
+            } else {
+                if (file.size > 128 * 1024 * 1024) throw Error("skin-size");
+                installed = await this.#install(file);
+            }
             if (this.status.packs.some((pack) => pack.id === installed.id)) return installed;
             try {
                 await this.#apply({});
@@ -389,10 +399,17 @@ export async function skinPanel(player, back) {
         picker.id = "skinFile";
         picker.hidden = true;
         picker.accept = ".urs,.zip,.adx,.prpr";
-        picker.onchange = act(async () => {
-            const file = picker.files[0];
-            picker.value = "";
-            if (!file) return;
+        const folder = el("input");
+        folder.type = "file";
+        folder.id = "skinFolder";
+        folder.hidden = true;
+        const fromFolder = "webkitdirectory" in folder;
+        if (fromFolder) folder.webkitdirectory = true;
+        picker.onchange = folder.onchange = act(async (event) => {
+            const input = event.currentTarget;
+            if (!input.files.length) return;
+            const file = input === folder ? [...input.files] : input.files[0];
+            input.value = "";
             const installed = await local.install(file);
             if (!active()) return;
             packId = installed.id;
@@ -435,6 +452,10 @@ export async function skinPanel(player, back) {
             heading,
             picker,
             button(t("安装本地皮肤包", "Install local skin"), () => picker.click(), "folder"),
+            ...(fromFolder ? [
+                folder,
+                button(t("从文件夹安装", "Install from folder"), () => folder.click(), "folder"),
+            ] : []),
             ...(installedName ? [hint(t(`已安装「${installedName}」，选择替换范围后应用`,
                 `Installed “${installedName}”. Choose a scope and apply.`))] : []),
             ...(!packs.length ? [hint(t("选择 .urs、Phira ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 .adx。只保存在这台设备。",

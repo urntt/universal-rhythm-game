@@ -102,7 +102,7 @@
 
 打开一张谱面，在“预览选项 → 游玩皮肤”里边播边试。也可离开播放页进入“设置”，滚到“游玩皮肤”，这时播放器会暂停。关闭面板后回到设置页的原位置。
 
-选择“安装本地皮肤包”并打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。安装后选择替换范围、资源包，再点“应用所选素材”。列表较长时可用滚轮、上下键、Home、End 或翻页按钮。用“管理预设”选择应用范围，输入新名称后按 Enter 就能复制当前预设并应用。分层选择、恢复继承和《Unary》对照步骤与[网页游玩皮肤](#网页游玩皮肤)相同。
+选择“安装本地皮肤包”并打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。已解压的皮肤可用“从文件夹安装”，选中单份皮肤的目录。播放器会单独保存清单、识别出的游玩素材和包内的许可、署名说明。请另存原始文件以备后用。安装后选择替换范围、资源包，再点“应用所选素材”。列表较长时可用滚轮、上下键、Home、End 或翻页按钮。用“管理预设”选择应用范围，输入新名称后按 Enter 就能复制当前预设并应用。分层选择、恢复继承和《Unary》对照步骤与[网页游玩皮肤](#网页游玩皮肤)相同。
 
 “本地资源包”列出包内可识别的素材和署名。移除本地副本前需确认，原文件和预设会保留。日常使用的副本与预设在数据目录的 `play-skins/` 中。临时会话只在内存中使用，安全模式跳过皮肤。如需迁移，可在[桌面离线备份](#桌面离线备份)里单独选择预设和皮肤包。
 
@@ -225,7 +225,7 @@
 
 ### 网页游玩皮肤
 
-1. 打开谱面，在“预览选项 → 游玩皮肤”边播边试，也可进入“设置 → 游玩皮肤”暂停调整。选择“安装本地皮肤包”，打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。安装后再选择应用范围，不会自动替换整套。
+1. 打开谱面，在“预览选项 → 游玩皮肤”边播边试，也可进入“设置 → 游玩皮肤”暂停调整。选择“安装本地皮肤包”，打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。浏览器支持选择目录时，也可点“从文件夹安装”并选择一份已解压的皮肤。只保存清单、识别出的游玩素材和包内的许可、署名说明。安装后再选择应用范围，不会自动替换整套。
 2. 以《Unary》PEZ 为例，在“替换范围”选“Flick · 多押 · 46”，选择提供该图的包，再点“应用所选素材”。在 0:26.66 左右对照同拍的 Tap 和 Flick。整套、分组、部件和变体分别保存。改上级时如有冲突，可取消、保留单独选择或一起替换。选“恢复跟随上级”只清除当前一级的选择。
 3. 调整音符和特效尺寸时，100% 表示包内原始比例。更换素材保留相对比例。点“管理预设”可复制当前预设，命名后应用到全局、当前玩法或当前难度。当前难度优先，其次是玩法、全局。修改共享预设会影响所有使用它的谱面。
 4. 展开“使用内置素材”查看当前音符缺件或解码失败的原因。点本地资源包查看署名和可识别的素材。移除本地副本会保留选择，重装同一文件即可恢复。只在当前浏览器的本站数据中保存，请另存原包。如需迁移，可在[网页离线备份](#网页离线备份)里单独选择预设和皮肤包。
@@ -1059,7 +1059,7 @@ To check an installation, run `urg-player --self-check` on its own. It verifies 
 
 Open a chart and use View options → Play skins to try changes during playback. Alternatively, open Settings and scroll to Play skins. This pauses the player. Closing the panel returns to the same position in Settings.
 
-Select Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. Choose what to replace and a pack, then press Apply selection. Use the wheel, arrow keys, Home, End or the paging buttons to navigate long lists. Open Presets, choose a scope, type a new name and press Enter to apply an independent copy. For inheritance, conflicts and the Unary comparison, see [browser play skins](#browser-play-skins).
+Select Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. For an unpacked skin, choose Install from folder and select a single skin directory. The player keeps its own copy of the manifest, recognized play assets and license or credit notices. Keep the original files. Choose what to replace and a pack, then press Apply selection. Use the wheel, arrow keys, Home, End or the paging buttons to navigate long lists. Open Presets, choose a scope, type a new name and press Enter to apply an independent copy. For inheritance, conflicts and the Unary comparison, see [browser play skins](#browser-play-skins).
 
 Local packs lists the recognized assets and credits. Removing a local copy requires confirmation and keeps the original file and preset selections. Copies and presets live in `play-skins/` in the data directory. Temporary sessions keep them in memory. Safe mode skips them. To move them, select presets and skin packs separately in [Desktop offline backups](#desktop-offline-backups).
 
@@ -1182,7 +1182,7 @@ The number next to Library shows how many packages match your filters. Large lib
 
 ### Browser play skins
 
-1. Open a chart. Use View options → Play skins while playing, or Settings → Play skins to pause first. Choose Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. Installing a pack leaves the current selection intact.
+1. Open a chart. Use View options → Play skins while playing, or Settings → Play skins to pause first. Choose Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. If your browser supports directory selection, choose Install from folder to select one unpacked skin. The player saves only the manifest, recognized play assets and license or credit notices. Installing a pack leaves the current selection intact.
 2. For Unary PEZ, set Replace to Flick · Multi · 46. Choose a pack with that image and press Apply selection. Compare the simultaneous Tap and Flick around 0:26.66. The base skin, group, part and variant are independent choices. If changing a parent would displace custom choices, cancel, keep them or replace them together. Follow parent clears only the selected level.
 3. Note size and Effect size are relative to the original at 100%. Changing packs preserves these percentages. Open Presets to copy, name and assign the current preset globally, to this playfield or to this chart difficulty. The chart takes precedence over the playfield, then the global choice. Editing a shared preset changes it everywhere it is used.
 4. Expand Using built-in assets to check missing or damaged note graphics. Select a local pack to see credits and recognized assets. Removing a local copy preserves your choices. Reinstall the same file to restore them. Keep the original archives. This browser stores its copies and presets in site data. To move them, select them separately in [Browser offline backups](#browser-offline-backups).

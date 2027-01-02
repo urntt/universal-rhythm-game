@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use urg_client::skins::{Book, Catalog, Context, ImportError, Skin};
 use urg_library::local::File as Original;
-use urg_resources::pack::PLAY_LIMITS;
+use urg_resources::pack::{Folder, PLAY_LIMITS};
 
 use crate::profile::{self, Issue, Profile};
 
@@ -79,11 +79,14 @@ fn checked_directory(path: &Path) -> Result<()> {
 }
 
 fn read_archive(path: &Path) -> Result<Vec<u8>> {
+    read_bounded(path, PLAY_LIMITS.max_total_size)
+}
+
+fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let metadata = path.symlink_metadata().map_err(|_| Issue::Read)?;
     if !metadata.is_file() {
         return Err(Issue::Read.into());
     }
-    let limit = PLAY_LIMITS.max_total_size;
     if metadata.len() > limit {
         return Err(Failure::TooLarge);
     }
@@ -95,6 +98,63 @@ fn read_archive(path: &Path) -> Result<Vec<u8>> {
         return Err(Failure::TooLarge);
     }
     Ok(data)
+}
+
+fn folder(path: &Path) -> Result<Vec<u8>> {
+    checked_directory(path)?;
+    let label = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(Failure::Invalid)?;
+    let root = path.canonicalize().map_err(|_| Issue::Read)?;
+    let mut pending = vec![root.clone()];
+    let mut files = Vec::new();
+    let mut listing = Vec::new();
+    let mut directories = 0;
+    while let Some(dir) = pending.pop() {
+        checked_directory(&dir)?;
+        if !dir.canonicalize().map_err(|_| Issue::Read)?.starts_with(&root) {
+            return Err(Failure::Invalid);
+        }
+        for entry in fs::read_dir(&dir).map_err(|_| Issue::Read)? {
+            let item = entry.map_err(|_| Issue::Read)?.path();
+            let metadata = item.symlink_metadata().map_err(|_| Issue::Read)?;
+            if metadata.is_dir() {
+                directories += 1;
+                if directories > PLAY_LIMITS.max_files {
+                    return Err(Failure::TooLarge);
+                }
+                pending.push(item);
+            } else if metadata.is_file() {
+                if files.len() >= PLAY_LIMITS.max_files {
+                    return Err(Failure::TooLarge);
+                }
+                let relative = item.strip_prefix(&root).map_err(|_| Failure::Invalid)?;
+                let name = relative
+                    .to_str()
+                    .ok_or(Failure::Invalid)?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                listing.push((name, metadata.len()));
+                files.push((item, metadata.len()));
+            }
+        }
+    }
+    let mut copy = Folder::new(label, listing).map_err(folder_error)?;
+    while let Some(index) = copy.next_file() {
+        let (path, size) = &files[index];
+        if !path.canonicalize().map_err(|_| Issue::Read)?.starts_with(&root) {
+            return Err(Failure::Invalid);
+        }
+        copy.append(&read_bounded(path, *size)?).map_err(folder_error)?;
+    }
+    copy.finish().map_err(folder_error)
+}
+
+fn folder_error(error: urg_resources::pack::Error) -> Failure {
+    match error {
+        urg_resources::pack::Error::Archive(urg_resources::urs::PackError::TooLarge) => Failure::TooLarge,
+        _ => Failure::Invalid,
+    }
 }
 
 // Never build a path from a display name or from an unvalidated preset reference.
@@ -128,7 +188,7 @@ pub(super) struct Store {
 
 pub(super) enum Change {
     Refresh,
-    Install(PathBuf),
+    Install { path: PathBuf, directory: bool },
     Remove(String),
     Edit(Book),
 }
@@ -193,8 +253,12 @@ impl Store {
         let save = !matches!(change, Change::Refresh);
         match change {
             Change::Refresh => {}
-            Change::Install(path) => {
-                let data = read_archive(&path)?;
+            Change::Install { path, directory } => {
+                let data = if directory {
+                    folder(&path)?
+                } else {
+                    read_archive(&path)?
+                };
                 let id = self.catalog.install(&data)?.id;
                 self.missing.remove(&id);
                 let existing = !self.index.ids.insert(id.clone());

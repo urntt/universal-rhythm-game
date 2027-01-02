@@ -1,5 +1,6 @@
 import init, {
-    LoosePackage, WebDocument, WebLogs, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment, logOptions,
+    LoosePackage, WebDocument, WebLogs, WebSkinFolder, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment,
+    logOptions,
     playerModule, stretchLoop, summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
@@ -14,6 +15,26 @@ let logs;
 let player;
 let skinLibrary;
 let skinBook = "{}";
+
+async function skinFolder(entries) {
+    const label = entries[0]?.[0]?.split("/")[0];
+    if (!label || entries.some(([name]) => !name.startsWith(label + "/"))) throw Error("skin-folder");
+    const names = entries.map(([name, file]) => [name.slice(label.length + 1), file.size]);
+    const folder = new WebSkinFolder(label, JSON.stringify(names));
+    try {
+        for (let i = folder.next_file(); i !== undefined; i = folder.next_file()) {
+            const file = entries[i][1];
+            folder.append(new Uint8Array(await file.arrayBuffer().catch(() => { throw Error("skin-folder"); })));
+        }
+    } catch (error) {
+        folder.free();
+        throw error;
+    }
+    const bytes = folder.finish();
+    skinLibrary ??= new WebSkins();
+    const installed = JSON.parse(skinLibrary.install(bytes));
+    return [{ installed, bytes }, [bytes.buffer]];
+}
 
 function playSkin(current, transfer, { book, edit } = {}) {
     skinLibrary ??= new WebSkins();
@@ -114,6 +135,8 @@ function gathered(files) {
 function run(request, memory) {
     const { type, field, id, settings, now, size, audible, command, a, b } = request;
     switch (type) {
+        case "skinFolder":
+            return skinFolder(request.entries);
         case "skinInstall":
             skinLibrary ??= new WebSkins();
             return [JSON.parse(skinLibrary.install(request.bytes))];

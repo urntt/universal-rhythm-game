@@ -172,6 +172,7 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         Action::Skin(crate::skins::Command::Install) => {
             t("安装后再选择替换范围", "Install, then choose what to replace")
         }
+        Action::Skin(crate::skins::Command::InstallFolder) => t("选择一份已解压的皮肤", "Choose one unpacked skin"),
         Action::Skin(crate::skins::Command::Follow) => t("只清除这一级的选择", "Clear this choice only"),
         Action::Skin(crate::skins::Command::Copy) => {
             t("为所选范围创建独立预设", "Make a separate preset for this scope")

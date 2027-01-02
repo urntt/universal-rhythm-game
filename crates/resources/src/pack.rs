@@ -14,7 +14,9 @@ use crate::mix::{Problem, Slot};
 use crate::urs::{self, Limits, Look, MAX_DESCRIPTION_SIZE, PackError};
 use crate::{conversion::Part, phira};
 
+mod folder;
 mod ring;
+pub use folder::Folder;
 #[cfg(test)]
 mod tests;
 
@@ -120,6 +122,9 @@ pub enum Error {
     /// The manifest is invalid or its version is unsupported.
     #[error("invalid or unsupported skin description")]
     Description,
+    /// The selected files have changed, or an import has not reached the last requested file.
+    #[error("incomplete or changed skin folder")]
+    Incomplete,
 }
 
 type Entries = BTreeMap<Slot, Result<Asset, Problem>>;
@@ -197,13 +202,11 @@ impl Pack {
             .iter()
             .filter_map(|(path, i)| path.strip_prefix(root).map(|path| (path, *i)))
             .collect();
-        let manifest = |name: &str| names.get(name).copied().ok_or(Error::Unknown);
-        let mut pack = match format {
-            Format::Urs => Self::urs(&names, &read(manifest(urs::DESCRIPTION_FILE)?, MAX_DESCRIPTION_SIZE)?)?,
-            Format::Phira => Self::phira(&names, &read(manifest(phira::INFO_FILE)?, MAX_DESCRIPTION_SIZE)?)?,
-            Format::AstroDx => ring::astro(&names, &read(manifest(ring::MANIFEST)?, MAX_DESCRIPTION_SIZE)?)?,
-            Format::Majdata => ring::majdata(&names, root.trim_end_matches('/')),
+        let description = match format.manifest() {
+            Some(name) => read(*names.get(name).ok_or(Error::Unknown)?, MAX_DESCRIPTION_SIZE)?,
+            None => Vec::new(),
         };
+        let mut pack = Self::describe(format, &names, root, &description)?;
         pack.skipped = index.skipped.len();
         // Bound *actual* bytes as well as declared sizes, and read each path exactly once.
         let mut remaining = PLAY_LIMITS.max_total_size;
@@ -237,6 +240,15 @@ impl Pack {
             }
         }
         Ok(pack)
+    }
+
+    fn describe(format: Format, names: &BTreeMap<&str, usize>, root: &str, description: &[u8]) -> Result<Self, Error> {
+        match format {
+            Format::Urs => Self::urs(names, description),
+            Format::Phira => Self::phira(names, description),
+            Format::AstroDx => ring::astro(names, description),
+            Format::Majdata => Ok(ring::majdata(names, root.trim_end_matches('/'))),
+        }
     }
 
     fn new(format: Format, name: String, author: String, license: Option<String>) -> Self {
@@ -295,6 +307,17 @@ impl Pack {
         }
         pack.phira = Some(info);
         Ok(pack)
+    }
+}
+
+impl Format {
+    fn manifest(self) -> Option<&'static str> {
+        match self {
+            Format::Urs => Some(urs::DESCRIPTION_FILE),
+            Format::Phira => Some(phira::INFO_FILE),
+            Format::AstroDx => Some(ring::MANIFEST),
+            Format::Majdata => None,
+        }
     }
 }
 

@@ -242,3 +242,37 @@ fn audio_priority_edits_preserve_distinct_roles_and_survive_a_restart() -> Resul
     assert_eq!(restored.skin_value(sounds).as_deref(), Some("Follow default"));
     Ok(())
 }
+
+#[test]
+fn folder_installation_retains_only_needed_files_and_survives_the_source_moving() -> Result<()> {
+    let dir = tempdir()?;
+    let data = pack(&dir.path().join("source.zip"), [40, 30, 10, 255])?;
+    let folder = dir.path().join("Rose");
+    fs::create_dir(&folder)?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(data))?;
+    for name in ["info.yml", "flick.png", "flick_mh.png"] {
+        std::io::copy(&mut zip.by_name(name)?, &mut fs::File::create(folder.join(name))?)?;
+    }
+    fs::write(folder.join("LICENSE"), "CC0")?;
+    fs::write(folder.join("draft.txt"), "private")?;
+    fs::write(folder.join("unused.png"), "unused")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(folder.join("flick.png"), folder.join("click.png"))?;
+    let profile = dir.path().join("data");
+    let mut model = open(&profile)?;
+    model.skins.install_folder(folder.clone());
+    finish(&mut model)?;
+    let id = model.skins.last_install().context("installed")?.to_owned();
+    let file = profile.join("play-skins").join(format!("{id}.pack"));
+    let copy = zip::ZipArchive::new(fs::File::open(file)?)?;
+    let mut entries = copy.file_names().collect::<Vec<_>>();
+    entries.sort();
+    assert_eq!(entries, ["LICENSE", "flick.png", "flick_mh.png", "info.yml"]);
+    model.skin_action(Command::Apply, None);
+    finish(&mut model)?;
+    let skin = model.skins.ready().context("active")?;
+    fs::rename(&folder, dir.path().join("moved"))?;
+    let reopened = open(&profile)?;
+    assert_eq!(reopened.skins.ready().context("offline")?.pixels(), skin.pixels());
+    Ok(())
+}
