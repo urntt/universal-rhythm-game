@@ -119,6 +119,8 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     changeOverride(entry, "hard", "lineMirror", "vertical");
     assert.throws(() => changeOverride(entry, "hard", "lineAspect", "1:0"));
     changeOverride(entry, "hard", "lineAspect", "9:16");
+    assert.throws(() => changeOverride(entry, "hard", "coverBlur", 12));
+    changeOverride(entry, "hard", "coverBlur", "off");
     for (const invalid of [8, -8, 1.5, "3", null]) {
         assert.throws(() => changeOverride(entry, "hard", "ringRotation", invalid));
     }
@@ -158,6 +160,7 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     assert.equal(saved.lineIndicator, "judgment");
     assert.equal(saved.lineMirror, "vertical");
     assert.equal(saved.lineAspect, "9:16");
+    assert.equal(saved.coverBlur, "off");
     assert.equal(saved.ringMirror, "horizontal");
     assert.equal(saved.ringRotation, -7);
     for (const key of keys) assert.equal(saved[key], "off");

@@ -38,7 +38,10 @@ fn draw(model: &mut Model, ui: &mut Ui) -> Result<(u64, u64, Option<u8>)> {
         if let Layer::Picture(picture) = layer {
             // Artwork may finish loading during playback. A static fallback
             // must never claim the video texture, even at the same dimensions.
-            if cover.is_some_and(|image| Arc::ptr_eq(image, &picture.image)) {
+            if cover.is_some_and(|art| {
+                Arc::ptr_eq(&art.original, &picture.image)
+                    || Arc::ptr_eq(art.background(model.view_settings().cover_blur), &picture.image)
+            }) {
                 ensure!(!picture.is_movie, "cover marked as a movie");
             } else if picture.is_movie {
                 shown = Some(picture.image.get_pixel(0, 0).0);

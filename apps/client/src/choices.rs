@@ -194,6 +194,10 @@ pub struct Choices {
     pub calibration_targets: Vec<CalibrationTarget>,
     /// Default percentage opacity of the background image or movie.
     pub background_percent: u8,
+    /// Maximum longer side in pixels of a softened backdrop before upload.
+    pub cover_edge: u32,
+    /// The amount of blur applied to a static backdrop.
+    pub cover_blur: Vec<PreviewChoice<urg_library::local::CoverBlur>>,
     /// Combined chart and attachment limit in MiB.
     #[serde(rename = "maxOpenMiB")]
     pub max_open_mib: u64,

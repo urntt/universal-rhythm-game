@@ -640,6 +640,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         ring_mirror,
         line_mirror,
         line_aspect,
+        cover_blur,
         outer_distance,
         inner_distance,
         ring_feedback,
@@ -690,6 +691,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(all_touch, Some(true));
     assert_eq!(line_mirror, Some(urg_library::local::Mirror::Horizontal));
     assert_eq!(line_aspect, Some(urg_library::local::LineAspect::Ratio16x10));
+    assert_eq!(cover_blur, Some(urg_library::local::CoverBlur::Light));
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));
     assert_eq!(ring_feedback.unwrap().hit_duration, Some(80));

@@ -282,6 +282,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "兼容模式下暂时停用。关闭兼容模式后沿用原设置",
             "Paused in compatibility mode. Turn it off to use this setting.",
         ),
+        Action::Adjust(Setting::CoverBlur) => t(
+            "只模糊播放背景的曲绘，封面和视频保持清晰",
+            "Soften the background artwork. Keep the cover and video sharp.",
+        ),
         Action::Adjust(Setting::LineAspect) => t(
             "只调整原生下落谱。跟随谱面会读取谱包比例，原始画布则保留谱面格式的坐标",
             "Native Falling only. Follow chart uses package settings. Original canvas keeps source coordinates.",

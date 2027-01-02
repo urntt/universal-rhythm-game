@@ -144,6 +144,7 @@ pub enum Setting {
     LineIndicator,
     LineMirror,
     LineAspect,
+    CoverBlur,
     OuterDistance,
     InnerDistance,
     Feedback {
@@ -349,6 +350,7 @@ pub struct Settings {
     pub line_indicator: urg_library::local::LineIndicator,
     pub line_mirror: urg_library::local::Mirror,
     pub line_aspect: urg_library::local::LineAspect,
+    pub cover_blur: urg_library::local::CoverBlur,
     pub outer_distance: u8,
     pub inner_distance: u8,
     pub ring_feedback: urg_library::local::Feedback,
@@ -435,6 +437,7 @@ impl Default for Settings {
             line_indicator: CHOICES.line_indicator[0].id,
             line_mirror: CHOICES.mirror[0].id,
             line_aspect: CHOICES.line_aspect[0].id,
+            cover_blur: CHOICES.cover_blur[0].id,
             outer_distance: CHOICES.grade_distance,
             inner_distance: CHOICES.grade_distance,
             ring_feedback: Default::default(),
@@ -2535,6 +2538,7 @@ impl Model {
             Setting::LineIndicator => view_choice!(line_indicator, line_indicator),
             Setting::LineMirror => view_choice!(line_mirror, mirror),
             Setting::LineAspect => view_choice!(line_aspect, line_aspect),
+            Setting::CoverBlur => view_choice!(cover_blur, cover_blur),
             Setting::Feedback { ring, key } => {
                 let prefs = self.library.overrides();
                 let (local, global) = if ring {
@@ -2819,7 +2823,7 @@ mod tests {
             .as_ref()
             .and_then(|s| s.cover.as_ref())
             .context("new artwork")?;
-        assert_eq!(*cover.get_pixel(0, 0), expected);
+        assert_eq!(*cover.original.get_pixel(0, 0), expected);
         assert_eq!(model.notice, notice);
         assert!(model.artwork.sample.is_none());
         assert!(!model.artwork.busy());

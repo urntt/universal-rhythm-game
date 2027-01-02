@@ -1008,6 +1008,62 @@ def difficulties(page: Page):
     print("Verified independent paused selections with shared music and artwork across all five difficulties.")
 
 
+def chart_cover_blur(page: Page):
+    chart = page.locator("#chart")
+    current = chart.input_value()
+    another = "basic" if current != "basic" else "advanced"
+    control = page.get_by_role("combobox", name="Artwork blur", exact=True)
+    scope = page.locator('.view-scope[data-key="coverBlur"]')
+    artwork = page.locator("#illustration")
+    canvas = page.locator("#backdrop .soft-artwork")
+    src = artwork.get_attribute("src")
+    assert src
+
+    def switch(value):
+        page.locator("#close").tap()
+        chart.select_option(value)
+        wait_for_player(page)
+        expect(chart).to_have_value(value)
+        page.locator("#display").tap()
+
+    page.locator("#display").tap()
+    expect(control).to_have_value("soft")
+    expect(scope).to_have_text("Global")
+    expect(canvas).to_be_visible()
+    expect(artwork).to_have_css("opacity", "0")
+    soft = canvas.evaluate("el => el.toDataURL()")
+    control.select_option("light")
+    expect(canvas).to_be_visible()
+    light = canvas.evaluate("el => el.toDataURL()")
+    assert light != soft
+    scope.tap()
+    expect(scope).to_have_text("This chart")
+    control.select_option("off")
+    expect(canvas).to_have_count(0)
+    expect(artwork).not_to_have_css("opacity", "0")
+    switch(another)
+    expect(control).to_have_value("light")
+    expect(scope).to_have_text("Global")
+    expect(canvas).to_be_visible()
+    assert canvas.evaluate("el => el.toDataURL()") == light
+    switch(current)
+    expect(control).to_have_value("off")
+    expect(scope).to_have_text("This chart")
+    expect(canvas).to_have_count(0)
+    control.select_option("strong")
+    expect(canvas).to_be_visible()
+    assert canvas.evaluate("el => el.toDataURL()") not in (light, soft)
+    scope.tap()
+    expect(control).to_have_value("light")
+    control.select_option("soft")
+    expect(canvas).to_be_visible()
+    assert canvas.evaluate("el => el.toDataURL()") == soft
+    expect(artwork).to_have_attribute("src", src)
+    expect(page.locator("#cover")).to_have_attribute("src", src)
+    page.locator("#close").tap()
+    print("Verified distinct backdrop pixels, shared sharp covers and independent blur settings by difficulty.")
+
+
 def chart_music_levels(page: Page):
     chart = page.locator("#chart")
     current = chart.input_value()
@@ -4779,7 +4835,7 @@ def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = Fals
         const movie = document.getElementById("movie");
         const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
         window.sparsePicture = () => {
-            const held = document.querySelector("#backdrop canvas:not([hidden])");
+            const held = document.querySelector("#movie ~ canvas:not([hidden])");
             if (!held && (movie.hidden || movie.seeking || movie.readyState < 2)) return;
             context.clearRect(0, 0, 64, 36);
             context.drawImage(held ?? movie, 0, 0);
@@ -4881,7 +4937,7 @@ def sparse_video_loop(page: Page, *, delayed: bool = False):
         if (delayed) {
             const frame = sparsePicture();
             if (frame != null && frame !== stillLoop.pictures.at(-1)) stillLoop.pictures.push(frame);
-            const visible = document.querySelectorAll("#backdrop canvas:not([hidden])");
+            const visible = document.querySelectorAll("#movie ~ canvas:not([hidden])");
             if (visible.length) {
                 const held = visible[0];
                 if (visible.length !== 1 || !document.getElementById("movie").hidden ||
@@ -4896,7 +4952,7 @@ def sparse_video_loop(page: Page, *, delayed: bool = False):
     result = page.evaluate("() => stillLoop")
     page.keyboard.press("Space")
     expect(play).to_have_attribute("data-icon", "play")
-    expect(page.locator("#backdrop canvas")).to_have_count(0)
+    expect(page.locator("#movie ~ canvas")).to_have_count(0)
     if delayed:
         assert 91 in result["pictures"] and set(result["pictures"]) <= {67, 87, 91}, result
         expect(movie).to_be_visible()
@@ -5607,6 +5663,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
             difficulties(page)
+            chart_cover_blur(page)
             chart_music_levels(page)
             chart_panels(page)
             rapid_difficulties(page)

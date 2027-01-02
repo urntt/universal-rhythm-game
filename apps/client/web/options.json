@@ -184,6 +184,13 @@
         { "id": -6, "zh": "-6 键 · -270°", "en": "-6 keys · -270°" },
         { "id": -7, "zh": "-7 键 · -315°", "en": "-7 keys · -315°" }
     ],
+    "coverEdge": 192,
+    "coverBlur": [
+        { "id": "soft", "zh": "柔和", "en": "Soft" },
+        { "id": "off", "zh": "关闭", "en": "Off" },
+        { "id": "light", "zh": "轻微", "en": "Light" },
+        { "id": "strong", "zh": "强", "en": "Strong" }
+    ],
     "lineAspect": [
         { "id": "chart", "zh": "跟随谱面", "en": "Follow chart" },
         { "id": "original", "zh": "原始画布", "en": "Original canvas" },

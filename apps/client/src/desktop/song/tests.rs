@@ -147,7 +147,7 @@ fn completing_a_difficulty_uses_artwork_and_audio_prepared_since_the_request() -
     use crate::model::Setting;
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     model.apply(Action::Difficulty, false, None)?;
-    let cover = Arc::new(RgbaImage::new(2, 2));
+    let cover = Arc::new(urg_client::cover::Cover::new(image::RgbaImage::new(2, 2)));
     let song = model.song.as_mut().context("old song")?;
     song.cover = Some(cover.clone());
     song.pending_cover = None;
@@ -194,7 +194,7 @@ fn selecting_different_media_in_the_same_package_does_not_inherit_a_decoded_trac
     }
     let player = Player::open(chart, Some("remaster"))?;
     let mut first = Song::from_player(input, player, false, Loading::default(), || Ok(()))?;
-    first.cover = Some(Arc::new(RgbaImage::new(2, 2)));
+    first.cover = Some(Arc::new(urg_client::cover::Cover::new(image::RgbaImage::new(2, 2))));
     first.pending_cover = None;
     first.waveform = Some(Waveform::new(&[0.5; 512], 2, 8192));
     let mut other = first.difficulty("basic").prepare(Loading::default(), || Ok(()))?;
@@ -307,7 +307,7 @@ fn changing_loading_preserves_a_loop_and_only_replaces_incompatible_preloads() -
 fn picking_another_level_from_the_library_preserves_ready_media() -> Result<()> {
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     let song = model.song.as_mut().context("demo")?;
-    let cover = Arc::new(RgbaImage::new(2, 2));
+    let cover = Arc::new(urg_client::cover::Cover::new(image::RgbaImage::new(2, 2)));
     song.cover = Some(cover.clone());
     song.pending_cover = None;
     song.scan = None;

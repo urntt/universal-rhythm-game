@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, ensure};
-use image::{ImageReader, RgbaImage};
+use image::ImageReader;
 use urg_audio::analysis::Waveform;
 use urg_client::audio::{LoadStatus, Loading, Recording, Track};
 use urg_client::choices::CHOICES;
+use urg_client::cover::Cover;
 use urg_client::exchange::PickedFiles;
 use urg_client::{DifficultyRequest, Player};
 use urg_library::local::EntryTemplate;
@@ -184,11 +185,11 @@ impl Input {
     }
 }
 
-pub fn sample_cover() -> Result<Arc<RgbaImage>> {
+pub fn sample_cover() -> Result<Arc<Cover>> {
     decode_cover(COVER)
 }
 
-fn decode_cover(data: &[u8]) -> Result<Arc<RgbaImage>> {
+fn decode_cover(data: &[u8]) -> Result<Arc<Cover>> {
     let mut input = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -202,7 +203,7 @@ fn decode_cover(data: &[u8]) -> Result<Arc<RgbaImage>> {
     } else {
         image
     };
-    Ok(Arc::new(image.into_rgba8()))
+    Ok(Arc::new(Cover::new(image.into_rgba8())))
 }
 
 struct Scan {
@@ -315,7 +316,7 @@ pub struct Song {
     pub input: Input,
     pub player: Player,
     pub catalog: Arc<EntryTemplate>,
-    pub cover: Option<Arc<RgbaImage>>,
+    pub cover: Option<Arc<Cover>>,
     pending_cover: Option<Arc<[u8]>>,
     pub movie: Option<Movie>,
     /// The package's `extra.json` videos, in the file's order (D810).

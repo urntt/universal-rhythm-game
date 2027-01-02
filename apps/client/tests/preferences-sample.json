@@ -72,6 +72,7 @@
         "ringMirror": "vertical",
         "lineMirror": "horizontal",
         "lineAspect": "16:10",
+        "coverBlur": "light",
         "outerDistance": 70,
         "innerDistance": 0,
         "ringFeedback": {

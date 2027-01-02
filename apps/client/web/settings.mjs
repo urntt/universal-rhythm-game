@@ -30,6 +30,7 @@ const defaults = {
     appearRate: options.appearRate.default, slideFadeMs: options.slideFadeMs.default,
     music: 75, hits: 28, guide: 0, pitch: true, nightcore: false, ...readOffsets(),
     brightness: options.backgroundPercent,
+    coverBlur: options.coverBlur[0].id,
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, doublePause: false, reduceMotion: false,
     video: true, touchLine: false, inputMarkers: false, hudLayout: {},
@@ -438,6 +439,10 @@ export function panels(player, library, refresh, offline, backups) {
             switchHelp[key] && t(...switchHelp[key]))
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
                 player.viewValue(key), value => update(key === "ringRotation" ? Number(value) : value));
+        if (key === "coverBlur") line.dataset.help = t(
+            "只模糊播放背景的曲绘，封面和视频保持清晰",
+            "Soften the background artwork. Keep the cover and video sharp.",
+        );
         if (key === "lineAspect") line.dataset.help = t(
             "只调整原生下落谱。跟随谱面会读取谱包比例，原始画布则保留谱面格式的坐标",
             "Native Falling only. Follow chart uses package settings. Original canvas keeps source coordinates.",
@@ -653,6 +658,7 @@ export function panels(player, library, refresh, offline, backups) {
                 check(t("背景视频", "Background video"), "video"),
                 ...skipVideo(),
                 adjustment("brightness"),
+                mapping("coverBlur"),
                 check(t("音乐波形", "Waveform"), "wave"),
                 check(t("音符密度", "Note density"), "density"),
                 check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
@@ -832,9 +838,11 @@ const previewChoices = {
     lineIndicator: ["判定线颜色", "Line color"],
     lineMirror: ["下落镜像", "Falling mirror"],
     lineAspect: ["下落画布比例", "Falling aspect ratio"],
+    coverBlur: ["曲绘模糊", "Artwork blur"],
 };
 
 async function refreshMapping(player, key) {
+    if (key === "coverBlur") return; // Resolved by appearance() on both global and local changes.
     if (gradeKeys.includes(key) || lineVisuals.includes(key) || ringMeters.includes(key)
         || key === "slideSpacing" || key === "touchRadius" || key === "sensorStyle"
         || key === "areaFeedback") {

@@ -158,6 +158,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.all_touch = Some(false);
         prefs.line_mirror = Some(urg_library::local::Mirror::Both);
         prefs.line_aspect = Some(urg_library::local::LineAspect::Ratio4x3);
+        prefs.cover_blur = Some(urg_library::local::CoverBlur::Strong);
         prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
         prefs.inner_distance = Some(37);
         prefs.appear_rate = Some(0.001);

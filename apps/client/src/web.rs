@@ -72,6 +72,14 @@ pub fn player_module() -> JsValue {
     wasm_bindgen::module()
 }
 
+/// Soften a small browser-decoded thumbnail in the worker, using the desktop's filter.
+/// Invalid preferences and malformed image data leave the normal picture in place.
+#[wasm_bindgen(js_name = softenCover)]
+pub fn soften_cover(width: u32, height: u32, bytes: Vec<u8>, mode: &str) -> Option<Vec<u8>> {
+    let choice = serde_json::from_value(serde_json::Value::String(mode.to_owned())).ok()?;
+    crate::cover::soften(width, height, bytes, choice)
+}
+
 /// Mono, floating-point PCM for the same burst as on desktop. Only requested for charts with fireworks.
 #[wasm_bindgen(js_name = fireworkSample)]
 pub fn firework_sample() -> Vec<f32> {

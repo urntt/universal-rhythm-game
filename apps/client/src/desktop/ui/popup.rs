@@ -128,6 +128,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             }
             rows.extend([
                 Row(Brightness, "背景亮度", "Background"),
+                Row(CoverBlur, "曲绘模糊", "Artwork blur"),
                 Row(Wave, "音乐波形", "Waveform"),
                 Row(Density, "音符密度", "Note density"),
                 Row(Hide, "播放时隐藏控件", "Hide controls during playback"),

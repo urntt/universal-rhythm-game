@@ -19,7 +19,7 @@ SHELL = (
     "library.mjs", "song-grid.mjs", "client.mjs", "settings.mjs", "player.mjs", "monitor.mjs", "sync-readings.mjs",
     "draw.mjs", "ring-layout.mjs", "fixed-layer.mjs", "gpu-timer.mjs", "screen-effects.mjs", "timeline.mjs",
     "media.mjs", "media-clock.mjs", "hit-levels.mjs", "video-sync.mjs", "aac.mjs", "mp3.mjs", "vorbis.mjs",
-    "pcm.mjs", "loop-audio.mjs", "loop-pictures.mjs", "offline.mjs", "install.mjs",
+    "pcm.mjs", "loop-audio.mjs", "loop-pictures.mjs", "cover.mjs", "offline.mjs", "install.mjs",
     "database.mjs", "originals.mjs", "sha256.mjs", "catalog.mjs", "site-storage.mjs", "skin-audio.mjs", "skins.mjs",
     "transfer.mjs", "backups.mjs", "calibration.mjs", "sync-view.mjs", "offsets.mjs",
     "journal.mjs", "diagnostics.mjs", "faults.mjs", "tint.mjs", "extra-videos.mjs", "speed.mjs", "hud-layout.mjs",

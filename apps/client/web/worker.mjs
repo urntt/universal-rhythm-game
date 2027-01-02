@@ -1,6 +1,6 @@
 import init, {
     LoosePackage, WebDocument, WebLogs, WebSkinFolder, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment,
-    decodeVorbis, fireworkSample, logOptions, playerModule, riserSample, stretchLoop, summarizeSync,
+    decodeVorbis, fireworkSample, logOptions, playerModule, riserSample, softenCover, stretchLoop, summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE, vorbisPreview } from "./pcm.mjs";
@@ -200,6 +200,11 @@ function run(request, memory) {
             ))];
         case "backup":
             return archives.run(request);
+        case "cover": {
+            const pixels = softenCover(request.width, request.height, request.pixels, request.mode);
+            if (!pixels) throw Error("Invalid artwork preview");
+            return [pixels, [pixels.buffer]];
+        }
         case "decodeVorbis": {
             const result = vorbisPreview(request.bytes, decodeVorbis);
             if (!result) throw Error("Invalid Vorbis preview");

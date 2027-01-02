@@ -41,6 +41,17 @@ async function checkDelivery() {
     assert.deepEqual(replies, [{ deliveryFailed: true }, { serial: 1, unavailable: true }]);
 }
 
+async function coverBlur(call) {
+    const pixels = new Uint8Array(128 * 4);
+    pixels.fill(255, 0, 64 * 4);
+    const input = { width: 128, height: 1, pixels, mode: "light" };
+    const filtered = await call("cover", input);
+    assert.equal(filtered.length, pixels.length);
+    assert.notDeepEqual(filtered, pixels);
+    await assert.rejects(call("cover", { ...input, width: 192 }), /Invalid artwork preview/);
+    await assert.rejects(call("cover", { ...input, mode: "broken" }), /Invalid artwork preview/);
+}
+
 async function exercise(offline = false, compiled) {
     const site = resolve(process.argv[2]);
     const thread = new Worker(new URL(import.meta.url), { workerData: { site, offline } });
@@ -82,6 +93,7 @@ async function exercise(offline = false, compiled) {
         await calibration(call);
         await syncReport(call);
         await loopAudio(call);
+        await coverBlur(call);
         const { info, media } = await call("open", { files, id: "remaster", requestModule: true });
         assert.ok(compiled instanceof WebAssembly.Module);
         await exercise(true, compiled);
@@ -548,6 +560,7 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.all_touch = false;
     entries[0].view_overrides.remaster.line_mirror = "both";
     entries[0].view_overrides.remaster.line_aspect = "4:3";
+    entries[0].view_overrides.remaster.cover_blur = "strong";
     entries[0].view_overrides.remaster.break_filter = "miss";
     entries[0].view_overrides.remaster.inner_distance = 37;
     entries[0].view_overrides.remaster.ring_feedback = { hit_duration: 100 };

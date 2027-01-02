@@ -288,7 +288,7 @@ impl Ui {
             if let Some(frame) = &movie {
                 self.scene.movie_frame(frame, r, radius, gain);
             } else if let Some(cover) = &song.cover {
-                self.scene.picture(cover, r, radius, gain);
+                self.scene.picture(cover.background(view.cover_blur), r, radius, gain);
             }
         }
         let shade = urg_client::Player::background_shade(player.background_dim(), 0.52);
@@ -821,7 +821,7 @@ impl Ui {
 
     fn cover(&mut self, song: &Song, art: Rect) {
         if let Some(cover) = &song.cover {
-            self.scene.picture(cover, art, 9.0, 1.0);
+            self.scene.picture(&cover.original, art, 9.0, 1.0);
         } else {
             self.scene.panel(art, 9.0, Paint::hex(INK));
             self.scene.icon(Icon::Pulse, art.cx(), art.cy(), art.w * 0.56, MUTED);

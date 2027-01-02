@@ -1,5 +1,6 @@
 import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
+import { CoverBackdrop } from "./cover.mjs";
 import options from "./options.mjs";
 import { createGradePainter, createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
@@ -52,6 +53,10 @@ export class Player {
     #lastDraw;
     #words;
     #extras = new ExtraVideos($("extras"), () => this.invalidate());
+    #backdrop = new CoverBackdrop($("illustration"),
+        params => this.#client.call("cover", params, [params.pixels.buffer]), () => this.invalidate(),
+        () => notice(t("曲绘模糊不可用。已显示原图，可重新选择模糊强度重试。",
+            "Artwork blur unavailable. Showing the original. Change the blur setting to retry.")));
     #gradeOpacity = 1;
     #gradePainter = createGradePainter();
     #song = {};
@@ -74,7 +79,7 @@ export class Player {
         // Apply pending edits immediately and roll back the media as well as the controls on a failed save.
         if (!this.openingChart && (before?.musicOffset !== values?.musicOffset ||
             hitKeys.some(key => before?.[key] !== values?.[key]) ||
-            before?.brightness !== values?.brightness ||
+            before?.brightness !== values?.brightness || before?.coverBlur !== values?.coverBlur ||
             before?.skipVideo !== values?.skipVideo)) this.appearance();
     }
 
@@ -154,6 +159,7 @@ export class Player {
 
     appearance() {
         $("backdrop").style.setProperty("--brightness", this.viewValue("brightness") / 100);
+        this.#backdrop.set(this.viewValue("brightness") > 0 ? this.viewValue("coverBlur") : "off");
         $("stage").classList.toggle("no-hud", !this.prefs.hud);
         $("stage").classList.toggle("mark-input", Boolean(this.prefs.inputMarkers));
         this.#configureMonitor();
@@ -284,6 +290,7 @@ export class Player {
         if (generation !== this.#song) return;
         await this.mixer.hitsounds(info.hitsounds, hitsounds);
         if (generation !== this.#song) return;
+        if (!retained?.includes("illustration")) this.#backdrop.set("off");
         await this.mixer.load(info, media, (duration) => {
             if (generation !== this.#song) return;
             // An audio command queued behind select would extend the next chart and discard
@@ -1139,14 +1146,14 @@ export class Player {
         if (!graphics || !box || !graphics.width) return undefined;
         const scale = width / graphics.width;
         const shown = [...backdrop.children].filter((element) => !element.hidden &&
-            element.matches("img, video, canvas"));
+            element.matches("img, video, canvas:not(.soft-artwork)"));
+        const current = shown.at(-1);
         return {
-            source: shown.at(-1) ?? null,
+            source: current === $("illustration") ? this.#backdrop.source : current ?? null,
             brightness: this.viewValue("brightness") / 100,
             shade: this.#shade(),
             box: [(box.left - graphics.left) * scale, (box.top - graphics.top) * scale,
                 box.width * scale, box.height * scale],
-            scale,
         };
     }
 

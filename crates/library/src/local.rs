@@ -306,6 +306,21 @@ pub enum LineFilter {
     Off,
 }
 
+/// Static artwork behind the chart. Videos and the library cover remain unfiltered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverBlur {
+    /// Use the original artwork at its normal resolution.
+    Off,
+    /// A mild blur to soften sharp edges.
+    Light,
+    /// The initial background treatment on both hosts.
+    #[default]
+    Soft,
+    /// Spread bright shapes more widely.
+    Strong,
+}
+
 /// Aspect of a native falling canvas. Does not affect approximated layouts or alter the chart.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -644,6 +659,9 @@ pub struct ViewOverrides {
     /// Aspect of the native falling canvas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_aspect: Option<LineAspect>,
+    /// How strongly to soften the background illustration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_blur: Option<CoverBlur>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,
@@ -719,6 +737,7 @@ impl ViewOverrides {
         self.ring_mirror = self.ring_mirror.or(other.ring_mirror);
         self.line_mirror = self.line_mirror.or(other.line_mirror);
         self.line_aspect = self.line_aspect.or(other.line_aspect);
+        self.cover_blur = self.cover_blur.or(other.cover_blur);
         self.outer_distance = self.outer_distance.or(other.outer_distance);
         self.inner_distance = self.inner_distance.or(other.inner_distance);
         self.ring_feedback = self.ring_feedback.over(other.ring_feedback);

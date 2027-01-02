@@ -12,6 +12,7 @@ pub mod backup;
 pub mod calibration;
 mod canvas;
 pub mod choices;
+pub mod cover;
 pub mod diagnostics;
 pub mod exchange;
 mod gestures;

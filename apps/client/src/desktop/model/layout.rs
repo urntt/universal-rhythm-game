@@ -540,6 +540,7 @@ mod tests {
             Setting::LineIndicator,
             Setting::LineMirror,
             Setting::LineAspect,
+            Setting::CoverBlur,
         ] {
             let action = Action::Adjust(key);
             let original = model.menu_choices(action);

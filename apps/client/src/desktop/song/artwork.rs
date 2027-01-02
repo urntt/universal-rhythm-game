@@ -4,19 +4,19 @@ use std::sync::Arc;
 use std::thread::{Builder, JoinHandle};
 
 use anyhow::{Result, anyhow};
-use image::RgbaImage;
+use urg_client::cover::Cover;
 
 use super::{COVER, Song, decode_cover, sample_cover};
 
 struct Job {
     // None denotes the built-in library artwork, which is independent of song changes.
     source: Option<Arc<[u8]>>,
-    worker: JoinHandle<Result<Arc<RgbaImage>>>,
+    worker: JoinHandle<Result<Arc<Cover>>>,
 }
 
 #[derive(Default)]
 pub struct Artwork {
-    pub sample: Option<Arc<RgbaImage>>,
+    pub sample: Option<Arc<Cover>>,
     attempted_sample: bool,
     job: Option<Job>,
 }

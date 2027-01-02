@@ -230,6 +230,9 @@ pub struct Preferences {
     /// Aspect of the native falling canvas.
     #[serde(default, rename = "lineAspect", skip_serializing_if = "Option::is_none")]
     pub line_aspect: Option<urg_library::local::LineAspect>,
+    /// Blur strength of the static background image.
+    #[serde(default, rename = "coverBlur", skip_serializing_if = "Option::is_none")]
+    pub cover_blur: Option<urg_library::local::CoverBlur>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(default, rename = "outerDistance", skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,

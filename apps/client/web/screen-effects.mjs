@@ -206,9 +206,8 @@ void main() {
     vec4 color = vec4(base, 1.0);
     vec2 at = (p - box.zw * 0.5) / fit.xy + 0.5;
     if (look.x > 0.0 && all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0)))) {
-        vec3 rgb = texture(picture, at).rgb;
-        if (fit.z > 0.5) rgb = mix(vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), rgb, 1.2);
-        color = vec4(mix(base, clamp(rgb, 0.0, 1.0), look.x), 1.0);
+        vec4 sampleColor = texture(picture, at);
+        color = vec4(mix(base, sampleColor.rgb, sampleColor.a * look.x), 1.0);
     }
     vec2 center = box.zw * vec2(0.52, 0.48);
     vec2 radius = max(center, box.zw - center) * 1.41421356;
@@ -236,27 +235,6 @@ void main() {
     vec2 size = vec2(textureSize(source, 0));
     vec2 at = gl_FragCoord.xy - origin;
     outputColor = texture(source, vec2(at.x, size.y - at.y) / size);
-}`;
-
-// One direction of a Gaussian blur of sigma `step.z` texels, for the cover.
-const BLUR = `#version 300 es
-precision highp float;
-uniform sampler2D picture;
-uniform vec4 step;
-out vec4 outputColor;
-
-void main() {
-    vec2 size = vec2(textureSize(picture, 0));
-    vec2 at = gl_FragCoord.xy / step.w / size;
-    vec4 sum = vec4(0.0);
-    float total = 0.0;
-    for (int i = -12; i <= 12; i++) {
-        float x = float(i);
-        float weight = exp(-0.5 * x * x / (step.z * step.z));
-        sum += texture(picture, at + step.xy * x / size) * weight;
-        total += weight;
-    }
-    outputColor = sum / total;
 }`;
 
 function compile(gl, vertex = VERTEX, fragment = FRAGMENT) {
@@ -364,58 +342,29 @@ export function screenEffects(gl) {
         return entry;
     }
 
-    // The cover, blurred as the CSS blurs it, kept while its source and scale stay the same.
-    function blurred(source, sigma) {
-        const width = source.naturalWidth, height = source.naturalHeight;
-        // Blur at a size where the radius is a few texels.
-        const shrink = Math.max(1, sigma / 3);
-        const w = Math.max(1, Math.round(width / shrink)), h = Math.max(1, Math.round(height / shrink));
-        const key = `${source.currentSrc || source.src}|${w}x${h}`;
-        if (backdrop?.key === key) return backdrop.texture;
-        releaseBackdrop();
-        backdrop = { key, program: backdrop?.program, blur: backdrop?.blur };
-        const original = texture(gl);
+    // The same source the page displays. Each filtered canvas is immutable. Video pictures
+    // can change in place and are uploaded separately on each draw.
+    function artwork(source, w, h) {
+        const key = source.tagName === "IMG" ? source.currentSrc || source.src : source;
+        if (backdrop.texture && backdrop.key === key) return backdrop.texture;
+        if (backdrop.texture) gl.deleteTexture(backdrop.texture);
+        const handle = texture(gl);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-        const layers = [0, 1].map(() => {
-            const handle = texture(gl);
-            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
-            const framebuffer = gl.createFramebuffer();
-            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0);
-            return { handle, framebuffer };
-        });
-        backdrop.blur ??= compile(gl, VERTEX, BLUR);
-        gl.useProgram(backdrop.blur);
-        gl.bindVertexArray(vao);
-        gl.viewport(0, 0, w, h);
-        const step = gl.getUniformLocation(backdrop.blur, "step");
-        const local = sigma / shrink;
-        // The first pass reads the full cover, so its texel step is in the full size.
-        gl.bindFramebuffer(gl.FRAMEBUFFER, layers[0].framebuffer);
-        gl.bindTexture(gl.TEXTURE_2D, original);
-        gl.uniform4f(step, shrink, 0, local, 1 / shrink);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, layers[1].framebuffer);
-        gl.bindTexture(gl.TEXTURE_2D, layers[0].handle);
-        gl.uniform4f(step, 0, 1, local, 1);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.deleteTexture(original);
-        gl.deleteTexture(layers[0].handle);
-        for (const layer of layers) gl.deleteFramebuffer(layer.framebuffer);
-        backdrop.texture = layers[1].handle;
+        backdrop.key = key;
+        backdrop.texture = handle;
         backdrop.size = [w, h];
-        return backdrop.texture;
+        return handle;
     }
 
     function releaseBackdrop() {
         if (backdrop?.texture) gl.deleteTexture(backdrop.texture);
         if (backdrop?.video) gl.deleteTexture(backdrop.video);
-        if (backdrop) backdrop.texture = backdrop.video = backdrop.key = undefined;
+        if (backdrop) backdrop.texture = backdrop.video = backdrop.key = backdrop.size = undefined;
     }
 
     // Draw the background described by `scene` into `framebuffer`, a picture of width × height pixels.
     function drawBackdrop(scene, width, height, framebuffer) {
-        const { source, brightness, shade, box, scale } = scene;
+        const { source, brightness, shade, box } = scene;
         backdrop ??= {};
         backdrop.program ??= compile(gl, VERTEX, BACKDROP);
         let picture = null;
@@ -427,11 +376,10 @@ export function screenEffects(gl) {
         if (image || video) {
             const iw = image ? source.naturalWidth : frame ? source.width : source.videoWidth;
             const ih = image ? source.naturalHeight : frame ? source.height : source.videoHeight;
-            const cover = Math.max(box[2] / iw, box[3] / ih) * (image ? 1.1 : 1);
-            fit = [iw * cover, ih * cover, image ? 1 : 0, 0];
-            if (image) {
-                // blur(13px) in the element's own pixels, before its 1.1 scale.
-                picture = blurred(source, 13 * scale / (cover / 1.1));
+            const cover = Math.max(box[2] / iw, box[3] / ih);
+            fit = [iw * cover, ih * cover, 0, 0];
+            if (image || source.className === "soft-artwork") {
+                picture = artwork(source, iw, ih);
             } else {
                 backdrop.video ??= texture(gl);
                 gl.bindTexture(gl.TEXTURE_2D, backdrop.video);
@@ -657,7 +605,7 @@ export function screenEffects(gl) {
             releaseBackdrop();
             for (const entry of custom.values()) if (entry) gl.deleteProgram(entry.program);
             custom.clear();
-            for (const made of [program, backdrop?.program, backdrop?.blur, overlay?.program]) {
+            for (const made of [program, backdrop?.program, overlay?.program]) {
                 if (made) gl.deleteProgram(made);
             }
             if (overlay?.texture) gl.deleteTexture(overlay.texture);

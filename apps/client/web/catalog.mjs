@@ -211,6 +211,7 @@ const viewFields = {
     lineIndicator: "line_indicator",
     lineMirror: "line_mirror",
     lineAspect: "line_aspect",
+    coverBlur: "cover_blur",
     outerDistance: "outer_distance",
     innerDistance: "inner_distance",
 };
