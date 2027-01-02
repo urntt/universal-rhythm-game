@@ -3,10 +3,12 @@
 import json
 from pathlib import Path
 import plistlib
+import struct
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_desktop as desktop
@@ -262,17 +264,40 @@ class InstalledPlayer(unittest.TestCase):
                 desktop.smoke(LINUX, {LINUX.binary: b"inert"}, False)
 
     def test_optional_snapshot_failure_prevents_delivery(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1280, 800, 8, 6, 0, 0, 0))
+        pixel = b"\x10\x20\x30\xff"
+        raw = (b"\0" + pixel * 1280) * 800
+        stream = zlib.compress(raw)
+        end = chunk(b"IEND", b"")
+        valid = header + chunk(b"IDAT", stream[:10]) + chunk(b"IDAT", stream[10:]) + end
+
         def run(binary, *args, cwd):
             if args == ("--version",):
                 return f"urg-player {WINDOWS.version}"
             if args == ("--self-check",):
                 return json.dumps(sample_report(WINDOWS))
-            self.assertEqual(args[-2:], ("--snapshot", "ring.png"))
-            (cwd / args[-1]).write_bytes(b"not an image")
+            self.assertEqual(args[-2], "--snapshot")
+            (cwd / args[-1]).write_bytes(snapshot if args[-1] == "ring.png" else valid)
 
         with patch.object(desktop, "capture", run):
-            with self.assertRaisesRegex(ValueError, "PNG"):
-                desktop.smoke(WINDOWS, {WINDOWS.binary: b"inert"}, True)
+            files = {WINDOWS.binary: b"inert"}
+            for index, snapshot in enumerate([
+                b"not an image", header[:24], header + end, valid[:-1], valid + b"extra",
+                valid[:-1] + bytes([valid[-1] ^ 1]),
+                header + chunk(b"IDAT", stream[:-1]) + end,
+                header + chunk(b"IDAT", zlib.compress(raw[:-1])) + end,
+                header + chunk(b"IDAT", zlib.compress(raw + b"x")) + end,
+                header + chunk(b"IDAT", zlib.compress(b"\x05" + raw[1:])) + end,
+            ]):
+                with self.subTest(case=index), self.assertRaisesRegex(ValueError, "PNG"):
+                    desktop.smoke(WINDOWS, files, True)
+            snapshot = header + chunk(b"IDAT", zlib.compress(b"\0\xff" + raw[2:])) + end
+            result = desktop.smoke(WINDOWS, files, True)
+            self.assertEqual(result["ring.png"], snapshot)
+            self.assertEqual(result["convert.png"], valid)
 
 
 if __name__ == "__main__":

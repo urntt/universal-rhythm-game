@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 from release_files import HERE, ROOT, SAMPLES, font_notice, notices, read
 
@@ -220,6 +222,46 @@ def check_report(layout, report):
             raise ValueError("Unexpected chart export")
 
 
+def check_snapshot(png):
+    """Validate the player's non-interlaced RGBA8 output, including every scanline."""
+    width, height = 1280, 800
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("Missing PNG signature")
+    offset = 8
+    compressed = bytearray()
+    while offset + 12 <= len(png):
+        length, kind = struct.unpack_from(">I4s", png, offset)
+        end = offset + 8 + length
+        if end + 4 > len(png) or zlib.crc32(png[offset + 4:end]) != struct.unpack_from(">I", png, end)[0]:
+            raise ValueError("Incomplete PNG chunk or incorrect CRC")
+        data = png[offset + 8:end]
+        if offset == 8:
+            if kind != b"IHDR" or data != header:
+                raise ValueError("Expected a 1280 by 800 RGBA PNG")
+        elif kind == b"IDAT":
+            compressed.extend(data)
+        elif kind == b"IEND":
+            if length or end + 4 != len(png):
+                raise ValueError("Unexpected PNG trailer")
+            break
+        elif not kind[:1].islower():
+            raise ValueError("Unexpected critical PNG chunk")
+        offset = end + 4
+    else:
+        raise ValueError("Missing PNG trailer")
+
+    # Cap decompression at one byte beyond the declared image to detect extra rows.
+    stride = 1 + 4 * width
+    decoder = zlib.decompressobj()
+    try:
+        rows = decoder.decompress(compressed, stride * height + 1)
+    except zlib.error as error:
+        raise ValueError("Invalid PNG compression") from error
+    if not decoder.eof or decoder.unused_data or len(rows) != stride * height or max(rows[::stride]) > 4:
+        raise ValueError("Invalid PNG scanlines")
+
+
 def smoke(layout, files, render):
     """Run only the executable read back from the archive we just built and verified."""
     with tempfile.TemporaryDirectory() as folder:
@@ -239,8 +281,7 @@ def smoke(layout, files, render):
             ):
                 capture(binary, *args, "--snapshot", name, cwd=work)
                 png = read(work / name)
-                if not png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x05\x00\x00\x00\x03\x20"):
-                    raise ValueError("Expected a 1280 by 800 PNG")
+                check_snapshot(png)
                 results[name] = png
         expected = results.keys() - {"self-check.json"}
         if {path.name for path in work.iterdir()} != expected:
