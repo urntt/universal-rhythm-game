@@ -186,6 +186,11 @@
         { "id": "achievement", "zh": "跟随达成率", "en": "Achievement" },
         { "id": "judgment", "zh": "跟随判定", "en": "Judgment" }
     ],
+    "slideSpacing": [
+        { "id": "classic", "zh": "分段留空", "en": "Separate segments" },
+        { "id": "arc_fill", "zh": "圆弧补齐", "en": "Fill arc joints" },
+        { "id": "continuous", "zh": "整条均布", "en": "Space continuously" }
+    ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },
         { "id": "fade_in", "zh": "渐显", "en": "Fade in" },

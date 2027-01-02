@@ -196,6 +196,7 @@ const viewFields = {
     breakFastLate: "break_fast_late",
     lineFilter: "line_filter",
     lineFade: "line_fade",
+    slideSpacing: "slide_spacing",
     lineIndicator: "line_indicator",
     lineMirror: "line_mirror",
     outerDistance: "outer_distance",

@@ -262,6 +262,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "谱面指定颜色优先。自动演示按全 Perfect 着色，关闭演示后为白色",
             "Chart colors win. Auto uses all Perfect. With Auto off, plain lines are white.",
         ),
+        Action::Adjust(Setting::SlideSpacing) => t(
+            "改变圆环连锁轨迹接点的箭头排列，引导星和判定时刻不变",
+            "Space arrows across ring Slide joints. Guide motion and timing stay unchanged.",
+        ),
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",

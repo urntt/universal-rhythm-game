@@ -41,7 +41,7 @@ use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::ObjectId;
-use urg_urc::geometry::{Path, Point, key_angle, key_position, slide_path};
+use urg_urc::geometry::{Path, Point, key_angle, key_position, slide_path, slide_path_with_sections};
 use urg_urc::ring::{
     Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideShape, SlideTrack, SpeedTarget,
     TapStyle, TouchArea, TouchGroup,
@@ -198,6 +198,7 @@ enum SceneShape {
     Path {
         track: usize,
         path: Path,
+        sections: Box<[SlideSection]>,
         timing: PathTiming,
         modifiers: NoteModifiers,
         is_each: bool,
@@ -208,6 +209,51 @@ enum SceneShape {
         /// counterclockwise, then clockwise.
         fan: Option<[Path; 2]>,
     },
+}
+
+/// One authored segment of a connected Slide, indexed in its original polyline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlideSection {
+    /// Last point, shared with the following section. The first section starts at point zero.
+    pub end: usize,
+    /// Length in judgment radii, before any timing is applied.
+    pub length: f64,
+    /// This section ends where two consecutive arcs on the judgment circle meet.
+    pub arc_joint: bool,
+}
+
+fn connected_path(start: Key, track: &SlideTrack) -> (Path, Box<[SlideSection]>) {
+    let segments = &track.segments;
+    if segments.len() <= 1 {
+        return (slide_path(start, segments), Box::default());
+    }
+    let mut end = 0;
+    let mut sections = Vec::with_capacity(segments.len());
+    let path = slide_path_with_sections(start, segments, |points| {
+        end += points.len() - 1;
+        let length = points
+            .windows(2)
+            .map(|p| (p[0].x - p[1].x).hypot(p[0].y - p[1].y))
+            .sum();
+        let index = sections.len();
+        let arc_joint = segments
+            .get(index + 1)
+            .is_some_and(|next| on_rim(&segments[index].shape, false) && on_rim(&next.shape, true));
+        sections.push(SlideSection { end, length, arc_joint });
+    });
+    (path, sections.into_boxed_slice())
+}
+
+fn on_rim(shape: &SlideShape, first: bool) -> bool {
+    use urg_urc::ring::PathStep;
+    match shape {
+        SlideShape::Arc { .. } => true,
+        SlideShape::Code { steps } => {
+            let edge = if first { steps.first() } else { steps.last() };
+            matches!(edge, Some(PathStep::Turn { circle: 9, .. }))
+        }
+        _ => false,
+    }
 }
 
 /// Keep the same absolute section boundaries as the simulated finger. Normalizing a song time
@@ -501,9 +547,11 @@ impl RingScene {
                             })),
                             _ => None,
                         };
+                        let (path, sections) = connected_path(*key, track);
                         push(SceneShape::Path {
                             track: index,
-                            path: slide_path(*key, &track.segments),
+                            path,
+                            sections,
                             timing,
                             modifiers: track.modifiers,
                             is_each: false,
@@ -725,6 +773,18 @@ impl RingScene {
         self.slide_paths(id, track).collect()
     }
 
+    /// The authored segments of a chained Slide. A standalone shape has no internal joints,
+    /// including when its geometry passes through other keys or the circle's center.
+    #[must_use]
+    pub fn slide_sections(&self, id: ObjectId, track: usize) -> &[SlideSection] {
+        if let Some(&index) = self.paths.get(&(id, track))
+            && let SceneShape::Path { sections, .. } = &self.notes[index].shape
+        {
+            return sections;
+        }
+        &[]
+    }
+
     /// The paths of [`Self::slide_lines`], indexed at scene preparation and borrowed without allocation.
     pub fn slide_paths(&self, id: ObjectId, track: usize) -> impl Iterator<Item = &Path> {
         self.paths
@@ -925,6 +985,7 @@ impl RingScene {
                     has_star,
                     fades_in,
                     fan,
+                    ..
                 } => {
                     let Some(progress) = timing.progress(at) else {
                         continue;

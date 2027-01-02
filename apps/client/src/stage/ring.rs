@@ -1,6 +1,7 @@
 use urg_gameplay::ring::Part;
-use urg_library::local::Adjustment;
+use urg_library::local::{Adjustment, SlideSpacing};
 use urg_playback::AutoFingers;
+use urg_renderer::ring::SlideSection;
 use urg_renderer::ring::{DrawnEachLine, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
 use urg_resources::mix::Part as Asset;
 use urg_resources::mix::Slot;
@@ -353,6 +354,12 @@ impl Stage {
                 let mut paths = scene.slide_paths(note.id, track);
                 let Some(main) = paths.next() else { return };
                 let arrow = sprite.map(|image| (image, note.opacity));
+                let rail = Rail {
+                    space,
+                    color,
+                    sprite: arrow,
+                    scale,
+                };
                 if let (Some(left), Some(right)) = (paths.next(), paths.next()) {
                     let paths = [main, left, right];
                     if self.skin.is_some() {
@@ -370,10 +377,11 @@ impl Stage {
                         }
                     }
                     for path in paths {
-                        rail(&mut self.batch, space, path, passed, color, arrow, scale);
+                        rail.whole(&mut self.batch, path, passed);
                     }
                 } else {
-                    rail(&mut self.batch, space, main, passed, color, arrow, scale);
+                    let sections = scene.slide_sections(note.id, track);
+                    rail.draw(&mut self.batch, main, sections, passed, self.grade_style.slide_spacing);
                 }
                 return;
             }
@@ -597,62 +605,108 @@ fn arrow(batch: &mut Batch, point: Point, turn: f64, r: f64, color: Paint, sprit
     }
 }
 
-// Space the chevrons by arc length, independent of the number of vertices per curve. Walk each
-// polyline once for all arrows, including the two additional paths of a fan.
-fn rail(
-    batch: &mut Batch,
+// Space the arrows by arc length. A joint on a chained Slide is not an interior vertex of
+// a sampled curve. Only the former can reset spacing or gain an extra arrow (D891).
+#[derive(Clone, Copy)]
+struct Rail {
     space: Space,
-    path: &Path,
-    passed: f64,
     color: Paint,
     sprite: Option<(sprites::Stamp, f64)>,
     scale: f64,
-) {
-    let length = path.length();
-    if !length.is_finite() || length <= 0.0 {
-        return;
+}
+
+impl Rail {
+    const GAP: f64 = 0.115;
+    const LIMIT: f64 = 192.0;
+
+    fn whole(&self, batch: &mut Batch, path: &Path, passed: f64) {
+        self.section(batch, &path.points, path.length(), passed, false);
     }
-    // Accumulated arc lengths differ by a few ulps between native and Wasm math libraries.
-    let tolerance = 32.0 * f64::EPSILON * path.points.len() as f64;
-    let count = (length / 0.115 - tolerance).ceil().clamp(1.0, 192.0);
-    let mut index = (passed * count - 0.5 - tolerance).ceil().max(0.0);
-    let mut walked = 0.0;
-    let r = space.scale * 0.055 * scale;
-    for (i, pair) in path.points.windows(2).enumerate() {
-        let [ChartPoint { x, y }, next] = [pair[0], pair[1]];
-        let (dx, dy) = (next.x - x, next.y - y);
-        let segment = dx.hypot(dy);
-        if segment <= 0.0 {
-            continue;
+
+    fn draw(&self, batch: &mut Batch, path: &Path, sections: &[SlideSection], passed: f64, spacing: SlideSpacing) {
+        if sections.is_empty() || spacing == SlideSpacing::Continuous {
+            self.whole(batch, path, passed);
+            return;
         }
-        while index < count {
-            let target = (index + 0.5) * length / count;
-            let remaining = walked + segment - target;
-            if remaining < -tolerance * length {
-                break;
+        let fill = |part: &SlideSection| spacing == SlideSpacing::ArcFill && part.arc_joint;
+        let mut length = 0.0;
+        let mut arrows = 0.0;
+        for part in sections {
+            length += part.length;
+            arrows += (part.length / Self::GAP).ceil() + f64::from(fill(part));
+        }
+        // Bound the whole track before clipping passed arrows, so the visible tail never
+        // shifts when a dense chain falls back to one uniformly spaced path.
+        if arrows > Self::LIMIT {
+            self.whole(batch, path, passed);
+            return;
+        }
+        let mut distance = passed * length;
+        let mut first = 0;
+        for part in sections {
+            if part.length > 0.0 && distance <= part.length + 32.0 * f64::EPSILON * length {
+                let points = &path.points[first..=part.end];
+                self.section(batch, points, part.length, distance.max(0.0) / part.length, fill(part));
             }
-            let mut direction = (dx, dy);
-            let point = if remaining <= tolerance * length {
-                // At a vertex use the angular bisector, independent of the lengths of the neighboring
-                // segments. A U-turn has no unique bisector, so retain the incoming direction.
-                if let Some(after) = path.points[i + 2..].iter().find(|&&p| p != next) {
-                    let outgoing = (after.x - next.x).hypot(after.y - next.y);
-                    let tx = dx / segment + (after.x - next.x) / outgoing;
-                    let ty = dy / segment + (after.y - next.y) / outgoing;
-                    if tx.hypot(ty) > tolerance {
-                        direction = (tx, ty);
-                    }
-                }
-                space.place(next.x, next.y)
-            } else {
-                let f = (target - walked) / segment;
-                space.place(x + dx * f, y + dy * f)
-            };
-            let turn = (-direction.1).atan2(direction.0).to_degrees();
-            arrow(batch, point, turn, r, color, sprite);
-            index += 1.0;
+            distance -= part.length;
+            first = part.end;
         }
-        walked += segment;
+    }
+
+    fn section(&self, batch: &mut Batch, points: &[ChartPoint], length: f64, passed: f64, fill: bool) {
+        if !length.is_finite() || length <= 0.0 {
+            return;
+        }
+        // Keep one step clear of each endpoint. Only an arc joint may use the end itself.
+        // Accumulated arc lengths differ by a few ulps between native and Wasm math libraries.
+        let tolerance = 32.0 * f64::EPSILON * points.len() as f64;
+        let steps = (length / Self::GAP - tolerance).ceil().clamp(1.0, Self::LIMIT) + 1.0;
+        let count = steps - 1.0 + f64::from(fill);
+        let mut index = (passed * steps - tolerance).ceil().max(1.0);
+        let mut walked = 0.0;
+        let Self {
+            space,
+            color,
+            sprite,
+            scale,
+        } = *self;
+        let r = space.scale * 0.055 * scale;
+        for (i, pair) in points.windows(2).enumerate() {
+            let [ChartPoint { x, y }, next] = [pair[0], pair[1]];
+            let (dx, dy) = (next.x - x, next.y - y);
+            let segment = dx.hypot(dy);
+            if segment <= 0.0 {
+                continue;
+            }
+            while index <= count {
+                let target = index * length / steps;
+                let remaining = walked + segment - target;
+                if remaining < -tolerance * length {
+                    break;
+                }
+                let mut direction = (dx, dy);
+                let point = if remaining <= tolerance * length {
+                    // At a vertex use the angular bisector, independent of the lengths of the neighboring
+                    // segments. A U-turn has no unique bisector, so retain the incoming direction.
+                    if let Some(after) = points[i + 2..].iter().find(|&&p| p != next) {
+                        let outgoing = (after.x - next.x).hypot(after.y - next.y);
+                        let tx = dx / segment + (after.x - next.x) / outgoing;
+                        let ty = dy / segment + (after.y - next.y) / outgoing;
+                        if tx.hypot(ty) > tolerance {
+                            direction = (tx, ty);
+                        }
+                    }
+                    space.place(next.x, next.y)
+                } else {
+                    let f = (target - walked) / segment;
+                    space.place(x + dx * f, y + dy * f)
+                };
+                let turn = (-direction.1).atan2(direction.0).to_degrees();
+                arrow(batch, point, turn, r, color, sprite);
+                index += 1.0;
+            }
+            walked += segment;
+        }
     }
 }
 
@@ -692,7 +746,13 @@ mod tests {
             center: Point(200.0, 200.0),
             scale: 100.0,
         };
-        rail(&mut batch, space, &path, 0.0, SKY, None, 1.0);
+        Rail {
+            space,
+            color: SKY,
+            sprite: None,
+            scale: 1.0,
+        }
+        .whole(&mut batch, &path, 0.0);
         batch
     }
 

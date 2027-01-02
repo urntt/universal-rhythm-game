@@ -138,6 +138,8 @@ pub struct Choices {
     pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
     /// Visibility as falling notes approach their onset.
     pub line_fade: Vec<PreviewChoice<urg_library::local::LineFade>>,
+    /// Arrow placement at joints on a chained ring Slide.
+    pub slide_spacing: Vec<PreviewChoice<urg_library::local::SlideSpacing>>,
     /// Fallback color of a plain judgment line.
     pub line_indicator: Vec<PreviewChoice<urg_library::local::LineIndicator>>,
     /// Signed rotation in steps of one ring key.

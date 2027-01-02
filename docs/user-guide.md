@@ -64,6 +64,8 @@
 
 在“画面与控件”分别调节圆环 Tap、Hold、Touch 和 Slide 箭头的尺寸。默认 100%，可从 0% 调到 200%，每次 1 个百分点。Tap 包括星形起点及外键上保留的 Drag、Flick。Hold 只改变宽度和端帽尺寸，Touch 同时缩放 Touch Hold 和叠层边框。Slide 只缩放箭头和扇形条带，不挪动轨迹或改变引导星。设为 0% 隐藏该类图像，打击音、判定、计分和烟花照常。可分别给当前难度设置不同的值。
 
+在“圆环映射”分组里选择“连锁 Slide 箭头”。默认“分段留空”将每一段按独立滑条排布。选“圆弧补齐”，两段沿判定圈的圆弧相接时会补一枚箭头。选“整条均布”，箭头会沿整条路径等距排列。这三档只影响连锁箭头，保留圆环原样的下落预览也会使用。引导星、打击音和判定不变。
+
 圆环谱切到下落式时，会生成八轨布局。“画面与控件”中的“八轨分道线”默认开启。开启“按列高亮”后，自动演示按下的列从判定线向上亮起，松开后用 100 毫秒淡出。此项默认关闭，独立于触摸轨迹和打击特效。关闭分道线会一起隐藏列高亮，保留开关值。原生下落谱保留作者编排，快捷面板不显示八轨专用项，仍可在完整设置中调整。
 
 在“画面与控件”调节“下落音符尺寸”。默认 100%，可在 80% 至 120% 之间按 0.5 个百分点调整。音符、长按宽度和打击效果随之变化，落点和长按起止位置不变。如果皮肤预设还调过尺寸，就在预设结果上再乘一次此倍率。单谱覆盖只影响当前难度。
@@ -1059,6 +1061,8 @@ Ring mirror and Ring rotation start off. Reflect the chart left to right, top to
 Falling mirror starts off. Choose Left / right, Up / down or Both axes to flip notes, lines, line text and hit positions together. Grade labels stay readable. Backgrounds, videos and controls stay in place. You can change this during playback without editing the source chart.
 
 Under Display & controls, resize ring Taps, Holds, Touches and Slide arrows separately. Each defaults to 100% and ranges from 0% to 200% in one-point steps. Tap includes star heads and Drags or Flicks kept on ring keys. Hold changes width and cap size. Touch includes Touch Holds and stacked borders. Slide scales arrows and fan bands without moving the path or changing the guide star. At 0% the art disappears. Sounds, judgments, scoring and fireworks continue. Each value can be overridden for this difficulty.
+
+Under Ring mapping, choose Chained Slide arrows. Separate segments, the default, gives each section the spacing of a standalone slide. Fill arc joints adds one arrow where two arcs along the judgment ring meet. Space continuously places arrows at equal intervals along the whole path. This also applies to Slides kept on the original ring in a falling preview. Guide stars, sounds and judgments stay unchanged.
 
 Switch a ring chart to Falling for an eight-lane preview. Under Display & controls, Eight-lane dividers starts on. Turn on Lane highlights to light up each column from the judgment line as auto play presses it. The light fades out in 100 ms on release. It starts off and works independently of touch trails and hit effects. Hiding the dividers also hides the lights without changing their setting. Authored falling layouts keep their original lines. Lane controls are hidden in their quick panel and remain available in full settings.
 

@@ -52,6 +52,7 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
+    slideSpacing: options.slideSpacing[0].id,
     lineIndicator: options.lineIndicator[0].id,
     lineMirror: options.mirror[0].id,
     outerDistance: options.gradeDistance,
@@ -363,6 +364,10 @@ export function panels(player, library, refresh, offline, backups) {
             "谱面指定颜色优先。自动演示按全 Perfect 着色，关闭演示后为白色",
             "Chart colors win. Auto uses all Perfect. With Auto off, plain lines are white.",
         );
+        if (key === "slideSpacing") line.dataset.help = t(
+            "改变圆环连锁轨迹接点的箭头排列，引导星和判定时刻不变",
+            "Space arrows across ring Slide joints. Guide motion and timing stay unchanged.",
+        );
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -519,7 +524,8 @@ export function panels(player, library, refresh, offline, backups) {
                 ...adjustments("display"),
             ],
             ring: [
-                ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation"].map(key => mapping(key)),
+                ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation", "slideSpacing"]
+                    .map(key => mapping(key)),
             ],
             mods: [
                 ...mappingSwitches.filter(key => key.startsWith("all")).map(key => mapping(key)),
@@ -674,12 +680,13 @@ const previewChoices = {
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
     lineFade: ["下落音符淡化", "Falling note fade"],
+    slideSpacing: ["连锁 Slide 箭头", "Chained Slide arrows"],
     lineIndicator: ["判定线颜色", "Line color"],
     lineMirror: ["下落镜像", "Falling mirror"],
 };
 
 async function refreshMapping(player, key) {
-    if (gradeKeys.includes(key) || lineVisuals.includes(key)) {
+    if (gradeKeys.includes(key) || lineVisuals.includes(key) || key === "slideSpacing") {
         player.invalidate();
         return;
     }

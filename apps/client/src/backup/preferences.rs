@@ -179,6 +179,9 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Arrow placement at joints on a chained ring Slide.
+    #[serde(default, rename = "slideSpacing", skip_serializing_if = "Option::is_none")]
+    pub slide_spacing: Option<urg_library::local::SlideSpacing>,
     /// Fallback color of a plain judgment line.
     #[serde(default, rename = "lineIndicator", skip_serializing_if = "Option::is_none")]
     pub line_indicator: Option<urg_library::local::LineIndicator>,

@@ -457,8 +457,8 @@ impl Ui {
             }
             Wave => toggle(s.wave),
             Density => toggle(s.density),
-            RingFlicks | RingDrags | RingLanes | RingMirror | RingRotation | SlideStyle | PathFlick | DragFlick
-            | RingGrade | LineGrade | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter
+            RingFlicks | RingDrags | RingLanes | RingMirror | RingRotation | SlideSpacing | SlideStyle | PathFlick
+            | DragFlick | RingGrade | LineGrade | PerfectLabel | BreakLabel | HoldLabel | NoteFilter | TouchFilter
             | SlideFilter | BreakFilter | FastLate | BreakFastLate | LineFilter | LineFade | LineIndicator
             | LineMirror => {
                 let selected = model

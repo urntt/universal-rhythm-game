@@ -53,6 +53,7 @@
         "breakFastLate": "below_cp",
         "lineFilter": "below_good",
         "lineFade": "fade_in",
+        "slideSpacing": "arc_fill",
         "lineIndicator": "achievement",
         "ringRotation": 3,
         "ringMirror": "vertical",

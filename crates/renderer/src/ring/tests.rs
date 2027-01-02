@@ -744,3 +744,25 @@ fn counted_touch_borders_follow_the_visible_stack_with_speed_holds_and_auto_play
     assert_eq!(flags(10.0), [false, false]);
     assert_eq!(flags(1.0), [false, true]);
 }
+
+#[test]
+fn slide_sections_retain_real_joints_even_when_a_curve_passes_other_keys() {
+    for (code, has_arc) in [("1^2^3", true), ("1^2-5", false), ("1-4q7", false), ("1>3<2", true)] {
+        let scene = scene(&format!("(120){{4}}{code}[4:2],,,,E"));
+        let frame = scene.auto_frame(0.7);
+        let track = frame
+            .notes
+            .iter()
+            .find(|n| matches!(n.part, RingPart::SlidePath { .. }))
+            .unwrap();
+        let sections = scene.slide_sections(track.id, 0);
+        let path = scene.slide_paths(track.id, 0).next().unwrap();
+        assert_eq!(sections.len(), 2, "{code}");
+        assert_eq!(sections[0].arc_joint, has_arc);
+        assert!(!sections[1].arc_joint);
+        assert!(sections[0].end < sections[1].end);
+        assert_eq!(sections[1].end, path.points.len() - 1);
+        assert!(close(sections[0].length + sections[1].length, path.length()));
+        assert!(scene.slide_sections(track.id, 1).is_empty());
+    }
+}

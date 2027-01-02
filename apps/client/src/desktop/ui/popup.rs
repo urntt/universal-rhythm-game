@@ -119,6 +119,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             Row(RingLanes, "圆环落点", "Ring keys"),
             Row(RingMirror, "圆环镜像", "Ring mirror"),
             Row(RingRotation, "圆环旋转", "Ring rotation"),
+            Row(SlideSpacing, "连锁 Slide 箭头", "Chained Slide arrows"),
         ]),
         ViewSection::Mods => rows.extend([
             Row(AllBreak, "全 Break", "All Break"),

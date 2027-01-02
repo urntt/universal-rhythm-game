@@ -1013,3 +1013,42 @@ fn resizing_arrows_preserves_spacing_guide_stars_and_curved_or_fan_paths() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn chained_arrow_modes_change_only_the_layout_at_authored_connections() -> Result {
+    use urg_library::local::SlideSpacing::{ArcFill, Classic, Continuous};
+
+    let mut stage = stage(&[("SlideSkins/slide.png", 1), ("StarSkins/star.png", 2)])?;
+    let mut render = |player: &Player, spacing, at| {
+        stage.grade_style.slide_spacing = spacing;
+        let frame = images(&mut stage, player, at);
+        frame.into_iter().partition::<Vec<_>, _>(|art| art.id == 1)
+    };
+    let first = chart("1^2[4:1]")?;
+    let second = chart("2^3[4:1]")?;
+    let chain = chart("1^2^3[4:2]")?;
+    let a = render(&first, Classic, 0.97).0;
+    let b = render(&second, Classic, 0.97).0;
+    assert!(!a.is_empty() && !b.is_empty());
+    assert_eq!(a, render(&first, Continuous, 0.97).0);
+    assert_eq!(a, render(&first, ArcFill, 0.97).0);
+    let (plain, head) = render(&chain, Classic, 0.97);
+    assert_eq!(plain, [a.as_slice(), b.as_slice()].concat());
+    let (filled, same) = render(&chain, ArcFill, 0.97);
+    assert_eq!(head, same);
+    assert_eq!(filled.len(), plain.len() + 1);
+    assert_eq!(filled[..a.len()], a);
+    assert_eq!(filled[a.len() + 1..], b);
+    assert_ne!(plain, render(&chain, Continuous, 0.97).0);
+    for at in [1.75, 2.1, 1.99] {
+        let (base, stars) = render(&chain, Classic, at);
+        let (joined, guide) = render(&chain, ArcFill, at);
+        assert_eq!(joined.len(), base.len() + usize::from(at < 2.0));
+        assert!(!stars.is_empty());
+        assert_eq!(stars, guide);
+        assert_eq!(stars, render(&chain, Continuous, at).1);
+    }
+    let straight = chart("1^2-5[4:2]")?;
+    assert_eq!(render(&straight, Classic, 0.97), render(&straight, ArcFill, 0.97));
+    Ok(())
+}

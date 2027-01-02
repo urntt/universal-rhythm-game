@@ -48,8 +48,10 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     assert.throws(() => changeOverride(entry, "hard", "lineFilter", "below_cp"));
     changeOverride(entry, "hard", "lineFilter", "below_good");
     assert.throws(() => changeOverride(entry, "hard", "lineFade", "both"));
+    assert.throws(() => changeOverride(entry, "hard", "slideSpacing", "bogus"));
     assert.throws(() => changeOverride(entry, "hard", "lineIndicator", "bogus"));
     changeOverride(entry, "hard", "lineFade", "fade_out");
+    changeOverride(entry, "hard", "slideSpacing", "continuous");
     changeOverride(entry, "hard", "lineIndicator", "judgment");
     assert.throws(() => changeOverride(entry, "hard", "lineMirror", "flip"));
     changeOverride(entry, "hard", "lineMirror", "vertical");
@@ -78,6 +80,7 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     assert.equal(saved["lineFeedback.line_size"], 201);
     assert.equal(saved.lineFilter, "below_good");
     assert.equal(saved.lineFade, "fade_out");
+    assert.equal(saved.slideSpacing, "continuous");
     assert.equal(saved.lineIndicator, "judgment");
     assert.equal(saved.lineMirror, "vertical");
     assert.equal(saved.ringMirror, "horizontal");

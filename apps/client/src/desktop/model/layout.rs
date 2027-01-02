@@ -341,6 +341,7 @@ mod tests {
             Setting::BreakFastLate,
             Setting::LineFilter,
             Setting::LineFade,
+            Setting::SlideSpacing,
             Setting::LineIndicator,
             Setting::LineMirror,
         ] {

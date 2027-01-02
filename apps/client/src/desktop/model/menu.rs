@@ -162,6 +162,7 @@ impl Model {
             Setting::BreakFastLate => preview(&CHOICES.ring_filter, self.view_settings().break_fast_late, s.language),
             Setting::LineFilter => preview(&CHOICES.line_filter, self.view_settings().line_filter, s.language),
             Setting::LineFade => preview(&CHOICES.line_fade, self.view_settings().line_fade, s.language),
+            Setting::SlideSpacing => preview(&CHOICES.slide_spacing, self.view_settings().slide_spacing, s.language),
             Setting::LineIndicator => preview(&CHOICES.line_indicator, self.view_settings().line_indicator, s.language),
             Setting::LineMirror => preview(&CHOICES.mirror, self.view_settings().line_mirror, s.language),
             Setting::CalibrationTarget => {
@@ -267,6 +268,7 @@ impl Model {
             Action::Adjust(Setting::BreakFastLate) => self.t("Break 快慢", "Break Fast / Late"),
             Action::Adjust(Setting::LineFilter) => self.t("下落筛选", "Falling grades"),
             Action::Adjust(Setting::LineFade) => self.t("下落音符淡化", "Falling note fade"),
+            Action::Adjust(Setting::SlideSpacing) => self.t("连锁 Slide 箭头", "Chained Slide arrows"),
             Action::Adjust(Setting::LineIndicator) => self.t("判定线颜色", "Line color"),
             Action::Adjust(Setting::LineMirror) => self.t("下落镜像", "Falling mirror"),
             Action::Unit => self.t("步进单位", "Step by"),

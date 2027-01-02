@@ -321,6 +321,19 @@ pub enum LineIndicator {
     Judgment,
 }
 
+/// Arrow placement along connected ring Slide segments (D891).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideSpacing {
+    /// Lay out each section independently, leaving its endpoints clear.
+    #[default]
+    Classic,
+    /// Also put an arrow where consecutive arcs on the judgment circle meet.
+    ArcFill,
+    /// Space arrows by the length of the whole path.
+    Continuous,
+}
+
 /// Song-time visibility of falling notes, independent of scroll speed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -473,6 +486,9 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Arrow placement at joints on a chained ring Slide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_spacing: Option<SlideSpacing>,
     /// Fallback color of a plain judgment line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_indicator: Option<LineIndicator>,
@@ -540,6 +556,7 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.slide_spacing = self.slide_spacing.or(other.slide_spacing);
         self.line_indicator = self.line_indicator.or(other.line_indicator);
         self.ring_rotation = self.ring_rotation.or(other.ring_rotation);
         self.ring_mirror = self.ring_mirror.or(other.ring_mirror);

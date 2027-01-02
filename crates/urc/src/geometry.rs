@@ -152,10 +152,18 @@ fn arc_points(start: Key, end: Key, clockwise: bool, radius: f64) -> Vec<Point> 
 
 /// Builds the path of a slide that starts at `start` and follows `segments`.
 pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
+    slide_path_with_sections(start, segments, |_| {})
+}
+
+/// Build the same polyline as [`slide_path`] and report the points of each authored segment
+/// in order, including both endpoints. Adjacent slices share the joint. This preserves the
+/// distinction between a slide connection and an interior corner or sample of the same curve.
+pub fn slide_path_with_sections(start: Key, segments: &[SlideSegment], mut visit: impl FnMut(&[Point])) -> Path {
     let mut points = vec![key_position(start)];
     let mut approximate = false;
     let mut from = start;
     for segment in segments {
+        let first = points.len() - 1;
         let end = key_position(segment.end);
         match &segment.shape {
             SlideShape::Straight | SlideShape::Fan => points.push(end),
@@ -208,6 +216,7 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
         if matches!(segment.shape, SlideShape::Fan) {
             approximate = true;
         }
+        visit(&points[first..]);
         from = segment.end;
     }
     Path { points, approximate }
