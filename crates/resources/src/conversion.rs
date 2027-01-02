@@ -49,6 +49,18 @@ pub enum Part {
     SlidePath,
     /// The Touch note.
     Touch,
+    /// The center shared by a Touch and Touch Hold.
+    TouchPoint,
+    /// A Touch Hold's top corner, sourced from its upper-right quadrant.
+    TouchHoldTop,
+    /// A Touch Hold's right corner, sourced from its lower-right quadrant.
+    TouchHoldRight,
+    /// A Touch Hold's bottom corner, sourced from its lower-left quadrant.
+    TouchHoldBottom,
+    /// A Touch Hold's left corner, sourced from its upper-left quadrant.
+    TouchHoldLeft,
+    /// The background under a Touch Hold's progress arc.
+    TouchHoldBorder,
     /// The Drag note.
     Drag,
     /// The Flick note.
@@ -74,10 +86,29 @@ pub enum Part {
 }
 
 impl Part {
+    /// The optional Touch Hold sprites, clockwise from the top in the URG playfield.
+    pub const TOUCH_HOLD_CORNERS: [Self; 4] = [
+        Self::TouchHoldTop,
+        Self::TouchHoldRight,
+        Self::TouchHoldBottom,
+        Self::TouchHoldLeft,
+    ];
+
     /// The preset component the part belongs to.
     pub const fn component(self) -> Component {
         match self {
-            Self::Tap | Self::Hold | Self::Slide | Self::Touch | Self::Drag | Self::Flick => Component::Notes,
+            Self::Tap
+            | Self::Hold
+            | Self::Slide
+            | Self::Touch
+            | Self::TouchPoint
+            | Self::TouchHoldTop
+            | Self::TouchHoldRight
+            | Self::TouchHoldBottom
+            | Self::TouchHoldLeft
+            | Self::TouchHoldBorder
+            | Self::Drag
+            | Self::Flick => Component::Notes,
             Self::Break | Self::Simultaneous => Component::SpecialNotes,
             Self::SlidePath => Component::Tracks,
             Self::Ring | Self::JudgementLine => Component::JudgementAreas,

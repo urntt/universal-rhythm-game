@@ -321,26 +321,34 @@ impl Stage {
                 }
                 return;
             }
-            (&RingPart::Touch { spread, hold, .. }, sprite) => {
+            (
+                &RingPart::Touch {
+                    spread,
+                    hold,
+                    has_border,
+                    ..
+                },
+                _,
+            ) => {
                 // Four corners close in from the four sides and meet as a diamond at its time (D806). A Touch Hold
                 // has a color for each corner and fills a ring as it is held; an EACH one has a gold outline.
-                let colors = if hold.is_some() && !note.modifiers.is_break {
+                let colors = if hold.is_some() && !note.modifiers.is_break && !note.modifiers.is_mine {
                     HOLD_CORNERS.map(|paint| paint.fade(note.opacity))
                 } else {
                     [color; 4]
                 };
                 let edge = if note.is_each { GOLD } else { DARK }.fade(note.opacity);
                 // Upright in every area, as the user chose (D806).
+                let images = self.touch_images(crate::skins::TouchArt::new(art.base, hold.is_some()));
                 self.touch(
                     point,
-                    0.0,
                     r * 1.3,
                     spread * 1.3,
                     colors,
                     edge,
-                    hold,
+                    hold.filter(|_| has_border),
                     note.opacity,
-                    sprite,
+                    images,
                 );
                 if let RingPart::Touch { firework: true, .. } = note.part {
                     self.firework_mark(point, r * 1.3, note.opacity);

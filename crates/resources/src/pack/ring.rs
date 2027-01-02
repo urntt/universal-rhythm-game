@@ -30,6 +30,19 @@ const VARIANTS: &[(Variant, &str)] = &[
 // Variants with a format-specific name. Each pair of duplicate paths reuses the same
 // bytes but can be replaced separately in a user mix.
 const MAJDATA_STATES: &[(Part, Variant, &str)] = &[
+    (Part::TouchPoint, Variant::Normal, "TouchSkins/touch_point.png"),
+    (
+        Part::TouchPoint,
+        Variant::Simultaneous,
+        "TouchSkins/touch_point_each.png",
+    ),
+    (Part::TouchPoint, Variant::Break, "TouchSkins/touch_break_point.png"),
+    (Part::TouchPoint, Variant::Mine, "TouchSkins/touch_point_mine.png"),
+    (
+        Part::TouchPoint,
+        Variant::BreakMine,
+        "TouchSkins/touch_break_point_mine.png",
+    ),
     (Part::Slide, Variant::Double, "StarSkins/star_double.png"),
     (Part::Slide, Variant::DoubleEach, "StarSkins/star_each_double.png"),
     (Part::Slide, Variant::DoubleBreak, "StarSkins/star_break_double.png"),
@@ -50,6 +63,9 @@ const MAJDATA_STATES: &[(Part, Variant, &str)] = &[
 ];
 
 const ASTRO_STATES: &[(Part, Variant, &str)] = &[
+    (Part::TouchHoldBorder, Variant::Normal, "touch_hold_bg"),
+    (Part::TouchHoldBorder, Variant::Break, "touch_hold_break_bg"),
+    (Part::TouchHoldBorder, Variant::Mine, "touch_hold_mine_bg"),
     (Part::Hold, Variant::Active, "hold_active"),
     (Part::Hold, Variant::ActiveEach, "hold_each_active"),
     (Part::Hold, Variant::ActiveBreak, "hold_break_active"),
@@ -83,6 +99,40 @@ fn notes() -> impl Iterator<Item = (Slot, &'static str, &'static str, &'static s
     })
 }
 
+// Both formats count clockwise from the upper right. The player places the first corner at
+// the top of its diamond, so a mix can replace one quadrant without rotating the playfield.
+fn touch_holds(astro: bool) -> impl Iterator<Item = (Slot, String)> {
+    let parts = Part::TOUCH_HOLD_CORNERS.into_iter().zip(["tr", "br", "bl", "tl"]);
+    VARIANTS.iter().flat_map(move |&(variant, suffix)| {
+        let valid = matches!(
+            variant,
+            Variant::Normal | Variant::Break | Variant::Mine | Variant::BreakMine
+        ) && !(astro && variant == Variant::BreakMine);
+        let border = (!astro && valid).then(|| {
+            (
+                Slot {
+                    part: Part::TouchHoldBorder,
+                    variant,
+                },
+                format!("TouchHoldSkins/touchhold{suffix}_border.png"),
+            )
+        });
+        let corners = parts
+            .clone()
+            .enumerate()
+            .filter(move |_| valid)
+            .map(move |(i, (part, key))| {
+                let path = match (astro, variant) {
+                    (false, _) => format!("TouchHoldSkins/touchhold{suffix}_{i}.png"),
+                    (true, Variant::Normal) => format!("touch_hold_{key}"),
+                    (true, _) => format!("touch_hold{suffix}"),
+                };
+                (Slot { part, variant }, path)
+            });
+        corners.chain(border)
+    })
+}
+
 fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
     let notes = notes().flat_map(|(slot, _, stem, suffix)| {
         // MajdataPlay uses a shared EX mask. Break EX may be mixed independently in URG,
@@ -104,6 +154,7 @@ fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
     });
     notes
         .chain(states(MAJDATA_STATES))
+        .chain(touch_holds(false))
         .chain(grades)
         .chain([(Slot::normal(Part::Ring), String::from("outline.png"))])
 }
@@ -191,7 +242,7 @@ pub(super) fn astro(names: &BTreeMap<&str, usize>, bytes: &[u8]) -> Result<Pack,
     let Description {
         name,
         designer,
-        mut properties,
+        properties,
     } = serde_json::from_slice(bytes).map_err(|_| Error::Description)?;
     let mut pack = Pack::new(Format::AstroDx, name, designer, None);
     let notes = notes()
@@ -199,10 +250,11 @@ pub(super) fn astro(names: &BTreeMap<&str, usize>, bytes: &[u8]) -> Result<Pack,
             slot.variant != Variant::BreakMine && !(slot.part == Part::SlidePath && slot.variant == Variant::Mine)
         })
         .map(|(slot, key, _, suffix)| (slot, format!("{key}{suffix}")))
-        .chain(states(ASTRO_STATES));
+        .chain(states(ASTRO_STATES))
+        .chain(touch_holds(true));
     for (slot, key) in notes.chain([(Slot::normal(Part::Ring), String::from("ring"))]) {
         let default_path = format!("{key}.png");
-        let sprite = match properties.remove(&key) {
+        let sprite = match properties.get(&key).cloned() {
             Some(value) => serde_json::from_value::<Sprite>(value).map_err(|_| Problem::Invalid),
             None if names.contains_key(default_path.as_str()) => Ok(Sprite::default()),
             None => continue,

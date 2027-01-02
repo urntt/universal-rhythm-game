@@ -354,7 +354,7 @@ pub enum RingPart {
         spread: f64,
         /// Whether its border shows: from its time on.
         has_border: bool,
-        /// For a Touch Hold, how much of its border is filled, from 0 at its time to 1 at its end.
+        /// Touch Holds keep their identity during approach with zero progress. Draw the fill only from arrival.
         hold: Option<f64>,
         /// Whether a firework plays when it is hit, or when a Touch Hold ends (D795), so it can be told apart before.
         firework: bool,
@@ -883,7 +883,7 @@ impl RingScene {
                         area: *area,
                         spread,
                         has_border: timing >= 0.0,
-                        hold: hold.filter(|_| timing >= 0.0),
+                        hold,
                         firework: *firework,
                     };
                     let opacity = if end.is_some() && played == Played::Missed {

@@ -217,3 +217,93 @@ fn only_real_multi_track_heads_use_the_double_star_and_its_own_ex_layer() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn touch_hold_keeps_four_independent_corners_before_and_after_arrival_in_both_views() -> Result {
+    let mut player = chart("Ch[4:2]")?;
+    let mut whole = stage(&[
+        ("TouchSkins/touch.png", 1),
+        ("TouchSkins/touch_point.png", 2),
+        ("TouchHoldSkins/touchhold_0.png", 3),
+        ("TouchHoldSkins/touchhold_1.png", 4),
+        ("TouchHoldSkins/touchhold_2.png", 5),
+        ("TouchHoldSkins/touchhold_3.png", 6),
+        ("TouchHoldSkins/touchhold_border.png", 7),
+    ])?;
+    let mut partial = stage(&[("TouchSkins/touch.png", 1), ("TouchHoldSkins/touchhold_2.png", 5)])?;
+    let mut one = stage(&[("TouchHoldSkins/touchhold_3.png", 6)])?;
+    let ids = |items: &[Image]| {
+        let mut ids: Vec<_> = items.iter().map(|i| i.id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    for field in [super::Ring, super::Lines] {
+        if field == super::Lines {
+            player.switch_with(
+                field,
+                &super::Options {
+                    touches: urg_converter::TouchLayout::Converge,
+                    ..super::Options::default()
+                },
+            )?;
+        }
+        for part in Part::TOUCH_HOLD_CORNERS {
+            assert_eq!(player.view().skin_uses(Scope::Part(part)), 1);
+        }
+        assert_eq!(
+            player
+                .view()
+                .skin_uses(Scope::Component(urg_resources::skin::Component::Notes)),
+            1
+        );
+        for at in [0.87, 1.38, 0.87] {
+            let layers = images(&mut whole, &player, at);
+            let expected = if at < 1.0 {
+                vec![2, 3, 4, 5, 6]
+            } else {
+                vec![2, 3, 4, 5, 6, 7]
+            };
+            assert_eq!(ids(&layers), expected, "{field:?} at {at}");
+            let position = |id| layers.iter().find(|i| i.id == id).unwrap().placement;
+            let [x, y, ..] = position(2);
+            assert!(position(3)[1] < y && position(4)[0] > x);
+            assert!(position(5)[1] > y && position(6)[0] < x);
+            assert_eq!(ids(&images(&mut partial, &player, at)), [1, 1, 1, 5]);
+            assert_eq!(ids(&images(&mut one, &player, at)), [6]);
+        }
+        assert!(images(&mut whole, &player, 2.2).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn touch_center_and_corners_keep_the_original_break_or_each_on_falling_helper_lines() -> Result {
+    let mut skin = stage(&[
+        ("TouchSkins/touch_point_each.png", 2),
+        ("TouchSkins/touch_break_point.png", 3),
+        ("TouchSkins/touch_each.png", 4),
+        ("TouchSkins/touch_break.png", 5),
+        ("TouchHoldSkins/touchhold_0.png", 6),
+    ])?;
+    for (notes, point, corner) in [("B1b", 3, 5), ("B1/1", 2, 4), ("Ch[4:2]/1", 2, 4)] {
+        let mut player = chart(notes)?;
+        for field in [super::Ring, super::Lines] {
+            if field == super::Lines {
+                player.switch_with(
+                    field,
+                    &super::Options {
+                        touches: urg_converter::TouchLayout::Converge,
+                        ..super::Options::default()
+                    },
+                )?;
+            }
+            let layers = images(&mut skin, &player, 0.93);
+            let count = |id| layers.iter().filter(|layer| layer.id == id).count();
+            assert_eq!(count(point), 1, "{field:?} {notes}");
+            let hold = usize::from(notes.starts_with('C'));
+            assert_eq!(count(corner), 4 - hold, "{field:?} {notes}");
+            assert_eq!(count(6), hold);
+        }
+    }
+    Ok(())
+}

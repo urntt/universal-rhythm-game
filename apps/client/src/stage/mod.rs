@@ -389,11 +389,11 @@ impl Stage {
         size: f64,
         [color, edge]: [Paint; 2],
         opacity: f64,
-        sprite: Option<sprites::Stamp>,
+        sprite: Option<(sprites::Stamp, f64)>,
     ) {
-        if let Some(sprite) = sprite {
+        if let Some((sprite, turn)) = sprite {
             let center = apex.turned(angle, 0.0, size * 0.22);
-            sprite.draw(&mut self.batch, center, [size * 1.55; 2], angle, opacity);
+            sprite.draw(&mut self.batch, center, [size * 1.55; 2], turn, opacity);
             return;
         }
         let reach = size * 0.72 * std::f64::consts::FRAC_1_SQRT_2;
@@ -411,6 +411,15 @@ impl Stage {
         }
     }
 
+    fn touch_point(&mut self, center: Point, size: f64, edge: Paint, opacity: f64, image: Option<sprites::Stamp>) {
+        if let Some(image) = image {
+            image.draw(&mut self.batch, center, [size * 0.52; 2], 0.0, opacity);
+        } else {
+            self.batch.circle(center, size * 0.2, edge);
+            self.batch.circle(center, size * 0.14, WHITE.fade(opacity));
+        }
+    }
+
     /// A whole Touch (D806): four corners `size` from `center` at `spread` 0, farther apart by `spread` times
     /// `size`, and a dot in the middle. `colors` gives each corner's color, clockwise from the top, and `edge` their
     /// outline. A Touch Hold
@@ -419,19 +428,22 @@ impl Stage {
     fn touch(
         &mut self,
         center: Point,
-        turn: f64,
         size: f64,
         spread: f64,
         colors: [Paint; 4],
         edge: Paint,
         hold: Option<f64>,
         opacity: f64,
-        sprite: Option<sprites::Stamp>,
+        images: sprites::Touch,
     ) {
         if let Some(progress) = hold {
             let radius = size * 1.7;
-            self.batch
-                .circle(center, radius, DARK.fade(0.6 * opacity).stroke(size * 0.26));
+            if let Some(border) = images.border {
+                border.draw(&mut self.batch, center, [size * 3.66; 2], 0.0, opacity);
+            } else {
+                self.batch
+                    .circle(center, radius, DARK.fade(0.6 * opacity).stroke(size * 0.26));
+            }
             self.batch.arc(
                 center,
                 radius,
@@ -441,12 +453,11 @@ impl Stage {
             );
         }
         for (index, color) in colors.into_iter().enumerate() {
-            let angle = turn + index as f64 * 90.0;
+            let angle = index as f64 * 90.0;
             let apex = center.turned(angle, 0.0, -size * (1.0 + spread));
-            self.touch_corner(apex, angle, size, [color, edge], opacity, sprite);
+            self.touch_corner(apex, angle, size, [color, edge], opacity, images.corner(index, angle));
         }
-        self.batch.circle(center, size * 0.2, edge);
-        self.batch.circle(center, size * 0.14, WHITE.fade(opacity));
+        self.touch_point(center, size, edge, opacity, images.point);
     }
 
     fn contact(&mut self, center: Point, radius: f64, fraction: f64) {

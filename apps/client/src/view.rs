@@ -131,6 +131,10 @@ pub struct TouchPiece {
     /// Whether the Touch is EACH in the ring it came from. The four pieces share their time with each other, so
     /// the falling layout's own EACH mark cannot tell.
     pub is_each: bool,
+    /// Original Break and mine flags, shared by all four corners for skin selection.
+    pub is_break: bool,
+    /// A mine keeps its own sprites even though the falling layout has no mine mechanic.
+    pub is_mine: bool,
     /// Whether the Touch is a protected (EX) one in the ring it came from (D828).
     pub is_ex: bool,
     /// Whether the Touch sets off a firework in the ring it came from, which marks its middle (D828).
@@ -278,7 +282,17 @@ impl View {
                         RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. }
                     )
                 });
-                (touch_pieces(chart, &eaches, &exes, &fireworks), eaches, exes)
+                let modifiers: HashMap<_, _> = ring_notes
+                    .filter(|note| matches!(note.kind, RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. }))
+                    .map(|note| (note.id, note.modifiers))
+                    .collect();
+                let sources = report
+                    .origins
+                    .iter()
+                    .filter(|origin| origin.chart == id)
+                    .filter_map(|origin| Some((origin.note, *modifiers.get(&origin.source)?)))
+                    .collect();
+                (touch_pieces(chart, &eaches, &sources, &fireworks), eaches, exes)
             }
             _ => (HashMap::new(), HashMap::new(), HashSet::new()),
         };
@@ -592,7 +606,7 @@ impl View {
 fn touch_pieces(
     chart: &urg_urc::Chart,
     eaches: &HashMap<ObjectId, bool>,
-    exes: &HashSet<ObjectId>,
+    sources: &HashMap<ObjectId, urg_urc::ring::NoteModifiers>,
     fireworks: &HashSet<ObjectId>,
 ) -> HashMap<ObjectId, TouchPiece> {
     let mut pieces = HashMap::new();
@@ -608,9 +622,14 @@ fn touch_pieces(
             continue;
         }
         for note in &line.notes {
-            let (end, each) = touches
-                .entry((set(&line.name), note.beat))
-                .or_insert((note.end_beat, false));
+            let (end, each, modifiers) = touches.entry((set(&line.name), note.beat)).or_insert((
+                note.end_beat,
+                false,
+                urg_urc::ring::NoteModifiers::default(),
+            ));
+            if let Some(source) = sources.get(&note.id) {
+                *modifiers = *source;
+            }
             *end = (*end).max(note.end_beat);
             *each |= eaches.get(&note.id).copied().unwrap_or(false);
         }
@@ -620,7 +639,7 @@ fn touch_pieces(
             continue;
         };
         for note in &line.notes {
-            let (end, is_each) = touches[&(set(&line.name), note.beat)];
+            let (end, is_each, modifiers) = touches[&(set(&line.name), note.beat)];
             let (Ok(start), Ok(end)) = (seconds(note.beat), seconds(end)) else {
                 continue;
             };
@@ -630,7 +649,9 @@ fn touch_pieces(
                 end: end.max(start),
                 is_judged: !note.is_fake,
                 is_each,
-                is_ex: exes.contains(&note.id),
+                is_break: modifiers.is_break,
+                is_mine: modifiers.is_mine,
+                is_ex: modifiers.is_ex && !modifiers.is_mine,
                 firework: fireworks.contains(&note.id),
                 tint: note.tint,
             };

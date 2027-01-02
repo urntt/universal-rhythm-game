@@ -386,3 +386,53 @@ fn hold_states_and_mines_do_not_collide_across_majdata_and_astro_layouts() {
         assert_eq!(maj.asset(star(variant)).unwrap().1, b"layer");
     }
 }
+
+#[test]
+fn touch_corners_points_and_borders_keep_their_source_and_orientation() {
+    let maj = files(&[
+        ("TouchSkins/touch_break_point_mine.png", "point"),
+        ("TouchHoldSkins/touchhold_0.png", "top"),
+        ("TouchHoldSkins/touchhold_3.png", "left"),
+        ("TouchHoldSkins/touchhold_break_mine_2.png", "bottom"),
+        ("TouchHoldSkins/touchhold_break_border.png", "border"),
+    ])
+    .unwrap();
+    let astro = files(&[
+        ("skin.json", r#"{"touch_hold_break":{"path":"rare.png","ppu":144}}"#),
+        ("touch_hold_tr.png", "top"),
+        ("touch_hold_tl.png", "left"),
+        ("rare.png", "rare"),
+        ("touch_hold_break_bg.png", "border"),
+    ])
+    .unwrap();
+    for pack in [&maj, &astro] {
+        assert_eq!(pack.asset(Slot::normal(Part::TouchHoldTop)).unwrap().1, b"top");
+        assert_eq!(pack.asset(Slot::normal(Part::TouchHoldLeft)).unwrap().1, b"left");
+        assert_eq!(pack.asset(Slot::normal(Part::TouchHoldBottom)), Err(Problem::Missing));
+        let border = Slot {
+            part: Part::TouchHoldBorder,
+            variant: Variant::Break,
+        };
+        assert_eq!(pack.asset(border).unwrap().1, b"border");
+    }
+    for part in Part::TOUCH_HOLD_CORNERS {
+        let (sprite, data) = astro
+            .asset(Slot {
+                part,
+                variant: Variant::Break,
+            })
+            .unwrap();
+        assert_eq!(data, b"rare");
+        assert_eq!(sprite.pixels_per_unit, Some(144.0));
+    }
+    let mine = |part| {
+        maj.asset(Slot {
+            part,
+            variant: Variant::BreakMine,
+        })
+        .unwrap()
+        .1
+    };
+    assert_eq!(mine(Part::TouchPoint), b"point");
+    assert_eq!(mine(Part::TouchHoldBottom), b"bottom");
+}

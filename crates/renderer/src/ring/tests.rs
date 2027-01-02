@@ -211,6 +211,15 @@ fn touches_fade_in_then_close_in_and_touch_holds_fill_their_border() {
     assert_eq!((spread, has_border), (0.0, true));
     assert!(scene.auto_frame(0.5).notes.iter().all(|note| note.id != closing.id));
 
+    let approaching = scene.auto_frame(0.85).notes;
+    assert!(matches!(
+        approaching[0].part,
+        RingPart::Touch {
+            hold: Some(0.0),
+            has_border: false,
+            ..
+        }
+    ));
     let holding = scene.auto_frame(1.25).notes;
     assert_eq!(holding.len(), 1);
     let RingPart::Touch { hold, area, .. } = holding[0].part else {

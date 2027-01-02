@@ -110,6 +110,54 @@ impl RingArt {
     }
 }
 
+/// One Touch can contribute to several mixer choices but counts as one note in conflicts.
+pub(crate) struct TouchArt {
+    pub base: Slot,
+    pub point: Slot,
+    pub hold: Option<([Slot; 4], Slot)>,
+}
+
+impl TouchArt {
+    pub fn new(base: Slot, is_hold: bool) -> Self {
+        let point = Slot {
+            part: Part::TouchPoint,
+            ..base
+        };
+        // An EACH Touch Hold uses its EACH center, but has the same four colored corners as a single.
+        let variant = match base.variant {
+            Variant::Simultaneous => Variant::Normal,
+            other => other,
+        };
+        let hold = is_hold.then(|| {
+            let corners = Part::TOUCH_HOLD_CORNERS.map(|part| Slot { part, variant });
+            let border = Slot {
+                part: Part::TouchHoldBorder,
+                variant,
+            };
+            (corners, border)
+        });
+        Self { base, point, hold }
+    }
+
+    pub fn from_piece(piece: &TouchPiece) -> Self {
+        let flags = NoteModifiers {
+            is_ex: piece.is_ex,
+            is_break: piece.is_break,
+            is_mine: piece.is_mine,
+        };
+        let art = RingArt::new(Part::Touch, flags, piece.is_each, false);
+        Self::new(art.base, piece.end > piece.start)
+    }
+
+    fn record(self, counts: &mut Counts) {
+        if let Some(([top, right, bottom, left], border)) = self.hold {
+            counts.record(&[self.base, self.point, top, right, bottom, left, border], 1);
+        } else {
+            counts.record(&[self.base, self.point], 1);
+        }
+    }
+}
+
 pub(crate) fn counts(
     chart: &Chart,
     scene: &Scene,
@@ -118,7 +166,6 @@ pub(crate) fn counts(
     gestures: &crate::gestures::Gestures,
 ) -> Counts {
     let mut counts = Counts::default();
-    let mut add = |slot| counts.record(&[slot], 1);
     match scene {
         Scene::Lines(scene) => {
             for (note, each) in scene.note_appearances() {
@@ -126,16 +173,19 @@ pub(crate) fn counts(
                 if let Some(piece) = touches.get(&note.id) {
                     // Four converging pieces are one Touch in the player's count.
                     if piece.is_judged {
-                        add(Slot::note(Part::Touch, each));
+                        TouchArt::from_piece(piece).record(&mut counts);
                     }
                 } else {
-                    add(line_slot(note.kind, each));
+                    counts.record(&[line_slot(note.kind, each)], 1);
                 }
             }
         }
         Scene::Ring { scene, .. } => {
             for action in gestures.entries.values() {
-                add(line_slot(action.kind, gestures.simultaneous.contains(&action.target)));
+                counts.record(
+                    &[line_slot(action.kind, gestures.simultaneous.contains(&action.target))],
+                    1,
+                );
             }
             let eaches = scene.eaches();
             for (modifiers, each) in scene.path_appearances() {
@@ -152,7 +202,12 @@ pub(crate) fn counts(
                     } => Part::Tap,
                     RingNoteKind::Tap { .. } => Part::Slide,
                     RingNoteKind::Hold { .. } => Part::Hold,
-                    RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } => Part::Touch,
+                    RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } => {
+                        let art = RingArt::new(Part::Touch, note.modifiers, each, false);
+                        TouchArt::new(art.base, matches!(note.kind, RingNoteKind::TouchHold { .. }))
+                            .record(&mut counts);
+                        continue;
+                    }
                     RingNoteKind::Slide { head, .. } => match head {
                         SlideHead::Tap => Part::Tap,
                         SlideHead::Star => Part::Slide,

@@ -169,13 +169,10 @@ function label(key) {
         whole: ["整套", "Whole skin"], notes: ["音符", "Notes"], tracks: ["轨迹", "Tracks"],
         special_notes: ["特殊音符", "Special notes"], judgement_areas: ["判定区", "Judgment areas"],
         judgement_text: ["判定文字", "Judgment text"], effects: ["打击特效", "Hit effects"],
-        hit_sounds: ["打击音", "Hit sounds"], hit_effect: ["打击动画", "Hit animation"],
-        ring: ["圆环", "Ring"], judgement_line: ["判定线", "Judgment line"], slide: ["星形头", "Star"],
-        slide_path: ["滑条箭头", "Slide arrows"],
-        tap_sound: ["Tap 音", "Tap sound"], drag_sound: ["Drag 音", "Drag sound"],
-        flick_sound: ["Flick 音", "Flick sound"],
+        hit_sounds: ["打击音", "Hit sounds"],
         global: ["全局", "Global"], playfield: ["当前玩法", "This playfield"], chart: ["当前难度", "This chart"],
     };
+    if (Object.hasOwn(options.skinParts, key)) return t(...options.skinParts[key]);
     return Object.hasOwn(labels, key) ? t(...labels[key]) : key[0].toUpperCase() + key.slice(1);
 }
 

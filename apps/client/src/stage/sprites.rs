@@ -22,6 +22,30 @@ pub(super) struct Stamp {
     frame: Region,
 }
 
+#[derive(Default)]
+pub(super) struct Touch {
+    pub base: Option<Stamp>,
+    pub point: Option<Stamp>,
+    pub border: Option<Stamp>,
+    pub corners: [Option<Stamp>; 4],
+    shared: bool,
+}
+
+impl Touch {
+    /// The four quadrant images face diagonally in their sources. Rotate their diamond as
+    /// a unit. With a repeated image, rotate each copy to the appropriate side instead.
+    pub fn corner(&self, side: usize, angle: f64) -> Option<(Stamp, f64)> {
+        match self.corners[side] {
+            Some(sprite) => {
+                let repeated = self.shared && sprite.source.format == urg_resources::pack::Format::AstroDx;
+                let turn = if repeated { angle } else { 0.0 };
+                Some((sprite, turn - 45.0))
+            }
+            None => self.base.map(|sprite| (sprite, angle)),
+        }
+    }
+}
+
 pub(super) struct Hold {
     pub head: Point,
     pub end: Point,
@@ -67,6 +91,23 @@ impl Stage {
 
     pub(super) fn impact_scale(&self) -> f64 {
         self.skin.as_ref().map_or(1.0, |skin| skin.effect_scale())
+    }
+
+    pub(super) fn touch_images(&self, art: crate::skins::TouchArt) -> Touch {
+        if self.skin.is_none() {
+            return Touch::default();
+        }
+        let mut touch = Touch {
+            base: self.stamp(art.base),
+            point: self.stamp(art.point),
+            ..Touch::default()
+        };
+        if let Some((corners, border)) = art.hold {
+            touch.corners = corners.map(|slot| self.stamp(slot));
+            touch.border = self.stamp(border);
+            touch.shared = matches!(border.variant, Variant::Break | Variant::Mine);
+        }
+        touch
     }
 
     pub(super) fn stamp(&self, slot: Slot) -> Option<Stamp> {

@@ -159,24 +159,10 @@ impl Model {
     }
 
     pub fn skin_part(&self, part: Part) -> &'static str {
-        match part {
-            Part::Tap => "Tap",
-            Part::Hold => "Hold",
-            Part::Touch => "Touch",
-            Part::Drag => "Drag",
-            Part::Flick => "Flick",
-            Part::Slide => self.t("星形头", "Star"),
-            Part::SlidePath => self.t("滑条箭头", "Slide arrows"),
-            Part::Ring => self.t("圆环", "Ring"),
-            Part::JudgementLine => self.t("判定线", "Judgment line"),
-            Part::JudgementText => self.t("判定文字", "Judgment text"),
-            Part::HitEffect => self.t("打击动画", "Hit animation"),
-            Part::TapSound => self.t("Tap 音", "Tap sound"),
-            Part::DragSound => self.t("Drag 音", "Drag sound"),
-            Part::FlickSound => self.t("Flick 音", "Flick sound"),
-            Part::Break => "Break",
-            Part::Simultaneous => self.t("多押", "Multi"),
-        }
+        urg_client::choices::CHOICES
+            .skin_parts
+            .get(&part)
+            .map_or("?", |[zh, en]| self.t(zh, en))
     }
 
     pub fn skin_menu_title(&self, cmd: Command) -> &'static str {

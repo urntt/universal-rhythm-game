@@ -187,13 +187,15 @@ impl Stage {
             TouchSide::Bottom => 180.0,
             TouchSide::Left => 270.0,
         };
-        let color = piece
-            .tint
-            .map_or(if piece.is_each { GOLD } else { MINT }, Paint::rgb)
-            .fade(note.opacity);
+        let base = match (piece.is_break, piece.is_each) {
+            (true, _) => ORANGE,
+            (false, true) => GOLD,
+            _ => MINT,
+        };
+        let color = piece.tint.map_or(base, Paint::rgb).fade(note.opacity);
         let edge = if piece.is_each { GOLD } else { DARK }.fade(note.opacity);
         let corner = |side: usize| {
-            if is_hold && piece.tint.is_none() {
+            if is_hold && piece.tint.is_none() && !piece.is_break {
                 HOLD_CORNERS[side].fade(note.opacity)
             } else {
                 color
@@ -201,26 +203,13 @@ impl Stage {
         };
         let landing = pose.map_or((note.x, note.y), |pose| (pose.x, pose.y));
         let center = space.place(landing.0 - dx * half, landing.1 - dy * half);
-        let sprite = self.stamp(urg_resources::mix::Slot::note(
-            urg_resources::conversion::Part::Touch,
-            piece.is_each,
-        ));
+        let images = self.touch_images(crate::skins::TouchArt::from_piece(piece));
         if is_hold && at >= piece.start {
             // Held: the corners have met. Only the judged piece is still drawn, so it draws all four.
             if piece.is_judged {
                 let progress = (at - piece.start) / (piece.end - piece.start);
                 let colors = [0, 1, 2, 3].map(corner);
-                self.touch(
-                    center,
-                    0.0,
-                    size,
-                    0.0,
-                    colors,
-                    edge,
-                    Some(progress),
-                    note.opacity,
-                    sprite,
-                );
+                self.touch(center, size, 0.0, colors, edge, Some(progress), note.opacity, images);
                 if piece.firework {
                     self.firework_mark(center, size, note.opacity);
                 }
@@ -234,7 +223,14 @@ impl Stage {
             TouchSide::Left => 3,
         };
         let apex = space.place(note.x, note.y);
-        self.touch_corner(apex, angle, size, [corner(side), edge], note.opacity, sprite);
+        self.touch_corner(
+            apex,
+            angle,
+            size,
+            [corner(side), edge],
+            note.opacity,
+            images.corner(side, angle),
+        );
         if piece.is_ex && side == 0 {
             // A protected Touch keeps the ring's halo around its middle (D818, D828), drawn once, by its top piece.
             for (radius, opacity) in [(1.42, 0.62), (1.62, 0.34), (1.82, 0.14)] {
@@ -242,14 +238,12 @@ impl Stage {
                 self.batch.circle(center, size * radius, band);
             }
         }
-        if piece.is_judged && piece.firework {
-            self.firework_mark(center, size, note.opacity);
-        } else if piece.is_judged {
-            self.batch.circle(center, size * 0.2, edge);
-            self.batch.circle(center, size * 0.14, WHITE.fade(note.opacity));
-            if is_hold {
-                self.batch
-                    .circle(center, size * 1.7, DARK.fade(0.6 * note.opacity).stroke(size * 0.26));
+        if piece.is_judged {
+            if !piece.firework || images.point.is_some() {
+                self.touch_point(center, size, edge, note.opacity, images.point);
+            }
+            if piece.firework {
+                self.firework_mark(center, size, note.opacity);
             }
         }
     }

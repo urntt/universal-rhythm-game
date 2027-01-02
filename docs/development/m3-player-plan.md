@@ -66,6 +66,8 @@
 
 [D861](../decisions/801-900.md#d861) 接入分玩法的判定大小、不透明度、时长与打击强度、时长、附加粒子。用《Unary》ADX 的 28.21 秒测试隐藏文字后连击仍为 152。将打击时长单独存为 100%，改动全局后当前难度保持不变，再恢复继承。桌面与网页的导出备份都要保留显式 100%、0% 和关闭状态。内置圆环 340 毫秒、下落 500 毫秒，换到带时长的素材按实际来源重算。打击尺寸沿用皮肤预设，回退时也乘一次倍率。换肤不能重置播放时钟或重排长按的发出时间，见 [D860](../decisions/801-900.md#d860)。
 
+[D863](../decisions/801-900.md#d863) 和 [D864](../decisions/801-900.md#d864) 将打击与屏幕效果、分数与连击分开。用旧存档关闭所有效果，再单开打击，画面滤镜应保持关闭。分别切换圆环和下落式的分数、连击和判定，检查桌面常规、紧凑布局和网页暂停时的读屏文字。
+
 ### 判定文字复测
 
 对照 [JudgeOptions](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/User/JudgeOptions.cs) 和 [JudgeDisplayOption](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/Enums/JudgeDisplayOption.cs)。以下项目在桌面和网页的预览选项与完整设置中都能分别保存全局值与当前难度覆盖。
@@ -112,8 +114,8 @@
 | --- | --- | --- |
 | URG `.urs` | `pack.json` 中的署名、授权、部件，含横向帧数、倍率、锚点、颜色与透明度 | 多押、Break 等通用部件与实际音符的关系，HUD 布局 |
 | [Phira 0.8.3](https://github.com/TeamFlos/phira/tree/e6b2a0ba48456b7b3805d1c8c20e0b340cf93e23/prpr) | `info.yml`、四类普通与多押图、三种击打音、打击动画及 Hold 分片参数 | 同图裁切、颗粒、色调、重复纹理、实际设备的试听输出 |
-| [MajdataPlay dev](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Scenes/Game/Misc/Notes/Skins/CustomSkin.cs) | 核对 nightly 默认目录和 dev 读取路径。区分 Tap、Hold、Touch、星形头、轨迹箭头、外圈和七类基础判定或时机文字。[EX 叠层](../decisions/801-900.md#d856)可与各类底图分开选包。[双星、地雷与 Hold 状态](../decisions/801-900.md#d857)按实际部件分开处理 | 扇形分段、Touch 子图、分数与组合文字、实际输入的中途松开和地雷触发 |
-| [AstroDX 2.1 起的皮肤](https://wiki.astrodx.com/en/skin-creation) | [清单](https://wiki.astrodx.com/en/skin-creation/manifest) 中的设计者、默认及指定图片、圆环、上述五种音符和箭头的适用变体，保留 PPU 和切边，纵向锚点翻转。另读地雷和 Hold 按住图 | 参照授权样包验证实际尺寸、扇形、滑动 Hold 和导引颜色 |
+| [MajdataPlay dev](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Scenes/Game/Misc/Notes/Skins/CustomSkin.cs) | 核对 nightly 默认目录和 dev 读取路径。区分 Tap、Hold、Touch、星形头、轨迹箭头、外圈和七类基础判定或时机文字。[EX 叠层](../decisions/801-900.md#d856)可与各类底图分开选包。[双星、地雷与 Hold 状态](../decisions/801-900.md#d857)按实际部件分开处理。[Touch 中心和 Touch Hold 四角、外圈](../decisions/801-900.md#d865)接入两种视图 | 扇形分段、重叠 Touch 边框、分数与组合文字、实际输入的中途松开和地雷触发 |
+| [AstroDX 2.1 起的皮肤](https://wiki.astrodx.com/en/skin-creation) | [清单](https://wiki.astrodx.com/en/skin-creation/manifest) 中的设计者、默认及指定图片、圆环、上述五种音符和箭头的适用变体，保留 PPU 和切边，纵向锚点翻转。另读地雷、Hold 按住图及 Touch Hold 四角与底圈 | 参照授权样包验证实际尺寸、扇形、滑动 Hold 和导引颜色 |
 
 ## 记录方法
 
