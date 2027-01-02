@@ -177,6 +177,7 @@ impl Model {
             Setting::SlideSpacing => preview(&CHOICES.slide_spacing, self.view_settings().slide_spacing, s.language),
             Setting::LineIndicator => preview(&CHOICES.line_indicator, self.view_settings().line_indicator, s.language),
             Setting::LineMirror => preview(&CHOICES.mirror, self.view_settings().line_mirror, s.language),
+            Setting::LineAspect => preview(&CHOICES.line_aspect, self.view_settings().line_aspect, s.language),
             Setting::CalibrationTarget => {
                 let targets = &CHOICES.calibration_targets;
                 let index = targets
@@ -289,6 +290,7 @@ impl Model {
             Action::Adjust(Setting::SlideSpacing) => self.t("连锁 Slide 箭头", "Chained Slide arrows"),
             Action::Adjust(Setting::LineIndicator) => self.t("判定线颜色", "Line color"),
             Action::Adjust(Setting::LineMirror) => self.t("下落镜像", "Falling mirror"),
+            Action::Adjust(Setting::LineAspect) => self.t("下落画布比例", "Falling aspect ratio"),
             Action::Unit => self.t("步进单位", "Step by"),
             Action::Browse(Browse::Filter) => self.t("显示", "Show"),
             Action::Browse(Browse::Order) => self.t("排序", "Sort by"),

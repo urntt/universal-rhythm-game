@@ -170,6 +170,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
                 Row(LineFade, "下落音符淡化", "Falling note fade"),
                 Row(LineIndicator, "判定线颜色", "Line color"),
                 Row(LineMirror, "下落镜像", "Falling mirror"),
+                Row(LineAspect, "下落画布比例", "Falling aspect ratio"),
                 Row(BreakFlick, "下落 Break 转 Flick", "Falling Break to Flick"),
             ]);
             rows.push(Row(TouchLine, "Touch 落到判定线", "Touches on the line"));

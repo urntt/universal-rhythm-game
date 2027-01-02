@@ -282,6 +282,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "兼容模式下暂时停用。关闭兼容模式后沿用原设置",
             "Paused in compatibility mode. Turn it off to use this setting.",
         ),
+        Action::Adjust(Setting::LineAspect) => t(
+            "只调整原生下落谱。跟随谱面会读取谱包比例，原始画布则保留谱面格式的坐标",
+            "Native Falling only. Follow chart uses package settings. Original canvas keeps source coordinates.",
+        ),
         Action::Adjust(Setting::LineMirror) => t(
             "只翻转谱面和落点，背景、计分和控件保持原样",
             "Mirror the chart and hit positions. Keep the background, score and controls in place.",

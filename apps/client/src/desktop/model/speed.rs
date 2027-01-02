@@ -126,6 +126,7 @@ impl Model {
             slide_spacing: prefs.slide_spacing.unwrap_or(self.settings.slide_spacing),
             line_indicator: prefs.line_indicator.unwrap_or(self.settings.line_indicator),
             line_mirror: prefs.line_mirror.unwrap_or(self.settings.line_mirror),
+            line_aspect: prefs.line_aspect.unwrap_or(self.settings.line_aspect),
             outer_distance: prefs.outer_distance.unwrap_or(self.settings.outer_distance),
             inner_distance: prefs.inner_distance.unwrap_or(self.settings.inner_distance),
             ring_feedback: prefs.ring_feedback.over(self.settings.ring_feedback),
@@ -181,6 +182,7 @@ impl Model {
             Setting::SlideSpacing => prefs.slide_spacing.is_some(),
             Setting::LineIndicator => prefs.line_indicator.is_some(),
             Setting::LineMirror => prefs.line_mirror.is_some(),
+            Setting::LineAspect => prefs.line_aspect.is_some(),
             Setting::OuterDistance => prefs.outer_distance.is_some(),
             Setting::InnerDistance => prefs.inner_distance.is_some(),
             Setting::Feedback { ring, key } => (if ring { prefs.ring_feedback } else { prefs.line_feedback })
@@ -266,6 +268,7 @@ impl Model {
             Setting::SlideSpacing => prefs.slide_spacing = (!local).then_some(before.slide_spacing),
             Setting::LineIndicator => prefs.line_indicator = (!local).then_some(before.line_indicator),
             Setting::LineMirror => prefs.line_mirror = (!local).then_some(before.line_mirror),
+            Setting::LineAspect => prefs.line_aspect = (!local).then_some(before.line_aspect),
             Setting::OuterDistance => prefs.outer_distance = (!local).then_some(before.outer_distance),
             Setting::InnerDistance => prefs.inner_distance = (!local).then_some(before.inner_distance),
             Setting::Feedback { ring, key } => {

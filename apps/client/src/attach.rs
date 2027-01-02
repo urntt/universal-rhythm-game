@@ -56,7 +56,19 @@ impl Carried {
 /// of its own.
 #[must_use]
 pub fn carried(player: &Player, seconds: f64, size: [f64; 2]) -> Vec<Carried> {
-    let Some(scene) = player.view().lines_for(size) else {
+    let lines = player.view().lines_for(size);
+    carried_on(player, lines.as_deref(), seconds, size)
+}
+
+/// Resolve attachments using the same projection as the notes and the chart videos.
+#[must_use]
+pub fn carried_on(
+    player: &Player,
+    lines: Option<&urg_renderer::lines::LineScene>,
+    seconds: f64,
+    size: [f64; 2],
+) -> Vec<Carried> {
+    let Some(scene) = lines else {
         return Vec::new();
     };
     if player.view().report().is_some() || !seconds.is_finite() {

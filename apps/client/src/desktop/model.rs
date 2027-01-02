@@ -143,6 +143,7 @@ pub enum Setting {
     SlideSpacing,
     LineIndicator,
     LineMirror,
+    LineAspect,
     OuterDistance,
     InnerDistance,
     Feedback {
@@ -347,6 +348,7 @@ pub struct Settings {
     pub slide_spacing: urg_library::local::SlideSpacing,
     pub line_indicator: urg_library::local::LineIndicator,
     pub line_mirror: urg_library::local::Mirror,
+    pub line_aspect: urg_library::local::LineAspect,
     pub outer_distance: u8,
     pub inner_distance: u8,
     pub ring_feedback: urg_library::local::Feedback,
@@ -432,6 +434,7 @@ impl Default for Settings {
             slide_spacing: CHOICES.slide_spacing[0].id,
             line_indicator: CHOICES.line_indicator[0].id,
             line_mirror: CHOICES.mirror[0].id,
+            line_aspect: CHOICES.line_aspect[0].id,
             outer_distance: CHOICES.grade_distance,
             inner_distance: CHOICES.grade_distance,
             ring_feedback: Default::default(),
@@ -491,6 +494,7 @@ impl Settings {
             slide_spacing: self.slide_spacing,
             line_indicator: self.line_indicator,
             line_mirror: self.line_mirror,
+            line_aspect: self.line_aspect,
             outer_distance: self.outer_distance,
             inner_distance: self.inner_distance,
             appear_rate: Some(self.appear_rate),
@@ -2530,6 +2534,7 @@ impl Model {
             Setting::SlideSpacing => view_choice!(slide_spacing, slide_spacing),
             Setting::LineIndicator => view_choice!(line_indicator, line_indicator),
             Setting::LineMirror => view_choice!(line_mirror, mirror),
+            Setting::LineAspect => view_choice!(line_aspect, line_aspect),
             Setting::Feedback { ring, key } => {
                 let prefs = self.library.overrides();
                 let (local, global) = if ring {

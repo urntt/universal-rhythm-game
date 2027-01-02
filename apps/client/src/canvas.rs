@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::sync::Mutex;
 
+use urg_library::local::LineAspect;
 use urg_renderer::lines::LineScene;
 use urg_wasm::{Chart, Format};
 
@@ -27,6 +28,25 @@ impl Limit {
             .unwrap_or(DEFAULT_RATIO);
         let fixed = info.and_then(|i| i.get("forceAspectRatio")?.as_bool()).unwrap_or(false);
         Some(Self { ratio, fixed })
+    }
+
+    fn selected(chart: Option<Self>, aspect: LineAspect) -> Option<Self> {
+        let ratio = match aspect {
+            LineAspect::Chart => return chart,
+            LineAspect::Original => return None,
+            LineAspect::Screen => {
+                return Some(Self {
+                    ratio: MAX_RATIO,
+                    fixed: false,
+                });
+            }
+            LineAspect::Ratio16x9 => DEFAULT_RATIO,
+            LineAspect::Ratio16x10 => 16.0 / 10.0,
+            LineAspect::Ratio4x3 => 4.0 / 3.0,
+            LineAspect::Ratio1x1 => 1.0,
+            LineAspect::Ratio9x16 => 9.0 / 16.0,
+        };
+        Some(Self { ratio, fixed: true })
     }
 
     // Phira 0.8.3, prpr/src/core/resource.rs: outside forced mode the chart specifies an upper bound.
@@ -56,8 +76,8 @@ impl Canvas {
         }
     }
 
-    pub(crate) fn project<'a>(&self, scene: &'a LineScene, size: [f64; 2]) -> Cow<'a, LineScene> {
-        let Some(ratio) = self.limit.and_then(|limit| limit.fit(size)) else {
+    pub(crate) fn project<'a>(&self, scene: &'a LineScene, size: [f64; 2], aspect: LineAspect) -> Cow<'a, LineScene> {
+        let Some(ratio) = Limit::selected(self.limit, aspect).and_then(|limit| limit.fit(size)) else {
             return Cow::Borrowed(scene);
         };
         // Reuse painted lines across frames, video placement and HUD queries. Each view has exactly one source

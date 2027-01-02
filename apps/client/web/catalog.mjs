@@ -210,6 +210,7 @@ const viewFields = {
     slideSpacing: "slide_spacing",
     lineIndicator: "line_indicator",
     lineMirror: "line_mirror",
+    lineAspect: "line_aspect",
     outerDistance: "outer_distance",
     innerDistance: "inner_distance",
 };

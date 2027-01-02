@@ -578,7 +578,9 @@ impl WebPlayer {
         hud["labels"] = Value::Array(labels);
         hud["grade"] = json!(self.stage.combo_grade);
         // Parts of the HUD that lines carry (D808), moved by stage pixels of this frame.
-        let carried: Vec<_> = crate::attach::carried(&self.player, sample.visual, [width, height])
+        let view = self.player.view();
+        let lines = view.lines_with_aspect([width, height], self.stage.grade_style.line_aspect);
+        let carried: Vec<_> = crate::attach::carried_on(&self.player, lines.as_deref(), sample.visual, [width, height])
             .into_iter()
             .map(|part| {
                 json!({
@@ -589,8 +591,6 @@ impl WebPlayer {
             .collect();
         hud["carried"] = Value::Array(carried);
         // Where each `extra.json` video is drawn, in the stage's pixels (D810).
-        let view = self.player.view();
-        let lines = view.lines_for([width, height]);
         hud["canvas"] = json!(lines.as_deref().map(|scene| scene.canvas_size()));
         let videos: Vec<_> = match (view.videos(), lines.as_deref()) {
             (Some(videos), Some(scene)) => videos

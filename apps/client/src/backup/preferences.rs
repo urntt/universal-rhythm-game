@@ -227,6 +227,9 @@ pub struct Preferences {
     /// Axes to reflect in the falling playfield.
     #[serde(default, rename = "lineMirror", skip_serializing_if = "Option::is_none")]
     pub line_mirror: Option<urg_library::local::Mirror>,
+    /// Aspect of the native falling canvas.
+    #[serde(default, rename = "lineAspect", skip_serializing_if = "Option::is_none")]
+    pub line_aspect: Option<urg_library::local::LineAspect>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(default, rename = "outerDistance", skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,

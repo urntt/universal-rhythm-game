@@ -522,6 +522,7 @@ export class Player {
             slideSpacing: this.viewValue("slideSpacing"),
             lineIndicator: this.viewValue("lineIndicator"),
             lineMirror: this.viewValue("lineMirror"),
+            lineAspect: this.viewValue("lineAspect"),
             outerDistance: this.viewValue("outerDistance"),
             innerDistance: this.viewValue("innerDistance"),
             appearRate: this.viewValue("appearRate"),

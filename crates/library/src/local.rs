@@ -306,6 +306,34 @@ pub enum LineFilter {
     Off,
 }
 
+/// Aspect of a native falling canvas. Does not affect approximated layouts or alter the chart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineAspect {
+    /// Use the chart's aspect limit if present. Phira packages default to a 16:9 limit.
+    #[default]
+    Chart,
+    /// Keep the unmodified coordinates of the original chart format.
+    Original,
+    /// Fit the available stage, including the space remaining beside open panels.
+    Screen,
+    /// Fixed 16:9.
+    #[serde(rename = "16:9")]
+    Ratio16x9,
+    /// Fixed 16:10.
+    #[serde(rename = "16:10")]
+    Ratio16x10,
+    /// Fixed 4:3.
+    #[serde(rename = "4:3")]
+    Ratio4x3,
+    /// Fixed 1:1.
+    #[serde(rename = "1:1")]
+    Ratio1x1,
+    /// Fixed 9:16.
+    #[serde(rename = "9:16")]
+    Ratio9x16,
+}
+
 /// How to color a plain judgment line without an authored color (D886).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -613,6 +641,9 @@ pub struct ViewOverrides {
     /// Axes to reflect in the falling playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_mirror: Option<Mirror>,
+    /// Aspect of the native falling canvas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_aspect: Option<LineAspect>,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outer_distance: Option<u8>,
@@ -687,6 +718,7 @@ impl ViewOverrides {
         self.ring_rotation = self.ring_rotation.or(other.ring_rotation);
         self.ring_mirror = self.ring_mirror.or(other.ring_mirror);
         self.line_mirror = self.line_mirror.or(other.line_mirror);
+        self.line_aspect = self.line_aspect.or(other.line_aspect);
         self.outer_distance = self.outer_distance.or(other.outer_distance);
         self.inner_distance = self.inner_distance.or(other.inner_distance);
         self.ring_feedback = self.ring_feedback.over(other.ring_feedback);

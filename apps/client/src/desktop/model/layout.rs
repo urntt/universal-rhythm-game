@@ -539,6 +539,7 @@ mod tests {
             Setting::SlideSpacing,
             Setting::LineIndicator,
             Setting::LineMirror,
+            Setting::LineAspect,
         ] {
             let action = Action::Adjust(key);
             let original = model.menu_choices(action);

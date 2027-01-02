@@ -349,7 +349,7 @@ impl Ui {
         self.scene.stage.grade_style = urg_client::grades::GradeStyle { feedback, ..style };
         // The package's videos go over the background and under the lines (D810), inside the stage.
         let size = [f64::from(game.w), f64::from(game.h)];
-        let lines = player.view().lines_for(size);
+        let lines = player.view().lines_with_aspect(size, style.line_aspect);
         if let (Some(videos), Some(scene)) = (player.view().videos(), lines.as_deref()) {
             let clips: Vec<_> = extras
                 .iter()
@@ -376,7 +376,7 @@ impl Ui {
             model.sample_draw.then_some(&mut self.scene.notes),
         );
         // Lines of a chart shown as written can carry parts of the HUD (D808).
-        let carried = urg_client::attach::carried(player, sampled.visual, size);
+        let carried = urg_client::attach::carried_on(player, lines.as_deref(), sampled.visual, size);
         let carry = |element| carried.iter().copied().find(|part: &Carried| part.element == element);
         // The ring's combo lies on its disc under the notes, and an approximated falling view's under the whole
         // stage, both faded; a chart shown as written draws it over its lines, as Phira does (D809).

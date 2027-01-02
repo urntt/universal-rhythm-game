@@ -71,6 +71,7 @@
         "ringRotation": 3,
         "ringMirror": "vertical",
         "lineMirror": "horizontal",
+        "lineAspect": "16:10",
         "outerDistance": 70,
         "innerDistance": 0,
         "ringFeedback": {

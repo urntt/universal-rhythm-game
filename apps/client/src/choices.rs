@@ -174,6 +174,8 @@ pub struct Choices {
     pub slide_spacing: Vec<PreviewChoice<urg_library::local::SlideSpacing>>,
     /// Fallback color of a plain judgment line.
     pub line_indicator: Vec<PreviewChoice<urg_library::local::LineIndicator>>,
+    /// Aspect of the native falling canvas.
+    pub line_aspect: Vec<PreviewChoice<urg_library::local::LineAspect>>,
     /// Signed rotation in steps of one ring key.
     pub ring_rotation: Vec<PreviewChoice<urg_library::local::RingRotation>>,
     /// Shared reflection choices for either playfield.

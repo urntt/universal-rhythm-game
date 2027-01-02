@@ -661,8 +661,20 @@ impl View {
     /// Mapped views and raw charts keep their own dimensions. A ring has no line canvas.
     #[must_use]
     pub fn lines_for(&self, size: [f64; 2]) -> Option<std::borrow::Cow<'_, LineScene>> {
+        self.lines_with_aspect(size, urg_library::local::LineAspect::Chart)
+    }
+
+    /// Apply an aspect preference when the current view is natively falling. An eight-lane
+    /// approximation keeps the dimensions used by its converted Touch paths and Slide guides.
+    #[must_use]
+    pub fn lines_with_aspect(
+        &self,
+        size: [f64; 2],
+        aspect: urg_library::local::LineAspect,
+    ) -> Option<std::borrow::Cow<'_, LineScene>> {
         match self.scene() {
-            Scene::Lines(scene) => Some(self.canvas.project(scene, size)),
+            Scene::Lines(scene) if self.report().is_some() => Some(std::borrow::Cow::Borrowed(scene)),
+            Scene::Lines(scene) => Some(self.canvas.project(scene, size, aspect)),
             Scene::Ring { .. } => None,
         }
     }

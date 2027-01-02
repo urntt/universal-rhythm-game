@@ -547,6 +547,7 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.all_ex = false;
     entries[0].view_overrides.remaster.all_touch = false;
     entries[0].view_overrides.remaster.line_mirror = "both";
+    entries[0].view_overrides.remaster.line_aspect = "4:3";
     entries[0].view_overrides.remaster.break_filter = "miss";
     entries[0].view_overrides.remaster.inner_distance = 37;
     entries[0].view_overrides.remaster.ring_feedback = { hit_duration: 100 };

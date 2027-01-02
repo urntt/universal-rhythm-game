@@ -184,6 +184,16 @@
         { "id": -6, "zh": "-6 键 · -270°", "en": "-6 keys · -270°" },
         { "id": -7, "zh": "-7 键 · -315°", "en": "-7 keys · -315°" }
     ],
+    "lineAspect": [
+        { "id": "chart", "zh": "跟随谱面", "en": "Follow chart" },
+        { "id": "original", "zh": "原始画布", "en": "Original canvas" },
+        { "id": "screen", "zh": "适应可用区域", "en": "Fit stage" },
+        { "id": "16:9", "zh": "16:9", "en": "16:9" },
+        { "id": "16:10", "zh": "16:10", "en": "16:10" },
+        { "id": "4:3", "zh": "4:3", "en": "4:3" },
+        { "id": "1:1", "zh": "1:1", "en": "1:1" },
+        { "id": "9:16", "zh": "9:16", "en": "9:16" }
+    ],
     "lineIndicator": [
         { "id": "ap_fc", "zh": "AP / FC", "en": "AP / FC" },
         { "id": "white", "zh": "白色", "en": "White" },

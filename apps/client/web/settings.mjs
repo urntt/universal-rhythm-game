@@ -67,6 +67,7 @@ const defaults = {
     slideSpacing: options.slideSpacing[0].id,
     lineIndicator: options.lineIndicator[0].id,
     lineMirror: options.mirror[0].id,
+    lineAspect: options.lineAspect[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
     ...Object.fromEntries(Object.entries(scopedFields).map(([key, option]) => [key, option.initial])),
@@ -437,6 +438,10 @@ export function panels(player, library, refresh, offline, backups) {
             switchHelp[key] && t(...switchHelp[key]))
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
                 player.viewValue(key), value => update(key === "ringRotation" ? Number(value) : value));
+        if (key === "lineAspect") line.dataset.help = t(
+            "只调整原生下落谱。跟随谱面会读取谱包比例，原始画布则保留谱面格式的坐标",
+            "Native Falling only. Follow chart uses package settings. Original canvas keeps source coordinates.",
+        );
         if (key === "lineMirror") line.dataset.help = t(
             "只翻转谱面和落点，背景、计分和控件保持原样",
             "Mirror the chart and hit positions. Keep the background, score and controls in place.",
@@ -794,7 +799,7 @@ const gradeKeys = [
     "ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel",
     "noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate", "lineFilter",
 ];
-const lineVisuals = ["lineFade", "lineIndicator", "lineMirror"];
+const lineVisuals = ["lineFade", "lineIndicator", "lineMirror", "lineAspect"];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
@@ -826,6 +831,7 @@ const previewChoices = {
     slideSpacing: ["连锁 Slide 箭头", "Chained Slide arrows"],
     lineIndicator: ["判定线颜色", "Line color"],
     lineMirror: ["下落镜像", "Falling mirror"],
+    lineAspect: ["下落画布比例", "Falling aspect ratio"],
 };
 
 async function refreshMapping(player, key) {

@@ -1703,6 +1703,45 @@ fn phira_forced_ratio_and_package_defaults_survive_narrow_screens_and_bad_metada
 }
 
 #[test]
+fn aspect_choices_override_forced_metadata_without_changing_mapped_touch_layouts() -> Result {
+    use urg_library::local::LineAspect::*;
+
+    let player = aspect_player("aspectRatio: 2\nforceAspectRatio: true\n")?;
+    let size = [800.0, 1000.0];
+    let mut stage = Stage::default();
+    stage.grade_style.line_grade = urg_library::local::GradePosition::Hit;
+    for (aspect, ratio) in [
+        (Original, 1.5),
+        (Screen, 0.8),
+        (Ratio16x9, 16.0 / 9.0),
+        (Ratio16x10, 1.6),
+        (Ratio4x3, 4.0 / 3.0),
+        (Ratio1x1, 1.0),
+        (Ratio9x16, 9.0 / 16.0),
+        (Chart, 2.0),
+    ] {
+        let scene = player.view().lines_with_aspect(size, aspect).ok_or("native lines")?;
+        let (width, height) = scene.canvas_size();
+        assert!((width / height - ratio).abs() < 1e-9);
+        stage.grade_style.line_aspect = aspect;
+        stage.draw(&player, 2.13, size, Layers::default());
+        let label = stage.labels.iter().find(|l| l.text == "PERFECT").ok_or("grade")?;
+        let used = (size[0] / ratio).min(size[1]);
+        assert!((label.center.1 - (500.0 + used * 0.25 - 800.0 * 0.055)).abs() < 1e-6);
+    }
+    let mut mapped = Player::read(&unary("Unary.adx")?, Some(Format::Adx), Some("remaster"))?;
+    assert!(mapped.view().lines_with_aspect(size, Screen).is_none());
+    mapped.switch(Lines)?;
+    let original = mapped.view().lines_for(size).ok_or("converted lines")?;
+    let chosen = mapped
+        .view()
+        .lines_with_aspect(size, Ratio9x16)
+        .ok_or("converted lines")?;
+    assert_eq!(original.canvas_size(), chosen.canvas_size());
+    Ok(())
+}
+
+#[test]
 fn a_phira_package_brings_its_screen_effects_and_background_dim() -> Result {
     use urg_client::screen::{Pass, Preset};
 

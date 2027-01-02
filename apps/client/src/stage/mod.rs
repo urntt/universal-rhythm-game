@@ -195,7 +195,7 @@ impl Stage {
         let mut fresh = EffectClock::default();
         let clock = self.live.as_mut().map_or(&mut fresh, |(_, clock)| clock);
         clock.set_duration(duration);
-        let projected = player.view().lines_for(size);
+        let projected = player.view().lines_with_aspect(size, self.grade_style.line_aspect);
         let frame = player.view().frame(
             seconds,
             player.transport().rate(),

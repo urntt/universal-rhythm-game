@@ -73,6 +73,9 @@ pub struct GradeStyle {
     /// Axes to reflect in the falling playfield.
     #[serde(default)]
     pub line_mirror: urg_library::local::Mirror,
+    /// Aspect of the native falling canvas.
+    #[serde(default)]
+    pub line_aspect: urg_library::local::LineAspect,
     /// Placement of key grades near the rim, in percent. Zero hides them.
     pub outer_distance: u8,
     /// Placement of Touch grades, in percent. Zero hides them.
@@ -123,6 +126,7 @@ impl Default for GradeStyle {
             slide_spacing: choices.slide_spacing[0].id,
             line_indicator: choices.line_indicator[0].id,
             line_mirror: choices.mirror[0].id,
+            line_aspect: choices.line_aspect[0].id,
             outer_distance: choices.grade_distance,
             inner_distance: choices.grade_distance,
             appear_rate: None,
