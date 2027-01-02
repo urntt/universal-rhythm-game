@@ -39,6 +39,8 @@ CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式�
 
 Linux 的 `check` 和 `wasm` 任务在还原缓存前设置 `CARGO_PROFILE_DEV_DEBUG=line-tables-only`，让原生测试、样例生成器与 CLI 保留回溯所需的源文件和行号，减少构建文件占用。测试配置继承这一设置，调试断言仍开启。两项任务结束时记录 `target` 大小和剩余空间，网页任务另在装好浏览器后记录一次。其他任务、本地构建和发行配置不变。
 
+桌面测试无窗口时，曲库和布局辅助函数按后台任务逐个等待结果。文件识别和预览准备各有独立的 60 秒超时保护，防止并行构建期间忙轮询占用处理器，也避免多个步骤共用一次计时。超时日志中的 `urg-library` 或布局线程名称标识未返回的任务。窗口事件循环仍非阻塞地读取结果，两种路径共用取消和完成处理。相关用例见[后台任务](../../apps/client/src/desktop/worker.rs)和[转换包重新打开](../../apps/client/src/desktop/convert/tests/downloads.rs)。
+
 文档和代码风格测试共用[工作区扫描规则](../../tests/src/lib.rs)。扫描时不跟随符号链接，跳过根目录下的 `temp/`、`dist/` 和网页示例的 `crates/wasm/examples/worker/pkg/`，以及各级 `target/`、`.git/`、`node_modules/` 和 `corpus/`。风格测试还跳过 `schemas/`，检查的[源码类型](../../tests/tests/style.rs)包括手写的 Python、Shell、HTML、CSS 和 Handlebars 文件。 集成测试从 Cargo 或 nextest 运行时的 `tests/` 目录定位当前工作副本。多个工作副本共用 `CARGO_TARGET_DIR` 时，编译期写入的绝对路径可能仍指向先前的副本。若怀疑复用了旧的编译产物，可在独立构建目录复验。
 
 如果安全软件拦截构建产物，请暂停运行相关文件，按[安全软件告警排查](security-alerts.md)核对文件、工具链与构建阶段。

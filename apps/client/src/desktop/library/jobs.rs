@@ -226,6 +226,19 @@ impl Library {
     }
 
     pub fn poll(&mut self) -> Option<(Task, Result<Event>)> {
+        self.receive(Worker::poll)
+    }
+
+    /// Worker completion drives headless tests. Identification and preparation are separate
+    /// jobs, each with its own hang guard. The interactive poll above never blocks.
+    #[cfg(test)]
+    pub fn wait_for_job(&mut self) -> (Task, Result<Event>) {
+        assert!(self.busy(), "cannot wait for an idle library");
+        self.receive(|worker| Some(worker.finish()))
+            .expect("a busy library has a running or queued job")
+    }
+
+    fn receive(&mut self, take: impl FnOnce(&Worker<Event>) -> Option<Result<Event>>) -> Option<(Task, Result<Event>)> {
         // Deliver the outcome of a write before starting any queued read.
         if self.job.is_none()
             && let Some(request) = self.next_open.take()
@@ -235,7 +248,7 @@ impl Library {
                 return Some((task, Err(error)));
             }
         }
-        let result = self.job.as_ref()?.handle.poll()?;
+        let result = take(&self.job.as_ref()?.handle)?;
         let job = self.job.take()?;
         Some((
             job.task,

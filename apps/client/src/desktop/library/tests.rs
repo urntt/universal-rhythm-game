@@ -95,7 +95,7 @@ fn replacing_the_same_path_notifies_the_worker_and_reads_fresh_bytes() -> Result
     use super::{Event, Library, Task};
     use crate::profile::Profile;
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let root = tempdir()?;
     let path = root.path().join("notes.txt");
@@ -117,15 +117,9 @@ fn replacing_the_same_path_notifies_the_worker_and_reads_fresh_bytes() -> Result
     resume.send(())?;
     assert!(observation.recv_timeout(timeout)?);
     let mut next = || -> Result<Event> {
-        let until = Instant::now() + timeout;
-        loop {
-            if let Some((task, event)) = library.poll() {
-                assert!(task == Task::Files);
-                return event;
-            }
-            assert!(Instant::now() < until);
-            std::thread::yield_now();
-        }
+        let (task, event) = library.wait_for_job();
+        assert!(task == Task::Files);
+        event
     };
     assert!(matches!(next()?, Event::Cancelled));
     let Event::Identified(source, package) = next()? else {

@@ -57,6 +57,26 @@ pub(crate) struct Worker<T> {
 }
 
 impl<T> Worker<T> {
+    /// Tests without an event loop can block until this worker publishes its result.
+    /// A timeout leaves the value available to a later wait or a normal poll.
+    #[cfg(test)]
+    fn wait(&self, timeout: std::time::Duration) -> Option<Result<T>> {
+        use mpsc::RecvTimeoutError;
+
+        match self.result.recv_timeout(timeout) {
+            Ok(done) => Some(done),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some(Err(anyhow!("{} worker stopped", self.name))),
+        }
+    }
+
+    /// Guard manual test drivers against a stuck worker, not a slow sequence of unrelated jobs.
+    #[cfg(test)]
+    pub fn finish(&self) -> Result<T> {
+        self.wait(std::time::Duration::from_secs(60))
+            .unwrap_or_else(|| panic!("{} worker did not publish a result in 60 seconds", self.name))
+    }
+
     pub fn poll(&self) -> Option<Result<T>> {
         match self.result.try_recv() {
             Ok(done) => Some(done),
@@ -93,6 +113,21 @@ mod tests {
         wakeups.recv_timeout(timeout)?;
         assert!(task.poll().context("notification without error")?.is_err());
         assert!(wakeups.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn bounded_waits_leave_pending_results_intact_and_surface_disconnection() -> Result<()> {
+        let timeout = Duration::from_secs(5);
+        let (send, result) = mpsc::sync_channel(1);
+        let worker = super::Worker::<u8> { name: "gate", result };
+        assert!(worker.wait(Duration::ZERO).is_none());
+        assert!(worker.poll().is_none());
+        send.send(Ok(37))?;
+        assert_eq!(worker.wait(timeout).context("missing result")??, 37);
+        drop(send);
+        let error = worker.wait(timeout).context("missing disconnect")?.unwrap_err();
+        assert_eq!(error.to_string(), "gate worker stopped");
         Ok(())
     }
 

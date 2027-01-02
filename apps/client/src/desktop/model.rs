@@ -1069,39 +1069,32 @@ impl Model {
         if self.page == Page::Convert {
             return self.studio.finish();
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
+        self.wait_for_open(Update::FileOpened)
+    }
+
+    #[cfg(test)]
+    fn wait_for_open(&mut self, expected: Update) -> Result<()> {
         while self.library.busy() {
-            if self.poll() == Update::FileOpened {
+            let (task, result) = self.library.wait_for_job();
+            if self.accept_library(task, result) == expected {
                 return Ok(());
             }
-            assert!(Instant::now() < deadline);
-            std::thread::yield_now();
         }
         anyhow::bail!("preview was not installed: {:?}", self.notice);
     }
 
-    /// Lets the library's background work finish, as the window's frames would.
+    /// Run the same completion handlers as the window without polling unrelated UI work.
     #[cfg(test)]
     pub fn wait_for_library(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(10);
         while self.library.busy() {
-            self.poll();
-            assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            let (task, result) = self.library.wait_for_job();
+            self.accept_library(task, result);
         }
     }
 
     #[cfg(test)]
     pub fn wait_for_difficulty(&mut self) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.library.busy() {
-            if self.poll_library() == Update::DifficultyOpened {
-                return Ok(());
-            }
-            assert!(Instant::now() < deadline);
-            std::thread::yield_now();
-        }
-        anyhow::bail!("difficulty was not installed: {:?}", self.notice);
+        self.wait_for_open(Update::DifficultyOpened)
     }
 
     fn open(&mut self, input: Input, id: Option<&str>, at: Option<f64>) -> Result<()> {
@@ -1280,6 +1273,10 @@ impl Model {
         let Some((task, result)) = self.library.poll() else {
             return Update::Idle;
         };
+        self.accept_library(task, result)
+    }
+
+    fn accept_library(&mut self, task: LibraryTask, result: Result<LibraryEvent>) -> Update {
         let result = match result {
             Ok(LibraryEvent::Cancelled) => return Update::Changed,
             Ok(LibraryEvent::Originals(originals)) => {

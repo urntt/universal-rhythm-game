@@ -124,6 +124,10 @@ impl Model {
         let Some(result) = self.layout.job.as_ref().and_then(|job| job.handle.poll()) else {
             return false;
         };
+        self.accept_layout(result)
+    }
+
+    fn accept_layout(&mut self, result: anyhow::Result<(PreparedView, Vec<u32>)>) -> bool {
         let Some(job) = self.layout.job.take() else {
             return false;
         };
@@ -202,11 +206,9 @@ impl Model {
 
     #[cfg(test)]
     pub fn wait_for_layout(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.layout_busy() {
-            self.poll_layout();
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+        while let Some(job) = &self.layout.job {
+            let result = job.handle.finish();
+            self.accept_layout(result);
         }
     }
 }
