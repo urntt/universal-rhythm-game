@@ -17,7 +17,7 @@ use urg_core::Span;
 use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::geometry::{self, Path, Point};
-use urg_urc::ring::{RingNoteKind, SlideHead, TouchArea};
+use urg_urc::ring::{RingNoteKind, SlideHead, TouchArea, TouchGroup};
 
 use super::keys::{AREA_COUNT, AUTO_GAP, AUTO_TAP_FRAMES, area_position, touch_area_of_key};
 use super::{ButtonScheme, FRAME, Judgment, KeyJudge, Rules, Schemes, Score, SlideScheme, TouchScheme};
@@ -40,6 +40,82 @@ pub fn contact_samples(center: Point, radius: f64) -> impl Iterator<Item = Point
             y: center.y + radius * cos,
         }
     }))
+}
+
+/// A base contact radius with independent additional reach for each ring group.
+/// Distances are fractions of the ring radius. The defaults preserve the nine-point stencil.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContactRadii {
+    base: f64,
+    extra: [f64; 5],
+}
+
+impl Default for ContactRadii {
+    fn default() -> Self {
+        Self::new(FINGER_RADIUS)
+    }
+}
+
+fn nonnegative(radius: f64) -> f64 {
+    if radius.is_finite() { radius.max(0.0) } else { 0.0 }
+}
+
+impl ContactRadii {
+    /// Starts with a uniform radius. Nonfinite and negative distances mean zero.
+    pub fn new(base: f64) -> Self {
+        Self {
+            base: nonnegative(base),
+            extra: [0.0; 5],
+        }
+    }
+
+    /// Replaces a group's extension. Nonfinite and negative distances mean zero.
+    #[must_use]
+    pub fn with_extra(mut self, group: TouchGroup, extra: f64) -> Self {
+        self.extra[group as usize] = nonnegative(extra);
+        self
+    }
+
+    /// Radius shared by all five groups.
+    pub fn base(self) -> f64 {
+        self.base
+    }
+
+    /// Group-specific reaches, including the base radius, in A through E order.
+    pub fn reaches(self) -> impl Iterator<Item = (TouchGroup, f64)> {
+        use TouchGroup::{A, B, C, D, E};
+        [A, B, C, D, E]
+            .map(|g| (g, self.base + self.extra[g as usize]))
+            .into_iter()
+    }
+
+    /// Visit all samples that contribute to coverage. Several samples can hit the same area.
+    /// Test intermediate rings so extending the reach does not skip a narrow sensor. Keep
+    /// distances independent between groups, and cap work even for user-provided large radii.
+    /// The last argument identifies samples attributed to extra group reach.
+    pub fn visit(self, center: Point, mut hit: impl FnMut(Point, TouchArea, bool)) {
+        for point in contact_samples(center, self.base) {
+            hit(point, geometry::touch_area_at(point), false);
+        }
+        const STEP: f64 = FINGER_RADIUS / 4.0;
+        for (group, reach) in self.reaches() {
+            let extra = self.extra[group as usize];
+            let steps = ((extra / STEP).ceil() as u32).min(64);
+            for i in 1..=steps {
+                let radius = if i == steps {
+                    reach
+                } else {
+                    self.base + STEP * f64::from(i)
+                };
+                for point in contact_samples(center, radius).skip(1) {
+                    let area = geometry::touch_area_at(point);
+                    if area.group() == group {
+                        hit(point, area, true);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The most distance, in units of the ring's radius, between two moves of auto play's finger along a slide path, so
@@ -88,7 +164,7 @@ impl Stroke {
 #[derive(Debug, Clone)]
 pub struct TouchJudge {
     judge: KeyJudge,
-    radius: f64,
+    radii: ContactRadii,
     /// By touch ID.
     fingers: BTreeMap<u64, Finger>,
     /// How many fingers cover each area, in the order of the key judge's areas.
@@ -128,7 +204,7 @@ impl TouchJudge {
         let judge = KeyJudge::with_rules(chart, rate, schemes, rules)?;
         let mut touch = Self {
             judge,
-            radius: FINGER_RADIUS,
+            radii: ContactRadii::default(),
             fingers: BTreeMap::new(),
             covered: [0; AREA_COUNT],
             strokes: Vec::new(),
@@ -142,13 +218,20 @@ impl TouchJudge {
     /// that is not a finite number of at least zero is taken as zero, a finger that is only its center.
     #[must_use]
     pub fn with_finger_radius(mut self, radius: f64) -> Self {
-        self.radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
+        self.radii.base = nonnegative(radius);
         self
     }
 
     /// How far from its center a finger reaches.
     pub fn finger_radius(&self) -> f64 {
-        self.radius
+        self.radii.base()
+    }
+
+    /// Use this base and group-specific reach for subsequent touch samples.
+    #[must_use]
+    pub fn with_contact_radii(mut self, radii: ContactRadii) -> Self {
+        self.radii = radii;
+        self
     }
 
     /// The key judge underneath, for what it tells: [`KeyJudge::is_area_down`], [`KeyJudge::part_count`] and the
@@ -179,11 +262,13 @@ impl TouchJudge {
 
     /// The touch areas a finger at `x`, `y` covers, each once, in the order of the key judge's areas.
     pub fn areas_at(&self, x: f64, y: f64) -> Vec<TouchArea> {
-        let mut areas: Vec<_> = contact_samples(Point { x, y }, self.radius)
-            .map(geometry::touch_area_at)
-            .collect();
+        let mut areas = Vec::with_capacity(9);
+        self.radii.visit(Point { x, y }, |_, area, _| {
+            if !areas.contains(&area) {
+                areas.push(area);
+            }
+        });
         areas.sort_by_key(|&area| area_position(area));
-        areas.dedup();
         areas
     }
 

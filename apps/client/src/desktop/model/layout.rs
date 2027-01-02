@@ -234,7 +234,7 @@ mod tests {
             use urg_client::choices::FeedbackDefault;
             let initial = control
                 .initial
-                .unwrap_or(FeedbackDefault::Units(100 * control.units.unwrap_or(1)));
+                .unwrap_or_else(|| FeedbackDefault::Units(100 * control.units.unwrap_or(1)));
             assert_eq!(
                 initial,
                 expected

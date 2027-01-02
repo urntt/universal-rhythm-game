@@ -444,6 +444,30 @@
         {
             "id": "sensor_opacity", "range": [10, 90], "initial": 20, "section": "display",
             "ring": ["圆环触区不透明度", "Ring touch area opacity"]
+        },
+        {
+            "id": "finger_radius", "range": [0, 200], "units": 10, "initial": 50, "section": "display",
+            "ring": ["圆环触点基础半径", "Ring base radius"]
+        },
+        {
+            "id": "extra_a", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "ring": ["A 区附加半径", "Group A extra radius"]
+        },
+        {
+            "id": "extra_b", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "ring": ["B 区附加半径", "Group B extra radius"]
+        },
+        {
+            "id": "extra_c", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "ring": ["C 区附加半径", "Group C extra radius"]
+        },
+        {
+            "id": "extra_d", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "ring": ["D 区附加半径", "Group D extra radius"]
+        },
+        {
+            "id": "extra_e", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "ring": ["E 区附加半径", "Group E extra radius"]
         }
     ],
     "syncSamples": 7200,

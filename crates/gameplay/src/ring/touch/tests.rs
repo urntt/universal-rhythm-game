@@ -347,3 +347,42 @@ fn touch_limits_include_all_branches_and_the_final_lift() {
         })
     );
 }
+
+#[test]
+fn extra_reach_is_confined_to_its_group_and_default_contacts_keep_the_original_stencil() {
+    use super::{ContactRadii, FINGER_RADIUS};
+    use urg_urc::ring::TouchGroup;
+
+    let point = Point::polar(0.32, 22.5);
+    let judge = TouchJudge::new(&chart("B1,C"), 1.0).unwrap();
+    let base = ContactRadii::default();
+    assert_eq!(base.base(), FINGER_RADIUS);
+    assert_eq!(judge.areas_at(point.x, point.y), [area("B1")]);
+    let expanded = base.with_extra(TouchGroup::C, 0.04);
+    let mut samples = Vec::new();
+    expanded.visit(point, |p, a, extended| samples.push((p, a, extended)));
+    assert!(samples.len() > 9);
+    assert!(
+        samples[9..]
+            .iter()
+            .all(|(_, a, extended)| *extended && a.group() == TouchGroup::C)
+    );
+    assert_eq!(
+        judge.clone().with_contact_radii(expanded).areas_at(point.x, point.y),
+        [area("B1"), area("C")]
+    );
+    for group in [TouchGroup::A, TouchGroup::B, TouchGroup::D, TouchGroup::E] {
+        let profile = base.with_extra(group, 0.04);
+        assert_eq!(
+            judge.clone().with_contact_radii(profile).areas_at(point.x, point.y),
+            [area("B1")]
+        );
+    }
+    for bad in [f64::NAN, -0.3, f64::INFINITY] {
+        assert_eq!(base.with_extra(TouchGroup::C, bad), base);
+        assert_eq!(ContactRadii::new(bad).base(), 0.0);
+    }
+    let mut count = 0;
+    ContactRadii::new(0.0).visit(point, |_, _, _| count += 1);
+    assert_eq!(count, 1);
+}

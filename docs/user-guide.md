@@ -65,7 +65,9 @@
 
 在“显示”中打开“圆环触区图”可查看 33 个触区，默认关闭。默认的红绿轮廓用绿色表示按下。“明暗”加深按下的区域，“经典”把蓝色区域切换成红色。触区不透明度默认为 20%，可在 10% 到 90% 之间逐点调整。自动演示时，当前触区会亮起粗边和圆点，同一区域多指接触只亮一次。关闭手指轨迹或打击特效后仍可看触区，关闭自动演示只留底图。此图显示模拟接触，不读取外设。
 
-“圆环触点半径”默认关闭。“基础圆”标出每根演示手指的中心和半径，半径为圆环半径的 5%。“全部采样点”另外标出圆周上的八个判定采样点，绿色与中心同区，黄色表示跨区。跨区时触区图会同时点亮覆盖的区域。可以独立显示触点半径，不必打开触区图或手指轨迹。
+“圆环触点半径”默认关闭。“基础圆”标出每根演示手指的中心和半径，默认半径为盘面半径的 5%。“全部采样点”另外标出圆周上的八个判定采样点，绿色与中心同区，黄色表示跨区。跨区时触区图会同时点亮覆盖的区域。可以独立显示触点半径，不必打开触区图或手指轨迹。
+
+在“显示”下调节基础半径和 A 到 E 各组的附加半径，范围均为盘面半径的 0% 到 20%，步长 0.1 个百分点。附加值默认零，只扩大相应组的触达范围。全部采样点模式下，淡色圆标出附加范围，蓝点表示进入对应组的附加样本。基础和附加半径都为零时只取中心。调整只影响模拟触区和采样显示，不改谱面、分数或音效。
 
 “圆环触区反馈”在演示触点中心进入时短暂点亮外圈环边或内圈触区，默认仅外圈。可改为仅内圈、全部或关闭。外圈包括 A，内圈包括 B、C、E，D 区只在触区图中显示。需开启打击特效，反馈跟随打击强度和时长。长按和同区重叠接触不会连续触发。
 
@@ -1088,7 +1090,9 @@ Under Playback & speed, move the slider or click the number to type. Both settin
 
 Turn on Ring touch areas under Display to see all 33 regions. The map is off by default. Red/green outlines turn green on contact. Brightness darkens pressed areas, and Classic changes them from blue to red. Opacity starts at 20% and ranges from 10% to 90% in steps of one percentage point. During auto play, a thicker outline and a dot mark each area currently touched, even if several fingers share it. Hiding trails or hit effects keeps the map visible. With auto play off, only the idle map remains. The map shows simulated contacts and does not read a hardware panel.
 
-Ring contact radius is off by default. Base circle marks the center and radius of each simulated finger, 5% of the ring radius. All samples also shows the eight points the touch judge checks around the perimeter. Green points share the center area. Amber points reach another area. The map lights all touched areas together. You can show contact radii independently of the map and trails.
+Ring contact radius is off by default. Base circle marks each simulated finger’s center and radius. The default is 5% of the ring radius. All samples also shows the eight points the touch judge checks around the perimeter. Green points share the center area. Amber points reach another area. The map lights all touched areas together. You can show contact radii independently of the map and trails.
+
+Under Display, adjust the base radius and the extra reach for each group A through E. Each slider runs from 0% to 20% of the ring radius in steps of 0.1 percentage points. Extras start at zero and affect only their own group. All samples draws the extended rings in pale white and marks extra samples within the corresponding group in blue. With all radii at zero only the center counts. Changes affect the simulated map and sample display, leaving chart data, scoring and sounds intact.
 
 Ring touch feedback briefly lights the rim or an inner area when the center of a simulated finger enters it. Choose Outer only (the default), Inner only, All or Off. Outer covers A, inner covers B, C and E. D appears only on the map. Enable hit effects to see these pulses. They follow the hit strength and duration settings. Holding or overlapping a contact in the same area does not repeat the pulse.
 

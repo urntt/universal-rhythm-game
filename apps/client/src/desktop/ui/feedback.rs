@@ -402,6 +402,17 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Spin star heads on approach. Moving guides keep following their paths.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::FingerRadius,
+            ..
+        }) => t(
+            "按圆环半径计算。设为 0% 时只取中心，再加各区的附加范围。",
+            "Relative to the ring. At 0% only the center and group extensions count.",
+        ),
+        Action::Adjust(Setting::Feedback { key, .. }) if key.measures_radius() => t(
+            "只扩大本组的触达范围。开启全部采样点后，蓝点标出附加采样。",
+            "Extend only this group. All samples marks the extra contacts in blue.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::SensorOpacity,
             ..
         }) => t(

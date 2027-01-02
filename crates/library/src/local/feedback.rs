@@ -1,6 +1,8 @@
 //! Portable display preferences for one playfield. Every value can inherit independently.
 
 use serde::{Deserialize, Serialize};
+use urg_gameplay::ring::touch::{ContactRadii, FINGER_RADIUS};
+use urg_urc::ring::TouchGroup;
 
 /// A chart may pick a different source for each adjustment in each playfield.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
@@ -50,6 +52,18 @@ pub enum Adjustment {
     SensorMap,
     /// Base opacity of the ring touch areas.
     SensorOpacity,
+    /// Base reach of a simulated contact.
+    FingerRadius,
+    /// Extra reach for group A only.
+    ExtraA,
+    /// Extra reach for group B only.
+    ExtraB,
+    /// Extra reach for group C only.
+    ExtraC,
+    /// Extra reach for group D only.
+    ExtraD,
+    /// Extra reach for group E only.
+    ExtraE,
     /// Turn star-shaped heads on approach.
     StarRotation,
     /// Tint both score slots by achievement, points or DX rank.
@@ -61,6 +75,14 @@ pub enum Adjustment {
 }
 
 impl Adjustment {
+    /// Whether the control measures contact reach in tenths of one percent of the ring radius.
+    pub const fn measures_radius(self) -> bool {
+        matches!(
+            self,
+            Self::FingerRadius | Self::ExtraA | Self::ExtraB | Self::ExtraC | Self::ExtraD | Self::ExtraE
+        )
+    }
+
     /// Whether a profile may store this setting for the selected playfield.
     pub const fn available(self, ring: bool) -> bool {
         match self {
@@ -72,6 +94,7 @@ impl Adjustment {
             | Self::StarRotation
             | Self::SensorMap
             | Self::SensorOpacity => ring,
+            _ if self.measures_radius() => ring,
             _ => true,
         }
     }
@@ -85,6 +108,7 @@ impl Adjustment {
             | Self::TouchSize
             | Self::SlideSize
             | Self::SensorOpacity => 1,
+            _ if self.measures_radius() => 1,
             _ => 5,
         }
     }
@@ -120,13 +144,18 @@ impl Adjustment {
     pub const fn units_per_percent(self) -> u8 {
         match self {
             Self::LineSize => 2,
+            _ if self.measures_radius() => 10,
             _ => 1,
         }
     }
 
     /// Initial raw value before any preferences or local overrides.
     pub const fn initial(self) -> u8 {
-        if matches!(self, Self::SensorOpacity) {
+        if matches!(self, Self::FingerRadius) {
+            (FINGER_RADIUS * 100.0 * self.units_per_percent() as f64) as u8
+        } else if self.measures_radius() {
+            0
+        } else if matches!(self, Self::SensorOpacity) {
             20
         } else if matches!(self.initial_switch(), Some(false)) {
             0
@@ -141,6 +170,7 @@ impl Adjustment {
             Self::GradeSize | Self::GradeDuration | Self::HitDuration => (25, 200),
             Self::LineSize => (160, 240),
             Self::SensorOpacity => (10, 90),
+            Self::FingerRadius | Self::ExtraA | Self::ExtraB | Self::ExtraC | Self::ExtraD | Self::ExtraE => (0, 200),
             Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => (0, 200),
             Self::GradeOpacity
             | Self::HitStrength
@@ -234,6 +264,24 @@ pub struct Feedback {
     /// Base opacity of the ring touch areas, in percent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sensor_opacity: Option<u8>,
+    /// Base reach of a simulated contact. In tenths of a percent of the ring radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finger_radius: Option<u8>,
+    /// Extra reach for group A only. In tenths of a percent of the ring radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_a: Option<u8>,
+    /// Extra reach for group B only. In tenths of a percent of the ring radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_b: Option<u8>,
+    /// Extra reach for group C only. In tenths of a percent of the ring radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_c: Option<u8>,
+    /// Extra reach for group D only. In tenths of a percent of the ring radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_d: Option<u8>,
+    /// Extra reach for group E only. In tenths of a percent of the ring radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_e: Option<u8>,
     /// Turn star-shaped heads on approach.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub star_rotation: Option<bool>,
@@ -250,7 +298,7 @@ pub struct Feedback {
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 26] = [
+    pub const ALL: [Adjustment; 32] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -277,6 +325,12 @@ impl Feedback {
         Adjustment::StarRotation,
         Adjustment::SensorMap,
         Adjustment::SensorOpacity,
+        Adjustment::FingerRadius,
+        Adjustment::ExtraA,
+        Adjustment::ExtraB,
+        Adjustment::ExtraC,
+        Adjustment::ExtraD,
+        Adjustment::ExtraE,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -344,6 +398,12 @@ impl Feedback {
             Adjustment::LaneDividers => self.lane_dividers.map(|on| if on { 100 } else { 0 }),
             Adjustment::LaneHighlight => self.lane_highlight.map(|on| if on { 100 } else { 0 }),
             Adjustment::SensorOpacity => self.sensor_opacity,
+            Adjustment::FingerRadius => self.finger_radius,
+            Adjustment::ExtraA => self.extra_a,
+            Adjustment::ExtraB => self.extra_b,
+            Adjustment::ExtraC => self.extra_c,
+            Adjustment::ExtraD => self.extra_d,
+            Adjustment::ExtraE => self.extra_e,
             Adjustment::SensorMap => self.sensor_map.map(|on| if on { 100 } else { 0 }),
             Adjustment::StarRotation => self.star_rotation.map(|on| if on { 100 } else { 0 }),
             Adjustment::ScoreColor => self.score_color.map(|on| if on { 100 } else { 0 }),
@@ -376,6 +436,12 @@ impl Feedback {
             Adjustment::LaneDividers => self.lane_dividers = value.map(|v| v != 0),
             Adjustment::LaneHighlight => self.lane_highlight = value.map(|v| v != 0),
             Adjustment::SensorOpacity => self.sensor_opacity = value,
+            Adjustment::FingerRadius => self.finger_radius = value,
+            Adjustment::ExtraA => self.extra_a = value,
+            Adjustment::ExtraB => self.extra_b = value,
+            Adjustment::ExtraC => self.extra_c = value,
+            Adjustment::ExtraD => self.extra_d = value,
+            Adjustment::ExtraE => self.extra_e = value,
             Adjustment::SensorMap => self.sensor_map = value.map(|v| v != 0),
             Adjustment::StarRotation => self.star_rotation = value.map(|v| v != 0),
             Adjustment::ScoreColor => self.score_color = value.map(|v| v != 0),
@@ -394,10 +460,20 @@ impl Feedback {
         self
     }
 
-    /// The resolved multiplier. A missing global setting leaves the original value intact.
+    /// Resolve the contact geometry without inheriting additional reach from another group.
+    pub fn contact_radii(self) -> ContactRadii {
+        ContactRadii::new(self.factor(Adjustment::FingerRadius))
+            .with_extra(TouchGroup::A, self.factor(Adjustment::ExtraA))
+            .with_extra(TouchGroup::B, self.factor(Adjustment::ExtraB))
+            .with_extra(TouchGroup::C, self.factor(Adjustment::ExtraC))
+            .with_extra(TouchGroup::D, self.factor(Adjustment::ExtraD))
+            .with_extra(TouchGroup::E, self.factor(Adjustment::ExtraE))
+    }
+
+    /// The resolved multiplier or fraction of the ring radius.
     pub fn factor(self, key: Adjustment) -> f64 {
         let (min, max) = key.range();
-        f64::from(self.get(key).unwrap_or(key.initial()).clamp(min, max)) / f64::from(100 * key.units_per_percent())
+        f64::from(self.get(key).unwrap_or(key.initial()).clamp(min, max)) / (100.0 * f64::from(key.units_per_percent()))
     }
 }
 
@@ -442,13 +518,15 @@ mod tests {
                 assert!(!feedback.valid());
                 assert_eq!(
                     feedback.factor(key),
-                    f64::from(max) / f64::from(100 * key.units_per_percent())
+                    f64::from(max) / (100.0 * f64::from(key.units_per_percent()))
                 );
             }
             feedback.set(key, None);
             assert!(feedback.is_empty());
             let original = match key {
                 Adjustment::SensorOpacity => 0.20,
+                Adjustment::FingerRadius => FINGER_RADIUS,
+                _ if key.measures_radius() => 0.0,
                 _ if key.initial_switch() == Some(false) => 0.0,
                 _ => 1.0,
             };

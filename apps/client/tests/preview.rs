@@ -2962,3 +2962,32 @@ fn ring_entry_pulses_follow_one_switch_per_area_and_never_repeat_during_an_overl
     assert!(pulses(&player, 1.0, All, true, None).is_empty());
     Ok(())
 }
+
+#[test]
+fn radius_sliders_extend_only_the_selected_group_and_rebuild_the_same_frame() -> Result {
+    use urg_library::local::{Adjustment, TouchRadius};
+
+    let player = Player::read(b"&first=0\n&inote_5=(120){4}1-5[4:2],,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    stage.grade_style.feedback.sensor_map = Some(true);
+    stage.grade_style.touch_radius = TouchRadius::All;
+    // At 0.84 s the base samples stay on B1. A further 4% towards C crosses the inner boundary.
+    let mut lit = |key, raw| {
+        stage.grade_style.feedback.set(key, raw);
+        let score = stage.draw(&player, 0.84, [1000.0; 2], Layers::default());
+        (pressed_sensors(&stage), score)
+    };
+    let (areas, score) = lit(Adjustment::FingerRadius, Some(50));
+    assert_eq!(areas, ["B1"]);
+    assert_eq!(
+        lit(Adjustment::ExtraC, Some(40)),
+        (vec!["B1".into(), "C".into()], score)
+    );
+    assert_eq!(lit(Adjustment::ExtraC, None), (areas.clone(), score));
+    assert_eq!(lit(Adjustment::ExtraB, Some(40)), (areas.clone(), score));
+    assert_eq!(lit(Adjustment::FingerRadius, Some(0)), (areas, score));
+    // B still has 4% extra reach. With a 9% base it now also covers the neighboring B sectors.
+    assert_eq!(lit(Adjustment::FingerRadius, Some(90)).0, ["B1", "B2", "B8", "C"]);
+    assert_eq!(lit(Adjustment::ExtraB, None).0, ["B1", "C"]);
+    Ok(())
+}

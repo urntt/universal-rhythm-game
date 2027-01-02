@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use urg_gameplay::ring::touch::{FINGER_RADIUS, contact_samples};
 use urg_library::local::{Adjustment, AreaFeedback, SensorStyle, TouchRadius};
 use urg_playback::Finger;
 use urg_urc::geometry::{Point as RingPoint, touch_area_at, touch_outline, touch_position};
@@ -124,27 +123,42 @@ impl Stage {
             return;
         }
         let width = (space.scale * 0.005).clamp(1.0, 3.0);
-        let radius = space.scale * FINGER_RADIUS;
+        let radii = self.grade_style.feedback.contact_radii();
+        let radius = space.scale * radii.base();
         let edge = Paint::hex(0xffffff).fade(0.95);
         let shadow = Paint::hex(0x100c29).fade(0.87);
         for finger in contacts {
             let center = screen(space, finger.point);
-            self.batch.circle(center, radius + width, shadow.stroke(width * 3.0));
-            self.batch.circle(center, radius, edge.stroke(width));
+            if radius > 0.0 {
+                self.batch.circle(center, radius + width, shadow.stroke(width * 3.0));
+                self.batch.circle(center, radius, edge.stroke(width));
+            }
             self.batch.circle(center, width * 2.1, shadow);
             self.batch.circle(center, width * 1.35, edge);
             if mode == TouchRadius::All {
                 let area = touch_area_at(finger.point);
-                for sample in contact_samples(finger.point, FINGER_RADIUS).skip(1) {
+                let mut drawn = [0.0; 5];
+                for (group, reach) in radii.reaches() {
+                    if reach > radii.base() && !drawn.contains(&reach) {
+                        drawn[group as usize] = reach;
+                        self.batch
+                            .circle(center, space.scale * reach, edge.fade(0.45).stroke(width));
+                    }
+                }
+                radii.visit(finger.point, |sample, touched, extended| {
+                    if sample == finger.point {
+                        return;
+                    }
+                    if extended {
+                        self.batch
+                            .circle(screen(space, sample), width * 0.8, Paint::hex(0x94c9ff));
+                        return;
+                    }
                     let point = screen(space, sample);
-                    let paint = if touch_area_at(sample) == area {
-                        PRESSED
-                    } else {
-                        Paint::hex(0xffc766)
-                    };
+                    let paint = if touched == area { PRESSED } else { Paint::hex(0xffc766) };
                     self.batch.circle(point, width * 1.95, shadow);
                     self.batch.circle(point, width * 1.25, paint);
-                }
+                });
             }
             if self.batch.is_truncated() {
                 break;
@@ -155,10 +169,9 @@ impl Stage {
     pub(super) fn touch_highlights(&mut self, space: Space, contacts: &[Finger]) {
         let opacity = self.grade_style.feedback.factor(Adjustment::SensorOpacity);
         let mut lit = [false; TouchArea::COUNT];
+        let radii = self.grade_style.feedback.contact_radii();
         for finger in contacts {
-            for point in contact_samples(finger.point, FINGER_RADIUS) {
-                lit[touch_area_at(point).ordinal()] = true;
-            }
+            radii.visit(finger.point, |_, area, _| lit[area.ordinal()] = true);
         }
         let style = self.grade_style.sensor_style;
         if style != SensorStyle::Outline {

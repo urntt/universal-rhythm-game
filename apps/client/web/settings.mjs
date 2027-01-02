@@ -827,6 +827,14 @@ function adjustmentEditor(player, option, title, value, update) {
         return [percent + "%\n" + duration + " ms", percent + "% · " + duration + t(" 毫秒", " milliseconds")];
     } : option?.units > 1 ? n => [n / option.units + "%", n / option.units + "%"] : "%";
     const editor = sliderEditor(title, value, n => update(n).catch(report), min, max, reading);
+    if (option?.id === "finger_radius") editor.root.dataset.help = t(
+        "按圆环半径计算。设为 0% 时只取中心，再加各区的附加范围。",
+        "Relative to the ring. At 0% only the center and group extensions count.",
+    );
+    if (option?.id.startsWith("extra_")) editor.root.dataset.help = t(
+        "只扩大本组的触达范围。开启全部采样点后，蓝点标出附加采样。",
+        "Extend only this group. All samples marks the extra contacts in blue.",
+    );
     if (option?.id === "sensor_opacity") editor.root.dataset.help = t(
         "调整圆环触区的不透明度，接触时高亮。默认 20%。",
         "Set the base opacity of the touch map. Contacts add emphasis. Default 20%.",
