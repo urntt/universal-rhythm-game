@@ -78,7 +78,13 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 .iter()
                 .map(|cue| {
                     let custom = cue.custom.map_or(-1.0, |index| index as f64);
-                    [cue.start, cue.judged, f64::from(cue.sound.code()), custom]
+                    [
+                        cue.start,
+                        cue.judged,
+                        f64::from(cue.sound.code()),
+                        custom,
+                        f64::from(cue.group as u8),
+                    ]
                 })
                 .collect();
             let mapping = view.report().map(|report| &report.summary);

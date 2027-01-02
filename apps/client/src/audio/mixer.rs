@@ -7,10 +7,14 @@ use anyhow::{Result, ensure};
 use urg_audio::devices::{self, Profile};
 use urg_audio::speed::{Pitch, Speed};
 use urg_audio::stretch::{Stereo, Stretch};
+use urg_library::local::{HitGroup, HitLevels};
 use urg_playback::{Offsets, Playhead, Transport};
 
 use super::{Loading, Track};
 use crate::Player;
+
+mod groups;
+use groups::{Fade, Gains};
 
 const TONE_SECONDS: f64 = 0.060;
 
@@ -124,6 +128,8 @@ struct Trigger {
     start: f64,
     // The app's four sounds, then the package's (D816). Keep the cue lists compact even on 64-bit hosts.
     hit: Option<u16>,
+    // All actions sharing this resolved recording at the same time, one bit per HitGroup.
+    groups: u8,
     guide: bool,
 }
 
@@ -137,6 +143,7 @@ pub struct Plan {
     longest: f64,
     hitsound_offset: f64,
     max_voices: u16,
+    gains: Gains,
     controls: Controls,
 }
 
@@ -171,22 +178,27 @@ impl Plan {
                 original
             }
         };
-        let mut cues: Vec<_> = view
-            .cues()
-            .into_iter()
-            .map(|cue| Trigger {
-                start: cue.start,
-                hit: Some(resolve(cue)),
-                guide: true,
-            })
-            .collect();
         // A missing chart clip can fall back to the same sample as another, non-adjacent note.
         // Keep the original onset order for voice limits while coalescing the resolved chord.
-        if cues.windows(2).any(|pair| pair[0].start == pair[1].start) {
-            let mut seen = [None; crate::MAX_HITSOUNDS + CUSTOM as usize + crate::skins::SKIN_SOUNDS.len()];
-            cues.retain(|cue| {
-                let Some(index) = cue.hit else { return true };
-                seen[usize::from(index)].replace(cue.start) != Some(cue.start)
+        let events = view.cues();
+        let mut cues: Vec<Trigger> = Vec::with_capacity(events.len());
+        let mut seen = [usize::MAX; crate::MAX_HITSOUNDS + CUSTOM as usize + crate::skins::SKIN_SOUNDS.len()];
+        for cue in events {
+            let hit = resolve(cue);
+            let last = &mut seen[usize::from(hit)];
+            let groups = 1 << cue.group.index();
+            if let Some(previous) = cues.get_mut(*last)
+                && previous.start == cue.start
+            {
+                previous.groups |= groups;
+                continue;
+            }
+            *last = cues.len();
+            cues.push(Trigger {
+                start: cue.start,
+                hit: Some(hit),
+                groups,
+                guide: true,
             });
         }
         let longest = clips.iter().flatten().map(Clip::seconds).fold(TONE_SECONDS, f64::max);
@@ -197,6 +209,7 @@ impl Plan {
             longest,
             hitsound_offset: 0.0,
             max_voices: devices::DEFAULT_VOICES,
+            gains: HitLevels::default().into(),
             controls,
         };
         plan.update(player, controls);
@@ -238,6 +251,7 @@ impl Plan {
         plan.cues = Arc::new([Trigger {
             start: 0.0,
             hit: Some(CUSTOM),
+            groups: 1 << HitGroup::Tap.index(),
             guide: false,
         }]);
         plan.clips = Arc::new([Some(clip)]);
@@ -256,6 +270,7 @@ impl Plan {
         let cues = beats.map(|start| Trigger {
             start,
             hit: None,
+            groups: 0,
             guide: true,
         });
         Ok(Self {
@@ -265,6 +280,7 @@ impl Plan {
             longest: TONE_SECONDS,
             hitsound_offset: 0.0,
             max_voices: devices::DEFAULT_VOICES,
+            gains: HitLevels::default().into(),
             controls: Controls {
                 music: 0.0,
                 hits: 0.0,
@@ -281,6 +297,11 @@ impl Plan {
         if !player.is_auto() {
             self.controls.hits = 0.0;
         }
+    }
+
+    /// Apply per-action gains without changing sample selection, compensation or the master hit fader.
+    pub fn set_hit_levels(&mut self, levels: HitLevels) {
+        self.gains = levels.into();
     }
 
     /// Set hit sound compensation and voice count for the actual output. Positive offsets start hits
@@ -389,6 +410,7 @@ impl Tones {
             return;
         }
         let tempo = plan.transport.rate();
+        let gains = state.fade.at(state.written + 1, plan.gains);
         for (cue, clip) in state.voices(position, true) {
             let since = (position - cue.start) / tempo;
             let tones = self.samples.get((since * rate).round() as usize);
@@ -397,12 +419,13 @@ impl Tones {
             if controls.hits > 0.0
                 && let Some(hit) = cue.hit
             {
+                let gain = gains.loudest(cue.groups);
                 if hit >= CUSTOM {
                     if let Some(level) = clip.and_then(|clip| clip.at(since)) {
-                        layers.hits += level * CLIP_GAIN;
+                        layers.hits += level * CLIP_GAIN * gain;
                     }
                 } else if let Some(tones) = tones {
-                    layers.hits += tones[usize::from(hit).min(DRAG)];
+                    layers.hits += tones[usize::from(hit).min(DRAG)] * gain;
                 }
             }
             if controls.guide > 0.0
@@ -417,6 +440,7 @@ impl Tones {
 
 struct Playing {
     plan: Plan,
+    fade: Fade,
     schedule: Arc<[Trigger]>,
     schedule_start: f64,
     // Only started voices retain a reference to their exact sample across bank changes.
@@ -469,12 +493,14 @@ impl Playing {
         // Voices that have started belong to the previous mix. Keep only their remaining
         // samples, even across rapid switches. The exact next onset belongs to the new mix.
         let old = self.plan.controls;
+        let enabled = self.plan.gains.enabled();
         self.ringing = self
             .voices(head.position, false)
             .filter_map(|(&trigger, clip)| {
                 let mut cue = trigger;
                 // A simultaneous gain increase cannot start a previously muted layer retroactively.
-                if old.hits == 0.0 {
+                cue.groups &= enabled;
+                if old.hits == 0.0 || cue.groups == 0 {
                     cue.hit = None;
                 }
                 cue.guide &= old.guide > 0.0;
@@ -609,6 +635,7 @@ impl Mixer {
             schedule: plan.schedule(head.position),
             schedule_start: head.position,
             ringing: Vec::new(),
+            fade: Fade::new(self.output.get(), plan.gains),
             plan,
             sampler,
             since: now,
@@ -642,10 +669,15 @@ impl Mixer {
         // view and cue list are unchanged. Ordinary fader steps keep all voices.
         let old = state.plan.controls;
         let cues_changed = !Arc::ptr_eq(&state.plan.cues, &plan.cues)
+            || state.plan.gains.enabled() != plan.gains.enabled()
             || (old.hits == 0.0) != (plan.controls.hits == 0.0)
             || (old.guide == 0.0) != (plan.controls.guide == 0.0);
         if cues_changed {
             state.carry_voices(f64::from(self.output.get()));
+        }
+        if plan.gains != state.plan.gains {
+            state.fade.begin(state.written, state.plan.gains);
+            state.plan.gains = plan.gains;
         }
         state.plan.controls = plan.controls;
         state.plan.max_voices = plan.max_voices;

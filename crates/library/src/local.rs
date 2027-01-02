@@ -473,6 +473,8 @@ impl RingRotation {
 
 mod feedback;
 pub use feedback::{Adjustment, Feedback};
+mod hit_levels;
+pub use hit_levels::{HitGroup, HitLevels};
 
 /// Explicit preferences for one difficulty, shared between views or specific to a playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
@@ -482,6 +484,9 @@ pub struct ViewOverrides {
     /// Signed percentage points added to the global music gain on this chart.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music_offset: Option<i8>,
+    /// Relative hit gains, inherited independently of the master hit volume.
+    #[serde(skip_serializing_if = "HitLevels::is_empty")]
+    pub hit_levels: HitLevels,
     /// Artwork and movie brightness, in percent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brightness: Option<f64>,
@@ -639,6 +644,7 @@ impl ViewOverrides {
     /// Fill gaps from a backup without overriding a value chosen on this device.
     pub fn fill_missing(&mut self, other: Self) {
         self.music_offset = self.music_offset.or(other.music_offset);
+        self.hit_levels = self.hit_levels.over(other.hit_levels);
         self.brightness = self.brightness.or(other.brightness);
         self.skip_video = self.skip_video.or(other.skip_video);
         self.ring_speed = self.ring_speed.or(other.ring_speed);

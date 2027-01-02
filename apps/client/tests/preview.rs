@@ -2336,6 +2336,43 @@ fn note_mods_compose_once_in_ring_and_converted_falling_previews() -> Result {
 }
 
 #[test]
+fn cue_groups_follow_the_mapped_action_even_when_the_sample_is_shared() -> Result {
+    use urg_library::local::HitGroup::{Break, Drag, Ex, Flick, Slide, Tap, Touch};
+
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let at = player.timeline().seconds_at(urg_core::Rational::new(107, 2)?);
+    let pair = |player: &Player| {
+        let mut groups: Vec<_> = player
+            .view()
+            .cues()
+            .iter()
+            .filter(|cue| cue.judged == at)
+            .map(|cue| (cue.sound, cue.group))
+            .collect();
+        groups.sort();
+        groups
+    };
+    assert_eq!(pair(&player), [(Sound::Tap, Tap), (Sound::Flick, Flick)]);
+    assert!(player.view().cues().iter().any(|c| c.group == Drag));
+    player.switch(Ring)?;
+    assert_eq!(pair(&player), [(Sound::Tap, Tap), (Sound::Tap, Break)]);
+
+    let sample = b"&first=1\n&inote_5=(120){4}1,2x,3bx,B3,Ch[8:1],4-8[4:2],,,,E\n";
+    let mut player = Player::read(sample, None, None)?;
+    player.set_mapping(Options {
+        touches: urg_converter::TouchLayout::Converge,
+        ..Default::default()
+    });
+    player.set_slide_preview(SlidePreview::Track);
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        let groups: Vec<_> = player.view().cues().iter().map(|c| c.group).collect();
+        assert_eq!(groups, [Tap, Ex, Break, Touch, Touch, Tap, Slide], "{field:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn note_mods_preserve_kept_gestures_and_report_the_displayed_key_in_unary() -> Result {
     use urg_client::{NoteMods, PreviewLayout, RingPreview};
     use urg_converter::{GesturePlacement, RingGestures};
@@ -2377,11 +2414,9 @@ fn note_mods_preserve_kept_gestures_and_report_the_displayed_key_in_unary() -> R
             .ok_or("kept Flick")?;
         assert_eq!(action.kind, LineNoteKind::Flick);
         assert_eq!(view.demo().hits().len(), 1024);
-        assert!(
-            view.cues()
-                .iter()
-                .any(|cue| cue.judged == at && cue.sound == Sound::Flick)
-        );
+        assert!(view.cues().iter().any(|cue| cue.judged == at
+            && cue.sound == Sound::Flick
+            && cue.group == urg_library::local::HitGroup::Flick));
         let Picture::Ring { notes, gestures, .. } = player.frame_at(at - 0.032).picture else {
             return Err("expected the mapped ring".into());
         };

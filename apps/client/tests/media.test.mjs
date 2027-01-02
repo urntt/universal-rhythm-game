@@ -2277,6 +2277,33 @@ test("changing one volume also reaches already scheduled hits and guide without 
     assert.ok(guide.stopAt > audio.currentTime);
 });
 
+test("a group can return before a pending hit but never midway through a missed one", test => {
+    const options = { ...prefs, "hitLevels.flick": 0 };
+    const mixer = new Mixer(options);
+    mixer.clear();
+    test.after(() => mixer.clear());
+    const audio = calibrationAudio(test);
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.25, 0, 0, -1, 2], [5.35, 0, 0, -1, 2]]);
+    assert.equal(tones.length, 2);
+    const [missed, pending] = tones.map(({ source }) => source);
+    assert.equal(tonePeak(missed), 0);
+    assert.equal(tonePeak(pending), 0);
+    audio.currentTime += 0.01;
+    options["hitLevels.flick"] = 200;
+    mixer.volume();
+    assert.equal(tonePeak(missed), 0);
+    assert.ok(Math.abs(tonePeak(pending) - 0.072) < 1e-8);
+    audio.currentTime += 0.05;
+    options["hitLevels.flick"] = 0;
+    mixer.volume();
+    options["hitLevels.flick"] = 100;
+    mixer.volume();
+    assert.equal(tonePeak(pending), 0);
+    assert.equal(tones.length, 2);
+});
+
 test("a Vorbis worker requires two failed browser decoders and stops on a package change", async test => {
     const { Client } = await import("../web/client.mjs");
     const { mixer, ready } = mediaTest(test);

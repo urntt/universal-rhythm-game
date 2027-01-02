@@ -946,6 +946,100 @@ fn chart_and_skin_priority_resolves_each_hit_separately_even_after_a_decoder_fai
 }
 
 #[test]
+fn grouped_chords_keep_the_loudest_action_once_and_the_guide_independent() -> Result<()> {
+    use urg_library::local::{HitGroup, HitLevels};
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1/2bx,1,2x,B1,4-8[4:2],,,,E\n", None, None)?;
+    player.play(0.0);
+    let controls = Controls {
+        music: 0.0,
+        hits: 1.0,
+        guide: 1.0,
+        ..Default::default()
+    };
+    let mut plan = Plan::new(&player, controls);
+    let mut levels = HitLevels::default();
+    for (group, percent) in [
+        (HitGroup::Tap, 0),
+        (HitGroup::Break, 50),
+        (HitGroup::Ex, 200),
+        (HitGroup::Touch, 25),
+        (HitGroup::Slide, 0),
+    ] {
+        levels.set(group, Some(percent)).map_err(anyhow::Error::msg)?;
+    }
+    let render = |plan| -> Result<Vec<Layers>> {
+        let mut mixer = Mixer::new(None, 8192)?;
+        mixer.apply(plan, 0.0)?;
+        let mut output = vec![Layers::default(); 8192 * 3];
+        mixer.render_layers(&mut output)?;
+        Ok(output)
+    };
+    let reference = render(plan.clone())?;
+    plan.set_hit_levels(levels);
+    let grouped = render(plan)?;
+    assert!(grouped.iter().zip(&reference).all(|(a, b)| a.guide == b.guide));
+    for (beat, gain) in [0.5, 0.0, 2.0, 0.25, 0.0, 0.0].into_iter().enumerate() {
+        let start = beat * 4096;
+        assert!(reference[start..start + 480].iter().any(|s| s.hits != 0.0), "{beat}");
+        for i in start..start + 480 {
+            if beat == 0 {
+                assert_eq!(reference[i].hits, reference[i + 4096].hits, "shared Tap at {i}");
+            }
+            assert_eq!(grouped[i].hits, reference[i].hits * gain, "frame {i}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn changing_hit_groups_fades_a_clip_and_cannot_revive_a_muted_tail() -> Result<()> {
+    use urg_library::local::{HitGroup, HitLevels};
+    let mut player = sounding_with_gestures(
+        Some(steady(-8192, 1024)),
+        r#", "hitsound": "keys/b.wav""#,
+        r#", "hitsound": "tap.mp3""#,
+    )?;
+    player.play(0.0);
+    let mut mixer = Mixer::new(None, 8192)?;
+    let mut plan = Plan::new(&player, Controls::default());
+    let mut levels = HitLevels::default();
+    levels.set(HitGroup::Drag, Some(200)).map_err(anyhow::Error::msg)?;
+    levels.set(HitGroup::Flick, Some(0)).map_err(anyhow::Error::msg)?;
+    plan.set_hit_levels(levels);
+    mixer.apply(plan.clone(), 0.0)?;
+    let mut output = vec![Layers::default(); 8192 + 64];
+    mixer.render_layers(&mut output)?;
+    assert!((output[8192].hits - 0.225).abs() < 0.001);
+    levels.set(HitGroup::Tap, Some(0)).map_err(anyhow::Error::msg)?;
+    plan.set_hit_levels(levels);
+    mixer.update_mix(plan.clone())?;
+    let mut fade = [Layers::default(); 24];
+    mixer.render_layers(&mut fade)?;
+    assert!(fade[0].hits < 0.225 && fade[0].hits > 0.2);
+    assert!(fade.windows(2).all(|pair| pair[1].hits <= pair[0].hits));
+    assert_eq!(fade[16].hits, 0.0);
+    levels.set(HitGroup::Tap, Some(100)).map_err(anyhow::Error::msg)?;
+    plan.set_hit_levels(levels);
+    mixer.update_mix(plan)?;
+    let mut tail = vec![Layers::default(); 8192 * 3];
+    mixer.render_layers(&mut tail)?;
+    assert!(tail[..8000].iter().all(|s| s.hits == 0.0));
+    assert!(
+        (tail[8192].hits + 0.225).abs() < 0.001,
+        "Drag uses the package clip at double level"
+    );
+    assert!(
+        tail[15_000..20_000].iter().all(|s| s.hits == 0.0),
+        "Flick names the Tap sound"
+    );
+    assert!(
+        (tail.last().unwrap().hits + 0.1125).abs() < 0.001,
+        "the next Tap still plays"
+    );
+    Ok(())
+}
+
+#[test]
 fn audition_uses_the_hit_gain_without_the_song_guide_or_a_second_onset() -> Result<()> {
     let clip = crate::audio::Clip::decode(steady(-16384, 1024).into())?;
     assert!(Plan::audition(1.0, f32::NAN, clip.clone()).is_err());

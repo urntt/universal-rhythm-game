@@ -2675,7 +2675,7 @@ def scheduled_tone_levels(page: Page):
         const { Mixer } = await import("./media.mjs");
         const Native = window.AudioContext;
         const state = { playing: true, auto: true, at: 0, visual: 0, position: 0, rate: 1, end: 1, laps: 0 };
-        async function render(hits, guide, changes = {}, calibration = false) {
+        async function render(hits, guide, changes = {}, calibration = false, cues = [[0.04]]) {
             const ctx = new OfflineAudioContext(1, 7200, 48000);
             window.AudioContext = class {
                 state = "running";
@@ -2693,7 +2693,7 @@ def scheduled_tone_levels(page: Page):
                     await mixer.calibration([0.04], controller.signal);
                 } else {
                     mixer.sync(state, true);
-                    mixer.cues(state, [[0.04]]);
+                    mixer.cues(state, cues);
                 }
                 Object.assign(prefs, changes);
                 mixer.volume();
@@ -2709,8 +2709,11 @@ def scheduled_tone_levels(page: Page):
             return peak(actual.map((sample, i) => sample - expected[i]));
         }
         try {
+            const chord = [[0.04, 0, 0, -1, 0], [0.04, 0, 0, -1, 5]];
+            const levels = { "hitLevels.tap": 0, "hitLevels.break": 150 };
             return {
                 hits: compare(await render(40, 80, { hits: 25, guide: 0 }), await render(25, 0)),
+                chord: compare(await render(40, 80, levels, false, chord), await render(60, 80)),
                 guide: compare(await render(50, 20, { hits: 0, guide: 60 }), await render(0, 60)),
                 trial: compare(await render(30, 80, { guide: 0 }, true), await render(0, 0, {}, true)),
             };
@@ -2744,7 +2747,7 @@ def scheduled_hitsounds(page: Page):
             sounds: [{ code: 0, bytes: data, gain: 0.5, id: "test" }],
             soundPriority: priority,
         });
-        async function render(sounds, files, bank) {
+        async function render(sounds, files, bank, levels = {}) {
             const ctx = new OfflineAudioContext(1, 24000, 48000);
             window.AudioContext = class {
                 state = "running";
@@ -2754,7 +2757,7 @@ def scheduled_hitsounds(page: Page):
                 createOscillator() { return ctx.createOscillator(); }
                 createBufferSource() { return ctx.createBufferSource(); }
             };
-            const mixer = new Mixer({ hits: 50, guide: 0, music: 0, pitch: true });
+            const mixer = new Mixer({ hits: 50, guide: 0, music: 0, pitch: true, ...levels });
             try {
                 mixer.unlock();
                 await mixer.hitsounds(["a.wav"], files);
@@ -2784,8 +2787,13 @@ def scheduled_hitsounds(page: Page):
             const layered = await render([[0.04, 0, 0, -1], ...custom], [bytes], pack("player"));
             const damaged = await render(custom, [bytes], pack("player", new Uint8Array([42])));
             const substitute = await render(custom, [new Uint8Array([42])], pack("chart"));
+            const split = [[0.04, 0, 0, -1, 0], [0.04, 0, 0, 0, 2]];
+            const levels = { "hitLevels.tap": 0, "hitLevels.flick": 150 };
+            const chartGroup = await render(split, [bytes], pack("chart"), levels);
+            const skinGroup = await render(split, [bytes], pack("player"), levels);
             return {
-                skin: [chart, user, layered, damaged, substitute].map((item) => item.samples[0.2 * 48000]),
+                skin: [chart, user, layered, damaged, substitute, chartGroup, skinGroup]
+                    .map((item) => item.samples[0.2 * 48000]),
                 level: own.samples[0.2 * 48000],
                 after: peak(own.samples, 0.3 * 48000),
                 quiet: own.status,
@@ -2799,7 +2807,7 @@ def scheduled_hitsounds(page: Page):
         }
     }""")
     assert abs(result["level"] - 0.5 * 0.45 * 0.5) < 2e-3, result
-    for actual, gain in zip(result["skin"], [1, 0.5, 0.5, 1, 0.5], strict=True):
+    for actual, gain in zip(result["skin"], [1, 0.5, 0.5, 1, 0.5, 1.5, 0.75], strict=True):
         assert abs(actual - result["level"] * gain) < 2e-3, result
     assert result["after"] < 1e-6 and result["quiet"] == "", result
     assert abs(result["fallback"] - 1) < 1e-3 and "hit sounds can't play" in result["notice"], result

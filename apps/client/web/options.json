@@ -318,6 +318,15 @@
     ],
     "timingDefault": "off",
     "gradeDistance": 100,
+    "hitGroups": [
+        { "id": "tap", "zh": "Tap 与长按", "en": "Tap & Hold" },
+        { "id": "slide", "zh": "Slide 路径", "en": "Slide paths" },
+        { "id": "flick", "zh": "Flick", "en": "Flick" },
+        { "id": "drag", "zh": "Drag", "en": "Drag" },
+        { "id": "ex", "zh": "EX", "en": "EX" },
+        { "id": "break", "zh": "Break", "en": "Break" },
+        { "id": "touch", "zh": "Touch 与触摸长按", "en": "Touch & Touch Hold" }
+    ],
     "viewSections": [
         { "id": "playback", "zh": "播放与流速", "en": "Playback & speed" },
         { "id": "display", "zh": "画面与控件", "en": "Display & controls" },

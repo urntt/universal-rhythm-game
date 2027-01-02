@@ -6,6 +6,7 @@ use std::sync::Arc;
 use urg_converter::{Options, Report, TouchSide};
 use urg_gameplay::demo::{Demo, State, Target};
 use urg_gameplay::ring::Part;
+use urg_library::local::HitGroup;
 use urg_playback::{AutoFingers, Finger, NoteIndex};
 use urg_renderer::Preview;
 use urg_renderer::lines::{DrawnEffect, EffectClock, LineScene};
@@ -58,6 +59,8 @@ pub struct Cue {
     pub judged: f64,
     /// The app's own sound, which also plays in place of a package sound that can't be played.
     pub sound: Sound,
+    /// Which action's relative level to apply, even if the chart names a different sound.
+    pub group: HitGroup,
     /// The package's own sound for the note, as its place in [`View::hitsounds`] (D816).
     pub custom: Option<usize>,
 }
@@ -233,6 +236,8 @@ pub struct View {
     eaches: HashMap<ObjectId, bool>,
     /// The notes of an approximated falling layout made from a protected (EX) ring note (D828).
     exes: HashSet<ObjectId>,
+    // Only heads outside the ordinary Tap group need entries. Slide tracks share the head ID.
+    head_groups: HashMap<ObjectId, HitGroup>,
     hitsounds: Vec<String>,
     sounds: HashMap<ObjectId, (Sound, Option<usize>)>,
     #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
@@ -349,7 +354,7 @@ impl View {
             .flatten();
         // A falling layout approximated from a ring chart marks EACH where the ring does (D806). Its own marks
         // would count the four pieces of a Touch, and Break markers, as notes at the same time.
-        let (touch_pieces, eaches, exes) = match (&mapping, field) {
+        let (touch_pieces, eaches, exes, head_groups) = match (&mapping, field) {
             (Some((_, report)), PlayfieldKind::Lines) => {
                 let ring = ring_input.ring_scene(Some(id), None, None)?.eaches();
                 let heads = heads(chart);
@@ -392,6 +397,13 @@ impl View {
                         RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. }
                     )
                 });
+                let groups: HashMap<_, _> = ring_notes.clone().filter_map(head_group).collect();
+                let head_groups = report
+                    .origins
+                    .iter()
+                    .filter(|origin| origin.chart == id && heads.contains(&origin.note))
+                    .filter_map(|origin| Some((origin.note, *groups.get(&origin.source)?)))
+                    .collect();
                 let modifiers: HashMap<_, _> = ring_notes
                     .filter(|note| matches!(note.kind, RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. }))
                     .map(|note| (note.id, note.modifiers))
@@ -402,9 +414,23 @@ impl View {
                     .filter(|origin| origin.chart == id)
                     .filter_map(|origin| Some((origin.note, *modifiers.get(&origin.source)?)))
                     .collect();
-                (touch_pieces(chart, &eaches, &sources, &fireworks), eaches, exes)
+                (
+                    touch_pieces(chart, &eaches, &sources, &fireworks),
+                    eaches,
+                    exes,
+                    head_groups,
+                )
             }
-            _ => (HashMap::new(), HashMap::new(), HashSet::new()),
+            (_, PlayfieldKind::Ring) => {
+                let groups = chart
+                    .ring
+                    .iter()
+                    .flat_map(|ring| &ring.notes)
+                    .filter_map(head_group)
+                    .collect();
+                (HashMap::new(), HashMap::new(), HashSet::new(), groups)
+            }
+            _ => Default::default(),
         };
         let hitsounds = hitsounds(source, source.chart(Some(id))?);
         // A retained action keeps its source sound even when drawn on a new ring key.
@@ -464,6 +490,7 @@ impl View {
             touch_pieces,
             eaches,
             exes,
+            head_groups,
             #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
             clips: if sounds.is_empty() {
                 std::sync::Arc::new([])
@@ -722,10 +749,25 @@ impl View {
                 Target::Ring { .. } => self.sounds.get(&hit.id).copied().unwrap_or((Sound::Tap, None)),
                 Target::Line { kind, .. } => self.sounds.get(&hit.id).copied().unwrap_or((kind_sound(kind), None)),
             };
+            let action = match hit.target {
+                Target::Line { kind, .. } => Some(kind),
+                Target::Ring { .. } => self.ring_gesture(hit.id).map(|gesture| gesture.kind),
+            };
+            let group = match action {
+                _ if sound == Sound::Path => HitGroup::Slide,
+                // The judged corner of a converging Touch is encoded as a Drag on a helper line.
+                _ if self.touch_pieces.contains_key(&hit.id) => {
+                    self.head_groups.get(&hit.id).copied().unwrap_or(HitGroup::Touch)
+                }
+                Some(urg_urc::line::LineNoteKind::Flick) => HitGroup::Flick,
+                Some(urg_urc::line::LineNoteKind::Drag) => HitGroup::Drag,
+                _ => self.head_groups.get(&hit.id).copied().unwrap_or(HitGroup::Tap),
+            };
             Cue {
                 start: hit.start,
                 judged: hit.at,
                 sound,
+                group,
                 custom,
             }
         })
@@ -829,8 +871,20 @@ fn touch_pieces(
     pieces
 }
 
-// The notes of a falling layout approximated from a ring chart that stand for a head in the ring: its Taps and
-// Holds, and the judged piece of each converging Touch.
+// Match the order in MajdataPlay's PlayTapSound. Classify after applying modifiers, before selecting a recording.
+fn head_group(note: &urg_urc::ring::RingNote) -> Option<(ObjectId, HitGroup)> {
+    let group = if note.modifiers.is_break {
+        HitGroup::Break
+    } else if note.modifiers.is_ex {
+        HitGroup::Ex
+    } else if matches!(note.kind, RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. }) {
+        HitGroup::Touch
+    } else {
+        return None;
+    };
+    Some((note.id, group))
+}
+
 fn kind_sound(kind: urg_urc::line::LineNoteKind) -> Sound {
     match kind {
         urg_urc::line::LineNoteKind::Tap | urg_urc::line::LineNoteKind::Hold => Sound::Tap,
@@ -877,6 +931,8 @@ fn line_sounds(chart: &urg_urc::Chart, hitsounds: &[String]) -> HashMap<ObjectId
         .collect()
 }
 
+// The notes of a falling layout approximated from a ring chart that stand for a head in the ring: its Taps and
+// Holds, and the judged piece of each converging Touch.
 fn heads(chart: &urg_urc::Chart) -> std::collections::HashSet<ObjectId> {
     use urg_urc::line::LineNoteKind;
     let Some(playfield) = &chart.lines else {

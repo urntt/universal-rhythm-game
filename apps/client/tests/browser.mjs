@@ -378,7 +378,7 @@ assert.equal(shorter.end, paths.end);
 assert.deepEqual(shorter.grid, { bars: paths.bars, tempo: paths.tempo });
 assert.equal(paths.sounds.length, 23);
 assert.equal(paths.sounds.filter((cue) => cue[2] === 1).length, 7);
-assert.deepEqual(paths.sounds.at(-1), [9.35, 10.55, 1, -1]);
+assert.deepEqual(paths.sounds.at(-1), [9.35, 10.55, 1, -1, 1]);
 for (const [at, combo] of [[6.55, 16], [7.35, 18]]) {
     assert.equal(paths.sounds.filter((cue) => cue[1] === at).length, 2);
     meter.control("seek", 0, at, 0);

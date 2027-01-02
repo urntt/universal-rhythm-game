@@ -908,6 +908,26 @@ test("queued loop cues follow independent volume changes without restarting the 
     assert.equal(tones.length, 2);
 });
 
+test("a shared loop voice follows Break and Tap once, without replaying the loop", async test => {
+    const { mixer, options, sources } = await mixerTest(test, undefined, { hits: 50, guide: 40 });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    mixer.cues(section, [[0.15, 0, 0, -1, 0], [0.15, 0, 0, -1, 5]]);
+    assert.equal(tones.length, 2);
+    const [hit, guide] = tones.map(({ source }) => source);
+    options["hitLevels.tap"] = 0;
+    options["hitLevels.break"] = 150;
+    mixer.volume();
+    assert.ok(Math.abs(tonePeak(hit) - 0.135) < 1e-8);
+    assert.ok(Math.abs(tonePeak(guide) - 0.072) < 1e-8);
+    options["hitLevels.break"] = 0;
+    mixer.volume();
+    assert.equal(tonePeak(hit), 0);
+    assert.equal(sources.length, 1);
+    assert.ok(!sources[0].stopped);
+    assert.equal(tones.length, 2);
+});
+
 test("the loop reads a numeric copy of optional browser underruns only on an active music clock", async (test) => {
     const { mixer, audio } = await mixerTest(test, undefined, { hits: 0, guide: 0 });
     await prepare(mixer);

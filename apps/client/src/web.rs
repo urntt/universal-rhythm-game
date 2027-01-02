@@ -362,6 +362,7 @@ impl WebPlayer {
                     cue.judged,
                     f64::from(cue.sound.code()),
                     cue.custom.map_or(-1.0, |i| i as f64),
+                    f64::from(cue.group as u8),
                 ]
             })
             .collect();

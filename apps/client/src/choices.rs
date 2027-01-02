@@ -132,6 +132,8 @@ pub struct Choices {
     pub skin_parts: std::collections::BTreeMap<urg_resources::mix::Part, [String; 2]>,
     /// Bilingual names of the exact play-skin variants shared by both hosts.
     pub skin_variants: std::collections::BTreeMap<urg_resources::mix::Variant, [String; 2]>,
+    /// Sound categories in worker order. Each entry adjusts the selected sample of an action.
+    pub hit_groups: Vec<PreviewChoice<urg_library::local::HitGroup>>,
     /// Which tap replaces each falling Flick in the ring preview.
     pub ring_flicks: Vec<PreviewChoice<urg_library::local::RingFlicks>>,
     /// How consecutive falling Drags appear in the ring preview.
@@ -328,6 +330,12 @@ pub static CHOICES: LazyLock<Choices> = LazyLock::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hit_faders_follow_the_worker_group_numbers() {
+        let groups: Vec<_> = CHOICES.hit_groups.iter().map(|item| item.id).collect();
+        assert_eq!(groups, urg_library::local::HitGroup::ALL);
+    }
 
     #[test]
     fn live_motion_preserves_every_step_and_rounds_signed_halves_away_from_zero() {

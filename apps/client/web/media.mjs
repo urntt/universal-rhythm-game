@@ -1,5 +1,6 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { Client } from "./client.mjs";
+import { HitFaders } from "./hit-levels.mjs";
 import { logEvent } from "./journal.mjs";
 import { firstCue, LoopAudio } from "./loop-audio.mjs";
 import { LoopPictures } from "./loop-pictures.mjs";
@@ -206,6 +207,7 @@ export class Mixer extends EventTarget {
     #audio;
     #primed = new Map();
     #cueGains = new Map();
+    #hitFaders = new HitFaders();
     #toneFailure = false;
     #queued = new Set();
     #hitsounds = [];
@@ -340,6 +342,7 @@ export class Mixer extends EventTarget {
         this.#attachMovie();
         // Update the two buses, including the notes already scheduled in the lookahead.
         for (const [key, node] of this.#cueGains) node.gain.value = this.prefs[key] / 100;
+        this.#hitFaders.change(this.#viewValue, this.#audio?.currentTime);
         if (!this.prefs.hits && !this.prefs.guide) this.cancel();
     }
 
@@ -479,6 +482,7 @@ export class Mixer extends EventTarget {
         this.#cueTimer = undefined;
         for (const tone of this.#queued) tone.stop();
         this.#queued.clear();
+        this.#hitFaders.clear();
         this.#through = undefined;
     }
 
@@ -1552,26 +1556,32 @@ export class Mixer extends EventTarget {
             return;
         }
         // Distinct custom IDs can now resolve to the same pack sound. Queue it once per chord.
-        const chord = new Set();
+        const chord = new Map();
         let onset;
-        const play = (when, sound, custom, start) => {
-            if (state.auto) {
-                const chart = custom >= 0 ? this.#hitsounds[custom] : undefined;
-                const sample = this.skinAudio?.resolve(sound, chart) ?? (chart && { buffer: chart, gain: 1 });
-                if (when !== onset?.when || start !== onset?.start) {
-                    onset = { when, start };
-                    chord.clear();
-                }
-                const voice = sample?.buffer ?? sound;
-                if (chord.has(voice)) return;
-                chord.add(voice);
-                if (sample) this.#sample(when, sample.buffer, sample.gain);
-                else {
+        const flush = () => {
+            for (const { when, sample, sound, groups } of chord.values()) {
+                if (state.auto && sample) this.#sample(when, sample.buffer, sample.gain, this.#queued, groups);
+                else if (state.auto) {
                     const [pitch, rises, level] = HIT_TONES[sound] ?? HIT_TONES[0];
-                    this.#tone(when, pitch, this.prefs.hits, "triangle", this.#queued, rises, level);
+                    this.#tone(when, pitch, this.prefs.hits, "triangle", this.#queued, rises, level, groups);
                 }
+                this.#tone(when, 1410, this.prefs.guide, "sine");
             }
-            this.#tone(when, 1410, this.prefs.guide, "sine");
+            chord.clear();
+        };
+        const play = (when, sound, custom, start, group = sound ?? 0) => {
+            if (when !== onset?.when || start !== onset?.start) {
+                flush();
+                onset = { when, start };
+            }
+            const chart = custom >= 0 ? this.#hitsounds[custom] : undefined;
+            const sample = this.skinAudio?.resolve(sound, chart) ?? (chart && { buffer: chart, gain: 1 });
+            const voice = sample?.buffer ?? sound;
+            const shared = chord.get(voice);
+            if (shared) shared.groups |= 1 << group;
+            else if (chord.size < MAX_QUEUED_TONES) {
+                chord.set(voice, { when, sample, sound, groups: 1 << group });
+            }
         };
         if (this.#loop.active) {
             const base = audio.currentTime;
@@ -1580,6 +1590,7 @@ export class Mixer extends EventTarget {
                 next = this.#loop.cues.fill(
                     sounds, base, MAX_CUE_LATENESS, base + CUE_LOOKAHEAD, MAX_QUEUED_TONES, play,
                 );
+                flush();
             } catch {
                 this.#disableTones();
                 return;
@@ -1608,12 +1619,14 @@ export class Mixer extends EventTarget {
         const base = audio.currentTime;
         try {
             for (; i < sounds.length && sounds[i][0] < to; i++) {
-                const [start, , sound, custom] = sounds[i];
+                const [start, , sound, custom, group] = sounds[i];
                 const before = sounds[i - 1];
-                if (i > first && start === before[0] && sound === before[2] && custom === before[3]) continue;
+                if (i > first && start === before[0] && sound === before[2] &&
+                    custom === before[3] && group === before[4]) continue;
                 const when = base + Math.max(0, (start - at) / state.rate);
-                play(when, sound, custom, start);
+                play(when, sound, custom, start, group);
             }
+            flush();
         } catch {
             this.#disableTones();
             return;
@@ -1654,8 +1667,11 @@ export class Mixer extends EventTarget {
         const gain = audio.createGain();
         source.type = type;
         // Calibration uses the music setting and must stay independent of the timing guide.
-        source.connect(gain).connect(playback ? this.#cueOutput(type) : audio.destination);
-        return { source, gain };
+        const trim = playback && type === "triangle" ? audio.createGain() : undefined;
+        source.connect(gain);
+        if (trim) gain.connect(trim);
+        (trim ?? gain).connect(playback ? this.#cueOutput(type) : audio.destination);
+        return { source, gain, trim };
     }
 
     // A trial uses the same gain as the active preset without touching the transport's cue queue.
@@ -1680,16 +1696,21 @@ export class Mixer extends EventTarget {
         }
     }
 
-    #sample(at, buffer, volume, queue = this.#queued) {
+    #sample(at, buffer, volume, queue = this.#queued, groups) {
         if (!this.prefs.hits || queue.size >= MAX_QUEUED_TONES) return;
         const audio = this.#audio;
         const source = audio.createBufferSource();
         const gain = audio.createGain();
         source.buffer = buffer;
         gain.gain.value = HITSOUND_GAIN * volume;
-        source.connect(gain).connect(this.#cueOutput("triangle"));
         at = Math.max(at, audio.currentTime);
-        source.onended = () => queue.delete(source);
+        source.connect(gain);
+        if (queue === this.#queued) {
+            const trim = audio.createGain();
+            gain.connect(trim).connect(this.#cueOutput("triangle"));
+            this.#hitFaders.add(source, trim, groups, at);
+        } else gain.connect(this.#cueOutput("triangle"));
+        source.onended = () => this.#ended(source, queue);
         source.start(at);
         queue.add(source);
         source.stop(at + Math.min(buffer.duration, MAX_HITSOUND_SECONDS));
@@ -1722,20 +1743,26 @@ export class Mixer extends EventTarget {
         if (decoded.some((buffer) => !buffer)) this.#mediaNotice("hitsounds");
     }
 
-    #tone(at, pitch, volume, type, queue = this.#queued, rises = false, level = 1) {
+    #ended(source, queue) {
+        queue.delete(source);
+        this.#hitFaders.end(source);
+    }
+
+    #tone(at, pitch, volume, type, queue = this.#queued, rises = false, level = 1, groups) {
         if (!volume || queue.size >= MAX_QUEUED_TONES) return;
         const playback = queue === this.#queued;
         const primed = playback && this.#primed.get(type);
         if (primed) this.#primed.delete(type);
-        const { source, gain } = primed || this.#voice(type, playback);
+        const { source, gain, trim } = primed || this.#voice(type, playback);
         at = Math.max(at, this.#audio.currentTime);
+        if (trim) this.#hitFaders.add(source, trim, groups, at);
         source.frequency.setValueAtTime(pitch * (rises ? 0.85 : 1.25), at);
         source.frequency.exponentialRampToValueAtTime(pitch * (rises ? 1.35 : 0.75), at + 0.035);
         gain.gain.setValueAtTime(0, at);
         gain.gain.linearRampToValueAtTime((playback ? 100 : volume) * 0.0018 * level, at + 0.0015);
         // A soft sound also fades sooner, as the desktop's Drag does.
         gain.gain.exponentialRampToValueAtTime(0.0001, at + (level < 1 ? 0.035 : 0.055));
-        source.onended = () => queue.delete(source);
+        source.onended = () => this.#ended(source, queue);
         source.start(at);
         queue.add(source);
         source.stop(at + 0.06);
