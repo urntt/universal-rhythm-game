@@ -420,6 +420,10 @@
         {
             "id": "star_rotation", "range": [0, 100], "initial": true, "section": "display",
             "ring": ["圆环星星头自转", "Ring star rotation"]
+        },
+        {
+            "id": "sensor_map", "range": [0, 100], "initial": false, "section": "display",
+            "ring": ["圆环触区图", "Ring touch areas"]
         }
     ],
     "syncSamples": 7200,

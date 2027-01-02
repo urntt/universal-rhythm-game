@@ -40,7 +40,7 @@ const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
 /// The lane of notes that any key plays.
 const ANY_KEY: usize = 8;
 /// How many touch areas there are: A1 to A8, B1 to B8, C, D1 to D8 and E1 to E8.
-pub(super) const AREA_COUNT: usize = 33;
+pub(super) const AREA_COUNT: usize = TouchArea::COUNT;
 /// The lane of the first touch area; the lanes of the areas follow in the order of [`AREA_COUNT`].
 const FIRST_AREA_LANE: usize = ANY_KEY + 1;
 /// How many lanes there are: one for each key, one for any key and one for each touch area.
@@ -1839,14 +1839,7 @@ pub(super) fn touch_area_of_key(key: Key) -> TouchArea {
 
 /// Where an area is in the order of [`AREA_COUNT`].
 pub(super) fn area_position(area: TouchArea) -> usize {
-    let index = usize::from(area.index().max(1) - 1);
-    match area.group() {
-        TouchGroup::A => index,
-        TouchGroup::B => 8 + index,
-        TouchGroup::C => 16,
-        TouchGroup::D => 17 + index,
-        TouchGroup::E => 25 + index,
-    }
+    area.ordinal()
 }
 
 /// The lane of an area.

@@ -46,6 +46,8 @@ pub enum Adjustment {
     LaneDividers,
     /// Light up active columns in a generated eight-lane preview.
     LaneHighlight,
+    /// Outline ring touch areas and light up simulated contacts.
+    SensorMap,
     /// Turn star-shaped heads on approach.
     StarRotation,
     /// Tint both score slots by achievement, points or DX rank.
@@ -61,7 +63,12 @@ impl Adjustment {
     pub const fn available(self, ring: bool) -> bool {
         match self {
             Self::LineSize | Self::LaneDividers | Self::FollowRing | Self::LaneHighlight => !ring,
-            Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize | Self::StarRotation => ring,
+            Self::TapSize
+            | Self::HoldSize
+            | Self::TouchSize
+            | Self::SlideSize
+            | Self::StarRotation
+            | Self::SensorMap => ring,
             _ => true,
         }
     }
@@ -86,9 +93,12 @@ impl Adjustment {
             | Self::DifficultyColor
             | Self::StarRotation
             | Self::LaneDividers => Some(true),
-            Self::Rainbow | Self::ShowProgress | Self::FollowRing | Self::ScoreColor | Self::LaneHighlight => {
-                Some(false)
-            }
+            Self::Rainbow
+            | Self::ShowProgress
+            | Self::FollowRing
+            | Self::ScoreColor
+            | Self::SensorMap
+            | Self::LaneHighlight => Some(false),
             _ => None,
         }
     }
@@ -136,6 +146,7 @@ impl Adjustment {
             | Self::DifficultyColor
             | Self::ScoreColor
             | Self::StarRotation
+            | Self::SensorMap
             | Self::LaneHighlight => (0, 100),
         }
     }
@@ -206,6 +217,9 @@ pub struct Feedback {
     /// Light up active columns in a generated eight-lane preview.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane_highlight: Option<bool>,
+    /// Outline ring touch areas and light up simulated contacts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensor_map: Option<bool>,
     /// Turn star-shaped heads on approach.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub star_rotation: Option<bool>,
@@ -222,7 +236,7 @@ pub struct Feedback {
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 24] = [
+    pub const ALL: [Adjustment; 25] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -247,6 +261,7 @@ impl Feedback {
         Adjustment::DifficultyColor,
         Adjustment::ScoreColor,
         Adjustment::StarRotation,
+        Adjustment::SensorMap,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -313,6 +328,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size,
             Adjustment::LaneDividers => self.lane_dividers.map(|on| if on { 100 } else { 0 }),
             Adjustment::LaneHighlight => self.lane_highlight.map(|on| if on { 100 } else { 0 }),
+            Adjustment::SensorMap => self.sensor_map.map(|on| if on { 100 } else { 0 }),
             Adjustment::StarRotation => self.star_rotation.map(|on| if on { 100 } else { 0 }),
             Adjustment::ScoreColor => self.score_color.map(|on| if on { 100 } else { 0 }),
             Adjustment::DifficultyColor => self.difficulty_color.map(|on| if on { 100 } else { 0 }),
@@ -343,6 +359,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size = value,
             Adjustment::LaneDividers => self.lane_dividers = value.map(|v| v != 0),
             Adjustment::LaneHighlight => self.lane_highlight = value.map(|v| v != 0),
+            Adjustment::SensorMap => self.sensor_map = value.map(|v| v != 0),
             Adjustment::StarRotation => self.star_rotation = value.map(|v| v != 0),
             Adjustment::ScoreColor => self.score_color = value.map(|v| v != 0),
             Adjustment::DifficultyColor => self.difficulty_color = value.map(|v| v != 0),

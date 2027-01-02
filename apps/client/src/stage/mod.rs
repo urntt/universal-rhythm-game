@@ -9,6 +9,7 @@ pub const LABEL_LIMIT: usize = 64;
 mod lanes;
 mod lines;
 mod ring;
+mod sensors;
 mod slides;
 mod sprites;
 
@@ -205,13 +206,27 @@ impl Stage {
         let screen = size[0].min(size[1]);
         let line_tint = self.line_tint(player.is_auto());
         match (player.view().scene(), frame.picture) {
-            (Scene::Ring { scene, fingers }, Picture::Ring { notes, gestures, .. }) => {
+            (
+                Scene::Ring { scene, fingers },
+                Picture::Ring {
+                    notes,
+                    gestures,
+                    fingers: current,
+                },
+            ) => {
                 let space = Space {
                     center,
                     scale: screen * 0.402,
                 };
                 self.disc(space);
+                let sensors = self.grade_style.feedback.sensor_map == Some(true);
+                if sensors {
+                    self.touch_boundaries(space);
+                }
                 self.fixed_instances = self.batch.instances();
+                if sensors {
+                    self.touch_highlights(space, &current);
+                }
                 if let (Some(gestures), Some(scene)) = (gestures, player.view().gestures.lines.as_deref()) {
                     let (width, height) = scene.canvas_size();
                     let line_space = Space {

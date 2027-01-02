@@ -110,6 +110,31 @@ impl TouchArea {
         index: 0,
     };
 
+    /// Number of distinct touch areas, including one shared center.
+    pub const COUNT: usize = 33;
+
+    /// Index into a table in the order of [`Self::all`].
+    pub fn ordinal(self) -> usize {
+        let index = usize::from(self.index.max(1) - 1);
+        match self.group {
+            TouchGroup::A => index,
+            TouchGroup::B => 8 + index,
+            TouchGroup::C => 16,
+            TouchGroup::D => 17 + index,
+            TouchGroup::E => 25 + index,
+        }
+    }
+
+    /// All 33 touch areas in group and index order. The center occurs once.
+    pub fn all() -> impl Iterator<Item = Self> {
+        use TouchGroup::{A, B, C, D, E};
+
+        [A, B, C, D, E].into_iter().flat_map(|group| {
+            let indices = if group == C { 0..=0 } else { 1..=8 };
+            indices.map(move |index| Self { group, index })
+        })
+    }
+
     /// Creates an area. The center ignores `index`; other groups need 1 to 8.
     ///
     /// # Errors

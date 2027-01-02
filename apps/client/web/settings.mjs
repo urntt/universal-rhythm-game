@@ -768,6 +768,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "star_rotation" ? t(
             "星星头向外圈移动时自转。沿路径移动的引导星不受影响。",
             "Spin star heads on approach. Moving guides keep following their paths.",
+        ) : option.id === "sensor_map" ? t(
+            "查看 33 个触区。亮起的区域来自自动演示。",
+            "Show 33 touch areas. Highlights follow the simulated fingers.",
         ) : option.id === "lane_highlight" ? t(
             "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
             "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",

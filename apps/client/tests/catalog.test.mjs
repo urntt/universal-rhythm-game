@@ -453,6 +453,8 @@ test("only original Slides borrow ring-only motion and sizes over generated lane
         assert.throws(() => changeOverride(entry, "hard", spin, invalid));
     }
     assert.throws(() => changeOverride(entry, "hard", "lineFeedback.star_rotation", false));
+    assert.throws(() => changeOverride(entry, "hard", "lineFeedback.sensor_map", true));
+    changeOverride(entry, "hard", "ringFeedback.sensor_map", true);
     for (const [key, value] of [[spin, false], ["ringFeedback.tap_size", 70], ["ringFeedback.slide_size", 80]]) {
         changeOverride(entry, "hard", key, value);
     }
@@ -463,6 +465,7 @@ test("only original Slides borrow ring-only motion and sizes over generated lane
     prefs.slideStyle = "original";
     const original = activeFeedback(player);
     assert.equal(original.star_rotation, false);
+    assert.equal(original.sensor_map, undefined);
     assert.equal(original.tap_size, 70);
     assert.equal(original.slide_size, 80);
     info.mapping = null;

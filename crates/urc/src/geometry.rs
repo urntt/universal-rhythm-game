@@ -4,8 +4,10 @@
 //! circle; key 1 is 22.5 degrees clockwise from the top. These positions are good enough for conversions and
 //! previews. They are not the exact geometry of any particular game, which a client defines on its own.
 
+mod outline;
 mod timing;
 
+pub use outline::touch_outline;
 pub use timing::{SlideSection, SlideTiming, slide_sections};
 
 use std::f64::consts::{PI, TAU};

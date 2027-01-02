@@ -390,6 +390,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Spin star heads on approach. Moving guides keep following their paths.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::SensorMap,
+            ..
+        }) => t(
+            "查看 33 个触区。亮起的区域来自自动演示。",
+            "Show 33 touch areas. Highlights follow the simulated fingers.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LaneHighlight,
             ..
         }) => t(

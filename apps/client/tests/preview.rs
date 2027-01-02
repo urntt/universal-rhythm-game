@@ -2734,3 +2734,64 @@ fn typed_motion_reaches_heads_and_paths_in_both_preview_layouts() -> Result {
     }
     Ok(())
 }
+
+fn pressed_sensors(stage: &Stage) -> Vec<String> {
+    use urg_renderer::batch::STRIDE;
+    use urg_urc::geometry::{Point, touch_area_at};
+
+    let mut names: Vec<_> = stage
+        .batch
+        .data()
+        .as_chunks::<STRIDE>()
+        .0
+        .iter()
+        .skip(stage.fixed_instances)
+        .filter(|row| row[6] == (402.0 * 0.021) as f32 && row[7] == 0.0)
+        .map(|row| {
+            touch_area_at(Point {
+                x: (f64::from(row[0]) - 500.0) / 402.0,
+                y: (500.0 - f64::from(row[1])) / 402.0,
+            })
+            .to_string()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn ring_sensors_follow_the_current_contacts_only_even_with_effects_and_trails_disabled() -> Result {
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1/A1/C/D3/E6,5,,E\n", None, None)?;
+    let layers = Layers {
+        effects: false,
+        contacts: false,
+    };
+    let mut stage = Stage::default();
+    let baseline = stage.draw(&player, 1.0, [1000.0; 2], layers);
+    let idle = stage.fixed_instances;
+    let plain = stage.batch.data().to_vec();
+    assert!(pressed_sensors(&stage).is_empty());
+    stage.grade_style.feedback.sensor_map = Some(true);
+    assert_eq!(stage.draw(&player, 1.0, [1000.0; 2], layers), baseline);
+    let cached = stage.fixed_instances;
+    assert!(cached > idle);
+    for (at, areas) in [
+        (1.0, vec!["A1", "C", "D3", "E6"]),
+        (1.5, vec!["A5"]),
+        (1.4, vec![]),
+        (1.0, vec!["A1", "C", "D3", "E6"]),
+    ] {
+        stage.draw(&player, at, [1000.0; 2], layers);
+        assert_eq!(stage.fixed_instances, cached);
+        assert_eq!(pressed_sensors(&stage), areas, "at {at}");
+    }
+    player.set_auto(false);
+    stage.draw(&player, 1.0, [1000.0; 2], layers);
+    assert_eq!(stage.fixed_instances, cached);
+    assert!(pressed_sensors(&stage).is_empty());
+    player.set_auto(true);
+    stage.grade_style.feedback.sensor_map = Some(false);
+    stage.draw(&player, 1.0, [1000.0; 2], layers);
+    assert_eq!(stage.batch.data(), plain);
+    Ok(())
+}
