@@ -29,6 +29,12 @@ impl Model {
             entries.push((SettingsSection::General, self.t("常规", "General")));
         }
         for item in &CHOICES.view_sections {
+            if item.id == urg_client::choices::ViewSection::Contacts
+                && self.page == Page::Player
+                && !self.song.as_ref().is_some_and(|s| s.player.view().is_ring())
+            {
+                continue;
+            }
             entries.push((SettingsSection::View(item.id), self.t(&item.zh, &item.en)));
             if self.page == Page::Settings && item.id == urg_client::choices::ViewSection::Playback {
                 entries.extend([

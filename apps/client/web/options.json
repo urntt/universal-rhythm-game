@@ -319,6 +319,7 @@
     "viewSections": [
         { "id": "playback", "zh": "播放与流速", "en": "Playback & speed" },
         { "id": "display", "zh": "画面与控件", "en": "Display & controls" },
+        { "id": "contacts", "zh": "圆环触点", "en": "Ring contacts" },
         { "id": "ring", "zh": "圆环映射", "en": "Ring mapping" },
         { "id": "mods", "zh": "音符修改", "en": "Note modifiers" },
         { "id": "grades", "zh": "判定文字", "en": "Judgments" },
@@ -438,35 +439,35 @@
             "ring": ["圆环星星头自转", "Ring star rotation"]
         },
         {
-            "id": "sensor_map", "range": [0, 100], "initial": false, "section": "display",
+            "id": "sensor_map", "range": [0, 100], "initial": false, "section": "contacts",
             "ring": ["圆环触区图", "Ring touch areas"]
         },
         {
-            "id": "sensor_opacity", "range": [10, 90], "initial": 20, "section": "display",
+            "id": "sensor_opacity", "range": [10, 90], "initial": 20, "section": "contacts",
             "ring": ["圆环触区不透明度", "Ring touch area opacity"]
         },
         {
-            "id": "finger_radius", "range": [0, 200], "units": 10, "initial": 50, "section": "display",
+            "id": "finger_radius", "range": [0, 200], "units": 10, "initial": 50, "section": "contacts",
             "ring": ["圆环触点基础半径", "Ring base radius"]
         },
         {
-            "id": "extra_a", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "id": "extra_a", "range": [0, 200], "units": 10, "initial": 0, "section": "contacts",
             "ring": ["A 区附加半径", "Group A extra radius"]
         },
         {
-            "id": "extra_b", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "id": "extra_b", "range": [0, 200], "units": 10, "initial": 0, "section": "contacts",
             "ring": ["B 区附加半径", "Group B extra radius"]
         },
         {
-            "id": "extra_c", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "id": "extra_c", "range": [0, 200], "units": 10, "initial": 0, "section": "contacts",
             "ring": ["C 区附加半径", "Group C extra radius"]
         },
         {
-            "id": "extra_d", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "id": "extra_d", "range": [0, 200], "units": 10, "initial": 0, "section": "contacts",
             "ring": ["D 区附加半径", "Group D extra radius"]
         },
         {
-            "id": "extra_e", "range": [0, 200], "units": 10, "initial": 0, "section": "display",
+            "id": "extra_e", "range": [0, 200], "units": 10, "initial": 0, "section": "contacts",
             "ring": ["E 区附加半径", "Group E extra radius"]
         }
     ],

@@ -1302,10 +1302,13 @@ def view_sections(page: Page):
     expect(rainbow).not_to_be_checked()
     labels = panel.get_by_role("heading", level=3)
     expect(labels).to_have_text([
-        "Playback & speed", "Display & controls", "Ring mapping", "Note modifiers", "Judgments",
+        "Playback & speed", "Display & controls", "Ring contacts", "Ring mapping", "Note modifiers", "Judgments",
         "Hit feedback", "Falling mapping",
     ])
-    for key, label in [("falling", "Falling mapping"), ("feedback", "Hit feedback"), ("playback", "Playback & speed")]:
+    for key, label in [
+        ("falling", "Falling mapping"), ("contacts", "Ring contacts"),
+        ("feedback", "Hit feedback"), ("playback", "Playback & speed"),
+    ]:
         menu.select_option(key)
         heading = panel.get_by_role("heading", name=label, exact=True)
         expect(heading).to_be_focused()
@@ -1487,6 +1490,8 @@ def chart_view_scopes(page: Page):
     expect(accuracy).to_be_visible()
     expect(page.locator("#scoreLabel")).to_have_text("Score")
     expect(page.locator("#scoreUnit")).to_be_empty()
+    expect(content.get_by_role("heading", name="Ring contacts")).to_have_count(0)
+    expect(page.locator("#panel option[value='contacts']")).to_have_count(0)
     boundaries = content.get_by_role("switch", name="Eight-lane dividers", exact=True)
     highlight = content.get_by_role("switch", name="Lane highlights", exact=True)
     lane_scope = content.locator(".view-scope[data-key='lineFeedback.lane_highlight']")

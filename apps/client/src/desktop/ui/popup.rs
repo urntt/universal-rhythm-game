@@ -144,7 +144,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             Row(OuterDistance, "外圈距离", "Key distance"),
             Row(InnerDistance, "内圈距离", "Touch distance"),
         ]),
-        ViewSection::Feedback => {}
+        ViewSection::Feedback | ViewSection::Contacts => {}
         ViewSection::Falling => {
             rows.extend([
                 Row(LineFade, "下落音符淡化", "Falling note fade"),
@@ -411,6 +411,28 @@ mod tests {
     use crate::{Field, Options};
     use clap::Parser;
     use urg_library::local::Adjustment;
+
+    #[test]
+    fn ring_contacts_have_a_jump_target_only_when_there_are_controls() -> anyhow::Result<()> {
+        use crate::model::SettingsSection;
+
+        let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--temporary"])?;
+        let mut model = Model::new(&options)?;
+        let jump = SettingsSection::View(ViewSection::Contacts);
+        let available = |model: &Model| model.sections().iter().any(|(id, _)| *id == jump);
+        assert!(available(&model));
+        let controls = view_settings(&model, ViewSection::Contacts);
+        assert!(controls.iter().any(|(key, _)| *key == Setting::SensorStyle));
+        assert!(controls.iter().any(|(key, _)| *key == Setting::TouchRadius));
+        model.apply(Action::Switch(Field::Lines), false, None)?;
+        model.wait_for_layout();
+        assert!(!available(&model));
+        assert!(view_settings(&model, ViewSection::Contacts).is_empty());
+        model.page = Page::Settings;
+        assert!(available(&model));
+        assert_eq!(view_settings(&model, ViewSection::Contacts), controls);
+        Ok(())
+    }
 
     #[test]
     fn only_a_mapped_line_preview_offers_lane_controls_on_the_player() -> anyhow::Result<()> {

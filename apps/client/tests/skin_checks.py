@@ -680,6 +680,8 @@ def check_line_sources(page: Page, url: str, wait_for_player):
         "Eight-lane dividers", "Lane highlights", "Use ring stats", "Falling Slide guide", "Falling Slide path",
     ]:
         expect(content.get_by_role("switch", name=name, exact=True)).to_have_count(0)
+    expect(content.get_by_role("heading", name="Ring contacts")).to_have_count(0)
+    expect(content.get_by_role("switch", name="Ring touch areas")).to_have_count(0)
     size = content.get_by_role("slider", name="Falling note size", exact=True)
     size_scope = content.locator(".view-scope[data-key='lineFeedback.line_size']")
     expect(size).to_have_attribute("aria-valuetext", "100%")

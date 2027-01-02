@@ -586,6 +586,7 @@ export function panels(player, library, refresh, offline, backups) {
                     t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
                 ...adjustments("display"),
             ],
+            contacts: adjustments("contacts"),
             ring: [
                 ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation", "slideSpacing"]
                     .map(key => mapping(key)),
@@ -617,7 +618,7 @@ export function panels(player, library, refresh, offline, backups) {
                 button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
             ],
         };
-        const sections = options.viewSections.map(({ id, zh, en }) => {
+        const sections = options.viewSections.filter(({ id }) => groups[id].length).map(({ id, zh, en }) => {
             const heading = el("h3", t(zh, en), "view-section");
             heading.tabIndex = -1;
             return { id, heading, rows: groups[id] };

@@ -41,6 +41,8 @@ pub enum ViewSection {
     Playback,
     /// Visibility and background.
     Display,
+    /// Simulated ring switches, contact geometry and per-group reach.
+    Contacts,
     /// Layout and gesture choices for the ring.
     Ring,
     /// Modifiers applied to ring notes.
