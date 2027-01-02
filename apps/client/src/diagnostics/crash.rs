@@ -195,6 +195,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "slides.rs",
     "skins.rs",
     "skins/atlas.rs",
+    "skins/atlas/usage.rs",
     "skins/library.rs",
     "skins/lines.rs",
     "skins/sounds.rs",

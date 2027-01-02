@@ -218,6 +218,14 @@ impl Counts {
         }
     }
 
+    /// Distinct sets of layers as they occur together on a single object, with frequencies.
+    /// Used to resolve context-dependent replacements without iterating the entire chart.
+    pub fn groups(&self) -> impl Iterator<Item = (&[Slot], usize)> {
+        self.combinations
+            .iter()
+            .map(|(slots, &count)| (slots.as_slice(), count))
+    }
+
     /// All slots used by at least one object.
     pub fn slots(&self) -> impl Iterator<Item = &Slot> {
         self.totals.keys()

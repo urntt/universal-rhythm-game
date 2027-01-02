@@ -300,7 +300,8 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
         page.locator('nav a[href="#player"]').tap()
     picker.value.set_files({
         "name": "maidata.txt", "mimeType": "text/plain",
-        "buffer": b"&title=Skin layers\n&inote_5=(120){4},,1xh[4:3],,,,1-5[4:1]*-3[4:1],,,,E\n",
+        "buffer": (b"&title=Skin layers\n&inote_5=(120){4},,1xh[4:3],,,,1-5[4:1]*-3[4:1],,,,"
+                   b"Ch[4:1],,Ch[4:1]/2,,1w5[4:1],,,,E\n"),
     })
     expect(page.locator("#song")).to_have_text("Skin layers")
     wait_for_player(page)
@@ -349,8 +350,33 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
         press(name)
         press("Remove local copy")
         expect(content.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        for index, path in enumerate([
+            "TouchSkins/touch", "TouchSkins/touch_each", "TouchHoldSkins/touchhold_0",
+            "WifiSkins/wifi_0", "SlideSkins/slide",
+        ]):
+            archive.writestr("Bands/" + path + ".png", swatch([10, index, 155, 255]))
+    page.locator("#skinFile").set_input_files({
+        "name": "Bands.zip", "mimeType": "application/zip", "buffer": data.getvalue(),
+    })
+    expect(content.get_by_role("button", name="Bands · 5", exact=True)).to_be_visible()
+    page.locator("#skinScope").select_option(index=0)
+    page.locator("#skinSource").select_option(label="Bands")
+    page.locator("#applySkin").tap()
+    right = detail.locator("p").filter(has_text="Touch Hold right · Normal × 1")
+    expect(right).to_have_count(2)
+    expect(right.filter(has_text="→ Touch · Normal")).to_have_count(1)
+    expect(right.filter(has_text="→ Touch · Multi")).to_have_count(1)
+    last = detail.locator("p").filter(has_text="Fan 11 · Normal × 1")
+    expect(last).to_contain_text("→ Slide arrows · Normal")
+    press("Reset base skin")
+    expect(detail).to_have_count(0)
+    press("Bands · 5")
+    press("Remove local copy")
+    expect(content.get_by_role("button", name="Bands · 5", exact=True)).to_have_count(0)
     page.locator("#close").tap()
-    print("Verified layered EX masks, per-note conflict counts and the actual held sprite fallback.")
+    print("Verified EX layers, per-note conflicts and the actual held, corner and fan fallback images.")
 
 
 def check_line_sources(page: Page, url: str, wait_for_player):

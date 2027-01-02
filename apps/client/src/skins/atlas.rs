@@ -12,6 +12,9 @@ use urg_resources::phira::Info;
 
 #[cfg(test)]
 mod tests;
+mod usage;
+
+pub use usage::LayerUsage;
 
 /// Why an entire replacement could not be prepared. Keep using the previous composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

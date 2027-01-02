@@ -120,25 +120,7 @@ impl WebPlayer {
             .is_none_or(|previous| !Arc::ptr_eq(previous, &skin));
         let (name, target) = book.current(&context);
         let lines = view.line_textures().usage(Some(&skin));
-        let counts: Vec<_> = view
-            .skin_counts()
-            .totals()
-            .iter()
-            .filter(|(slot, _)| !slot.part.is_sound())
-            .map(|(slot, count)| {
-                let count = if *slot == crate::skins::LineTextures::SLOT {
-                    lines.builtin
-                } else {
-                    *count
-                };
-                json!({
-                    "slot": slot, "count": count,
-                    "id": profile.mix.selected(Scope::Variant(*slot)),
-                    "problem": skin.sprite(*slot).err(),
-                    "replacement": skin.replacement(*slot),
-                })
-            })
-            .collect();
+        let counts = skin.usage(view.skin_counts(), lines.builtin);
         let size = skin.pixels().map(|image| image.dimensions());
         let sounds: Vec<_> = crate::skins::SKIN_SOUNDS
             .into_iter()

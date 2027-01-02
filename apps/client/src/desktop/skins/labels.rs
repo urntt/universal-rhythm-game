@@ -7,19 +7,9 @@ use super::*;
 
 impl Skins {
     pub fn fallbacks(&self) -> impl Iterator<Item = (Slot, usize, Problem, Option<Slot>)> {
-        self.selections.iter().filter_map(|row| {
-            let Scope::Variant(slot) = row.scope else { return None };
-            if row.count == 0 || row.selected.is_none() || slot.part.is_sound() {
-                return None;
-            }
-            let skin = self.store.ready.as_ref()?;
-            let reason = skin.sprite(slot).err()?;
-            let count = if slot == urg_client::skins::LineTextures::SLOT {
-                self.lines.builtin
-            } else {
-                row.count
-            };
-            (count > 0).then_some((slot, count, reason, skin.replacement(slot)))
+        self.usage.iter().filter_map(|row| {
+            row.id.as_ref()?;
+            (row.count > 0).then_some((row.slot, row.count, row.problem?, row.replacement))
         })
     }
 

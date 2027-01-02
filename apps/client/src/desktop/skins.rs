@@ -85,6 +85,7 @@ pub struct Skins {
     pub settings_return: Option<f32>,
     pub pending: Option<Pending>,
     pub selections: Vec<Selection>,
+    usage: Vec<urg_client::skins::LayerUsage>,
     selected: Option<Scope>,
     source: Option<String>,
     pack: Option<String>,
@@ -228,6 +229,9 @@ impl Model {
         if skins.tab == Tab::Sources {
             skins.sound_usage(song.player.view());
         }
+        skins.usage = skins.store.ready.as_ref().map_or_else(Vec::new, |skin| {
+            skin.usage(song.player.view().skin_counts(), skins.lines.builtin)
+        });
         skins.selections = skins
             .store
             .catalog

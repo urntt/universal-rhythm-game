@@ -390,3 +390,39 @@ fn a_partial_fan_keeps_ordinary_arrows_only_in_unfilled_bands() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn asset_reports_split_each_and_single_fallbacks_without_counting_hidden_arrows() -> Result {
+    let player = chart("Ch[4:1],,Ch[4:1]/2,,,1w5[4:1],,,,1-5[4:1]")?;
+    let atlas = stage(&[
+        ("TouchSkins/touch.png", 1),
+        ("TouchSkins/touch_each.png", 2),
+        ("TouchHoldSkins/touchhold_0.png", 3),
+        ("SlideSkins/slide.png", 4),
+        ("WifiSkins/wifi_0.png", 5),
+    ])?;
+    let counts = player.view().skin_counts();
+    let rows = atlas.skin.unwrap().usage(counts, 0);
+    let right: Vec<_> = rows
+        .iter()
+        .filter(|row| row.slot.part == Part::TouchHoldRight)
+        .collect();
+    assert_eq!(right.len(), 2);
+    for (row, each) in right.into_iter().zip([false, true]) {
+        assert_eq!(row.count, 1);
+        assert_eq!(row.problem, Some(urg_resources::mix::Problem::Missing));
+        assert_eq!(row.replacement, Some(Slot::note(Part::Touch, each)));
+    }
+    assert!(!rows.iter().any(|row| row.slot.part == Part::Touch));
+    let band = rows.iter().find(|row| row.slot.part == Part::Fan11).unwrap();
+    let arrow = Slot::normal(Part::SlidePath);
+    assert_eq!(band.replacement, Some(arrow));
+    assert_eq!(rows.iter().find(|row| row.slot == arrow).unwrap().count, 1);
+    assert_eq!(counts.uses(Scope::Part(Part::SlidePath)), 2);
+
+    let simple = stage(&[("SlideSkins/slide.png", 7)])?;
+    let rows = simple.skin.unwrap().usage(counts, 0);
+    assert!(rows.iter().all(|row| !row.slot.part.is_fan_band()));
+    assert_eq!(rows.iter().find(|row| row.slot == arrow).unwrap().count, 2);
+    Ok(())
+}
