@@ -231,7 +231,8 @@ mod tests {
             assert_eq!(control.id, expected);
             assert_eq!(control.initial, expected.initial_switch());
             assert_eq!(control.units.unwrap_or(1), expected.units_per_percent());
-            assert!(control.ring.is_some() || control.line.is_some());
+            assert_eq!(control.ring.is_some(), expected.available(true));
+            assert_eq!(control.line.is_some(), expected.available(false));
             let (min, max) = expected.range();
             assert_eq!(control.range, [min, max]);
         }
@@ -271,6 +272,22 @@ mod tests {
         assert_eq!(model.view_settings().line_feedback.line_size, Some(240));
         model.apply(Action::Scope(size), false, None)?;
         assert_eq!(model.view_settings().line_feedback.line_size, None);
+        for key in [
+            Adjustment::TapSize,
+            Adjustment::HoldSize,
+            Adjustment::TouchSize,
+            Adjustment::SlideSize,
+        ] {
+            let size = Setting::Feedback { ring: true, key };
+            model.apply(Action::Scope(size), false, None)?;
+            model.apply(Action::Adjust(size), true, None)?;
+            assert_eq!(model.view_settings().ring_feedback.get(key), Some(99));
+            model.apply(Action::Adjust(size), false, Some(0.0))?;
+            assert_eq!(model.view_settings().ring_feedback.get(key), Some(0));
+            assert_eq!(model.settings.ring_feedback.get(key), None);
+            model.apply(Action::Scope(size), false, None)?;
+            assert_eq!(model.view_settings().ring_feedback.get(key), None);
+        }
         let rainbow = Setting::Feedback {
             ring: false,
             key: Adjustment::Rainbow,

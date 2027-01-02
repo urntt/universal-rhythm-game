@@ -34,9 +34,34 @@ pub enum Adjustment {
     Rainbow,
     /// Falling notes and their impacts, in half-percent steps (D888).
     LineSize,
+    /// Tap heads, including star-shaped Taps and retained actions at a ring key.
+    TapSize,
+    /// Ring Hold width and end caps. The distance between the endpoints is unchanged.
+    HoldSize,
+    /// Touch and Touch Hold, including arrival and stack borders.
+    TouchSize,
+    /// Slide path arrows and fan bands. The moving guide star has its own animation.
+    SlideSize,
 }
 
 impl Adjustment {
+    /// Whether a profile may store this setting for the selected playfield.
+    pub const fn available(self, ring: bool) -> bool {
+        match self {
+            Self::LineSize => !ring,
+            Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => ring,
+            _ => true,
+        }
+    }
+
+    /// Increment in slider units for the keyboard and wheel controls.
+    pub const fn step(self) -> i8 {
+        match self {
+            Self::LineSize | Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => 1,
+            _ => 5,
+        }
+    }
+
     /// Initial state of a switch, or no switch for a percentage control.
     pub const fn initial_switch(self) -> Option<bool> {
         match self {
@@ -78,6 +103,7 @@ impl Adjustment {
         match self {
             Self::GradeSize | Self::GradeDuration | Self::HitDuration => (25, 200),
             Self::LineSize => (160, 240),
+            Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => (0, 200),
             Self::GradeOpacity
             | Self::HitStrength
             | Self::Particles
@@ -139,11 +165,23 @@ pub struct Feedback {
     /// Size of falling notes in half-percent units. 200 leaves the selected skin at its current size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_size: Option<u8>,
+    /// Tap heads, including star-shaped Taps and retained actions at a ring key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tap_size: Option<u8>,
+    /// Ring Hold width and end caps. The distance between the endpoints is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_size: Option<u8>,
+    /// Touch and Touch Hold, including arrival and stack borders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub touch_size: Option<u8>,
+    /// Slide path arrows and fan bands. The moving guide star has its own animation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_size: Option<u8>,
 }
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 14] = [
+    pub const ALL: [Adjustment; 18] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -158,6 +196,10 @@ impl Feedback {
         Adjustment::SlideTrack,
         Adjustment::Rainbow,
         Adjustment::LineSize,
+        Adjustment::TapSize,
+        Adjustment::HoldSize,
+        Adjustment::TouchSize,
+        Adjustment::SlideSize,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -193,6 +235,14 @@ impl Feedback {
         })
     }
 
+    /// Reject values that would be lost when moving a profile to the other host.
+    pub fn valid_for(self, ring: bool) -> bool {
+        self.valid()
+            && Self::ALL
+                .into_iter()
+                .all(|key| key.available(ring) || self.get(key).is_none())
+    }
+
     /// Raw slider units if explicitly set. Switches are exposed to controls as 0 or 100.
     pub fn get(self, key: Adjustment) -> Option<u8> {
         match key {
@@ -210,6 +260,10 @@ impl Feedback {
             Adjustment::SlideTrack => self.slide_track.map(|on| if on { 100 } else { 0 }),
             Adjustment::Rainbow => self.rainbow.map(|on| if on { 100 } else { 0 }),
             Adjustment::LineSize => self.line_size,
+            Adjustment::TapSize => self.tap_size,
+            Adjustment::HoldSize => self.hold_size,
+            Adjustment::TouchSize => self.touch_size,
+            Adjustment::SlideSize => self.slide_size,
         }
     }
 
@@ -230,6 +284,10 @@ impl Feedback {
             Adjustment::SlideTrack => self.slide_track = value.map(|v| v != 0),
             Adjustment::Rainbow => self.rainbow = value.map(|v| v != 0),
             Adjustment::LineSize => self.line_size = value,
+            Adjustment::TapSize => self.tap_size = value,
+            Adjustment::HoldSize => self.hold_size = value,
+            Adjustment::TouchSize => self.touch_size = value,
+            Adjustment::SlideSize => self.slide_size = value,
         }
     }
 
@@ -281,6 +339,9 @@ mod tests {
             for value in [min, max] {
                 feedback.set(key, Some(value));
                 assert!(feedback.valid());
+                for ring in [true, false] {
+                    assert_eq!(feedback.valid_for(ring), key.available(ring));
+                }
                 assert_eq!(feedback.get(key), Some(value));
             }
             if !key.is_switch() {

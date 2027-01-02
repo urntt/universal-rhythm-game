@@ -571,6 +571,10 @@ fn notes_on_one_beat_are_joined_by_arcs_the_short_way_while_they_approach() {
     let arcs: Vec<_> = frame.each_lines.iter().map(|line| (line.from, line.span)).collect();
     let key = |number| key_angle(Key::new(number).unwrap());
     assert_eq!(arcs, [(key(7), 90.0), (key(3), 180.0), (key(3), 90.0)]);
+    let holds: Vec<_> = frame.each_lines.iter().map(|line| line.hold_count).collect();
+    assert_eq!(holds, [1, 1, 0]);
+    let two = scene("(120){4},1h[4:1]/2h[4:1],E").auto_frame(at);
+    assert_eq!(two.each_lines[0].hold_count, 2);
     let tap = frame
         .notes
         .iter()

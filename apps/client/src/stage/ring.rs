@@ -1,4 +1,5 @@
 use urg_gameplay::ring::Part;
+use urg_library::local::Adjustment;
 use urg_playback::AutoFingers;
 use urg_renderer::ring::{DrawnEachLine, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
 use urg_resources::mix::Part as Asset;
@@ -116,6 +117,12 @@ impl Stage {
 
     /// An arc that joins two notes on one beat (D811), thicker as it moves out with them.
     pub(super) fn each_line(&mut self, space: Space, line: &DrawnEachLine) {
+        let feedback = self.grade_style.feedback;
+        if (line.hold_count != 0 && feedback.hold_size == Some(0))
+            || (line.hold_count != 2 && feedback.tap_size == Some(0))
+        {
+            return;
+        }
         let radius = space.scale * line.radius;
         let width = (space.scale * 0.022 * line.radius).max(1.0);
         // The batch measures angles clockwise from the right, the ring clockwise from the top.
@@ -136,7 +143,10 @@ impl Stage {
     pub(super) fn touch_stack(&mut self, space: Space, stack: &DrawnTouchStack) {
         let center = space.place(stack.x, stack.y);
         // The same size as a Touch, whose corners meet at this distance from its center.
-        let size = space.scale * 0.084 * 1.3;
+        let size = space.scale * 0.084 * 1.3 * self.grade_style.feedback.factor(Adjustment::TouchSize);
+        if size == 0.0 {
+            return;
+        }
         for (index, (modifiers, is_each)) in stack.behind.iter().enumerate() {
             let is_each = *is_each && self.grade_style.feedback.highlights_multi();
             let paint = if modifiers.is_mine {
@@ -175,7 +185,10 @@ impl Stage {
     ) {
         let center = space.place(note.x, note.y);
         let turn = note.rotation;
-        let r = space.scale * 0.084 * note.scale;
+        let r = space.scale * 0.084 * note.scale * self.grade_style.feedback.factor(Adjustment::TapSize);
+        if r == 0.0 {
+            return;
+        }
         if let Some(sprite) = self.stamp(crate::skins::line_slot(kind, each)) {
             sprite.draw(&mut self.batch, center, [2.6 * r; 2], turn, note.opacity);
             return;
@@ -216,7 +229,19 @@ impl Stage {
         }
         let turn = note.rotation;
         let point = space.place(note.x, note.y);
-        let r = space.scale * 0.084 * note.scale;
+        // Match MajdataPlay's TapDrop and SlideDrop. The arrow scale changes neither the
+        // moving star nor the spacing of arrows along the rail. A star-shaped head is a Tap.
+        let scale = match note.part {
+            RingPart::Tap { .. } => visibility.factor(Adjustment::TapSize),
+            RingPart::Hold { .. } => visibility.factor(Adjustment::HoldSize),
+            RingPart::Touch { .. } => visibility.factor(Adjustment::TouchSize),
+            RingPart::SlidePath { .. } => visibility.factor(Adjustment::SlideSize),
+            RingPart::SlideStar { .. } => 1.0,
+        };
+        if scale == 0.0 {
+            return;
+        }
+        let r = space.scale * 0.084 * note.scale * scale;
         let asset = match note.part {
             RingPart::Tap {
                 style: TapStyle::Ring, ..
@@ -335,6 +360,7 @@ impl Stage {
                         if bands.iter().any(Option::is_some) {
                             let fan = Fan {
                                 bands,
+                                scale,
                                 arrow,
                                 color,
                                 opacity: note.opacity,
@@ -344,10 +370,10 @@ impl Stage {
                         }
                     }
                     for path in paths {
-                        rail(&mut self.batch, space, path, passed, color, arrow);
+                        rail(&mut self.batch, space, path, passed, color, arrow, scale);
                     }
                 } else {
-                    rail(&mut self.batch, space, main, passed, color, arrow);
+                    rail(&mut self.batch, space, main, passed, color, arrow, scale);
                 }
                 return;
             }
@@ -503,6 +529,7 @@ impl Stage {
 
 struct Fan {
     bands: [Option<sprites::Stamp>; Asset::FAN_BANDS.len()],
+    scale: f64,
     arrow: Option<(sprites::Stamp, f64)>,
     color: Paint,
     opacity: f64,
@@ -531,12 +558,26 @@ impl Fan {
                 |(a, (dx, dy), _): (ChartPoint, (f64, f64), f64)| space.place(a.x + dx * fraction, a.y + dy * fraction);
             if let Some(band) = band {
                 let main = ends[0];
-                band.fan_band(batch, place(main), space.scale, main.2, fraction, self.opacity);
+                band.fan_band(
+                    batch,
+                    place(main),
+                    space.scale * self.scale,
+                    main.2,
+                    fraction,
+                    self.opacity,
+                );
             } else {
                 // Replace only this missing band. The three arrows stay aligned with the
                 // moving stars and disappear together as the player passes this row.
                 for end in ends {
-                    arrow(batch, place(end), end.2, space.scale * 0.055, self.color, self.arrow);
+                    arrow(
+                        batch,
+                        place(end),
+                        end.2,
+                        space.scale * 0.055 * self.scale,
+                        self.color,
+                        self.arrow,
+                    );
                 }
             }
         }
@@ -565,6 +606,7 @@ fn rail(
     passed: f64,
     color: Paint,
     sprite: Option<(sprites::Stamp, f64)>,
+    scale: f64,
 ) {
     let length = path.length();
     if !length.is_finite() || length <= 0.0 {
@@ -575,7 +617,7 @@ fn rail(
     let count = (length / 0.115 - tolerance).ceil().clamp(1.0, 192.0);
     let mut index = (passed * count - 0.5 - tolerance).ceil().max(0.0);
     let mut walked = 0.0;
-    let r = space.scale * 0.055;
+    let r = space.scale * 0.055 * scale;
     for (i, pair) in path.points.windows(2).enumerate() {
         let [ChartPoint { x, y }, next] = [pair[0], pair[1]];
         let (dx, dy) = (next.x - x, next.y - y);
@@ -650,7 +692,7 @@ mod tests {
             center: Point(200.0, 200.0),
             scale: 100.0,
         };
-        rail(&mut batch, space, &path, 0.0, SKY, None);
+        rail(&mut batch, space, &path, 0.0, SKY, None, 1.0);
         batch
     }
 

@@ -917,3 +917,99 @@ fn slide_guide_and_track_switches_keep_the_head_and_fan_judgments_independent() 
     }
     Ok(())
 }
+
+#[test]
+fn ring_sizes_respect_hold_endpoints_touch_stacks_and_ex_masks() -> Result {
+    let mut view = stage(&[
+        ("TapSkins/tap.png", 1),
+        ("TapSkins/tap_ex.png", 2),
+        ("HoldSkins/hold.png", 3),
+        ("TouchSkins/touch_border_2.png", 4),
+        ("TouchSkins/touch_point.png", 5),
+    ])?;
+    let tap = chart("1x")?;
+    let hold = chart("1h[4:3]")?;
+    let mut touch = chart("C,C")?;
+    touch.set_ring_speeds([7.5, 1.0])?;
+    let held = |s: &mut Stage| {
+        images(s, &hold, 0.95)
+            .into_iter()
+            .max_by(|a, b| a.placement[5].total_cmp(&b.placement[5]))
+            .unwrap()
+            .placement
+    };
+    let heads = images(&mut view, &tap, 0.95);
+    let body = held(&mut view);
+    let borders = images(&mut view, &touch, 0.95);
+    for id in [1, 2, 4, 5] {
+        assert!(heads.iter().chain(&borders).any(|image| image.id == id));
+    }
+    assert_eq!(heads[0].placement, heads[1].placement);
+    view.grade_style.feedback.tap_size = Some(125);
+    view.grade_style.feedback.hold_size = Some(50);
+    view.grade_style.feedback.touch_size = Some(200);
+    for (player, original, factor) in [(&tap, &heads, 1.25), (&touch, &borders, 2.0)] {
+        let now = images(&mut view, player, 0.95);
+        assert_eq!(now.len(), original.len());
+        for (image, before) in now.iter().zip(original) {
+            assert_eq!(image.id, before.id);
+            assert_eq!(image.placement[..4], before.placement[..4]);
+            for axis in [4, 5] {
+                assert!((image.placement[axis] - before.placement[axis] * factor).abs() < 1e-4);
+            }
+        }
+    }
+    let resized = held(&mut view);
+    assert_eq!(body[..4], resized[..4]);
+    assert_eq!(body[5], resized[5]);
+    assert!((body[4] * 0.5 - resized[4]).abs() < 1e-4);
+    view.grade_style.feedback.tap_size = Some(0);
+    view.grade_style.feedback.hold_size = Some(0);
+    view.grade_style.feedback.touch_size = Some(0);
+    for (player, part) in [(&tap, Part::Tap), (&hold, Part::Hold), (&touch, Part::Touch)] {
+        assert!(images(&mut view, player, 0.95).is_empty());
+        assert!(player.view().skin_uses(Scope::Part(part)) > 0);
+        let visible = player.view().play_skin_counts(view.grade_style);
+        assert_eq!(visible.uses(Scope::Part(part)), 0);
+        assert!(visible.uses(Scope::Part(Part::HitEffect)) > 0);
+        let score = view.draw(player, 2.7, [1080.0, 720.0], Layers::default());
+        assert_eq!(score, Some(player.view().demo().at(2.7)));
+    }
+    Ok(())
+}
+
+#[test]
+fn resizing_arrows_preserves_spacing_guide_stars_and_curved_or_fan_paths() -> Result {
+    let mut view = stage(&[
+        ("StarSkins/star.png", 1),
+        ("SlideSkins/slide.png", 2),
+        ("WifiSkins/wifi_5.png", 3),
+    ])?;
+    for notes in ["1-5[4:2]", "1p5[4:2]", "1w5[4:2]"] {
+        let player = chart(notes)?;
+        view.grade_style.feedback = Default::default();
+        let baseline = images(&mut view, &player, 1.78);
+        assert!(baseline.iter().any(|art| art.id == 1));
+        assert!(baseline.iter().any(|art| art.id == 2));
+        assert_eq!(baseline.iter().any(|art| art.id == 3), notes.contains('w'));
+        view.grade_style.feedback.slide_size = Some(63);
+        view.grade_style.feedback.tap_size = Some(0);
+        assert!(images(&mut view, &player, 0.97).iter().all(|art| art.id != 1));
+        let actual = images(&mut view, &player, 1.78);
+        assert_eq!(actual.len(), baseline.len());
+        for (art, old) in actual.iter().zip(&baseline) {
+            assert_eq!(art.id, old.id);
+            assert_eq!(art.placement[..4], old.placement[..4]);
+            let factor = if old.id == 1 { 1.0 } else { 0.63 };
+            for axis in [4, 5] {
+                assert!((art.placement[axis] - old.placement[axis] * factor).abs() < 1e-4);
+            }
+        }
+        view.grade_style.feedback.slide_size = Some(0);
+        let stars: Vec<_> = baseline.into_iter().filter(|art| art.id == 1).collect();
+        assert_eq!(images(&mut view, &player, 1.78), stars);
+        let counts = player.view().play_skin_counts(view.grade_style);
+        assert_eq!(counts.uses(Scope::Part(Part::SlidePath)), 0);
+    }
+    Ok(())
+}

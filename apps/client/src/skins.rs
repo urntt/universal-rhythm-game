@@ -86,14 +86,18 @@ impl View {
     /// at the same position. Each grade includes the base and optional shine only once.
     pub fn play_skin_counts(&self, style: GradeStyle) -> Counts {
         let multi = style.feedback.highlights_multi();
-        let tracks = style.feedback.shows_track();
+        let feedback = style.feedback;
+        let tracks = feedback.shows_track() && feedback.slide_size != Some(0);
+        let taps = feedback.tap_size != Some(0);
+        let holds = feedback.hold_size != Some(0);
+        let touches = feedback.touch_size != Some(0);
         let colorable =
             if self.touch_counts.preview.is_auto && style.line_indicator == urg_library::local::LineIndicator::ApFc {
                 self.line_textures().colorable
             } else {
                 0
             };
-        let mut result = if multi && tracks && colorable == 0 {
+        let mut result = if multi && tracks && taps && holds && touches && colorable == 0 {
             self.skin_counts().clone()
         } else {
             // Reclassify only the appearances. Preserve protected layers, shared stars,
@@ -110,7 +114,18 @@ impl View {
                     }
                     continue;
                 }
-                if !tracks && group.iter().any(|slot| slot.part == Part::SlidePath) {
+                // RingArt and TouchArt record the base first. Count one head even when its
+                // moving guide uses the same skin, and keep original-line gestures independent.
+                let visible = match group[0].part {
+                    Part::Tap | Part::Slide => taps,
+                    Part::Drag => taps || self.gestures.choices.drags != urg_converter::GesturePlacement::Key,
+                    Part::Flick => taps || self.gestures.choices.flicks != urg_converter::GesturePlacement::Key,
+                    Part::Hold => holds,
+                    Part::Touch => touches,
+                    Part::SlidePath => tracks,
+                    _ => true,
+                };
+                if !visible {
                     continue;
                 }
                 if multi {

@@ -62,6 +62,8 @@
 
 “下落镜像”默认关闭。选“左右”“上下”或“上下左右”，音符、判定线及其文字与打击位置会一起翻转。判定结果仍正向显示，背景、视频和控件不动。播放中也能切换，不会修改原谱。
 
+在“画面与控件”分别调节圆环 Tap、Hold、Touch 和 Slide 箭头的尺寸。默认 100%，可从 0% 调到 200%，每次 1 个百分点。Tap 包括星形起点及外键上保留的 Drag、Flick。Hold 只改变宽度和端帽尺寸，Touch 同时缩放 Touch Hold 和叠层边框。Slide 只缩放箭头和扇形条带，不挪动轨迹或改变引导星。设为 0% 隐藏该类图像，打击音、判定、计分和烟花照常。可分别给当前难度设置不同的值。
+
 在“画面与控件”调节“下落音符尺寸”。默认 100%，可在 80% 至 120% 之间按 0.5 个百分点调整。音符、长按宽度和打击效果随之变化，落点和长按起止位置不变。如果皮肤预设还调过尺寸，就在预设结果上再乘一次此倍率。单谱覆盖只影响当前难度。
 
 在“打击反馈”里打开“下落实时准确率”或“圆环剩余达成率”，可以在分数旁查看已结算音符的准确率或当前还能达到的最高达成率。默认关闭，可为单个难度开启。主分数关闭时也能单独显示。完美演示里，准确率从开始就是 100%，圆环可达上限通常为 101%，没有 Break 的非空谱面为 100%。
@@ -1053,6 +1055,8 @@ Slide guide shows the moving star. Slide path shows the arrows and fan bands. Bo
 Ring mirror and Ring rotation start off. Reflect the chart left to right, top to bottom or both, then turn it by 1 to 7 keys clockwise (positive) or counterclockwise (negative). Each step is 45°. For example, reflecting left to right and turning +2 takes key 1 to key 2. Keys, Touches, Slide paths and hit positions move together. This also works on a ring converted from a falling chart. Flicks and Drags kept on their original judgment lines stay in place.
 
 Falling mirror starts off. Choose Left / right, Up / down or Both axes to flip notes, lines, line text and hit positions together. Grade labels stay readable. Backgrounds, videos and controls stay in place. You can change this during playback without editing the source chart.
+
+Under Display & controls, resize ring Taps, Holds, Touches and Slide arrows separately. Each defaults to 100% and ranges from 0% to 200% in one-point steps. Tap includes star heads and Drags or Flicks kept on ring keys. Hold changes width and cap size. Touch includes Touch Holds and stacked borders. Slide scales arrows and fan bands without moving the path or changing the guide star. At 0% the art disappears. Sounds, judgments, scoring and fireworks continue. Each value can be overridden for this difficulty.
 
 Adjust Falling note size under Display & controls, from 80% to 120% in steps of 0.5 percentage points. The default is 100%. This scales notes, Hold width and impacts relative to the selected skin preset. Landings and Hold endpoints stay fixed. A chart override applies only to this difficulty.
 

@@ -278,6 +278,22 @@
         {
             "id": "line_size", "range": [160, 240], "units": 2, "section": "display",
             "line": ["下落音符尺寸", "Falling note size"]
+        },
+        {
+            "id": "tap_size", "range": [0, 200], "section": "display",
+            "ring": ["圆环 Tap 尺寸", "Ring Tap size"]
+        },
+        {
+            "id": "hold_size", "range": [0, 200], "section": "display",
+            "ring": ["圆环 Hold 尺寸", "Ring Hold size"]
+        },
+        {
+            "id": "touch_size", "range": [0, 200], "section": "display",
+            "ring": ["圆环 Touch 尺寸", "Ring Touch size"]
+        },
+        {
+            "id": "slide_size", "range": [0, 200], "section": "display",
+            "ring": ["圆环 Slide 箭头尺寸", "Ring Slide arrow size"]
         }
     ],
     "syncSamples": 7200,

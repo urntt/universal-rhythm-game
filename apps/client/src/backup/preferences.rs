@@ -230,8 +230,8 @@ impl Preferences {
             && self.brightness.is_none_or(percent)
             && self.outer_distance.is_none_or(|value| value <= 100)
             && self.inner_distance.is_none_or(|value| value <= 100)
-            && self.ring_feedback.is_none_or(urg_library::local::Feedback::valid)
-            && self.line_feedback.is_none_or(urg_library::local::Feedback::valid)
+            && self.ring_feedback.is_none_or(|value| value.valid_for(true))
+            && self.line_feedback.is_none_or(|value| value.valid_for(false))
             && self.hud_layout.is_none_or(|layout| layout == layout.checked())
     }
 }

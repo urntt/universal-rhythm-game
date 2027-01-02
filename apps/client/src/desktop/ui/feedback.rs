@@ -297,6 +297,34 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             }
         }
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::TapSize,
+            ..
+        }) => t(
+            "按键音符和星形起点。调到 0% 可隐藏图像，保留音效与判定",
+            "Key notes and star heads. At 0% the art hides, but sounds and judgments continue.",
+        ),
+        Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::HoldSize,
+            ..
+        }) => t(
+            "调整长按宽度和两端大小，保留起止位置。0% 隐藏图像",
+            "Resize the body and caps without moving either endpoint. 0% hides the art.",
+        ),
+        Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::TouchSize,
+            ..
+        }) => t(
+            "同时调整 Touch、Touch Hold 和边框。0% 隐藏图像，仍会燃放烟花",
+            "Resize Touch, Touch Hold and their borders. 0% hides the art and keeps fireworks.",
+        ),
+        Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::SlideSize,
+            ..
+        }) => t(
+            "调整轨迹箭头与扇形条带，0% 隐藏。星形起点和引导星不变",
+            "Resize path arrows and fan bands. 0% hides them. Star heads and guides stay unchanged.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LineSize,
             ..
         }) => t(

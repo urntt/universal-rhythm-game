@@ -288,6 +288,9 @@ pub struct DrawnEachLine {
     pub span: f64,
     /// Its distance from the center, with the judgment ring as radius 1.
     pub radius: f64,
+    /// The number of Hold heads at the ends of the arc. The other endpoints are Tap heads,
+    /// including stars. Hosts can hide the arc with either endpoint.
+    pub hold_count: u8,
     /// Its opacity from 0 to 1, the lower of its two notes'.
     pub opacity: f64,
 }
@@ -1006,6 +1009,8 @@ impl RingScene {
                     from: key_angle(pair.from),
                     span: 45.0 * f64::from(pair.keys),
                     radius: a.x.hypot(a.y).max(START / RING),
+                    hold_count: u8::from(matches!(a.part, RingPart::Hold { .. }))
+                        + u8::from(matches!(b.part, RingPart::Hold { .. })),
                     opacity: a.opacity.min(b.opacity),
                 })
             })

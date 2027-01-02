@@ -507,8 +507,8 @@ impl Settings {
             && (0.0..=100.0).contains(&self.brightness)
             && self.outer_distance <= 100
             && self.inner_distance <= 100
-            && self.ring_feedback.valid()
-            && self.line_feedback.valid()
+            && self.ring_feedback.valid_for(true)
+            && self.line_feedback.valid_for(false)
             && self.unit < UNITS.len()
             && CHOICES.rate.contains(self.rate)
             && CHOICES.scroll.contains(self.scroll)
@@ -2390,11 +2390,7 @@ impl Model {
                 } else if let Some(at) = fraction {
                     min + (at.clamp(0.0, 1.0) * f64::from(max - min)).round() as u8
                 } else {
-                    let step = if key == urg_library::local::Adjustment::LineSize {
-                        1
-                    } else {
-                        5
-                    };
+                    let step = key.step();
                     old.saturating_add_signed(if reverse { -step } else { step })
                         .clamp(min, max)
                 };

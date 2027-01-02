@@ -72,6 +72,10 @@
             "slide_guide": false,
             "slide_track": true,
             "rainbow": false,
+            "tap_size": 0,
+            "hold_size": 97,
+            "touch_size": 120,
+            "slide_size": 200,
             "particles": false
         },
         "lineFeedback": {

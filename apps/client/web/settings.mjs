@@ -730,6 +730,22 @@ function adjustmentEditor(player, option, title, value, update) {
         "按半个百分点调整下落音符和打击效果，保留长按的起止位置",
         "Scale falling notes and impacts in 0.5% steps. Hold endpoints stay fixed.",
     );
+    if (option?.id === "tap_size") editor.root.dataset.help = t(
+        "按键音符和星形起点。调到 0% 可隐藏图像，保留音效与判定",
+        "Key notes and star heads. At 0% the art hides, but sounds and judgments continue.",
+    );
+    if (option?.id === "hold_size") editor.root.dataset.help = t(
+        "调整长按宽度和两端大小，保留起止位置。0% 隐藏图像",
+        "Resize the body and caps without moving either endpoint. 0% hides the art.",
+    );
+    if (option?.id === "touch_size") editor.root.dataset.help = t(
+        "同时调整 Touch、Touch Hold 和边框。0% 隐藏图像，仍会燃放烟花",
+        "Resize Touch, Touch Hold and their borders. 0% hides the art and keeps fireworks.",
+    );
+    if (option?.id === "slide_size") editor.root.dataset.help = t(
+        "调整轨迹箭头与扇形条带，0% 隐藏。星形起点和引导星不变",
+        "Resize path arrows and fan bands. 0% hides them. Star heads and guides stay unchanged.",
+    );
     if (ms) editor.root.classList.add("timed-adjustment");
     return editor;
 }

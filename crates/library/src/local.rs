@@ -507,8 +507,8 @@ impl ViewOverrides {
             .all(|speed| speed.is_finite() && speed > 0.0)
             && self.outer_distance.is_none_or(|value| value <= 100)
             && self.inner_distance.is_none_or(|value| value <= 100)
-            && self.ring_feedback.valid()
-            && self.line_feedback.valid()
+            && self.ring_feedback.valid_for(true)
+            && self.line_feedback.valid_for(false)
     }
 
     /// Fill gaps from a backup without overriding a value chosen on this device.

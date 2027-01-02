@@ -223,11 +223,15 @@ export function validFeedback(option, value) {
     return Number.isInteger(value) && value >= option.range[0] && value <= option.range[1];
 }
 
+const feedbackKeys = Object.entries(feedbackFields);
+const ringKeys = feedbackKeys.filter(([, option]) => option.field === "ring");
+const lineKeys = feedbackKeys.filter(([, option]) => option.field === "line");
+
 export function activeFeedback(player) {
-    const field = player.info?.field === "ring" ? "ring" : "line";
-    const group = field + "Feedback.";
-    return Object.fromEntries(options.feedback.filter(option => option[field])
-        .map(({ id }) => [id, player.viewValue(group + id)]));
+    const keys = player.info?.field === "ring" ? ringKeys : lineKeys;
+    const values = {};
+    for (const [key, { id }] of keys) values[id] = player.viewValue(key);
+    return values;
 }
 
 export const mappingSwitches = ["touchLine", "breakFlick", "allBreak", "allEx", "allTouch"];
