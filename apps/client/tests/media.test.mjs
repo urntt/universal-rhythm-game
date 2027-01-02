@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { Audio, elements, frame, movie, music, prefs, tones, tonePeak } from "./media-fixture.mjs";
+import { Audio, elements, frame, movie, music, prefs, resetMedia, tones, tonePeak } from "./media-fixture.mjs";
 
 const { Mixer, mediaBlob } = await import("../web/media.mjs");
 const { LAST_FRAME_INSET } = await import("../web/video-sync.mjs");
 const { temporaryPcm } = await import("../web/pcm.mjs");
+
+test.beforeEach(resetMedia);
 
 function mediaTest(test) {
     test.mock.method(globalThis, "setTimeout", () => 0);
@@ -58,7 +60,7 @@ test("late media results cannot attach to or report errors on a newer chart", as
         assert.equal(music.src, current);
         assert.equal(movie.hasAttribute("src"), false);
         assert.equal(create.mock.callCount(), count);
-        assert.notEqual(elements.notice.hidden, false);
+        assert.equal(elements.notice.hidden, true);
     }
 });
 

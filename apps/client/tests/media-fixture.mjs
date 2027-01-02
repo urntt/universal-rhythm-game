@@ -38,9 +38,31 @@ class Audio {
     }
 }
 
-const music = new Track();
-const movie = Object.assign(new Track(), { videoWidth: 64, videoHeight: 36 });
-const elements = { music, movie, illustration: new Track(), cover: new Track(), notice: {}, player: {} };
+function mediaElements() {
+    return {
+        music: new Track(),
+        movie: Object.assign(new Track(), { videoWidth: 64, videoHeight: 36, hidden: true, muted: true }),
+        illustration: Object.assign(new Track(), { hidden: true }),
+        cover: Object.assign(new Track(), { src: "./icon.svg" }),
+        notice: { hidden: true, textContent: "" },
+        player: {},
+    };
+}
+
+const elements = mediaElements();
+const { music, movie } = elements;
+
+// The mixer binds DOM nodes when its module loads. Reset their state without replacing those references.
+export function resetMedia() {
+    elements.notice.onclick?.();
+    for (const [id, values] of Object.entries(mediaElements())) {
+        const node = elements[id];
+        for (const key of Object.keys(node)) delete node[key];
+        Object.assign(node, values);
+    }
+    tones.length = 0;
+}
+
 globalThis.HTMLMediaElement = Track;
 globalThis.document = { documentElement: { lang: "en" }, getElementById: (id) => elements[id] };
 globalThis.window = globalThis;
