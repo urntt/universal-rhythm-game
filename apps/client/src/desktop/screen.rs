@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use urg_client::screen::custom::{FIRST_PARAM, SLOTS};
-use urg_client::screen::{PARAMS, Pass, Preset};
+use urg_client::screen::{PARAMS, Pass};
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry,
     BindingResource, BindingType, Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ColorTargetState,
@@ -22,8 +22,9 @@ const BLOCK: u64 = 512;
 const SLOT_BYTES: u64 = SLOTS as u64 * 16;
 /// Package shaders kept compiled. A chart rarely brings more than a few.
 const MAX_PROGRAMS: usize = 32;
-/// The most effects drawn in one frame. A chart rarely overlaps more than a few.
-pub const MAX_PASSES: usize = 16;
+/// At most sixteen chart effects, followed by one optional player hue rotation.
+const MAX_CHART_PASSES: usize = 16;
+const MAX_PASSES: usize = MAX_CHART_PASSES + 1;
 /// Phira's sizes in pixels are for a screen of this height.
 const PHIRA_HEIGHT: f32 = 1080.0;
 
@@ -194,7 +195,7 @@ impl ScreenPainter {
             .iter()
             .filter_map(|pass| match pass {
                 Pass::Custom { program, .. } => request.programs.get(*program)?.as_deref(),
-                Pass::Preset { .. } => None,
+                Pass::Preset { .. } | Pass::Rainbow(_) => None,
             })
             .collect();
         make_room(&mut self.custom.pipelines, &wanted);
@@ -203,13 +204,16 @@ impl ScreenPainter {
             if blocks.len() == MAX_PASSES {
                 break;
             }
+            if blocks.len() >= MAX_CHART_PASSES && !matches!(pass, Pass::Rainbow(_)) {
+                continue;
+            }
             let mut block = [0u8; BLOCK as usize];
             match pass {
-                Pass::Preset { preset, params } => {
-                    let kind = Preset::ALL.iter().position(|known| known == preset).unwrap_or(0) as f32;
+                Pass::Preset { .. } | Pass::Rainbow(_) => {
+                    let Some((kind, params)) = pass.packed() else { continue };
                     let mut values = [0.0f32; 8 + PARAMS];
-                    values[..8].copy_from_slice(&[x, y, w, h, request.time, srgb, kind, scale]);
-                    values[8..].copy_from_slice(params);
+                    values[..8].copy_from_slice(&[x, y, w, h, request.time, srgb, kind as f32, scale]);
+                    values[8..].copy_from_slice(&params);
                     block[..values.len() * 4].copy_from_slice(bytemuck::cast_slice(&values));
                     self.plan.push(None);
                 }

@@ -40,6 +40,33 @@ fn fetch(uv: vec2f) -> vec4f {
     return color;
 }
 
+// Cycle the six edges of a constant-chroma hexagon. The minimum, maximum and alpha are unchanged,
+// so this works on the premultiplied stage as well as opaque video.
+fn rainbow(uv: vec2f) -> vec4f {
+    let c = fetch(uv);
+    let low = min(c.r, min(c.g, c.b));
+    let high = max(c.r, max(c.g, c.b));
+    let span = high - low;
+    if (span < 0.000001) { return c; }
+    var sector: f32;
+    if (c.r == high) {
+        sector = (c.g - c.b) / span;
+    } else if (c.g == high) {
+        sector = 2.0 + (c.b - c.r) / span;
+    } else {
+        sector = 4.0 + (c.r - c.g) / span;
+    }
+    let shifted = 6.0 * fract((sector + effect.a.x) / 6.0);
+    let rising = low + span * fract(shifted);
+    let falling = high - span * fract(shifted);
+    if (shifted < 1.0) { return vec4f(high, rising, low, c.a); }
+    if (shifted < 2.0) { return vec4f(falling, high, low, c.a); }
+    if (shifted < 3.0) { return vec4f(low, high, rising, c.a); }
+    if (shifted < 4.0) { return vec4f(low, falling, high, c.a); }
+    if (shifted < 5.0) { return vec4f(rising, low, high, c.a); }
+    return vec4f(high, low, falling, c.a);
+}
+
 fn hash(p: vec2f) -> f32 {
     return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
 }
@@ -152,6 +179,7 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let uv = local / effect.area.zw;
     var color: vec4f;
     switch i32(effect.info.z) {
+        case -1: { color = rainbow(uv); }
         case 0: { color = chromatic(uv); }
         case 1: { color = circle_blur(uv); }
         case 2: { color = fisheye(uv); }

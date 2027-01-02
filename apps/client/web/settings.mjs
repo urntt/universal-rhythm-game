@@ -452,6 +452,11 @@ export function panels(player, library, refresh, offline, backups) {
         });
     const display = () => chartPanel(player, t("预览选项", "View options"), showDisplay, true);
     const showDisplay = (title, all = false) => {
+        const field = player.info?.field === "ring" ? "ring" : "line";
+        const adjustments = section => Object.keys(feedbackFields).filter(key => {
+            const item = feedbackFields[key];
+            return item.section === section && (all || item.field === field);
+        }).map(adjustment);
         const groups = {
             playback: [
                 ...(player.info && !$("player").hidden ? [zoom()] : []),
@@ -477,6 +482,7 @@ export function panels(player, library, refresh, offline, backups) {
                 check(t("音符密度", "Note density"), "density"),
                 check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
                     t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
+                ...adjustments("display"),
             ],
             ring: [
                 ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation"].map(key => mapping(key)),
@@ -489,8 +495,7 @@ export function panels(player, library, refresh, offline, backups) {
                 ...gradeDistances.map(adjustment),
             ],
             feedback: [
-                ...Object.keys(feedbackFields).filter(key => all ||
-                    feedbackFields[key].field === (player.info?.field === "ring" ? "ring" : "line")).map(adjustment),
+                ...adjustments("feedback"),
                 el("p", t("贴图内的粒子无法单独关闭。", "Particles painted into an image stay visible."), "hint"),
             ],
             falling: [
@@ -664,6 +669,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "slide_track" ? t(
             "控制轨迹和扇形箭头，不影响独立 Drag、Flick 或触摸轨迹",
             "Show paths and fan arrows. Independent Drags, Flicks and touch trails stay unchanged.",
+        ) : option.id === "rainbow" ? t(
+            "按谱面时间每两秒循环变色。兼容绘制近似显示。",
+            "Cycle colors every two chart seconds. Canvas 2D approximates the colors.",
         ) : option.id === "multi_hint" ? t(
             "关闭后多押使用单押外观，保留单独指定的皮肤",
             "Use single-note art when off. Keeps your multi-note skin choices.",

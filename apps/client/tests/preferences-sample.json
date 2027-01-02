@@ -68,6 +68,7 @@
             "multi_hint": true,
             "slide_guide": false,
             "slide_track": true,
+            "rainbow": false,
             "particles": false
         },
         "lineFeedback": {
@@ -81,6 +82,7 @@
             "multi_hint": false,
             "slide_guide": true,
             "slide_track": false,
+            "rainbow": true,
             "particles": false
         },
         "hudLayout": {

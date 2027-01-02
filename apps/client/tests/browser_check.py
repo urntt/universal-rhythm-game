@@ -239,7 +239,46 @@ def preview(page: Page, field: str):
     page.wait_for_function("() => document.getElementById('music').readyState >= 1")
 
 
+def rainbow_pixels(page: Page, chromium: bool):
+    result = page.evaluate("""async () => {
+        const { screenEffects, screenFilter } = await import("./screen-effects.mjs");
+        const frame = phase => ({ time: 0, passes: [[-1, [phase, 0, 0, 0, 0, 0, 0, 0]]] });
+        const css = screenFilter(frame(2));
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 8;
+        const gl = canvas.getContext("webgl2", { antialias: false });
+        if (!gl) return { css };
+        const effects = screenEffects(gl);
+        const samples = [];
+        try {
+            const color = data => {
+                gl.clearColor(...data.map(byte => byte / 255));
+                gl.clear(gl.COLOR_BUFFER_BIT);
+            };
+            for (const [rgb, phase] of [[[200, 40, 40], 2], [[200, 40, 40], 4], [[80, 80, 80], 1.5]]) {
+                const screen = frame(phase);
+                if (phase === 2) screen.passes.unshift(...Array(16).fill([4, Array(8).fill(0)]));
+                if (!effects.run(() => color([...rgb, 255]), 8, 8, screen, () => {})) throw Error("rainbow pass");
+                if (screenFilter(screen)) throw Error("double CSS filter");
+                const pixel = new Uint8Array(4);
+                gl.readPixels(4, 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+                samples.push([...pixel]);
+            }
+        } finally {
+            effects.dispose();
+            gl.getExtension("WEBGL_lose_context")?.loseContext();
+        }
+        return { samples, css };
+    }""")
+    assert result["css"] == "hue-rotate(120.000deg)"
+    if chromium or "samples" in result:
+        expected = [[40, 200, 40, 255], [40, 40, 200, 255], [80, 80, 80, 255]]
+        for sample, target in zip(result["samples"], expected, strict=True):
+            assert all(abs(a - b) <= 1 for a, b in zip(sample, target, strict=True)), result
+
+
 def stage_glow(page: Page, chromium: bool):
+    rainbow_pixels(page, chromium)
     check_texture_pixels(page, chromium)
     # Check the same point in the rounded box on Canvas 2D and in the fragment shader.
     # The second, solid marker catches any opacity left over from the glow.
@@ -1171,6 +1210,15 @@ def view_sections(page: Page):
     panel = page.locator("#panel")
     menu = panel.get_by_role("combobox", name="Jump to section")
     expect(menu).to_be_visible()
+    rainbow = panel.get_by_role("switch", name="Ring rainbow")
+    scope = panel.locator(".view-scope[data-key='ringFeedback.rainbow']")
+    expect(rainbow).not_to_be_checked()
+    expect(panel.get_by_role("switch", name="Falling rainbow")).to_have_count(0)
+    scope.tap()
+    rainbow.check()
+    expect(scope).to_have_text("This chart")
+    scope.tap()
+    expect(rainbow).not_to_be_checked()
     labels = panel.get_by_role("heading", level=3)
     expect(labels).to_have_text([
         "Playback & speed", "Display & controls", "Ring mapping", "Note modifiers", "Judgments",

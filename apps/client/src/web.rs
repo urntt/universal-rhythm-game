@@ -594,26 +594,19 @@ impl WebPlayer {
     /// The screen effects to draw over this frame (D796): the chart time and each pass as its preset's place in
     /// `Preset::ALL` followed by its packed parameters, or null.
     fn screen_passes(&self, visual: f64) -> Value {
-        let Some(screen) = self.player.view().screen().filter(|_| self.screen_effects) else {
+        let rainbow = self.stage.grade_style.feedback.rainbow.unwrap_or(false);
+        let Some(frame) = self.player.screen_frame(visual, self.screen_effects, rainbow) else {
             return Value::Null;
         };
-        let (time, passes) = screen.passes(visual);
-        if passes.is_empty() {
-            return Value::Null;
-        }
-        let passes: Vec<Value> = passes
+        let passes: Vec<Value> = frame
+            .passes
             .iter()
             .map(|pass| match pass {
-                crate::screen::Pass::Preset { preset, params } => {
-                    let kind = crate::screen::Preset::ALL.iter().position(|known| known == preset);
-                    json!([kind, params])
-                }
-                // A package shader by its place in `screenPrograms`, with its values from slot FIRST_PARAM.
                 crate::screen::Pass::Custom { program, values } => json!(["custom", program, values]),
+                _ => json!(pass.packed()),
             })
             .collect();
-        // A global effect also covers the song's title, score and combo (D807).
-        json!({ "time": time, "passes": passes, "global": screen.covers_interface(visual) })
+        json!({ "time": frame.time, "passes": passes, "global": frame.global })
     }
 
     fn grid(&self) -> (Vec<[f64; 2]>, Vec<f64>) {

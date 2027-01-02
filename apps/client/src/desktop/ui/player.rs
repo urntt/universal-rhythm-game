@@ -357,21 +357,24 @@ impl Ui {
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
-        let screen = player
-            .view()
-            .screen()
-            .filter(|_| settings.screen_effects_enabled() && !settings.compatibility);
-        let covers_interface = screen.is_some_and(|screen| screen.covers_interface(sampled.visual));
-        let mut effects = screen.map(|screen| {
-            let (time, passes) = screen.passes(sampled.visual);
-            let programs = if passes.iter().any(|pass| matches!(pass, Pass::Custom { .. })) {
+        let enabled = !settings.compatibility;
+        let frame = player.screen_frame(
+            sampled.visual,
+            enabled && settings.screen_effects_enabled(),
+            enabled && feedback.rainbow.unwrap_or(false),
+        );
+        let covers_interface = frame.as_ref().is_some_and(|f| f.global);
+        let mut effects = frame.map(|frame| {
+            let programs = if frame.passes.iter().any(|pass| matches!(pass, Pass::Custom { .. }))
+                && let Some(screen) = player.view().screen()
+            {
                 let text =
                     |(_, program): &(String, Result<Program, _>)| program.as_ref().ok().map(|p| p.desktop.clone());
                 screen.programs().iter().map(text).collect()
             } else {
                 Vec::new()
             };
-            (time, passes, programs)
+            (frame.time, frame.passes, programs)
         });
         if !covers_interface && let Some((time, passes, programs)) = effects.take() {
             self.scene.screen_effects(r, time, passes, programs, false);

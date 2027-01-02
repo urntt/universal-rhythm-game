@@ -28,15 +28,37 @@ pub enum Adjustment {
     SlideGuide,
     /// Show Slide arrows, including each band of a fan.
     SlideTrack,
+    /// Rotate the hue of the playfield once every two chart seconds.
+    Rainbow,
 }
 
 impl Adjustment {
+    /// Initial state of a switch, or no switch for a percentage control.
+    pub const fn initial_switch(self) -> Option<bool> {
+        match self {
+            Self::Particles
+            | Self::ShowScore
+            | Self::ShowCombo
+            | Self::MultiHint
+            | Self::SlideGuide
+            | Self::SlideTrack => Some(true),
+            Self::Rainbow => Some(false),
+            _ => None,
+        }
+    }
+
     /// Whether this control only accepts off and on.
     pub const fn is_switch(self) -> bool {
-        matches!(
-            self,
-            Self::Particles | Self::ShowScore | Self::ShowCombo | Self::MultiHint | Self::SlideGuide | Self::SlideTrack
-        )
+        self.initial_switch().is_some()
+    }
+
+    /// The original percentage before any preferences or local overrides.
+    pub const fn initial(self) -> u8 {
+        if matches!(self.initial_switch(), Some(false)) {
+            0
+        } else {
+            100
+        }
     }
 
     /// Limits in percent. Switches have only two states, off and on.
@@ -50,6 +72,7 @@ impl Adjustment {
             | Self::ShowCombo
             | Self::MultiHint
             | Self::SlideGuide
+            | Self::Rainbow
             | Self::SlideTrack => (0, 100),
         }
     }
@@ -93,11 +116,14 @@ pub struct Feedback {
     /// Show the path of a Slide, including a fan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slide_track: Option<bool>,
+    /// Player-controlled hue cycling independent of authored chart shaders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rainbow: Option<bool>,
 }
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 11] = [
+    pub const ALL: [Adjustment; 12] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -109,6 +135,7 @@ impl Feedback {
         Adjustment::MultiHint,
         Adjustment::SlideGuide,
         Adjustment::SlideTrack,
+        Adjustment::Rainbow,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -153,6 +180,7 @@ impl Feedback {
             Adjustment::MultiHint => self.multi_hint.map(|on| if on { 100 } else { 0 }),
             Adjustment::SlideGuide => self.slide_guide.map(|on| if on { 100 } else { 0 }),
             Adjustment::SlideTrack => self.slide_track.map(|on| if on { 100 } else { 0 }),
+            Adjustment::Rainbow => self.rainbow.map(|on| if on { 100 } else { 0 }),
         }
     }
 
@@ -170,6 +198,7 @@ impl Feedback {
             Adjustment::MultiHint => self.multi_hint = value.map(|v| v != 0),
             Adjustment::SlideGuide => self.slide_guide = value.map(|v| v != 0),
             Adjustment::SlideTrack => self.slide_track = value.map(|v| v != 0),
+            Adjustment::Rainbow => self.rainbow = value.map(|v| v != 0),
         }
     }
 
@@ -186,7 +215,7 @@ impl Feedback {
     /// The resolved multiplier. A missing global setting leaves the original value intact.
     pub fn factor(self, key: Adjustment) -> f64 {
         let (min, max) = key.range();
-        f64::from(self.get(key).unwrap_or(100).clamp(min, max)) / 100.0
+        f64::from(self.get(key).unwrap_or(key.initial()).clamp(min, max)) / 100.0
     }
 }
 
@@ -230,7 +259,23 @@ mod tests {
             }
             feedback.set(key, None);
             assert!(feedback.is_empty());
-            assert_eq!(feedback.factor(key), 1.0);
+            let original = if key == Adjustment::Rainbow { 0.0 } else { 1.0 };
+            assert_eq!(feedback.factor(key), original);
         }
+    }
+
+    #[test]
+    fn an_explicit_disabled_rainbow_is_distinct_from_following_an_enabled_parent() {
+        let parent = Feedback {
+            rainbow: Some(true),
+            ..Default::default()
+        };
+        let mut local: Feedback = serde_json::from_str(r#"{"rainbow":false}"#).unwrap();
+        assert_eq!(local.over(parent).rainbow, Some(false));
+        assert_eq!(serde_json::to_string(&local).unwrap(), r#"{"rainbow":false}"#);
+        local.set(Adjustment::Rainbow, None);
+        assert!(local.is_empty());
+        assert_eq!(local.over(parent).rainbow, Some(true));
+        assert_eq!(serde_json::to_string(&local).unwrap(), "{}");
     }
 }

@@ -18,6 +18,8 @@ pub const PARAMS: usize = 8;
 /// One effect to draw over a frame.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pass {
+    /// A player-requested hue rotation, measured in sixths of a color wheel.
+    Rainbow(f32),
     /// A built-in effect.
     Preset {
         /// Which one.
@@ -33,6 +35,57 @@ pub enum Pass {
         /// [`custom::FIRST_PARAM`].
         values: Vec<[f32; 4]>,
     },
+}
+
+impl Pass {
+    /// Packed data for the built-in GPU programs. Negative kinds are player effects, leaving
+    /// the list of chart preset indices stable. Custom programs have their own uniform slots.
+    pub fn packed(&self) -> Option<(i32, [f32; PARAMS])> {
+        match self {
+            Self::Rainbow(shift) => {
+                let mut params = [0.0; PARAMS];
+                params[0] = *shift;
+                Some((-1, params))
+            }
+            Self::Preset { preset, params } => {
+                let index = Preset::ALL.iter().position(|known| known == preset)?;
+                Some((index as i32, *params))
+            }
+            Self::Custom { .. } => None,
+        }
+    }
+}
+
+/// A frame can have player effects even if the package has no extra.json.
+pub struct ScreenFrame {
+    /// Chart time in seconds, relative to the first beat.
+    pub time: f32,
+    /// Effects in drawing order.
+    pub passes: Vec<Pass>,
+    /// The chart requests that its effects also cover its HUD.
+    pub global: bool,
+}
+
+impl crate::Player {
+    /// Resolve player-requested and authored effects independently for both hosts.
+    pub fn screen_frame(&self, visual: f64, authored: bool, rainbow: bool) -> Option<ScreenFrame> {
+        let screen = self.view().screen().filter(|_| authored);
+        if screen.is_none() && !rainbow {
+            return None;
+        }
+        let elapsed = visual - self.timeline().seconds_at(urg_core::Rational::ZERO);
+        let (time, mut passes) = screen.map_or_else(|| (elapsed as f32, vec![]), |s| s.passes(visual));
+        if rainbow && elapsed.is_finite() && elapsed >= 0.0 {
+            // Phira 0.8.3 advances the hue by half a turn per chart second. Reduce in double precision
+            // before sending the phase to the GPU, including when the user seeks or changes speed.
+            passes.push(Pass::Rainbow((elapsed.rem_euclid(2.0) * 3.0) as f32));
+        }
+        (!passes.is_empty()).then(|| ScreenFrame {
+            time,
+            passes,
+            global: screen.is_some_and(|s| s.covers_interface(visual)),
+        })
+    }
 }
 
 /// The screen effects of a chart, with the time of its first beat.

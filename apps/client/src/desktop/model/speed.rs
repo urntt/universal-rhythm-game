@@ -218,7 +218,7 @@ impl Model {
                 } else {
                     (&mut prefs.line_feedback, before.line_feedback)
                 };
-                target.set(key, (!local).then_some(values.get(key).unwrap_or(100)));
+                target.set(key, (!local).then_some(values.get(key).unwrap_or(key.initial())));
             }
             _ => {}
         })?;

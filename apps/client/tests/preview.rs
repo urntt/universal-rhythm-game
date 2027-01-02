@@ -700,6 +700,29 @@ fn unary_falling_hold_tracks_live_updates_without_retriggering_audio_or_score() 
 }
 
 #[test]
+fn rainbow_uses_chart_seconds_even_without_package_effects_or_a_running_clock() -> Result {
+    use urg_client::screen::Pass;
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n", None, None)?;
+    assert!(player.screen_frame(0.99, false, true).is_none());
+    assert!(player.screen_frame(2.0, true, false).is_none());
+    for (field, rate) in [(Ring, 1.0), (Lines, 1.5), (Ring, 0.75)] {
+        player.switch_with(field, &Options::default())?;
+        player.set_rate(0.0, rate)?;
+        for (at, shift) in [(1.0, 0.0), (2.5, 4.5), (3.0, 0.0), (1.25, 0.75)] {
+            player.seek(0.0, at)?;
+            let frame = player
+                .screen_frame(player.frame(0.0).seconds, false, true)
+                .ok_or("rainbow")?;
+            assert!(!frame.global);
+            assert_eq!(frame.passes, [Pass::Rainbow(shift)]);
+            let (id, params) = frame.passes[0].packed().ok_or("packed")?;
+            assert_eq!((id, params[0]), (-1, shift));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn on_line_touch_conflicts_keep_one_attack_and_all_original_firework_times() -> Result {
     use urg_converter::{LINE_Y, TouchLayout};
 
@@ -1613,6 +1636,14 @@ fn a_phira_package_brings_its_screen_effects_and_background_dim() -> Result {
     assert!(screen.passes(0.5).1.is_empty());
     let (time, passes) = screen.passes(2.5);
     assert_eq!(time, 2.5);
+    assert_eq!(player.screen_frame(2.5, true, false).ok_or("chart")?.passes, passes);
+    assert_eq!(
+        player.screen_frame(2.5, false, true).ok_or("user")?.passes,
+        [Pass::Rainbow(1.5)]
+    );
+    let both = player.screen_frame(2.5, true, true).ok_or("both")?;
+    assert_eq!(both.passes[..2], passes);
+    assert_eq!(both.passes[2..], [Pass::Rainbow(1.5)]);
     assert_eq!(
         passes,
         [

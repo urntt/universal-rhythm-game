@@ -853,6 +853,38 @@ mod tests {
         assert_eq!(image.get_pixel(90, 20).0, [200, 40, 40, 255], "outside the area");
         assert_eq!(image.get_pixel(30, 20).0, [200, 40, 40, 255], "drawn after the effects");
         assert!(renderer.screen.retained_bytes() >= 2 * 120 * 40 * 4);
+        for (shift, expected) in [
+            (0.0, [200, 40, 40, 255]),
+            (1.0, [200, 200, 40, 255]),
+            (2.0, [40, 200, 40, 255]),
+            (3.0, [40, 200, 200, 255]),
+            (4.0, [40, 40, 200, 255]),
+            (5.0, [200, 40, 200, 255]),
+            (5.5, [200, 40, 120, 255]),
+        ] {
+            scene.begin([120.0, 40.0], 0);
+            scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
+            let mut passes = if shift == 2.0 {
+                vec![
+                    Pass::Preset {
+                        preset: Preset::Grayscale,
+                        params: [0.0; 8]
+                    };
+                    16
+                ]
+            } else {
+                Vec::new()
+            };
+            passes.push(Pass::Rainbow(shift));
+            scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, passes, Vec::new(), false);
+            let image = renderer.readback(&scene, 120, 40)?;
+            let pixel = image.get_pixel(5, 5).0;
+            assert!(
+                pixel.into_iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
+                "{shift} {pixel:?}"
+            );
+            assert_eq!(image.get_pixel(90, 20).0, [200, 40, 40, 255]);
+        }
         scene.begin([120.0, 40.0], 0);
         scene.picture(&red, Rect::new(0.0, 0.0, 120.0, 40.0), 0.0, 1.0);
         scene.screen_effects(Rect::new(0.0, 0.0, 60.0, 40.0), 0.0, Vec::new(), Vec::new(), false);

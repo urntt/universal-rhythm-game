@@ -228,34 +228,39 @@
             "line": ["下落打击强度", "Line hit strength"]
         },
         {
-            "id": "particles", "range": [0, 100], "toggle": true,
+            "id": "particles", "range": [0, 100], "initial": true,
             "ring": ["圆环附加粒子", "Ring particles"],
             "line": ["下落附加粒子", "Line particles"]
         },
         {
-            "id": "show_score", "range": [0, 100], "toggle": true,
+            "id": "show_score", "range": [0, 100], "initial": true,
             "ring": ["圆环达成率", "Ring achievement"],
             "line": ["下落分数", "Line score"]
         },
         {
-            "id": "show_combo", "range": [0, 100], "toggle": true,
+            "id": "show_combo", "range": [0, 100], "initial": true,
             "ring": ["圆环连击", "Ring combo"],
             "line": ["下落连击", "Line combo"]
         },
         {
-            "id": "multi_hint", "range": [0, 100], "toggle": true,
+            "id": "multi_hint", "range": [0, 100], "initial": true,
             "ring": ["圆环多押高亮", "Ring multi-note highlights"],
             "line": ["下落多押高亮", "Line multi-note highlights"]
         },
         {
-            "id": "slide_guide", "range": [0, 100], "toggle": true,
+            "id": "slide_guide", "range": [0, 100], "initial": true,
             "ring": ["圆环 Slide 引导星", "Ring Slide guide"],
             "line": ["下落 Slide 引导星", "Falling Slide guide"]
         },
         {
-            "id": "slide_track", "range": [0, 100], "toggle": true,
+            "id": "slide_track", "range": [0, 100], "initial": true,
             "ring": ["圆环 Slide 轨迹", "Ring Slide path"],
             "line": ["下落 Slide 轨迹", "Falling Slide path"]
+        },
+        {
+            "id": "rainbow", "range": [0, 100], "initial": false, "section": "display",
+            "ring": ["圆环彩虹", "Ring rainbow"],
+            "line": ["下落彩虹", "Falling rainbow"]
         }
     ],
     "syncSamples": 7200,

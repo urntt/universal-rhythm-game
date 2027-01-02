@@ -3,7 +3,7 @@
 // next, and the last one writes into the canvas. A package's own shader comes as GLSL ES 1.00 that the player
 // has checked and given a loop limit (D802). When the page passes the background, it is drawn into the first
 // picture as the CSS draws it, so the effects reach it and the canvas covers it.
-const MAX_PASSES = 16;
+const MAX_CHART_PASSES = 16;
 const SLOTS = 32;
 const FIRST_PARAM = 3;
 const MAX_PROGRAMS = 32;
@@ -36,6 +36,33 @@ float hash(vec2 p) {
 
 vec2 aspect() {
     return vec2(area.z / area.w, 1.0);
+}
+
+// Cycle the six edges of a constant-chroma hexagon. The minimum, maximum and alpha are unchanged,
+// so this works on the premultiplied stage as well as opaque video.
+vec4 rainbow(vec2 uv) {
+    vec4 c = fetch(uv);
+    float low = min(c.r, min(c.g, c.b));
+    float high = max(c.r, max(c.g, c.b));
+    float span = high - low;
+    if (span < 0.000001) { return c; }
+    float sector;
+    if (c.r == high) {
+        sector = (c.g - c.b) / span;
+    } else if (c.g == high) {
+        sector = 2.0 + (c.b - c.r) / span;
+    } else {
+        sector = 4.0 + (c.r - c.g) / span;
+    }
+    float shifted = 6.0 * fract((sector + a.x) / 6.0);
+    float rising = low + span * fract(shifted);
+    float falling = high - span * fract(shifted);
+    if (shifted < 1.0) { return vec4(high, rising, low, c.a); }
+    if (shifted < 2.0) { return vec4(falling, high, low, c.a); }
+    if (shifted < 3.0) { return vec4(low, high, rising, c.a); }
+    if (shifted < 4.0) { return vec4(low, falling, high, c.a); }
+    if (shifted < 5.0) { return vec4(rising, low, high, c.a); }
+    return vec4(high, low, falling, c.a);
 }
 
 vec4 chromatic(vec2 uv) {
@@ -132,7 +159,8 @@ void main() {
     vec2 local = vec2(gl_FragCoord.x, area.w - gl_FragCoord.y);
     vec2 uv = local / area.zw;
     int kind = int(info.z);
-    if (kind == 0) outputColor = chromatic(uv);
+    if (kind == -1) outputColor = rainbow(uv);
+    else if (kind == 0) outputColor = chromatic(uv);
     else if (kind == 1) outputColor = circleBlur(uv);
     else if (kind == 2) outputColor = fisheye(uv);
     else if (kind == 3) outputColor = glitch(uv);
@@ -273,6 +301,18 @@ export function grayscaleOf(screen) {
         if (kind === GRAYSCALE) kept *= 1 - Math.min(1, Math.max(0, params[0]));
     }
     return 1 - kept;
+}
+
+// Canvas 2D has no stage shader. CSS hue rotation follows the same clock but works in RGB,
+// so it approximates the shader's constant saturation and brightness.
+export function screenFilter(screen) {
+    if (screen?.drawn) return "";
+    const gray = grayscaleOf(screen);
+    const rainbow = screen?.passes?.find(([kind]) => kind === -1);
+    const filters = [];
+    if (gray > 0) filters.push(`grayscale(${gray.toFixed(3)})`);
+    if (rainbow) filters.push(`hue-rotate(${(60 * rainbow[1][0]).toFixed(3)}deg)`);
+    return filters.join(" ");
 }
 
 export function screenEffects(gl) {
@@ -511,7 +551,13 @@ export function screenEffects(gl) {
                 if (kind !== "custom") return true;
                 const web = shown[index]?.web;
                 return typeof web === "string" && customProgram(web) !== null;
-            }).slice(0, MAX_PASSES);
+            });
+            // Reserve space for the player's optional hue rotation even on effect-heavy charts.
+            if (passes.length > MAX_CHART_PASSES) {
+                const last = passes.at(-1);
+                passes.length = MAX_CHART_PASSES;
+                if (last[0] === -1) passes.push(last);
+            }
             if (!passes.length) return false;
             let pictures;
             try {

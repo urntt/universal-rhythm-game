@@ -136,22 +136,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             Row(OuterDistance, "外圈距离", "Key distance"),
             Row(InnerDistance, "内圈距离", "Touch distance"),
         ]),
-        ViewSection::Feedback => {
-            let active = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
-            for ring in [true, false] {
-                if model.page == Page::Player && active != ring {
-                    continue;
-                }
-                for option in &CHOICES.feedback {
-                    let [zh, en] = if ring { &option.ring } else { &option.line };
-                    rows.push(Row(Feedback { ring, key: option.id }, zh, en));
-                }
-            }
-            rows.push(Hint(
-                "贴图内的粒子无法单独关闭",
-                "Particles painted into an image stay visible",
-            ));
-        }
+        ViewSection::Feedback => {}
         ViewSection::Falling => {
             rows.extend([
                 Row(LineFade, "下落音符淡化", "Falling note fade"),
@@ -167,6 +152,25 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             }
             rows.push(Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts));
         }
+    }
+    let active = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
+    for ring in [true, false] {
+        if model.page == Page::Player && active != ring {
+            continue;
+        }
+        for option in &CHOICES.feedback {
+            if option.section.unwrap_or(ViewSection::Feedback) != section {
+                continue;
+            }
+            let [zh, en] = if ring { &option.ring } else { &option.line };
+            rows.push(Row(Feedback { ring, key: option.id }, zh, en));
+        }
+    }
+    if section == ViewSection::Feedback {
+        rows.push(Hint(
+            "贴图内的粒子无法单独关闭",
+            "Particles painted into an image stay visible",
+        ));
     }
 }
 

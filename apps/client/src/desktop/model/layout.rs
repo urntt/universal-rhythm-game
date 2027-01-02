@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(CHOICES.feedback.len(), Feedback::ALL.len());
         for (control, expected) in CHOICES.feedback.iter().zip(Feedback::ALL) {
             assert_eq!(control.id, expected);
-            assert_eq!(control.toggle, expected.is_switch());
+            assert_eq!(control.initial, expected.initial_switch());
             let (min, max) = expected.range();
             assert_eq!(control.range, [min, max]);
         }
@@ -256,6 +256,18 @@ mod tests {
         assert_eq!(model.view_settings().ring_feedback.hit_duration, Some(80));
         assert_eq!(model.local_scope(duration), Some(false));
         assert_eq!(model.local_scope(particles), Some(true));
+        let rainbow = Setting::Feedback {
+            ring: false,
+            key: Adjustment::Rainbow,
+        };
+        model.apply(Action::Scope(rainbow), false, None)?;
+        assert_eq!(model.view_settings().line_feedback.rainbow, Some(false));
+        model.apply(Action::Adjust(rainbow), false, None)?;
+        assert_eq!(model.view_settings().line_feedback.rainbow, Some(true));
+        assert_eq!(model.view_settings().ring_feedback.rainbow, None);
+        assert_eq!(model.settings.line_feedback.rainbow, None);
+        model.apply(Action::Scope(rainbow), false, None)?;
+        assert_eq!(model.view_settings().line_feedback.rainbow, None);
         Ok(())
     }
 

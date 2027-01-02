@@ -273,6 +273,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Show paths and fan arrows. Independent Drags, Flicks and touch trails stay unchanged.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::Rainbow,
+            ..
+        }) => t(
+            "按谱面时间每两秒循环变色。兼容模式下不显示。",
+            "Cycle colors every two chart seconds. Unavailable in compatibility mode.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::MultiHint,
             ..
         }) => t(

@@ -3,7 +3,7 @@ import { Client } from "./client.mjs";
 import { createGradePainter, createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
 import { activeFeedback } from "./catalog.mjs";
-import { grayscaleOf } from "./screen-effects.mjs";
+import { screenFilter } from "./screen-effects.mjs";
 import { Mixer } from "./media.mjs";
 import { ExtraVideos } from "./extra-videos.mjs";
 import { tintFilter } from "./tint.mjs";
@@ -1064,8 +1064,7 @@ export class Player {
     // WebGL draws the screen effects over the shapes and the background. Grayscale also reaches the background
     // picture, and every shape when the canvas cannot run them (D796).
     #screenFilter(screen) {
-        const gray = screen?.drawn ? 0 : grayscaleOf(screen);
-        const filter = gray > 0 ? `grayscale(${gray.toFixed(3)})` : "";
+        const filter = screenFilter(screen);
         const shapes = this.#painter.name === "WebGL 2" ? "" : filter;
         for (const [id, value] of [["backdrop", filter], ["graphics", shapes]]) {
             const style = $(id)?.style;

@@ -2352,7 +2352,7 @@ impl Model {
                 } else {
                     (prefs.line_feedback, &mut s.line_feedback)
                 };
-                let old = local.get(key).or_else(|| global.get(key)).unwrap_or(100);
+                let old = local.get(key).or_else(|| global.get(key)).unwrap_or(key.initial());
                 let (min, max) = key.range();
                 let value = if key.is_switch() {
                     if old == 0 { 100 } else { 0 }

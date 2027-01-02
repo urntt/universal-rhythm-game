@@ -419,7 +419,7 @@ impl Ui {
 
                 let view = model.view_settings();
                 let settings = if ring { view.ring_feedback } else { view.line_feedback };
-                let percent = settings.get(key).unwrap_or(100);
+                let percent = settings.get(key).unwrap_or(key.initial());
                 if key.is_switch() {
                     toggle(percent != 0)
                 } else {
@@ -485,7 +485,7 @@ impl Ui {
             Feedback { ring, key } if key.is_switch() => {
                 let view = model.view_settings();
                 let settings = if ring { view.ring_feedback } else { view.line_feedback };
-                Some(settings.get(key).unwrap_or(100) != 0)
+                Some(settings.get(key).unwrap_or(key.initial()) != 0)
             }
             Hide => Some(s.hide),
             ReduceMotion => Some(s.reduce_motion),
