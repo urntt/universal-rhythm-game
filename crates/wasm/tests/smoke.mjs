@@ -31,7 +31,9 @@ assert.equal(urg.detectFormat(rpe), "rpe");
     chart.free();
 }
 assert.equal(urg.detectFormat(pec), "pec");
-assert.equal(urg.Chart.read(pec).format, "pec");
+const pecChart = urg.Chart.read(pec);
+assert.equal(pecChart.format, "pec");
+pecChart.free();
 assert.equal(urg.detectFormat(pgr), "pgr");
 assert.equal(urg.detectFormat(new TextEncoder().encode("hello")), undefined);
 
@@ -76,7 +78,7 @@ assert.ok(JSON.parse(sourceKeys).every((note) => note.zone === null || (note.zon
 const slidePaths = JSON.parse(conversion.slidePoints());
 const scorePlan = conversion.scorePlan();
 assert.equal(JSON.parse(scorePlan).paths.length, slidePaths.length);
-assert.ok(slidePaths.every((path) => path.track >= 0 && path.points.length > 0));
+assert.ok(slidePaths.length > 0 && slidePaths.every((path) => path.track >= 0 && path.points.length > 0));
 const lines = conversion.takeChart();
 assert.throws(() => conversion.takeChart(), /already taken/);
 assert.throws(() => conversion.sourceKeys(), /already taken/);
@@ -116,6 +118,7 @@ touching.free();
 const scene = lines.lineScene();
 const autoFrame = JSON.parse(scene.frame(0));
 assert.equal(autoFrame.lines.length, JSON.parse(lines.linePoses(0)).length);
+assert.ok(autoFrame.lines.length > 0 && autoFrame.notes.length > 0);
 assert.ok(autoFrame.lines.every((line) => line.opacity >= 0 && line.opacity <= 1));
 assert.ok(autoFrame.lines.every((line) => line.length === 4000), "converted charts draw lines at RPE's length");
 assert.ok(autoFrame.notes.every((note) => note.opacity > 0 && note.opacity <= 1 && note.width > 0));
@@ -171,7 +174,7 @@ assert.deepEqual(
 assert.throws(() => chart.ringScene(undefined, undefined, '[{"mod": "note_size", "scale": 0}]'), /above zero/);
 trackless.free();
 ringScene.free();
-const tracing = urg.Chart.read(simai).ringJudge(1, "keys", "keys");
+const tracing = chart.ringJudge(1, "keys", "keys");
 const untraced = JSON.parse(tracing.pathsPassed());
 assert.ok(untraced.length > 0 && untraced.every((path) => path.passed === 0 && Number.isInteger(path.track)));
 tracing.free();
@@ -181,6 +184,7 @@ const exported = lines.export("rpe");
 assert.ok(exported.bytes instanceof Uint8Array && exported.bytes.length > 0);
 assert.equal(urg.detectFormat(exported.bytes), "rpe");
 assert.ok(Array.isArray(JSON.parse(exported.diagnostics)));
+exported.free();
 
 assert.throws(() => chart.convert("lines", JSON.stringify({ strategy: "strict" })), /strict|exact/i);
 assert.throws(() => chart.export("osu"), /unknown format/);
@@ -207,14 +211,22 @@ const adx = song.export("adx");
 assert.equal(urg.detectFormat(adx.bytes), "adx");
 const level = urg.Chart.read(adx.bytes);
 assert.deepEqual(JSON.parse(level.files()), ["track.ogg"]);
-const pez = level.convert("lines").takeChart().export("pez");
+const remap = level.convert("lines");
+const convertedLines = remap.takeChart();
+remap.free();
+const pez = convertedLines.export("pez");
 assert.equal(urg.detectFormat(pez.bytes), "pez");
-assert.deepEqual(JSON.parse(urg.Chart.read(pez.bytes).files()), ["track.ogg"]);
-const kept = level.convert("lines").takeChart().exportWithSource("pez", level);
+const reloadedPez = urg.Chart.read(pez.bytes);
+assert.deepEqual(JSON.parse(reloadedPez.files()), ["track.ogg"]);
+reloadedPez.free();
+pez.free();
+const kept = convertedLines.exportWithSource("pez", level);
 const restored = urg.Chart.read(kept.bytes);
 assert.match(restored.diagnostics(), /urc\.source\.restored/);
+restored.free();
+kept.free();
 assert.throws(() => level.exportWithSource("rpe", level), /only pez and adx/);
-const convertedLines = level.convert("lines").takeChart();
+
 const bothFields = convertedLines.notes();
 const ringOnly = convertedLines.notes(undefined, "ring");
 const linesOnly = convertedLines.notes(undefined, "lines");
@@ -226,9 +238,12 @@ for (const index of [bothFields, ringOnly, linesOnly]) index.free();
 for (const format of ["rpe", "pec", "pgr", "pbc"]) {
     const encoded = convertedLines.export("pez", undefined, format);
     const imported = urg.Chart.read(encoded.bytes);
+    encoded.free();
     assert.deepEqual(JSON.parse(imported.files()), ["track.ogg"]);
     const original = convertedLines.exportWithSource("pez", level, undefined, format);
-    assert.match(urg.Chart.read(original.bytes).diagnostics(), /urc\.source\.restored/);
+    const originalChart = urg.Chart.read(original.bytes);
+    assert.match(originalChart.diagnostics(), /urc\.source\.restored/);
+    originalChart.free();
     const target = urg.Chart.readAsWritten(original.bytes);
     assert.deepEqual(JSON.parse(target.info()), JSON.parse(imported.info()));
     assert.deepEqual(JSON.parse(target.files()), ["track.ogg"]);
@@ -263,15 +278,18 @@ for (const format of ["rpe", "pec", "pgr", "pbc"]) {
     direct.free();
     original.free();
     target.free();
+    imported.free();
 }
 assert.throws(() => convertedLines.export("pez", undefined, "simai"), /unknown pezFormat/);
 assert.throws(() => convertedLines.export("pbc", undefined, "pbc"), /pezFormat requires/);
+convertedLines.free();
 
 const slots = JSON.parse(level.simaiDifficulties());
 assert.ok(slots.length > 0);
 const adxPreview = adx.preview();
 const all = JSON.parse(adxPreview.info()).charts;
 adxPreview.free();
+adx.free();
 assert.deepEqual(slots.map((slot) => slot.read_id), all.map((chart) => chart.id));
 assert.deepEqual(JSON.parse(level.simaiDifficulties(slots[0].chart)), [slots[0]]);
 assert.throws(() => level.simaiDifficulties("invalid"));
@@ -279,14 +297,17 @@ const onlyLines = urg.Chart.read(rpe);
 assert.throws(() => onlyLines.simaiDifficulties());
 onlyLines.free();
 const packed = level.pack();
+level.free();
 assert.deepEqual(JSON.parse(packed.diagnostics), []);
 const packedPreview = packed.preview();
 assert.deepEqual(JSON.parse(packedPreview.files()), []);
 const readPacked = urg.Chart.read(packed.bytes);
 assert.equal(packedPreview.info(), readPacked.info());
+assert.deepEqual(JSON.parse(readPacked.files()), ["track.ogg"]);
 readPacked.free();
 packedPreview.free();
-assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);
+packed.free();
+
 // Two IDs sharing a file cannot silently re-embed a resource marked as an external reference.
 {
     const input = structuredClone(document);
@@ -319,18 +340,25 @@ assert.equal(imported.chart, `${theirFirst}-2`);
 assert.deepEqual(imported.files, [{ from: "track.ogg", to: `imported/${theirFirst}-2/track.ogg` }]);
 assert.ok(JSON.parse(song.files()).includes(`imported/${theirFirst}-2/track.ogg`));
 assert.throws(() => song.importChart("Import", theirs, "missing"), /no chart `missing`/);
+theirs.free();
 const single = song.extractChart(imported.chart);
 assert.equal(JSON.parse(single.toUrcJson()).charts.length, 1);
 assert.deepEqual(JSON.parse(single.files()), [`imported/${theirFirst}-2/track.ogg`]);
+single.free();
 song.undo();
 song.undo();
 assert.equal(song.removeFile("track.ogg"), true);
-assert.match(song.export("adx").diagnostics, /wasm\.export\.missing_resource/);
+const withoutAudio = song.export("adx");
+assert.match(withoutAudio.diagnostics, /wasm\.export\.missing_resource/);
+withoutAudio.free();
 const missing = JSON.parse(song.missingResources());
 assert.equal(missing.find((resource) => resource.path === "track.ogg").fallback, "silent");
 const keptOut = Object.fromEntries(missing.map((resource) => [resource.id, "reference"]));
-assert.doesNotMatch(song.packPlanned(JSON.stringify(keptOut), false).diagnostics, /missing_resource/);
+const referencedFiles = song.packPlanned(JSON.stringify(keptOut), false);
+assert.doesNotMatch(referencedFiles.diagnostics, /missing_resource/);
+referencedFiles.free();
 assert.equal(JSON.parse(song.planBundle(JSON.stringify(keptOut), false)).placements[missing[0].id], "reference");
+song.free();
 
 const again = urg.Chart.read(simai);
 assert.equal(JSON.parse(chart.diff(again)).entries.length, 0);
@@ -338,6 +366,7 @@ assert.equal(chart.diffText(again), "No differences.");
 const differences = JSON.parse(chart.diff(lines));
 assert.ok(differences.summary.added > 0);
 assert.match(chart.diffText(lines), /added, \d+ removed, \d+ changed\.$/);
+lines.free();
 
 // Edits are one undoable step each, and what is written follows them.
 const edited = urg.Chart.read(simai);
@@ -372,7 +401,7 @@ const turned = urg.Chart.read(simai);
 assert.deepEqual(JSON.parse(turned.transform("Mirror", JSON.stringify({ kind: "mirror_left_right" }))), {
     raw_notes: 0,
 });
-assert.ok(JSON.parse(turned.diff(urg.Chart.read(simai))).entries.length > 0);
+assert.ok(JSON.parse(turned.diff(again)).entries.length > 0);
 assert.equal(turned.undo(), "Mirror");
 assert.throws(() => turned.transform("Bad", "{}"), /invalid transform/);
 const firstNote = JSON.parse(turned.toUrcJson()).charts[0].ring.notes[0];
@@ -433,11 +462,13 @@ const simpler = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120
 assert.equal(JSON.parse(simpler.changeNotes("Simplify", JSON.stringify({ kind: "simplify" }))).tracks_removed, 1);
 simpler.free();
 const randomized = JSON.parse(turned.randomize("Random", 5));
-assert.deepEqual(randomized, JSON.parse(urg.Chart.read(simai).randomize("Random", 5)));
+assert.deepEqual(randomized, JSON.parse(again.randomize("Random", 5)));
+assert.equal(again.undo(), "Random");
 assert.ok(randomized.transforms.length > 0);
 assert.equal(turned.undo(), "Random");
 const shuffled = JSON.parse(turned.shuffle("S-Random", 5));
-assert.deepEqual(shuffled, JSON.parse(urg.Chart.read(simai).shuffle("S-Random", 5)));
+assert.deepEqual(shuffled, JSON.parse(again.shuffle("S-Random", 5)));
+again.free();
 assert.equal(shuffled.raw_notes, 0);
 assert.equal(turned.undo(), "S-Random");
 assert.deepEqual(JSON.parse(turned.phraseShuffle("Phrases", 5)), { raw_notes: 0 });
@@ -445,11 +476,11 @@ assert.equal(turned.undo(), "Phrases");
 assert.deepEqual(JSON.parse(turned.randomTypes("Random types", 6)), { raw_notes: 0 });
 assert.equal(turned.undo(), "Random types");
 turned.free();
+const swaying = urg.Chart.read(rpe, "rpe");
 assert.throws(
-    () => urg.Chart.read(rpe, "rpe").transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),
+    () => swaying.transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),
     /half a circle/,
 );
-const swaying = urg.Chart.read(rpe, "rpe");
 assert.deepEqual(JSON.parse(swaying.lineSway("Sway", 3)), { raw_notes: 0 });
 assert.equal(swaying.undo(), "Sway");
 assert.deepEqual(JSON.parse(swaying.dynamicSpeed("Speed", 4)), { raw_notes: 0 });
@@ -465,7 +496,7 @@ assert.throws(() => posed.linePoses(Number.NaN), /beat to pose/);
 const looks = JSON.parse(posed.lineLooks(0));
 assert.equal(looks.length, 2);
 assert.ok(looks.every((look) => typeof look.alpha === "number" && "color" in look && "text" in look));
-assert.deepEqual(JSON.parse(urg.Chart.read(simai).lineLooks(0)), []);
+assert.deepEqual(JSON.parse(chart.lineLooks(0)), []);
 assert.throws(() => posed.lineLooks(Number.NaN), /beat to pose/);
 const scrolled = JSON.parse(posed.lineDistances(2));
 assert.equal(scrolled.length, 2);
@@ -474,7 +505,7 @@ assert.equal(posed.lineBeatAt(1, 10, 0), undefined);
 assert.throws(() => posed.lineBeatAt(5, 10, 0), /no judgment line 5/);
 const spot = JSON.parse(posed.lineSpotAt(40, -140, 0));
 assert.deepEqual([spot.line, spot.position_x, spot.side, spot.beat], [1, 40, "above", null]);
-assert.equal(JSON.parse(urg.Chart.read(simai).lineSpotAt(0, 0, 0)), null);
+assert.equal(JSON.parse(chart.lineSpotAt(0, 0, 0)), null);
 {
     const lineNotes = () => JSON.parse(posed.toUrcJson()).charts[0].lines.lines.flatMap((line) => line.notes ?? []);
     const before = lineNotes();
@@ -515,9 +546,6 @@ assert.ok(Math.abs(freed.x - secondLine.x) < 1e-9 && Math.abs(freed.y - secondLi
 assert.throws(() => posed.reparentLine("Loop", firstLine.id, firstLine.id, 0), /follows it/);
 assert.throws(() => posed.reparentLine("Half", 1.5, undefined, 0), /invalid object ID/);
 posed.free();
-
-const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");
-assert.equal(urg.detectFormat(back.bytes), "simai");
 
 // The worker example's requests, run here without a worker.
 checkWorker(urg, simai, rpe);
@@ -565,6 +593,7 @@ assert.match(answer.reportHtml, /maidata\.txt/);
 const reread = urg.Chart.read(answer.bytes);
 assert.equal(reread.format, "pez");
 assert.match(reread.diagnostics(), /urc\.source\.restored/);
+reread.free();
 const binaryReport = handle(urg, {
     bytes: rpe, target: "lines", to: "pez", pezFormat: "pbc", chart: "chart", name: "author@example.com",
 });
@@ -575,6 +604,7 @@ assert.equal(binaryReport.report.entries.length, 0);
 assert.match(binaryReport.reportHtml, /pbc\.export\.time_rounded/);
 assert.doesNotMatch(binaryReport.reportHtml, /Nothing changed|0 object\(s\) became 0|author@example\.com/);
 assert.throws(() => conversion.reportFiles("example", "false"), /invalid report diagnostics/);
+conversion.free();
 const badPez = handle(urg, { bytes: rpe, to: "urc-archive", pezFormat: "pbc" });
 assert.equal(badPez.ok, false);
 assert.match(badPez.error, /pezFormat requires/);
@@ -625,9 +655,12 @@ assert.equal(urg.importConflict(false), undefined);
 assert.deepEqual(JSON.parse(urg.importChoices("same_title")), ["keep_both", "update", "skip"]);
 const importBatch = new urg.ImportBatch();
 importBatch.answer("same_title", "keep_both", true);
-assert.equal(new urg.ImportBatch(importBatch.toJson()).remembered("same_title"), "keep_both");
+const copiedBatch = new urg.ImportBatch(importBatch.toJson());
+assert.equal(copiedBatch.remembered("same_title"), "keep_both");
+copiedBatch.free();
 assert.equal(importBatch.remembered("same_file"), undefined);
 assert.throws(() => importBatch.answer("same_file", "update", true), /not offered/);
+importBatch.free();
 assert.throws(() => urg.importChoices("other"), /invalid import conflict/);
 assert.equal(timeline.secondsAt(2), 2);
 assert.equal(timeline.step(1.2, "beats", 1), 1.5);
@@ -658,6 +691,7 @@ assert.deepEqual(JSON.parse(timeline.clicks(3, 3)), []);
 assert.throws(() => timeline.step(1, "bars", 1), /unknown unit/);
 assert.deepEqual(JSON.parse(timeline.tempoMarks(0, 10)), [{ at: 1, beat: 0, bpm: 120 }]);
 assert.deepEqual(Array.from(timeline.measureLines(0.5, 6)), [1, 3, 5]);
+timeline.free();
 const bookmarks = new urg.Bookmarks(JSON.stringify([{ position: 5, label: "drop" }]));
 assert.equal(bookmarks.add(2, "verse"), true);
 assert.equal(bookmarks.add(2.0004, "intro"), false);
@@ -691,7 +725,9 @@ assert.equal(history.count, 2);
 assert.equal(JSON.parse(history.best("hash", "ring", "achievement")).played_at, 1000);
 assert.equal(history.best("hash", "lines", "million"), undefined);
 assert.deepEqual(JSON.parse(history.list(JSON.stringify({ with_mods: ["hidden"] }))).map((r) => r.score), [99.5]);
-assert.equal(new urg.History(history.toJson()).count, 2);
+const copiedHistory = new urg.History(history.toJson());
+assert.equal(copiedHistory.count, 2);
+copiedHistory.free();
 assert.throws(() => history.best("hash", "disc", "achievement"), /invalid play history/);
 const historySummary = JSON.parse(history.summary("hash", "ring", "achievement"));
 assert.equal(historySummary.plays, 2);
@@ -754,8 +790,11 @@ assert.deepEqual(librarySelection.selected(shownCards), ["b", "c", "d"]);
 const selectedCards = JSON.stringify(["b", "c", "d"].map((id) => ({ id, favorite: id !== "c" })));
 assert.equal(librarySelection.favorite(selectedCards), true);
 librarySelection.retain(["a", "b"]);
-assert.equal(new urg.LibrarySelection(librarySelection.toJson()).count, 1);
+const copiedCards = new urg.LibrarySelection(librarySelection.toJson());
+assert.equal(copiedCards.count, 1);
+copiedCards.free();
 assert.throws(() => librarySelection.click(shownCards, "a", "double"), /invalid library selection/);
+librarySelection.free();
 const libraryViewport = JSON.stringify({ width: 800, height: 600, scroll: 0 });
 assert.deepEqual(JSON.parse(urg.libraryWindow(1000, JSON.stringify({ view: "grid" }), libraryViewport)), {
     per_row: 4,
@@ -800,6 +839,7 @@ assert.equal(frames.gpu_time, null);
 assert.equal(monitor.curve().length, 60);
 monitor.reset();
 assert.equal(JSON.parse(monitor.stats()).frames, 0);
+monitor.free();
 const keys = new urg.KeyBindings("ring_letters");
 assert.deepEqual(JSON.parse(keys.press("KeyD")), { action: "ring", key: 3 });
 assert.equal(keys.press("KeyD"), undefined);
@@ -807,7 +847,9 @@ assert.deepEqual(Array.from(keys.ringKeysDown()), [3]);
 assert.deepEqual(JSON.parse(keys.releaseAll()), [{ action: "ring", key: 3 }]);
 assert.deepEqual(JSON.parse(keys.bind("KeyW", JSON.stringify({ action: "ring", key: 2 }))), { action: "ring", key: 1 });
 assert.deepEqual(JSON.parse(keys.check()), [{ problem: "ring_key_unbound", key: 1 }]);
-assert.equal(new urg.KeyBindings(keys.toJson()).action("KeyW"), JSON.stringify({ action: "ring", key: 2 }));
+const copiedKeys = new urg.KeyBindings(keys.toJson());
+assert.equal(copiedKeys.action("KeyW"), JSON.stringify({ action: "ring", key: 2 }));
+copiedKeys.free();
 keys.press("KeyW");
 keys.bind("KeyW", JSON.stringify({ action: "pause" }));
 assert.deepEqual(JSON.parse(keys.release("KeyW")), { action: "ring", key: 2 });
@@ -823,8 +865,11 @@ assert.deepEqual(
 );
 assert.deepEqual(Array.from(notes.density(1)), [0, 2, 0]);
 assert.throws(() => timed.notes("nope"), /no chart/);
+notes.free();
 assert.deepEqual(JSON.parse(timed.moments()).map((moment) => moment.tag), ["note.tap", "note.hold"]);
-const fingers = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120){4}1-5[4:1],E\n")).fingers();
+const straightChart = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120){4}1-5[4:1],E\n"));
+const fingers = straightChart.fingers();
+straightChart.free();
 assert.equal(fingers.end, 1);
 const middle = JSON.parse(fingers.at(0.75));
 assert.equal(middle.length, 1);
@@ -835,7 +880,9 @@ assert.equal(JSON.parse(fingers.crowded(1)).length, 0);
 assert.equal(JSON.parse(fingers.crowded(0))[0].fingers, 1);
 assert.deepEqual(JSON.parse(fingers.hands()).map((hint) => hint.hand), ["right", "right"]);
 fingers.free();
-const fanFingers = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120){4}1w5[4:1],,,E\n")).fingers();
+const fanChart = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120){4}1w5[4:1],,,E\n"));
+const fanFingers = fanChart.fingers();
+fanChart.free();
 assert.equal(fanFingers.most, 3);
 assert.deepEqual(JSON.parse(fanFingers.at(1)).map(finger => finger.track), [0, 0, 0]);
 assert.deepEqual(JSON.parse(fanFingers.crowded(2)).map(span => span.fingers), [3]);
@@ -879,22 +926,31 @@ assert.equal(resume.count(3.5), 1);
 assert.equal(resume.count(4), undefined);
 assert.throws(() => new urg.Resume(10, 1, -1), /rewind or countdown/);
 const device = new urg.Offsets(0.2, undefined, 0.01, 0.03);
-const adjusted = device.plus(new urg.Offsets(-0.05));
+const shift = new urg.Offsets(-0.05);
+const adjusted = device.plus(shift);
+shift.free();
 assert.ok(Math.abs(adjusted.audio - 0.15) < 1e-12);
 assert.ok(Math.abs(device.inputAt(10, 1) - 9.79) < 1e-12);
 assert.ok(Math.abs(device.drawAt(10, 2) - 9.6) < 1e-12);
 assert.ok(Math.abs(device.hitsoundAt(12, 1) - 11.97) < 1e-12);
 assert.throws(() => new urg.Offsets(3), /calibration offset/);
-assert.throws(() => device.plus(new urg.Offsets(1.9)), /calibration offset/);
+const outside = new urg.Offsets(1.9);
+assert.throws(() => device.plus(outside), /calibration offset/);
+outside.free();
+device.free();
+adjusted.free();
 const wave = new urg.Waveform(new Float32Array([0.5, -0.25, 0.75, -1]), 2, 2);
 assert.equal(wave.duration, 1);
 assert.deepEqual(Array.from(wave.peaks(0, 2, 2)), [-1, 0.75, 0, 0]);
 assert.throws(() => new urg.Waveform(new Float32Array(4), 0, 2), /channel/);
+wave.free();
 resume.free();
 
 // Full-screen key judgment of a judgment-line chart.
 assert.throws(() => timed.keyJudge(1), /judgment lines/);
-const judge = urg.Chart.read(rpe, "rpe").keyJudge(1);
+timed.free();
+const linesSource = urg.Chart.read(rpe, "rpe");
+const judge = linesSource.keyJudge(1);
 assert.ok(judge.noteCount > 0);
 judge.press(0);
 assert.equal(judge.keysDown, 1);
@@ -910,11 +966,12 @@ assert.deepEqual(JSON.parse(judge.goals('[{"kind": "score", "at_least": 0}]')), 
 assert.throws(() => judge.goals("{"), /invalid goals/);
 assert.ok(judge.pressOffsets().every((offset) => Number.isFinite(offset)));
 const everyKind = '{"tap": true, "hold": true, "drag": true, "flick": true}';
-const autoKinds = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, everyKind);
+const autoKinds = linesSource.keyJudge(1, undefined, undefined, undefined, undefined, everyKind);
 autoKinds.finish();
 assert.equal(JSON.parse(autoKinds.score()).perfect, autoKinds.noteCount);
 assert.equal(autoKinds.pressOffsets().length, 0);
-const touchJudge = urg.Chart.read(rpe, "rpe").touchJudge(1);
+autoKinds.free();
+const touchJudge = linesSource.touchJudge(1);
 touchJudge.touchDown(1, 0, 0, 0);
 touchJudge.touchMove(1, 0.1, 10, 0);
 assert.equal(touchJudge.touchesDown, 1);
@@ -924,18 +981,20 @@ assert.equal(JSON.parse(touchJudge.judgments(0)).length, touchJudge.noteCount);
 assert.ok(touchJudge.pressOffsets().every((offset) => Number.isFinite(offset)));
 assert.equal(typeof JSON.parse(touchJudge.score()).score, "number");
 assert.throws(() => touchJudge.touchUp(1, -1), /came after/);
-assert.throws(() => urg.Chart.read(rpe, "rpe").touchJudge(0), /playback rate/);
-assert.throws(() => urg.Chart.read(rpe, "rpe").touchJudge(Number.MIN_VALUE), /sampling/);
+assert.throws(() => linesSource.touchJudge(0), /playback rate/);
+assert.throws(() => linesSource.touchJudge(Number.MIN_VALUE), /sampling/);
 assert.deepEqual(JSON.parse(touchJudge.touches()).map((touch) => touch.kind), ["down", "move"]);
 assert.equal(touchJudge.areaScale, 1);
-const wideTouch = urg.Chart.read(rpe, "rpe").touchJudge(1, undefined, undefined, undefined, 1.5);
+const wideTouch = linesSource.touchJudge(1, undefined, undefined, undefined, 1.5);
 assert.equal(wideTouch.areaScale, 1.5);
 wideTouch.replay(wideTouch.autoTouches());
 wideTouch.finish();
 assert.equal(wideTouch.judgedCount, wideTouch.noteCount);
 wideTouch.free();
-assert.equal(urg.Chart.read(rpe, "rpe").touchJudge(1, undefined, undefined, undefined, -1).areaScale, 1);
-const autoTouches = urg.Chart.read(rpe, "rpe").touchJudge(1);
+const invalidArea = linesSource.touchJudge(1, undefined, undefined, undefined, -1);
+assert.equal(invalidArea.areaScale, 1);
+invalidArea.free();
+const autoTouches = linesSource.touchJudge(1);
 autoTouches.replay(autoTouches.autoTouches());
 autoTouches.finish();
 assert.equal(JSON.parse(autoTouches.score()).perfect, autoTouches.noteCount);
@@ -945,7 +1004,7 @@ assert.throws(() => autoTouches.replay("[{}]"), /inputs/);
 autoTouches.free();
 touchJudge.free();
 assert.throws(
-    () => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, "["),
+    () => linesSource.keyJudge(1, undefined, undefined, undefined, undefined, "["),
     /automatically/,
 );
 assert.equal(JSON.parse(urg.calibrateOffsets([])), null);
@@ -967,12 +1026,12 @@ assert.throws(() => urg.fitTouch("{}"), /invalid touch calibration/);
 assert.ok("latest" in JSON.parse(judge.mistakes("miss", 4, 3)));
 const savedKeys = judge.inputs();
 assert.deepEqual(JSON.parse(savedKeys).map((input) => input.kind), ["press", "release", "resume"]);
-const replayed = urg.Chart.read(rpe, "rpe").keyJudge(1);
+const replayed = linesSource.keyJudge(1);
 replayed.replay(savedKeys);
 replayed.finish();
 assert.equal(replayed.judgments(0), judge.judgments(0));
 assert.deepEqual(JSON.parse(judge.compareWith(replayed)), { changes: [], better: 0, worse: 0 });
-const strict = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, 0.5);
+const strict = linesSource.keyJudge(1, undefined, undefined, undefined, 0.5);
 strict.replay(savedKeys);
 strict.finish();
 const simulated = JSON.parse(replayed.compareWith(strict));
@@ -985,7 +1044,7 @@ assert.equal(JSON.parse(judge.judgments(judge.noteCount)).length, 0);
 const score = JSON.parse(judge.score());
 assert.equal(score.perfect + score.good + score.bad + score.miss, judge.noteCount);
 judge.free();
-const zoned = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, 4);
+const zoned = linesSource.keyJudge(1, undefined, 4);
 assert.equal(zoned.zoneCount, 4);
 assert.ok(JSON.parse(zoned.zones()).every((note) => note.zone >= 0 && note.zone < 4));
 assert.throws(() => zoned.pressZone(4, 0), /no zone 4/);
@@ -993,9 +1052,9 @@ zoned.pressZone(1, 0);
 zoned.releaseZone(1, 0.01);
 zoned.holdZoneKeys(0.02, [0, 1]);
 assert.equal(zoned.keysDown, 1);
-assert.throws(() => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, 17), /17 zones/);
+assert.throws(() => linesSource.keyJudge(1, undefined, 17), /17 zones/);
 zoned.free();
-const autoLines = urg.Chart.read(rpe, "rpe").keyJudge(1);
+const autoLines = linesSource.keyJudge(1);
 autoLines.replay(autoLines.autoInputs());
 autoLines.finish();
 assert.equal(JSON.parse(autoLines.score()).perfect, autoLines.noteCount);
@@ -1005,15 +1064,15 @@ assert.equal(JSON.parse(autoLines.achievementScore()).achievement, 100);
 assert.equal(autoLines.keysDown, 0);
 autoLines.free();
 
-assert.throws(() => urg.Chart.read(rpe, "rpe").ringTouchJudge(1), /ring notes/);
-assert.throws(() => urg.Chart.read(simai).ringJudge(1, "areas", "auto"), /touch scheme/);
-assert.throws(() => urg.Chart.read(simai).ringTouchJudge(1, undefined, "areas", "trace"), /slide scheme/);
-const slowSlide = urg.Chart.read(simai).ringTouchJudge(1e-100);
+assert.throws(() => linesSource.ringTouchJudge(1), /ring notes/);
+assert.throws(() => chart.ringJudge(1, "areas", "auto"), /touch scheme/);
+assert.throws(() => chart.ringTouchJudge(1, undefined, "areas", "trace"), /slide scheme/);
+const slowSlide = chart.ringTouchJudge(1e-100);
 assert.throws(() => slowSlide.autoTouches(), /touch events/);
 assert.throws(() => slowSlide.humanTouches(1, 0.01), /touch events/);
 assert.deepEqual(JSON.parse(slowSlide.touches()), []);
 slowSlide.free();
-const ringTouch = urg.Chart.read(simai).ringTouchJudge(1);
+const ringTouch = chart.ringTouchJudge(1);
 assert.equal(ringTouch.fingerRadius, 0.05);
 assert.deepEqual(JSON.parse(ringTouch.areasAt(0, 0)), ["C"]);
 assert.throws(() => ringTouch.isAreaDown("F1"), /touch area/);
@@ -1024,13 +1083,13 @@ assert.ok(!ringTouch.isAreaDown("C"));
 ringTouch.touchUp(7, -0.8);
 assert.equal(ringTouch.touchesDown, 0);
 assert.equal(JSON.parse(ringTouch.touches()).length, 3);
-const unskipping = urg.Chart.read(simai).ringTouchJudge(1, undefined, undefined, undefined, undefined, undefined,
+const unskipping = chart.ringTouchJudge(1, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, false);
 unskipping.replay(ringTouch.autoTouches());
 unskipping.finish();
 assert.equal(unskipping.judgedCount, unskipping.partCount);
 unskipping.free();
-const autoRingTouch = urg.Chart.read(simai).ringTouchJudge(1);
+const autoRingTouch = chart.ringTouchJudge(1);
 autoRingTouch.replay(ringTouch.autoTouches());
 autoRingTouch.finish();
 assert.equal(autoRingTouch.judgedCount, autoRingTouch.partCount);
@@ -1044,29 +1103,36 @@ assert.throws(() => autoRingTouch.touchDown(1, 0, Number.NaN, 0), /finite/);
 ringTouch.free();
 autoRingTouch.free();
 
-assert.throws(() => urg.Chart.read(rpe, "rpe").ringJudge(1, "auto", "auto"), /ring notes/);
-assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch scheme/);
-assert.ok(urg.Chart.read(simai).ringJudge(1, "any", "keys").partCount > 0);
-assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "arcade"), /judge mode/);
-assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "classic").partCount > 0);
+function checkRingOptions(...args) {
+    const candidate = chart.ringJudge(...args);
+    assert.ok(candidate.partCount > 0);
+    candidate.free();
+}
+
+assert.throws(() => linesSource.ringJudge(1, "auto", "auto"), /ring notes/);
+assert.throws(() => chart.ringJudge(1, "tap", "auto"), /touch scheme/);
+checkRingOptions(1, "any", "keys");
+assert.throws(() => chart.ringJudge(1, "auto", "auto", undefined, "arcade"), /judge mode/);
+checkRingOptions(1, "auto", "auto", undefined, "classic");
 assert.throws(
-    () => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "lanes"),
+    () => chart.ringJudge(1, "auto", "auto", undefined, undefined, "lanes"),
     /buttons scheme/,
 );
-assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "any").partCount > 0);
+checkRingOptions(1, "auto", "auto", undefined, undefined, "any");
 assert.throws(
-    () => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "strict"),
+    () => chart.ringJudge(1, "auto", "auto", undefined, undefined, undefined, "strict"),
     /strictness/,
 );
-assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "maji").partCount > 0);
+checkRingOptions(1, "auto", "auto", undefined, undefined, undefined, "maji");
 assert.throws(
-    () => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 0),
+    () => chart.ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 0),
     /windows/,
 );
-const widerRing = urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 1.5);
+const widerRing = chart.ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 1.5);
 assert.ok(widerRing.partCount > 0);
-assert.throws(() => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, -1), /windows/);
-const ring = urg.Chart.read(simai).ringJudge(1, "keys", "hold");
+widerRing.free();
+assert.throws(() => linesSource.keyJudge(1, undefined, undefined, undefined, -1), /windows/);
+const ring = chart.ringJudge(1, "keys", "hold");
 assert.ok(ring.partCount > 0);
 ring.press(1, 0);
 assert.ok(ring.isDown(1));
@@ -1076,7 +1142,7 @@ assert.ok(ring.isDown(2) && ring.isDown(3) && !ring.isDown(1));
 ring.holdKeys(0.016, []);
 assert.throws(() => ring.press(9, 0.02), /key 9/);
 ring.finish();
-const classicRun = urg.Chart.read(simai).ringJudge(1, "keys", "hold", undefined, "classic");
+const classicRun = chart.ringJudge(1, "keys", "hold", undefined, "classic");
 classicRun.replay(ring.inputs());
 assert.throws(() => classicRun.replay(JSON.stringify([{ kind: "press", key: 9, at: 1 }])), /input 0 of the replay/);
 classicRun.finish();
@@ -1098,7 +1164,7 @@ assert.ok(Array.isArray(ringMistakes.stretches));
 assert.throws(() => ring.mistakes("fine", 2, 2), /unknown tier/);
 assert.equal(Object.values(ringScore.counts).reduce((sum, count) => sum + count, 0), ring.partCount);
 ring.free();
-const autoRing = urg.Chart.read(simai).ringJudge(1, "keys", "auto");
+const autoRing = chart.ringJudge(1, "keys", "auto");
 const autoRingInputs = JSON.parse(autoRing.autoInputs());
 assert.ok(autoRingInputs.every((input) => input.key >= 1 && input.key <= 8));
 const humanRing = JSON.parse(autoRing.humanInputs(4, 0.01));
@@ -1113,11 +1179,14 @@ assert.equal(ringMillion.perfect + ringMillion.good + ringMillion.bad + ringMill
 autoRing.free();
 
 // A ring play of a converted RPE chart, scored against the source lines.
-const linesSource = urg.Chart.read(rpe, "rpe");
 assert.throws(() => linesSource.ringScene(), /no ring notes/);
 const toRing = linesSource.convert("ring");
 const ringPlan = toRing.scorePlan();
 const ringOfLines = toRing.takeChart();
+toRing.free();
+const back = ringOfLines.export("simai");
+assert.equal(urg.detectFormat(back.bytes), "simai");
+back.free();
 const ringOfLinesJudge = ringOfLines.ringJudge(1, "auto", "auto");
 ringOfLinesJudge.replay(ringOfLinesJudge.autoInputs());
 ringOfLinesJudge.finish();
@@ -1126,6 +1195,8 @@ assert.ok(linesScore.perfect > 0 && linesScore.miss === 0, JSON.stringify(linesS
 assert.equal(typeof linesScore.unplayed, "number");
 assert.throws(() => ringOfLinesJudge.sourceScore(linesSource, "{"), /score plan/);
 ringOfLinesJudge.free();
+ringOfLines.free();
+linesSource.free();
 
 const stressChart = urg.Chart.stress('{"playfield": "lines", "seconds": 2, "lines": 3, "moves_per_beat": 1}');
 assert.equal(JSON.parse(stressChart.toUrcJson()).charts[0].lines.lines.length, 3);
@@ -1344,6 +1415,7 @@ assert.equal(JSON.parse(copied.paste("Paste", clip, "400")).length, 1);
 assert.equal(JSON.parse(copied.toUrcJson()).charts[0].ring.notes.length, copiedNotes.length + 1);
 assert.throws(() => copied.paste("Paste", clip, "x"), /invalid paste offset/);
 assert.throws(() => copied.copy(JSON.stringify({ lines: [999] })), /no judgment line/);
+copied.free();
 const overlaid = urg.Chart.read(simai);
 const overlaidId = JSON.parse(overlaid.toUrcJson()).charts[0].id;
 const layers = JSON.parse(overlaid.overlay([overlaidId], "0", "100000"));
@@ -1360,6 +1432,7 @@ assert.equal(benchBack.view.zoom, 2);
 assert.equal(JSON.parse(overlaid.preview(benchView, "playback", JSON.stringify({ from: "beginning" }))).start, 0);
 assert.throws(() => overlaid.preview(benchView, "watch"), /invalid workbench view/);
 assert.throws(() => overlaid.preview(benchView, "play", JSON.stringify({ from: "at", seconds: -1 })), /preview start/);
+overlaid.free();
 assert.equal(urg.snapBeat("0.3", 4), "1/4");
 assert.equal(urg.nearestKey(0.38, 0.92), 1);
 assert.equal(urg.touchAreaAt(0, 0), "C");
@@ -1386,6 +1459,7 @@ assert.equal(JSON.parse(simaiText.simaiText()).text, "(120){4}1,2,E\n");
 assert.deepEqual(JSON.parse(simaiText.editSimaiText("Edit the text", "(120){4}1,2,3,E\n")), []);
 assert.equal(JSON.parse(simaiText.simaiText()).text, "(120){4}1,2,3,E\n");
 assert.throws(() => simaiText.simaiText("nope"), /nope/);
+simaiText.free();
 
 // An ID that used to belong to a deleted note can still carry unknown URC fields in the original source.
 const exampleIds = urg.Chart.read(new TextEncoder().encode("&inote_5=(120){4}1,2,E\n"));
@@ -1425,6 +1499,7 @@ assert.deepEqual(JSON.parse(sevenEight.barAt("4")), { bar: 1, beat: "1/2", lengt
 assert.equal(sevenEight.barStart(2), "7");
 assert.deepEqual(JSON.parse(sevenEight.barLines("1", "8")), ["7/2", "7"]);
 assert.throws(() => sevenEight.snapBeatInBars("1", 1, "no such chart"), /no chart has the ID/);
+sevenEight.free();
 assert.throws(() => chart.checkRights("5"), /invalid use/);
 const olderVersion = JSON.parse(chart.toUrcJson());
 const newerVersion = structuredClone(olderVersion);
@@ -1582,7 +1657,6 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     assert.ok(columns[1].max > 0.49);
     const frame = JSON.parse(analysis.featuresAt(0.5));
     assert.ok(frame.mid > frame.low && frame.mid > frame.high);
-    assert.ok(Array.isArray(Array.from(analysis.onsets(0.5))));
     assert.equal(JSON.parse(analysis.tempo(0, 1, 100)), null);
     assert.equal(urg.audioLevel(-30, -60), 0.5);
     const heard = JSON.parse(analysis.hearAt('{"combo": 3}', 0.5));
@@ -1610,6 +1684,14 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
         i >= rate / 4 && (i - rate / 4) % (rate / 2) < 64 ? 0.9 : 0,
     );
     const beat = new urg.AudioAnalysis(clicks, 1, rate);
+    const onsets = beat.onsets(0.5);
+    assert.ok(onsets instanceof Float64Array);
+    assert.equal(onsets.length, 20);
+    // Each detected start is quantized to a feature frame (512 samples at this rate).
+    onsets.forEach((at, i) => assert.ok(Math.abs(at - (0.25 + 0.5 * i)) <= 512 / rate, String(at)));
+    const quiet = new urg.AudioAnalysis(new Float32Array(rate), 1, rate);
+    assert.equal(quiet.onsets(0).length, 0);
+    quiet.free();
     const tempo = JSON.parse(beat.tempo(0, 10, 100));
     assert.ok(Math.abs(tempo.bpm - 120) < 0.1, JSON.stringify(tempo));
     assert.ok(Math.abs(tempo.offset - 0.25) < 0.01, JSON.stringify(tempo));
@@ -1690,18 +1772,17 @@ assert.deepEqual(JSON.parse(urg.readJudgePreset(JSON.stringify({ touch_area: 1.5
     { mod: "touch_area", scale: 1.5 },
 ]);
 const presetRing = presetView.preset.ring;
-assert.ok(
-    urg.Chart.read(simai).ringJudge(
-        1,
-        presetRing.touch,
-        presetRing.slide,
-        undefined,
-        presetRing.mode,
-        presetRing.buttons,
-        presetRing.strictness,
-        presetRing.windows,
-    ).partCount > 0,
+checkRingOptions(
+    1,
+    presetRing.touch,
+    presetRing.slide,
+    undefined,
+    presetRing.mode,
+    presetRing.buttons,
+    presetRing.strictness,
+    presetRing.windows,
 );
+chart.free();
 assert.deepEqual(JSON.parse(urg.readJudgePreset(JSON.stringify({ touch_area: 3 }))).problems, ["name", "touch_area"]);
 assert.throws(() => urg.readJudgePreset(JSON.stringify({ format: 2 })), /newer/);
 
