@@ -527,6 +527,9 @@ pub struct ViewOverrides {
     /// Signed percentage points added to the global music gain on this chart.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music_offset: Option<i8>,
+    /// Apply the measured loudness correction before the final music fader limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normalize_music: Option<bool>,
     /// Relative hit gains, inherited independently of the master hit volume.
     #[serde(skip_serializing_if = "HitLevels::is_empty")]
     pub hit_levels: HitLevels,
@@ -693,6 +696,7 @@ impl ViewOverrides {
     /// Fill gaps from a backup without overriding a value chosen on this device.
     pub fn fill_missing(&mut self, other: Self) {
         self.music_offset = self.music_offset.or(other.music_offset);
+        self.normalize_music = self.normalize_music.or(other.normalize_music);
         self.hit_levels = self.hit_levels.over(other.hit_levels);
         self.brightness = self.brightness.or(other.brightness);
         self.skip_video = self.skip_video.or(other.skip_video);

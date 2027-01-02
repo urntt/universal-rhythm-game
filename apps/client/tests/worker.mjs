@@ -111,7 +111,11 @@ async function exercise(offline = false, compiled) {
         await backup(call, entry, source.data);
         if (process.argv[3]) await exchange(call, process.argv[3], source.data);
         assert.ok(media.music.byteLength > 1_000_000);
-        const level = await call("musicLevel", { bytes: media.music });
+        const bytes = await call("musicSource", { name: info.media.music });
+        assert.deepEqual(bytes, media.music);
+        assert.equal(await call("musicSource", { name: info.media.illustration }), null);
+        assert.equal(await call("musicSource", { name: "not-the-current-track" }), null);
+        const level = await call("musicLevel", { bytes });
         assert.ok(Math.abs(level.lufs + 13.9) < 0.1);
         assert.ok(Math.abs(level.peak - 0.868) < 0.001);
         assert.ok(Math.abs(level.gain * level.peak - 1) < 1e-6);
@@ -529,7 +533,7 @@ async function exchange(call, directory, original) {
             touch_line: false, ring_flicks: "break_ex", path_flick: "end", ring_grade: "hidden", hold_label: "both",
             note_filter: "below_cp", fast_late: "off", outer_distance: 0,
             appear_rate: 0.337, slide_fade_ms: -149,
-            brightness: 31.5, skip_video: true, music_offset: -16,
+            brightness: 31.5, skip_video: true, music_offset: -16, normalize_music: false,
             hit_levels: { break: 0 },
         },
     });
@@ -541,6 +545,7 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.slide_fade_ms = 5000;
     entries[0].view_overrides.remaster.brightness = 0;
     entries[0].view_overrides.remaster.music_offset = 25;
+    entries[0].view_overrides.remaster.normalize_music = true;
     entries[0].view_overrides.remaster.hit_levels.tap = 125;
     entries[0].view_overrides.remaster.skip_video = false;
     entries[0].view_overrides.remaster.ring_drags = "tap";

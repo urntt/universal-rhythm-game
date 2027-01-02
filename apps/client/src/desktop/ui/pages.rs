@@ -35,6 +35,7 @@ impl SettingsBlock {
                 ),
                 (Music, model.t("音乐", "Music")),
                 (ChartMusic, model.t("本谱音乐", "Chart music")),
+                (NormalizeMusic, model.t("响度归一化", "Normalize music")),
                 (Hits, model.t("打击音", "Hit sounds")),
                 (Guide, model.t("正解音", "Timing guide")),
                 (OutputDevice, model.t("输出设备", "Output device")),
@@ -402,6 +403,7 @@ impl Ui {
             Nightcore => toggle(s.nightcore),
             Pitch => toggle(s.controls.pitch == PitchMode::Keep),
             Music => number(s.controls.music),
+            NormalizeMusic => toggle(model.normalizes_music()),
             ChartMusic => (
                 format!("{chart_music:+}%"),
                 Some((f32::from(chart_music) + 100.0) / 200.0),
@@ -507,6 +509,7 @@ impl Ui {
             Auto => Some(s.auto),
             Nightcore => Some(s.nightcore),
             Pitch => Some(s.controls.pitch == PitchMode::Keep),
+            NormalizeMusic => Some(model.normalizes_music()),
             Compatibility => Some(s.compatibility),
             Monitor => Some(s.monitor),
             Effects => Some(s.layers.effects),
@@ -551,7 +554,7 @@ impl Ui {
                 .and_then(|song| song.audio.as_ref()?.decoded_bytes())
                 .map(|bytes| format!("{} ≈{}", model.t("整曲", "Full"), super::player::storage(bytes as u64)))
         } else if key == ChartMusic {
-            let level = crate::model::adjusted_music(s.controls.music, chart_music);
+            let level = model.music_volume(chart_music);
             Some(format!("{} {:.0}%", model.t("合计", "Total"), level * 100.0))
         } else if key == ChartOffset {
             Some(format!(
@@ -669,6 +672,32 @@ impl Ui {
                 let note = Rect::new(r.x + 124.0, r.y, knob.x - r.x - 134.0, r.h);
                 self.scene
                     .name(note, model.t("已暂停", "Paused"), 12.0, c.muted, 550, Align::Right);
+            }
+            if on
+                && key == NormalizeMusic
+                && let Some(song) = &model.song
+            {
+                use crate::song::MusicLevel;
+                let note = Rect::new(r.x + 112.0, r.y, knob.x - r.x - 122.0, r.h);
+                let state = match song.music_level() {
+                    MusicLevel::Analyzing => model.t("测量中", "Measuring").to_owned(),
+                    MusicLevel::Unavailable => model.t("沿用原音量", "Original").to_owned(),
+                    MusicLevel::OnPause => model.t("暂停后应用", "On pause").to_owned(),
+                    MusicLevel::Ready(level) => {
+                        let raw = crate::model::adjusted_music(s.controls.music, chart_music);
+                        let db = if raw > 0.0 {
+                            20.0 * (model.music_volume(chart_music) / raw).log10()
+                        } else {
+                            0.0
+                        };
+                        if note.w < 125.0 {
+                            format!("{db:+.1} dB")
+                        } else {
+                            format!("{:.1} LUFS  {db:+.1} dB", level.integrated_lufs())
+                        }
+                    }
+                };
+                self.scene.name(note, state, 12.0, c.muted, 550, Align::Right);
             }
             let track = if on { Paint::hex(c.accent) } else { Paint::hex(c.raised) };
             self.scene.panel(knob, 12.0, track);

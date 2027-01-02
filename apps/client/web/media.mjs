@@ -5,6 +5,7 @@ import { logEvent } from "./journal.mjs";
 import { firstCue, HoldCues, LoopAudio } from "./loop-audio.mjs";
 import { LoopPictures } from "./loop-pictures.mjs";
 import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
+import { MusicLevel } from "./music-level.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, peakCount, previewLayout, temporaryPcm, verifiedLayout, vorbisPcm } from "./pcm.mjs";
 import { MAX_HITSOUND_SECONDS, SkinAudio } from "./skin-audio.mjs";
@@ -240,6 +241,7 @@ export class Mixer extends EventTarget {
     #cueStart;
     #assets = new Map();
     #aacProbe;
+    #meter;
     #muted = new Set();
     #laps = 0;
     #state;
@@ -344,15 +346,41 @@ export class Mixer extends EventTarget {
         return audio;
     }
 
+    get musicLevel() {
+        if (!this.#viewValue("normalizeMusic")) return { state: "off" };
+        const level = this.#meter;
+        if (!level?.reading) return { state: level?.state ?? "unavailable" };
+        const raw = this.#baseMusic();
+        const db = raw ? 20 * Math.log10(this.musicPercent() / raw) : 0;
+        return { state: "ready", lufs: level.reading.lufs, db };
+    }
+
     // A chart can trim only the backing track. Calibration still uses the unmodified profile.
-    musicPercent(offset = this.#viewValue("musicOffset") ?? 0) {
+    #baseMusic(offset = this.#viewValue("musicOffset") ?? 0) {
         return this.prefs.music ? Math.min(100, Math.max(0, this.prefs.music + offset)) : 0;
     }
 
-    volume() {
+    musicPercent(offset) {
+        const gain = this.#viewValue("normalizeMusic") && this.#meter?.reading?.gain;
+        return Math.min(100, this.#baseMusic(offset) * (gain || 1));
+    }
+
+    #musicVolume() {
         music.volume = this.musicPercent() / 100;
-        music.preservesPitch = keepPitch(this.prefs);
         this.#loop.volume = music.volume;
+        this.dispatchEvent(new Event("musiclevel"));
+    }
+
+    #releaseLevel() {
+        if (this.#meter?.pause()) this.#musicVolume();
+    }
+
+    volume() {
+        if (this.#viewValue("normalizeMusic")) {
+            this.#meter?.enable(() => Boolean(this.#state?.playing || this.#starting), () => this.#musicVolume());
+        } else this.#meter?.disable();
+        this.#musicVolume();
+        music.preservesPitch = keepPitch(this.prefs);
         if (!this.#hasMusic) {
             this.#stopLoop();
             this.#endSettling();
@@ -514,6 +542,7 @@ export class Mixer extends EventTarget {
         this.#clock.reset(clock());
         this.#cancelMovie();
         this.#state = undefined;
+        this.#releaseLevel();
         this.#deferredMusicSeek = false;
         this.#attempts.clear();
         this.cancel();
@@ -709,6 +738,10 @@ export class Mixer extends EventTarget {
         this.#dismissNotice = undefined;
         this.#issues.clear();
         this.#laps = 0;
+        if (!keep.includes("music")) {
+            this.#meter?.disable();
+            this.#meter = undefined;
+        }
         for (const [key, element] of Object.entries(tracks)) {
             const asset = this.#assets.get(key);
             if (asset && keep.includes(key) && !this.#muted.has(element)) continue;
@@ -822,8 +855,16 @@ export class Mixer extends EventTarget {
         return messages.join(t("", " "));
     }
 
-    async load(info, media, duration, peaks, retained = []) {
-        this.clear(retained.filter((key) => this.#assets.get(key)?.name === info.media[key]));
+    async load(info, media, duration, peaks, retained = [], readMusic) {
+        // Playback can fail between asking which assets are reusable and accepting the worker's
+        // reply. The same immutable music is still available for measurement without a decoder.
+        this.clear(retained.filter(key => {
+            const name = this.#assets.get(key)?.name ?? (key === "music" ? this.#meter?.name : undefined);
+            return name && name === info.media[key];
+        }));
+        // The selected source survives a failed or replaced playback copy. Only retain a
+        // function to read a fresh, bounded transfer from the original package on demand.
+        if (media.music && readMusic) this.#meter = new MusicLevel(media.music.byteLength, readMusic, info.media.music);
         const generation = this.#generation;
         for (const [key, target] of Object.entries(tracks)) {
             let bytes = media[key];
@@ -1277,7 +1318,10 @@ export class Mixer extends EventTarget {
         const jumped = force || wrapped || state.resync;
         this.#laps = state.laps;
         this.#state = state;
-        if (!state.playing) this.#usePreparedMusic();
+        if (!state.playing) {
+            this.#releaseLevel();
+            this.#usePreparedMusic();
+        }
         this.#sampled = now;
         this.#mediaWall = mediaWall;
         const selected = this.#prepareLoop();

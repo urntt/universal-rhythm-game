@@ -518,6 +518,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "相对于打击音音量。0% 静音，100% 保持原样，最高 200%",
             "Relative to Hit sounds. 0% mutes this group, 100% leaves it unchanged. Maximum 200%.",
         ),
+        Action::Adjust(Setting::NormalizeMusic) => t(
+            "按整曲响度和峰值调整音乐。播放中测完会在暂停后应用",
+            "Match music loudness within peak limits. A scan that finishes during playback applies on pause.",
+        ),
         Action::Adjust(Setting::ChartMusic) => t(
             "在音乐音量上加减，静音时保持静音。松开后应用",
             "Add to Music for this difficulty. Muting Music takes priority. Release to apply.",

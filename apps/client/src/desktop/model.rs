@@ -80,6 +80,7 @@ pub enum Setting {
     Nightcore,
     Music,
     ChartMusic,
+    NormalizeMusic,
     Hits,
     HitLevel(urg_library::local::HitGroup),
     Guide,
@@ -278,6 +279,7 @@ pub struct Settings {
     pub language: Language,
     pub light: bool,
     pub controls: Controls,
+    pub normalize_music: bool,
     #[serde(skip_serializing_if = "urg_library::local::HitLevels::is_empty")]
     pub hit_levels: urg_library::local::HitLevels,
     pub offset_ms: i32,
@@ -376,6 +378,7 @@ impl Default for Settings {
             language,
             light: false,
             controls: Controls::default(),
+            normalize_music: false,
             offset_ms: 0,
             outputs: OutputOffsets::default(),
             preferred_output: None,
@@ -1691,9 +1694,26 @@ impl Model {
         self.library.overrides().music_offset.unwrap_or_default()
     }
 
+    pub fn normalizes_music(&self) -> bool {
+        self.library
+            .overrides()
+            .normalize_music
+            .unwrap_or(self.settings.normalize_music)
+    }
+
+    pub fn music_volume(&self, offset: i8) -> f32 {
+        let base = adjusted_music(self.settings.controls.music, offset);
+        if self.normalizes_music()
+            && let Some(crate::song::MusicLevel::Ready(level)) = self.song.as_ref().map(|song| song.music_level())
+        {
+            return (f64::from(base) * level.gain()).min(1.0) as f32;
+        }
+        base
+    }
+
     fn playback_controls(&self) -> Controls {
         let mut controls = self.settings.playback_controls();
-        controls.music = adjusted_music(controls.music, self.chart_music());
+        controls.music = self.music_volume(self.chart_music());
         controls
     }
 
@@ -2102,6 +2122,7 @@ impl Model {
                         | Setting::Auto
                         | Setting::Music
                         | Setting::ChartMusic
+                        | Setting::NormalizeMusic
                         | Setting::Hits
                         | Setting::HitLevel(_)
                         | Setting::Guide
@@ -2420,6 +2441,13 @@ impl Model {
                 }
             }
             Setting::Music => s.controls.music = volume(s.controls.music),
+            Setting::NormalizeMusic => {
+                if let Some(value) = self.library.overrides().normalize_music {
+                    self.edit_view(|prefs| prefs.normalize_music = Some(!value))?;
+                } else {
+                    s.normalize_music = !s.normalize_music;
+                }
+            }
             Setting::ChartMusic => {
                 let old = self.chart_music();
                 let next = fraction.map_or_else(

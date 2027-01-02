@@ -44,6 +44,7 @@ impl Settings {
             slide_fade_ms: Some(self.slide_fade_ms),
             unit: unit_name(UNITS[self.unit]).to_owned(),
             music: percent(self.controls.music),
+            normalize_music: Some(self.normalize_music),
             hits: percent(self.controls.hits),
             hit_levels: Some(self.hit_levels),
             guide: percent(self.controls.guide),
@@ -192,6 +193,7 @@ impl Settings {
             outer_distance: source.outer_distance.unwrap_or(self.outer_distance),
             inner_distance: source.inner_distance.unwrap_or(self.inner_distance),
             ring_feedback: source.ring_feedback.unwrap_or(self.ring_feedback),
+            normalize_music: source.normalize_music.unwrap_or(self.normalize_music),
             hit_levels: source.hit_levels.unwrap_or(self.hit_levels),
             line_feedback: source.line_feedback.unwrap_or(self.line_feedback),
             hide: source.hide.unwrap_or(self.hide),
@@ -290,6 +292,24 @@ mod tests {
             Settings::default().hud_layout
         );
         assert_eq!(sender.importing(&portable)?.hud_layout, sender.hud_layout);
+        Ok(())
+    }
+
+    #[test]
+    fn loudness_can_be_enabled_or_disabled_but_older_backups_keep_the_local_preference() -> Result<()> {
+        let off = Settings::default();
+        assert!(!off.normalize_music);
+        let on = Settings {
+            normalize_music: true,
+            ..off
+        };
+        let encoded = crate::profile::encode(on).map_err(|_| anyhow::anyhow!("encode"))?;
+        assert_eq!(crate::profile::decode(&encoded).ok(), Some(on));
+        let mut backup = on.portable()?;
+        assert!(off.importing(&backup)?.normalize_music);
+        assert!(!on.importing(&off.portable()?)?.normalize_music);
+        backup.normalize_music = None;
+        assert!(on.importing(&backup)?.normalize_music);
         Ok(())
     }
 

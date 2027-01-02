@@ -28,6 +28,20 @@ test("feedback keeps per-field overrides isolated even at defaults and cleans up
     assert.equal(entry.view_overrides, undefined);
 });
 
+test("chart loudness stores explicit off and releases it separately from the offset", () => {
+    const entry = freshEntry(record());
+    changeOverride(entry, "hard", "musicOffset", 7);
+    changeOverride(entry, "hard", "normalizeMusic", false);
+    for (const bad of [1, "true", null]) {
+        assert.throws(() => changeOverride(entry, "hard", "normalizeMusic", bad));
+    }
+    assert.deepEqual(chartOverrides(entry, "hard"), { musicOffset: 7, normalizeMusic: false });
+    changeOverride(entry, "hard", "normalizeMusic", true);
+    assert.equal(entry.view_overrides.hard.normalize_music, true);
+    changeOverride(entry, "hard", "normalizeMusic", undefined);
+    assert.deepEqual(chartOverrides(entry, "hard"), { musicOffset: 7 });
+});
+
 test("group levels keep mute and neutral independent and validate each chart edit", () => {
     const entry = freshEntry(record());
     const keys = options.hitGroups.map(({ id }) => "hitLevels." + id);

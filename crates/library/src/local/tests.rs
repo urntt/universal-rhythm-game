@@ -196,6 +196,24 @@ fn music_adjustments_round_trip_independently_and_reject_out_of_range_backups() 
 }
 
 #[test]
+fn a_disabled_loudness_override_survives_saving_and_only_fills_missing_choices() {
+    let mut entry = opened();
+    entry.edit_overrides(|row| row.normalize_music = Some(false)).unwrap();
+    let saved: Entry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+    let mut merged = ViewOverrides::default();
+    assert_eq!(merged.normalize_music, None);
+    merged.fill_missing(saved.overrides());
+    assert_eq!(merged.normalize_music, Some(false));
+    merged.fill_missing(ViewOverrides {
+        normalize_music: Some(true),
+        music_offset: Some(5),
+        ..Default::default()
+    });
+    assert_eq!(merged.normalize_music, Some(false));
+    assert_eq!(merged.music_offset, Some(5));
+}
+
+#[test]
 fn chart_backgrounds_validate_percentages_and_keep_explicit_video_choices_when_merging() {
     let mut entry = opened();
     entry.edit_overrides(|row| row.skip_video = Some(false)).unwrap();

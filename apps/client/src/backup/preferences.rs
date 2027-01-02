@@ -68,6 +68,9 @@ pub struct Preferences {
     pub unit: String,
     /// Music gain.
     pub music: f64,
+    /// Optional so restoring a backup from before loudness matching keeps the device's choice.
+    #[serde(default, rename = "normalizeMusic", skip_serializing_if = "Option::is_none")]
+    pub normalize_music: Option<bool>,
     /// Hit sound gain.
     pub hits: f64,
     /// Relative levels by action. Older backups keep the receiving device's existing mix.

@@ -312,6 +312,15 @@ impl MediaIssues {
     }
 }
 
+/// A completed background scan never changes the level in the middle of a take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MusicLevel {
+    Analyzing,
+    Unavailable,
+    OnPause,
+    Ready(urg_audio::loudness::TrackLevel),
+}
+
 pub struct Song {
     pub input: Input,
     pub player: Player,
@@ -330,6 +339,7 @@ pub struct Song {
     pub tempo_changes: Vec<f64>,
     pub issues: MediaIssues,
     scan: Option<Scan>,
+    level_on_pause: bool,
 }
 
 /// A video of the package's `extra.json` (D810), decoded on its own clock.
@@ -499,6 +509,7 @@ impl Song {
             tempo_changes,
             issues,
             scan: None,
+            level_on_pause: false,
         })
     }
 
@@ -560,6 +571,7 @@ impl Song {
         {
             self.waveform = song.waveform.take();
             self.scan = song.scan.take();
+            self.level_on_pause = song.level_on_pause;
             return;
         }
         match Scan::start(music.clone()) {
@@ -573,17 +585,35 @@ impl Song {
         }
     }
 
+    pub fn music_level(&self) -> MusicLevel {
+        if self.waveform.is_none() && self.scan.is_some() {
+            return MusicLevel::Analyzing;
+        }
+        match self.audio.as_ref().and_then(|track| track.level()) {
+            Some(_) if self.level_on_pause => MusicLevel::OnPause,
+            Some(level) => MusicLevel::Ready(level),
+            None => MusicLevel::Unavailable,
+        }
+    }
+
     pub fn poll(&mut self, playing: bool) -> bool {
+        let publish = !playing && self.level_on_pause;
+        if publish {
+            self.level_on_pause = false;
+        }
         // Playback already has a scheduled frame. A paused seek needs one extra redraw.
         // Poll every video: polling clears each one's news.
         let mut extras = false;
         for movie in self.extras.iter().filter_map(|extra| extra.movie.as_ref()) {
             extras |= movie.poll();
         }
-        let changed = (self.movie.as_ref().is_some_and(Movie::poll) || extras) && !playing;
+        let changed = (self.movie.as_ref().is_some_and(Movie::poll) || extras || publish) && !playing;
         let Some(scan) = &self.scan else { return changed };
         match scan.rx.try_recv() {
             Ok(Ok(Some(wave))) => {
+                if self.waveform.is_none() && playing {
+                    self.level_on_pause = self.audio.as_ref().is_some_and(|track| track.level().is_some());
+                }
                 self.waveform = Some(wave);
                 self.issues.waveform = None;
             }

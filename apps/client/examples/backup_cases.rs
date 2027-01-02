@@ -96,6 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.slide_fade_ms = Some(-149);
         prefs.brightness = Some(31.5);
         prefs.music_offset = Some(-16);
+        prefs.normalize_music = Some(false);
         prefs.hit_levels = levels;
         prefs.skip_video = Some(true);
     })?;
@@ -165,6 +166,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.slide_fade_ms = Some(5000);
         prefs.brightness = Some(0.0);
         prefs.music_offset = Some(25);
+        prefs.normalize_music = Some(true);
         prefs.hit_levels = levels;
         prefs.skip_video = Some(false);
         prefs.ring_feedback.hit_duration = Some(100);

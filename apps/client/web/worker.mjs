@@ -206,6 +206,10 @@ function run(request, memory) {
             if (!pixels) throw Error("Invalid artwork preview");
             return [pixels, [pixels.buffer]];
         }
+        case "musicSource": {
+            const bytes = player?.musicSource(request.name);
+            return bytes ? [bytes, [bytes.buffer]] : [null];
+        }
         case "musicLevel": {
             if (!(request.bytes instanceof Uint8Array) || request.bytes.byteLength > options.previewAudioBytes) {
                 return [null];

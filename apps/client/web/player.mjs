@@ -78,6 +78,7 @@ export class Player {
         this.#viewOverrides = values;
         // Apply pending edits immediately and roll back the media as well as the controls on a failed save.
         if (!this.openingChart && (before?.musicOffset !== values?.musicOffset ||
+            before?.normalizeMusic !== values?.normalizeMusic ||
             hitKeys.some(key => before?.[key] !== values?.[key]) ||
             before?.brightness !== values?.brightness || before?.coverBlur !== values?.coverBlur ||
             before?.skipVideo !== values?.skipVideo)) this.appearance();
@@ -291,6 +292,8 @@ export class Player {
         await this.mixer.hitsounds(info.hitsounds, hitsounds);
         if (generation !== this.#song) return;
         if (!retained?.includes("illustration")) this.#backdrop.set("off");
+        const sourceWorker = this.#client;
+        const musicName = info.media?.music;
         await this.mixer.load(info, media, (duration) => {
             if (generation !== this.#song) return;
             // An audio command queued behind select would extend the next chart and discard
@@ -300,7 +303,7 @@ export class Player {
         }, (peaks) => {
             this.timeline.audio = peaks;
             this.invalidate();
-        }, retained);
+        }, retained, () => sourceWorker.call("musicSource", { name: musicName }));
         if (generation !== this.#song) return;
         this.appearance();
         // Per-difficulty settings become available only after the library opens the visit.

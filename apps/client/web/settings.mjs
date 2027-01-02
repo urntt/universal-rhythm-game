@@ -28,7 +28,7 @@ const defaults = {
     theme: "dark", strategy: "best_effort", rate: 1, unit: "seconds",
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
     appearRate: options.appearRate.default, slideFadeMs: options.slideFadeMs.default,
-    music: 75, hits: 28, guide: 0, pitch: true, nightcore: false, ...readOffsets(),
+    music: 75, normalizeMusic: false, hits: 28, guide: 0, pitch: true, nightcore: false, ...readOffsets(),
     brightness: options.backgroundPercent,
     coverBlur: options.coverBlur[0].id,
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
@@ -217,7 +217,7 @@ function musicLevels(player, set) {
         set("music", value);
         refresh?.();
     });
-    if (!player.viewOverrides) return [music];
+    if (!player.viewOverrides) return { rows: [music] };
     const saved = () => player.viewOverrides?.musicOffset ?? 0;
     const readout = offset => {
         const total = Number(player.mixer.musicPercent(offset).toFixed(2));
@@ -249,7 +249,7 @@ function musicLevels(player, set) {
     tip(reset, t("重置本谱音乐", "Reset chart music"));
     const group = el("div", undefined, "scope-toggle");
     group.append(editor.root, reset);
-    return [music, group];
+    return { rows: [music, group], refresh };
 }
 
 // Each difficulty can still be saving while the mixer is closed or another one opens.
@@ -438,7 +438,7 @@ export function panels(player, library, refresh, offline, backups) {
                 sync();
             }
         };
-        const binary = mappingSwitches.includes(key);
+        const binary = Object.hasOwn(switchNames, key);
         const line = binary ? toggle(t(...switchNames[key]), player.viewValue(key), update,
             switchHelp[key] && t(...switchHelp[key]))
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
@@ -572,8 +572,24 @@ export function panels(player, library, refresh, offline, backups) {
             "Multiply the base speed by 1.5, up to 4×. Pitch follows speed.",
         ));
         const targets = options.calibrationTargets.map(({ id, zh, en }) => [id, t(zh, en)]);
+        const music = musicLevels(player, set);
+        const status = el("p", undefined, "hint music-level");
+        status.setAttribute("role", "status");
+        const readLevel = () => {
+            if (!status.isConnected || chartSession !== player.chartSession) return;
+            music.refresh?.();
+            const { state, lufs, db } = player.mixer.musicLevel;
+            status.hidden = state === "off";
+            const text = state === "off" ? "" : state === "ready" ?
+                lufs.toFixed(1) + " LUFS · " + (db > 0 ? "+" : "") + db.toFixed(1) + " dB" :
+                state === "measuring" ? t("正在测量响度…", "Measuring loudness…") :
+                state === "onPause" ? t("暂停后应用", "Applies on pause") :
+                    t("无法测量，沿用原音量", "No measurement. Keeping the original level.");
+            if (status.textContent !== text) status.textContent = text;
+        };
         const controls = [
-            ...musicLevels(player, set),
+            ...music.rows,
+            mapping("normalizeMusic"), status,
             range(t("打击音", "Hit sounds"), "hits"),
             range(t("正解音", "Timing guide"), "guide"),
             nightcore, pitch,
@@ -607,6 +623,9 @@ export function panels(player, library, refresh, offline, backups) {
             ...hitKeys.map(key => adjustment(key)),
         );
         panel(title, controls, true);
+        readLevel();
+        player.mixer.addEventListener("musiclevel", readLevel);
+        onPanelClose(() => player.mixer.removeEventListener("musiclevel", readLevel));
         return launch;
     };
     const zoom = () => choice(t("缩放时间轴", "Zoom timeline"),
@@ -846,7 +865,8 @@ const previewChoices = {
 };
 
 async function refreshMapping(player, key) {
-    if (key === "coverBlur") return; // Resolved by appearance() on both global and local changes.
+    // Resolved by appearance() on both global and local changes.
+    if (key === "coverBlur" || key === "normalizeMusic") return;
     if (gradeKeys.includes(key) || lineVisuals.includes(key) || ringMeters.includes(key)
         || key === "slideSpacing" || key === "touchRadius" || key === "sensorStyle"
         || key === "areaFeedback") {
@@ -965,6 +985,7 @@ function adjustmentEditor(player, option, title, value, update) {
 }
 
 const switchNames = {
+    normalizeMusic: ["响度归一化", "Normalize music"],
     breakFlick: ["下落 Break 转 Flick", "Falling Break to Flick"],
     touchLine: ["Touch 落到判定线", "Touches on the line"],
     allBreak: ["全 Break", "All Break"],
@@ -972,6 +993,8 @@ const switchNames = {
     allTouch: ["全 Touch", "All Touch"],
 };
 const switchHelp = {
+    normalizeMusic: ["按整曲响度和峰值调整音乐。播放中测完会在暂停后应用",
+        "Match music loudness within peak limits. A scan that finishes during playback applies on pause."],
     breakFlick: ["适用于落到判定线的 Break 单击和 Slide 起点，长按不变",
         "Turn Break taps and Slide heads on the line into Flicks. Keep Holds."],
     touchLine: ["将 Touch 和 Touch Hold 落到判定线。同拍同列优先保留按键，烟花照常绽放",
@@ -985,7 +1008,7 @@ const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
 function scopeButton(player, key, sync) {
     const session = player.chartSession;
     const label = scopedFields[key] ? t(...scopedFields[key].names) :
-        mappingSwitches.includes(key) ? t(...switchNames[key]) :
+        Object.hasOwn(switchNames, key) ? t(...switchNames[key]) :
         gradeDistances.includes(key) || key === "brightness" ? percentageTitle(key) :
         previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
     const update = () => {

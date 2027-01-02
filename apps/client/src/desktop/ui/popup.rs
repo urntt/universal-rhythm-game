@@ -35,6 +35,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
         Popup::Mixer => {
             let mut lines = vec![
                 Row(Music, "音乐", "Music"),
+                Row(NormalizeMusic, "响度归一化", "Normalize music"),
                 Row(Hits, "打击音", "Hit sounds"),
                 Row(Guide, "正解音", "Timing guide"),
                 Row(Nightcore, "Nightcore", "Nightcore"),

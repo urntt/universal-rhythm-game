@@ -269,6 +269,19 @@ impl WebPlayer {
         self.player.source().file_bytes(name).map(<[u8]>::to_vec)
     }
 
+    /// Read the current difficulty's original music, even after its playback copy was replaced or rejected.
+    /// Verify the expected track and analysis budget before allocating a transferable copy.
+    #[wasm_bindgen(js_name = musicSource)]
+    pub fn music_source(&self, expected: &str) -> Option<Vec<u8>> {
+        let source = self.player.source();
+        let name = source.media_paths(Some(self.player.id())).ok()?.music?;
+        if name != expected {
+            return None;
+        }
+        let bytes = source.file_bytes(name)?;
+        (bytes.len() <= crate::choices::CHOICES.preview_audio_bytes).then(|| bytes.to_vec())
+    }
+
     /// Get bounded WebM or MP4 presentation timestamps without copying the packed video back into Wasm.
     /// Unknown or ambiguous layouts leave seeking to the native browser decoder.
     #[wasm_bindgen(js_name = videoTiming)]

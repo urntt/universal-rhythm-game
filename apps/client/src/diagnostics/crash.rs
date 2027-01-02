@@ -42,6 +42,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "loop-pictures.mjs",
     "media-clock.mjs",
     "media.mjs",
+    "music-level.mjs",
     "monitor.mjs",
     "mp3.mjs",
     "offline.mjs",

@@ -582,6 +582,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         slide_fade_ms,
         unit: _,
         music: _,
+        normalize_music,
         hits: _,
         hit_levels,
         guide: _,
@@ -691,6 +692,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(all_touch, Some(true));
     assert_eq!(line_mirror, Some(urg_library::local::Mirror::Horizontal));
     assert_eq!(line_aspect, Some(urg_library::local::LineAspect::Ratio16x10));
+    assert_eq!(normalize_music, Some(true));
     assert_eq!(cover_blur, Some(urg_library::local::CoverBlur::Light));
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));

@@ -1142,7 +1142,10 @@ fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Res
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
     model.apply(Action::Page(Page::Settings), false, None)?;
     let mut app = App::new(model, [1280, 800]);
+    // Follow the control as new mix options move it beyond the first screen.
+    app.ui.focus = Some(action);
     app.ui.render(&mut app.model, [1280.0, 800.0])?;
+    app.ui.focus = None;
     let rect = control(&app, action)?.area;
     let origin = [rect.cx(), rect.cy()];
     let right = [rect.x + rect.w * 0.75, rect.cy()];

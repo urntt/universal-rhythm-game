@@ -84,6 +84,7 @@ impl Model {
     pub fn view_settings(&self) -> Settings {
         let prefs = self.library.overrides();
         Settings {
+            normalize_music: self.normalizes_music(),
             brightness: prefs.brightness.unwrap_or(self.settings.brightness),
             video: self.settings.video && !prefs.skip_video.unwrap_or(false),
             ring_speed: prefs.ring_speed.unwrap_or(self.settings.ring_speed),
@@ -146,6 +147,7 @@ impl Model {
             Setting::NoteSpeed => prefs.scroll.is_some(),
             Setting::AppearRate => prefs.appear_rate.is_some(),
             Setting::SlideFadeMs => prefs.slide_fade_ms.is_some(),
+            Setting::NormalizeMusic => prefs.normalize_music.is_some(),
             Setting::HitLevel(group) => prefs.hit_levels.get(group).is_some(),
             Setting::Brightness => prefs.brightness.is_some(),
             Setting::TouchLine => prefs.touch_line.is_some(),
@@ -271,6 +273,7 @@ impl Model {
             Setting::LineIndicator => prefs.line_indicator = (!local).then_some(before.line_indicator),
             Setting::LineMirror => prefs.line_mirror = (!local).then_some(before.line_mirror),
             Setting::LineAspect => prefs.line_aspect = (!local).then_some(before.line_aspect),
+            Setting::NormalizeMusic => prefs.normalize_music = (!local).then_some(before.normalize_music),
             Setting::CoverBlur => prefs.cover_blur = (!local).then_some(before.cover_blur),
             Setting::OuterDistance => prefs.outer_distance = (!local).then_some(before.outer_distance),
             Setting::InnerDistance => prefs.inner_distance = (!local).then_some(before.inner_distance),
@@ -284,6 +287,13 @@ impl Model {
             }
             _ => {}
         })?;
+        if key == Setting::NormalizeMusic {
+            let at = self.audible();
+            if let Err(error) = self.sync(at, false, true) {
+                self.output_failure(at, error);
+            }
+            return Ok(());
+        }
         if key == Setting::Brightness {
             self.release_disabled_videos();
             return Ok(());

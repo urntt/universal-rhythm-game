@@ -380,6 +380,66 @@ mod tests {
     }
 
     #[test]
+    fn loudness_waits_for_pause_and_applies_only_to_the_active_music_fader() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use crate::song::MusicLevel;
+        use std::time::{Duration, Instant};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let key = Setting::NormalizeMusic;
+        let toggle = Action::Adjust(key);
+        let scope = Action::Scope(key);
+        let volume = Action::Adjust(Setting::Music);
+        model.apply(volume, false, Some(0.75))?;
+        let original = model.playback_controls();
+        assert!(!model.normalizes_music());
+        model.apply(toggle, false, None)?;
+        assert!(model.settings.normalize_music);
+        assert_eq!(model.playback_controls(), original);
+        let song = model.song.as_mut().ok_or_else(|| anyhow!("missing demo"))?;
+        assert_eq!(song.music_level(), MusicLevel::Analyzing);
+        let started = Instant::now();
+        while song.music_level() == MusicLevel::Analyzing {
+            assert!(started.elapsed() < Duration::from_secs(90));
+            song.poll(true);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(song.music_level(), MusicLevel::OnPause);
+        assert_eq!(model.playback_controls(), original);
+        model.poll();
+        let measured = model.playback_controls();
+        assert!((measured.music - 0.86382).abs() < 0.001);
+        assert_eq!(measured.hits, original.hits);
+        assert_eq!(measured.guide, original.guide);
+        assert_eq!(model.settings.controls.music, 0.75);
+
+        model.apply(Action::Adjust(Setting::ChartMusic), false, Some(0.4))?;
+        assert!((model.playback_controls().music - 0.63347).abs() < 0.001);
+        model.apply(Action::ResetChartMusic, false, None)?;
+        model.apply(volume, false, Some(0.99))?;
+        assert_eq!(model.playback_controls().music, 1.0);
+        model.apply(volume, false, Some(0.0))?;
+        assert_eq!(model.playback_controls().music, 0.0);
+        model.apply(volume, false, Some(0.75))?;
+        model.apply(scope, false, None)?;
+        model.apply(toggle, false, None)?;
+        assert_eq!(model.library.overrides().normalize_music, Some(false));
+        assert!(model.settings.normalize_music);
+        assert_eq!(model.playback_controls(), original);
+        model.apply(Action::Difficulty, false, None)?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.local_scope(key), Some(false));
+        assert_eq!(model.playback_controls(), measured);
+        model.apply(Action::Difficulty, true, None)?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.playback_controls(), original);
+        model.apply(scope, false, None)?;
+        assert_eq!(model.playback_controls(), measured);
+        Ok(())
+    }
+
+    #[test]
     fn chart_music_changes_only_the_track_and_respects_profile_mute_and_difficulty() -> Result<()> {
         use crate::model::{Action, Setting};
 

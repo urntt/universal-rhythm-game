@@ -12,6 +12,7 @@
         "touchSpeed": 6.5,
         "unit": "beats",
         "music": 60,
+        "normalizeMusic": true,
         "hits": 40,
         "hitLevels": {
             "tap": 90, "slide": 35, "flick": 110, "drag": 0, "ex": 200, "break": 150, "touch": 45, "firework": 60
