@@ -85,6 +85,14 @@ export function vorbisLayout(bytes, rate) {
     }
 }
 
+// A full-song fallback must not turn missing or corrupt pages into a playable, mistimed copy.
+export function intactPages(bytes, pages) {
+    return pages.every(({ at, end }) => {
+        const page = bytes.subarray(at, end);
+        return new DataView(page.buffer, page.byteOffset, page.length).getUint32(22, true) === checksum(page);
+    });
+}
+
 function primer(page) {
     const payload = HEADER + page[26];
     let first = payload - 1;

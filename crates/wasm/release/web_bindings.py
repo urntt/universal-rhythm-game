@@ -11,7 +11,7 @@ from typing import NamedTuple
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from release_notices import third_party_notices
+from release_notices import player_license_config, player_notices, third_party_notices
 from release_paths import build_env, check_paths, release_paths
 
 
@@ -61,6 +61,15 @@ def read_bindings(directory, expected=BINDINGS):
     return files
 
 
+def license_config(package_name, folder):
+    base = ROOT / "about.toml"
+    if package_name != "urg-client":
+        return base
+    path = folder / "web-player.toml"
+    path.write_bytes(player_license_config(base.read_text(encoding="utf-8")).encode("utf-8"))
+    return path
+
+
 def build(package_name="urg-wasm"):
     """Build the public SDK or the player's smaller set of host bindings."""
     if package_name not in ("urg-wasm", "urg-client"):
@@ -82,10 +91,12 @@ def build(package_name="urg-wasm"):
         run("wasm-bindgen", "--target", "web", "--out-dir", folder, str(module))
         files = read_bindings(tmp, expected)
         inventory = tmp / "licenses.json"
-        run("cargo", "about", "generate", "--config", "about.toml", "--manifest-path", str(manifest),
+        config = license_config(package_name, tmp)
+        run("cargo", "about", "generate", "--config", str(config), "--manifest-path", str(manifest),
             "--target", TARGET, "--locked", "--offline", "--format", "json", "--output-file", str(inventory))
         report = json.loads(inventory.read_bytes())
         library = sysroot / "share" / "doc" / "rust" / "COPYRIGHT-library.html"
-        notices = third_party_notices(report, library.read_text(encoding="utf-8"))
+        render = player_notices if package_name == "urg-client" else third_party_notices
+        notices = render(report, library.read_text(encoding="utf-8"))
         check_paths(paths, *files.values(), notices.encode(), json.dumps(package).encode())
         return Bindings(package, files, notices)

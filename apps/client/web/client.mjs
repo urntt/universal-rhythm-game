@@ -68,7 +68,9 @@ export class Client {
             const serial = ++this.#serial;
             const message = { ...params, type, serial, requestLogOptions: !journal.options };
             if (type === "open" && !compiled) message.requestModule = true;
-            if (type === "stretchLoop" && serial === 1 && compiled) message.compiled = compiled;
+            if (serial === 1 && compiled && (type === "stretchLoop" || type === "decodeVorbis")) {
+                message.compiled = compiled;
+            }
             try {
                 this.#worker.postMessage(message, transfer);
             } catch (error) {

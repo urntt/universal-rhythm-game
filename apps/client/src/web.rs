@@ -72,6 +72,13 @@ pub fn player_module() -> JsValue {
     wasm_bindgen::module()
 }
 
+/// Decode a single Ogg Vorbis stream into interleaved little-endian signed PCM for local preview.
+/// Reject an incomplete stream or one whose layout differs from the worker's validated page index.
+#[wasm_bindgen(js_name = decodeVorbis)]
+pub fn decode_vorbis(bytes: Vec<u8>, rate: u32, channels: usize, frames: usize) -> Option<Vec<u8>> {
+    crate::vorbis::decode(bytes, rate, channels, frames)
+}
+
 /// Render just one cropped loop at the requested tempo, preserving pitch.
 /// The worker sends one or two planar channels and gets the same layout back.
 ///

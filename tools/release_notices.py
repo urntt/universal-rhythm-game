@@ -53,3 +53,30 @@ def third_party_notices(report, library):
         raise ValueError("Third-party license list does not match the dependency list")
     sections.extend(sorted(blocks))
     return "\n\n".join(section.strip() for section in sections) + "\n"
+
+# Limit these additional choices to the audio dependencies of the two player distributions.
+VORBIS_CRATES = (
+    "symphonia", "symphonia-codec-vorbis", "symphonia-core", "symphonia-format-ogg",
+    "symphonia-metadata", "symphonia-utils-xiph",
+)
+
+
+def player_license_config(base, *additional_rules):
+    lines = [base.strip()]
+    for rules in ({"MPL-2.0": VORBIS_CRATES}, *additional_rules):
+        for license_id, libraries in rules.items():
+            for library in libraries:
+                lines.extend((f"[{library}]", f'accepted = ["{license_id}"]'))
+    return "\n".join(lines) + "\n"
+
+
+def player_notices(report, library):
+    packages = [row["package"] for row in report["crates"]]
+    if not set(VORBIS_CRATES) <= {package["name"] for package in packages}:
+        raise ValueError("Player audio dependency inventory is incomplete")
+    links = set()
+    for package in packages:
+        if package["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+            raise ValueError("Expected third-party dependencies from the Cargo registry")
+        links.add("https://crates.io/crates/{name}/{version}".format(**package))
+    return third_party_notices(report, library) + "\nRust crate sources\n\n" + "\n".join(sorted(links)) + "\n"

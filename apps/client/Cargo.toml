@@ -96,7 +96,7 @@ naga = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }
-symphonia = { workspace = true, optional = true }
+symphonia = { workspace = true, optional = true, features = ["all"] }
 sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
@@ -107,6 +107,7 @@ wgpu = { workspace = true, optional = true, features = ["counters", "glsl", "nag
 winit = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+symphonia = { workspace = true, features = ["ogg", "vorbis"] }
 urg-audio.workspace = true
 wasm-bindgen.workspace = true
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { Audio, elements, frame, movie, music, prefs, tones, tonePeak } from "./media-fixture.mjs";
@@ -2274,4 +2275,56 @@ test("changing one volume also reaches already scheduled hits and guide without 
     assert.ok(Math.abs(tonePeak(guide) - 0.045) < 1e-8);
     assert.equal(tones.length, 2);
     assert.ok(guide.stopAt > audio.currentTime);
+});
+
+test("a Vorbis worker requires two failed browser decoders and stops on a package change", async test => {
+    const { Client } = await import("../web/client.mjs");
+    const { mixer, ready } = mediaTest(test);
+    const source = await readFile(new URL("../../../tests/player-checks/audio/rpe.ogg", import.meta.url));
+    const info = { media: { music: "private.ogg" } };
+    const pending = Promise.withResolvers();
+    const call = test.mock.method(Client.prototype, "call", () => pending.promise);
+    const dispose = test.mock.method(Client.prototype, "dispose", () => {});
+    const create = test.mock.method(URL, "createObjectURL");
+    const peaks = [];
+    const start = () => mixer.load(info, { music: new Uint8Array(source) }, () => {}, data => peaks.push(data));
+    await start();
+    music.onloadedmetadata();
+    ready.reject(Error("Web Audio cannot read this file"));
+    await new Promise(setImmediate);
+    assert.equal(call.mock.callCount(), 0, "a working media element stays in use");
+    mixer.clear();
+    await start();
+    music.error = { code: 4 };
+    music.onerror();
+    music.onerror();
+    await new Promise(setImmediate);
+    assert.equal(call.mock.callCount(), 1);
+    assert.equal(call.mock.calls[0].arguments[0], "decodeVorbis");
+    assert.equal(dispose.mock.callCount(), 0);
+    mixer.clear();
+    assert.equal(dispose.mock.callCount(), 1);
+    pending.resolve({ channels: 1, duration: 1 / 48000, samples: new Uint8Array(2), peaks: new Float32Array(1) });
+    await new Promise(setImmediate);
+    assert.equal(create.mock.callCount(), 2);
+    assert.deepEqual(peaks, []);
+    assert.equal(mixer.mediaStatus, "");
+});
+
+test("a rejected temporary WAV releases both URLs and points to another player without retrying", async test => {
+    const { begin, ready, create, revoke, mixer } = recoveredMusic(test, Promise.resolve(samples));
+    const original = await begin();
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    const copy = music.src;
+    assert.notEqual(copy, original);
+    music.error = { code: 4 };
+    music.onerror();
+    music.onerror();
+    assert.equal(music.hasAttribute("src"), false);
+    assert.match(mixer.mediaStatus, /Chart preview.*WAV.*desktop player/);
+    assert.deepEqual(mixer.reusable, {});
+    mixer.clear();
+    assert.equal(create.mock.callCount(), 2);
+    assert.deepEqual(revoke.mock.calls.map(call => call.arguments[0]), [original, copy]);
 });

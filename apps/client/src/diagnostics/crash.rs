@@ -213,6 +213,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "stage/sprites.rs",
     "videos.rs",
     "view.rs",
+    "vorbis.rs",
 ];
 
 /// A bounded category for an unrecoverable host failure or uncaught script error.

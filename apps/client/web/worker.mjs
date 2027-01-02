@@ -1,10 +1,9 @@
 import init, {
     LoosePackage, WebDocument, WebLogs, WebSkinFolder, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment,
-    logOptions,
-    playerModule, stretchLoop, summarizeSync,
+    decodeVorbis, logOptions, playerModule, stretchLoop, summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
-import { fitsLoop, RATE } from "./pcm.mjs";
+import { fitsLoop, RATE, vorbisPreview } from "./pcm.mjs";
 import options from "./options.mjs";
 
 const MAX_FRAMES = 131_072; // At most 1 MiB of timestamps sent to the player.
@@ -191,6 +190,11 @@ function run(request, memory) {
             ))];
         case "backup":
             return archives.run(request);
+        case "decodeVorbis": {
+            const result = vorbisPreview(request.bytes, decodeVorbis);
+            if (!result) throw Error("Invalid Vorbis preview");
+            return [result, [result.samples.buffer, result.peaks.buffer]];
+        }
         case "stretchLoop": {
             const { left, right = new Float32Array(), rate } = request;
             if (!fitsLoop(left.length, rate) || (right.length && right.length !== left.length)) {

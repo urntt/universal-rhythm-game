@@ -110,7 +110,7 @@ schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 serde_norway = "0.9"
-symphonia = { version = "0.5", features = ["all"] }
+symphonia = { version = "0.5", default-features = false }
 sys-locale = "0.3"
 taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
 tempfile = "3"

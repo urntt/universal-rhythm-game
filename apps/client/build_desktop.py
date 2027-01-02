@@ -14,20 +14,20 @@ from release_files import HERE, ROOT, SAMPLES, font_notice, notices, read
 
 sys.path.insert(0, str(ROOT / "tools"))
 from release_archive import digest, verify, write_archive
-from release_notices import third_party_notices
+from release_notices import player_license_config, player_notices
 from release_paths import build_env, check_paths, release_paths
 
 
 HOSTS = {"pc-windows-msvc": "windows", "apple-darwin": "macos", "unknown-linux-gnu": "linux"}
 APP = "Universal Rhythm Game.app/Contents"
-# Only apply additional license choices to the named desktop libraries. Other consumers use about.toml unchanged.
+# In addition to the common Vorbis libraries, allow only the named desktop dependencies.
 EXTRA = {
     "CC0-1.0": ("hexf-parse",),
     "MPL-2.0": (
-        "option-ext", "symphonia", "symphonia-bundle-flac", "symphonia-bundle-mp3", "symphonia-codec-aac",
-        "symphonia-codec-adpcm", "symphonia-codec-alac", "symphonia-codec-pcm", "symphonia-codec-vorbis",
-        "symphonia-core", "symphonia-format-caf", "symphonia-format-isomp4", "symphonia-format-mkv",
-        "symphonia-format-ogg", "symphonia-format-riff", "symphonia-metadata", "symphonia-utils-xiph",
+        "option-ext", "symphonia-bundle-flac", "symphonia-bundle-mp3", "symphonia-codec-aac",
+        "symphonia-codec-adpcm", "symphonia-codec-alac", "symphonia-codec-pcm",
+        "symphonia-format-caf", "symphonia-format-isomp4", "symphonia-format-mkv",
+        "symphonia-format-riff",
     ),
 }
 PLATFORM = {
@@ -79,12 +79,8 @@ class Layout:
 
 
 def license_config(layout):
-    lines = [read(ROOT / "about.toml").decode("utf-8").strip()]
-    for rules in (EXTRA, PLATFORM.get(layout.os, {})):
-        for license_id, libraries in rules.items():
-            for library in libraries:
-                lines.extend((f"[{library}]", f'accepted = ["{license_id}"]'))
-    return "\n".join(lines) + "\n"
+    base = read(ROOT / "about.toml").decode("utf-8")
+    return player_license_config(base, EXTRA, PLATFORM.get(layout.os, {}))
 
 
 def inventory(layout, sysroot, folder):
@@ -102,13 +98,7 @@ def inventory(layout, sysroot, folder):
     names = {row["package"]["name"] for row in packages}
     if not {"wgpu", "winit", "cpal", "symphonia", "libsqlite3-sys"} <= names:
         raise ValueError("Desktop dependency inventory is incomplete")
-    links = set()
-    for row in packages:
-        package = row["package"]
-        if package["source"] != "registry+https://github.com/rust-lang/crates.io-index":
-            raise ValueError("Expected third-party dependencies from the Cargo registry")
-        links.add("https://crates.io/crates/{name}/{version}".format(**package))
-    return third_party_notices(report, library) + "\nRust crate sources\n\n" + "\n".join(sorted(links)) + "\n"
+    return player_notices(report, library)
 
 
 def credits():

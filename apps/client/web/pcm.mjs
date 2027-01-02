@@ -1,12 +1,13 @@
 import { retainedPadding, verifiedMp3 } from "./mp3.mjs";
-import { vorbisCut, vorbisLayout } from "./vorbis.mjs";
+import options from "./options.mjs";
+import { intactPages, vorbisCut, vorbisLayout } from "./vorbis.mjs";
 
 // Some media elements reject a local stream that the independent Web Audio decoder
 // can read. Give the element a seekable PCM file with an explicit sample count.
 export const RATE = 48000;
 const HEADER = 44;
 const MAX_WAVE_CHUNKS = 64;
-const LIMIT = 64 * 1024 * 1024;
+const LIMIT = options.previewAudioBytes;
 const CHUNK = 65536;
 const PCM_SCALE = 32768;
 // Bound both the source sent to the worker and its potentially longer, stretched result.
@@ -98,6 +99,42 @@ function header(output, channels, size = output.length) {
     text(36, "data");
     view.setUint32(40, size - HEADER, true);
     return view;
+}
+
+// Aim for 5 ms bins when zooming. Keep short clips detailed without empty bins and cap storage at 150 KiB.
+export function peakCount(frames, duration) {
+    return Math.min(Math.max(1, frames), 38_400, Math.max(2400, Math.ceil(duration * 200)));
+}
+
+// A short-lived worker takes the expensive path only when neither browser decoder accepts the track.
+export function vorbisPreview(bytes, decode) {
+    const layout = previewLayout(bytes);
+    if (!layout?.vorbis || !intactPages(bytes, layout.vorbis)) return;
+    const { channels, frames } = layout;
+    const samples = decode(bytes, RATE, channels, frames);
+    const stride = channels * Int16Array.BYTES_PER_ELEMENT;
+    if (samples?.length !== frames * stride) return;
+    const duration = frames / RATE;
+    const peaks = new Float32Array(peakCount(frames, duration));
+    const view = new DataView(samples.buffer, samples.byteOffset, samples.length);
+    let offset = 0;
+    for (let i = 0; i < peaks.length; ++i) {
+        const stop = Math.ceil((i + 1) * frames / peaks.length) * stride;
+        let peak = 0;
+        for (; offset < stop; offset += 2) peak = Math.max(peak, Math.abs(view.getInt16(offset, true)));
+        peaks[i] = peak / PCM_SCALE;
+    }
+    return { samples, channels, duration, peaks };
+}
+
+// Only the header needs new storage before creating the local Blob. The worker transferred the samples.
+export function vorbisPcm({ samples, channels, duration }) {
+    const stride = channels * Int16Array.BYTES_PER_ELEMENT;
+    const frames = samples.length / stride;
+    if (!fits(channels, frames) || duration !== frames / RATE) throw Error("Invalid Vorbis preview");
+    const prefix = new Uint8Array(HEADER);
+    header(prefix, channels, HEADER + samples.length);
+    return new Blob([prefix, samples], { type: "audio/wav" });
 }
 
 async function decodePreview(bytes, analysis, current) {

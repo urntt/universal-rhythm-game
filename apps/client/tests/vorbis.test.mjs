@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import "./media-fixture.mjs";
-import { loopSamples, previewLayout, RATE, verifiedLayout } from "../web/pcm.mjs";
+import { loopSamples, previewLayout, RATE, verifiedLayout, vorbisPcm, vorbisPreview } from "../web/pcm.mjs";
 import { vorbisCut } from "../web/vorbis.mjs";
 
 const { waveform } = await import("../web/media.mjs");
@@ -205,4 +205,33 @@ test("keep the page index and excerpt limits independent of the full-track budge
     assert.equal(cut.frames, 64);
     assert.equal(cut.base, 256);
     assert.equal(read.mock.callCount(), 2);
+});
+
+test("Vorbis recovery checks every page before decode and packages exactly the accepted frames", async () => {
+    const pcm = new Uint8Array(total * 2);
+    const samples = new DataView(pcm.buffer);
+    samples.setInt16(0, -32768, true);
+    samples.setInt16(2 * (total - 1), 8192, true);
+    const decoded = vorbisPreview(bytes, (input, rate, channels, frames) => {
+        assert.equal(input, bytes);
+        assert.deepEqual([rate, channels, frames], [RATE, 1, total]);
+        return pcm;
+    });
+    assert.equal(decoded.duration, total / RATE);
+    assert.equal(decoded.peaks.length, total);
+    assert.equal(decoded.peaks[0], 1);
+    assert.equal(decoded.peaks.at(-1), 0.25);
+    const wave = vorbisPcm(decoded);
+    assert.equal(wave.type, "audio/wav");
+    const result = new Uint8Array(await wave.arrayBuffer());
+    assert.equal(previewLayout(result).frames, total);
+    assert.deepEqual(result.slice(44), pcm);
+    assert.throws(() => vorbisPcm({ ...decoded, channels: 2 }));
+    assert.equal(vorbisPreview(bytes, () => pcm.subarray(2)), undefined);
+    assert.equal(vorbisPreview(bytes, () => undefined), undefined);
+    for (const page of pages) {
+        const changed = bytes.slice();
+        changed[page.at + 22] ^= 4;
+        assert.equal(vorbisPreview(changed, () => assert.fail("did not check CRC")), undefined);
+    }
 });

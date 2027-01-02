@@ -21,6 +21,8 @@ mod slides;
 pub mod stage;
 pub mod videos;
 mod view;
+#[cfg(any(target_arch = "wasm32", all(test, feature = "desktop")))]
+mod vorbis;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

@@ -22,6 +22,16 @@ def bindings():
 
 
 class StaticDistribution(unittest.TestCase):
+    def test_web_player_limits_extra_notices_to_the_vorbis_decoder_and_keeps_the_sdk_unchanged(self):
+        with TemporaryDirectory() as folder:
+            config = web_bindings.license_config("urg-client", Path(folder)).read_text(encoding="utf-8")
+            self.assertTrue(config.startswith((ROOT / "about.toml").read_text(encoding="utf-8").strip() + "\n"))
+            self.assertIn('[symphonia-codec-vorbis]\naccepted = ["MPL-2.0"]', config)
+            self.assertIn('[symphonia-format-ogg]\naccepted = ["MPL-2.0"]', config)
+            self.assertNotIn("[symphonia-codec-aac]", config)
+            self.assertNotIn("[option-ext]", config)
+            self.assertEqual(web_bindings.license_config("urg-wasm", Path(folder)), ROOT / "about.toml")
+
     def test_all_modules_and_their_dependencies_are_in_the_right_download_group(self):
         files, assets = assemble(bindings())
         self.assertEqual(set(files), set(assets) | {"sw.js"})

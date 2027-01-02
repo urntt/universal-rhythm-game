@@ -74,6 +74,15 @@ async function exercise(offline = false, compiled) {
         await backup(call, entry, source.data);
         if (process.argv[3]) await exchange(call, process.argv[3], source.data);
         assert.ok(media.music.byteLength > 1_000_000);
+        const vorbis = await call("decodeVorbis", { bytes: media.music });
+        assert.equal(vorbis.channels, 2);
+        assert.equal(vorbis.duration, 7_841_637 / 48_000);
+        assert.equal(vorbis.samples.length, 7_841_637 * 4);
+        assert.ok(vorbis.peaks.some(peak => peak > 0.2));
+        assert.ok(vorbis.peaks.every(peak => peak >= 0 && peak <= 1));
+        const broken = media.music.slice();
+        broken[broken.length - 1] ^= 1;
+        await assert.rejects(call("decodeVorbis", { bytes: broken }), /Invalid Vorbis preview/);
         const draw = () => call("draw", { now: 5.2, size: [900, 540] });
         await call("control", { command: "play", now: 0 });
         const before = await draw();

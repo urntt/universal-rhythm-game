@@ -130,7 +130,7 @@ python -B apps/client/build_desktop.py --render
 
 ## M3 桌面音频
 
-已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。启用 `desktop` 可编译原生音频后端，测试使用合成信号、实际谱包及模拟设备回调，无须连接声卡。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）。默认 CLI 和网页构建不依赖 CPAL 或 Symphonia。
+已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。启用 `desktop` 可编译原生音频后端，测试使用合成信号、实际谱包及模拟设备回调，无须连接声卡。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）。默认 CLI 和公共 Wasm SDK 不依赖 CPAL 或 Symphonia。网页播放器不使用 CPAL，仅启用 Symphonia 的 Ogg 和 Vorbis 功能，供浏览器解码失败时恢复音乐。两端的播放器清单按依赖逐项列出许可证和版本源码链接，见 [D910](../decisions/901-1000.md#d910)。
 
 ```bash
 cargo clippy --locked -p urg-client -p urg-audio --features desktop --all-targets -- -D warnings

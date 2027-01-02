@@ -2226,31 +2226,54 @@ def reopen(page: Page, local: Path):
     music = page.locator("#music")
     seek_tail(page)
     vorbis_loop(page)
-    original = music.get_attribute("src")
-    # Simulate a failed first media load without corrupting the file used by the independent
-    # Web Audio decoder. The replacement must be a real, seekable file in the browser.
-    page.evaluate("""() => {
-        const create = URL.createObjectURL;
-        URL.createObjectURL = (blob) => {
-            if (blob.type !== "audio/ogg") return create.call(URL, blob);
-            URL.createObjectURL = create;
-            window.sampleOgg = blob;
-            window.rejectedStream = create.call(URL, new Blob(["invalid"], { type: blob.type }));
-            return window.rejectedStream;
-        };
-    }""")
-    page.locator("#files").set_input_files(local)
-    page.wait_for_function("""old => {
-        const track = document.getElementById("music");
-        return track.hasAttribute("src") && track.src !== old && track.readyState >= 1;
-    }""", arg=original)
-    preview(page, "ring")
-    expect(page.locator("#chart")).to_have_value("expert")
-    assert music.evaluate("""node => Boolean(window.rejectedStream) && node.src !== window.rejectedStream
-        && node.preload === "metadata" && Math.abs(node.duration - 163.3674375) < 0.01""")
-    seek_tail(page)
-    vorbis_loop(page)
-    print("Verified restored difficulty, local PCM recovery and seeking into the last second of the music.")
+    # Exercise both independent Web Audio recovery and the offline decoder when the browser has no Vorbis.
+    for force_fallback in (False, True):
+        original = music.get_attribute("src")
+        page.evaluate("""forceFallback => {
+            const create = URL.createObjectURL;
+            const decode = OfflineAudioContext.prototype.decodeAudioData;
+            window.vorbisRejected = false;
+            URL.createObjectURL = (blob) => {
+                if (blob.type !== "audio/ogg") return create.call(URL, blob);
+                URL.createObjectURL = create;
+                window.sampleOgg = blob;
+                window.rejectedStream = create.call(URL, new Blob(["invalid"], { type: blob.type }));
+                return window.rejectedStream;
+            };
+            if (forceFallback) OfflineAudioContext.prototype.decodeAudioData = function(buffer, ...args) {
+                if (buffer.byteLength >= 4 && new DataView(buffer).getUint32(0) === 0x4f676753) {
+                    OfflineAudioContext.prototype.decodeAudioData = decode;
+                    window.vorbisRejected = true;
+                    return Promise.reject(new DOMException("Unsupported codec", "EncodingError"));
+                }
+                return decode.call(this, buffer, ...args);
+            };
+        }""", force_fallback)
+        page.locator("#files").set_input_files(local)
+        page.wait_for_function("""old => {
+            const track = document.getElementById("music");
+            return track.hasAttribute("src") && track.src !== old && track.readyState >= 1;
+        }""", arg=original)
+        preview(page, "ring")
+        expect(page.locator("#chart")).to_have_value("expert")
+        assert page.evaluate("window.vorbisRejected") == force_fallback
+        assert music.evaluate("""node => Boolean(window.rejectedStream) && node.src !== window.rejectedStream
+            && node.preload === "metadata" && Math.abs(node.duration - 163.3674375) < 0.01""")
+        seek_tail(page)
+        if force_fallback:
+            seek_music(page, 68.25)
+            muted = music.evaluate("node => node.muted")
+            music.evaluate("node => node.muted = true")
+            page.locator("#play").tap()
+            page.wait_for_function("""() => {
+                const track = document.getElementById("music");
+                return !track.paused && !track.seeking && track.currentTime > 68.35;
+            }""")
+            page.locator("#play").tap()
+            expect(page.locator("#play")).to_have_attribute("data-icon", "play")
+            music.evaluate("(node, value) => node.muted = value", muted)
+        vorbis_loop(page)
+    print("Verified restored difficulty, Web Audio and Wasm recovery, playback and seeking into the last second.")
 
 
 def mark_during_steps(page: Page):

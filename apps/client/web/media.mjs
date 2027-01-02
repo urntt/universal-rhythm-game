@@ -1,10 +1,11 @@
 import { skipsAacPacket } from "./aac.mjs";
+import { Client } from "./client.mjs";
 import { logEvent } from "./journal.mjs";
 import { firstCue, LoopAudio } from "./loop-audio.mjs";
 import { LoopPictures } from "./loop-pictures.mjs";
 import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
-import { fitsPreview, previewLayout, temporaryPcm, verifiedLayout } from "./pcm.mjs";
+import { fitsPreview, peakCount, previewLayout, temporaryPcm, verifiedLayout, vorbisPcm } from "./pcm.mjs";
 import { MAX_HITSOUND_SECONDS, SkinAudio } from "./skin-audio.mjs";
 import { keepPitch } from "./speed.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
@@ -69,9 +70,7 @@ export async function waveform(bytes, end = Infinity, count, current = () => tru
     const available = left.length - first;
     const frames = duration < decoded.duration
         ? Math.min(available, Math.round(duration * decoded.sampleRate)) : available;
-    // Keep short clips detailed and aim for 5 ms per peak when zooming. Bound the
-    // retained array to 150 KiB and never pad tiny clips with empty bins.
-    count ??= Math.min(Math.max(1, frames), 38_400, Math.max(2400, Math.ceil(duration * 200)));
+    count ??= peakCount(frames, duration);
     const peaks = new Float32Array(count);
     for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
         const data = channel === 0 ? left : decoded.getChannelData(channel);
@@ -692,6 +691,7 @@ export class Mixer extends EventTarget {
             element.onloadedmetadata = element.onerror = null;
             element.removeAttribute("src");
             if (element instanceof HTMLMediaElement) element.load();
+            asset?.decoder?.dispose();
             if (asset) URL.revokeObjectURL(asset.url);
             if (asset?.fallback) URL.revokeObjectURL(asset.fallback.url);
             if (asset?.prepared) URL.revokeObjectURL(asset.prepared.url);
@@ -745,6 +745,10 @@ export class Mixer extends EventTarget {
         const issues = this.#issues;
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
+        if (issues.has("failedCopy")) messages.push(t(
+            "浏览器也未能读取临时 WAV。请尝试其他浏览器或桌面版。",
+            "The temporary WAV also failed to load. Try a different browser or the desktop player.",
+        ));
         if (issues.has("tones")) messages.push(t("提示音不可用。", "Hit sounds unavailable."));
         if (issues.has("hitsounds")) messages.push(t(
             "谱面的部分打击音无法播放，改用皮肤或内置音。", "Some of the chart's hit sounds can't play. Using skin or built-in sounds.",
@@ -958,7 +962,21 @@ export class Mixer extends EventTarget {
                 asset.early = { channels: layout.channels, layout, sectionOnly: true };
                 this.#prepareLoop();
             }
-            asset.waveform = waveform(original, asset.end, undefined, active, layout ?? false);
+            asset.waveform = waveform(original, asset.end, undefined, active, layout ?? false).catch(async error => {
+                // Leave a working media element alone. Only its initial failure starts recovery.
+                if (!active() || !asset.recovering || !layout?.vorbis) throw error;
+                const decoder = asset.decoder = new Client();
+                try {
+                    const result = await decoder.call("decodeVorbis", { bytes: original });
+                    if (!active()) throw error;
+                    asset.recoveredPcm = vorbisPcm(result);
+                    const { duration, channels, peaks } = result;
+                    return { duration, channels, peaks, layout };
+                } finally {
+                    decoder.dispose();
+                    asset.decoder = undefined;
+                }
+            });
         }
         asset.bytes = undefined;
         asset.waveform.then((data) => {
@@ -994,7 +1012,10 @@ export class Mixer extends EventTarget {
             }, RECOVERY_NOTICE_MS);
         }
         try {
-            const pcm = await temporaryPcm(original, await asset.waveform, current);
+            const analysis = await asset.waveform;
+            if (!current()) return;
+            const pcm = asset.recoveredPcm ?? await temporaryPcm(original, analysis, current);
+            asset.recoveredPcm = undefined;
             if (pcm) {
                 const blob = await mediaBlob("preview.wav", pcm);
                 if (!current()) return;
@@ -1051,7 +1072,18 @@ export class Mixer extends EventTarget {
     }
 
     #rejectMusic(asset) {
-        if (!asset.fallback) return this.#failed(music);
+        if (!asset.fallback) {
+            if (asset.pendingPcm) {
+                // A host can reject even a standard PCM WAV. Drop both large Blobs and never retry this copy.
+                this.#issues.add("failedCopy");
+                URL.revokeObjectURL(asset.url);
+                this.#assets.delete("music");
+                asset.pendingPcm = asset.blob = undefined;
+                music.removeAttribute("src");
+                music.load();
+            }
+            return this.#failed(music);
+        }
         URL.revokeObjectURL(asset.url);
         Object.assign(asset, asset.fallback);
         asset.fallback = undefined;
