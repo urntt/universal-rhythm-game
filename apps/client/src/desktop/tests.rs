@@ -1116,10 +1116,25 @@ fn a_package_video_plays_from_its_start_under_the_lines_and_moves_with_its_line(
                     (placed.elapsed - (at - 0.008 - 8.0 * 60.0 / 102.0)).abs() < 1e-6,
                     "{placed:?}"
                 );
+                // A colorless line uses the current indicator, including the AP palette's alpha.
+                // Reusing this paused frame must update its tint without moving or restarting the clip.
+                use urg_library::local::LineIndicator;
+                use urg_resources::phira::{DEFAULT_PERFECT_COLOR, Tint};
+
+                let ap = Tint::from_argb(DEFAULT_PERFECT_COLOR);
                 assert_eq!(
                     placed.color,
-                    [0.5 * 255.0 / 255.0, 0.5 * 247.0 / 255.0, 0.5 * 215.0 / 255.0]
+                    urg_client::stage::LINE_COLOR.map(|n| f64::from(n) / 255.0 * 0.5)
                 );
+                assert_eq!(placed.opacity, f64::from(ap.alpha) / 255.0);
+                let mut white = placed;
+                white.color = [0.5; 3];
+                white.opacity = 1.0;
+                for (mode, expected) in [(LineIndicator::White, white), (LineIndicator::ApFc, placed)] {
+                    model.settings.line_indicator = mode;
+                    ui.render(&mut model, size)?;
+                    assert_eq!(video(&ui), Some((true, expected)));
+                }
             }
             None => assert!(!shown, "no video at {at} s"),
         }

@@ -22,6 +22,8 @@
 
 ### 最近的回归检查
 
+- `f750de35` 的[桌面试玩包](https://github.com/urntt/universal-rhythm-game/actions/runs/53297657112)通过。[Linux 和覆盖率任务](https://github.com/urntt/universal-rhythm-game/actions/runs/53297656979)均在 FFmpeg 的附着视频测试中使用了 D886 以前的线色预期。Windows 上用同一 VP9 片段复现后，测试改读默认 AP 色，增加同一暂停帧切成白色再切回时的位置、时间、颜色和透明度检查。
+
 - `c03d6bf8`、`6fac77bd` 和 `9c56cee2` 的主 CI 与试玩构建均通过。
 - `1ee12653` 的试玩构建通过，主 CI 只有网页变速后文字对照失败。Windows 本机已复现并修正对照倍率，见[跨端循环与回退对照](development/m3-review.md#跨端循环与回退对照)。
 - `55399ded` 的主 CI 和试玩构建均通过。`e4b680c5` 的试玩构建通过，Linux 循环、覆盖率和网页持续播放在对照帧上失败。D839 后，持续 Hold 的粒子取决于更新顺序，网页对照还缺少当前 Slide 映射。两端的独立播放器已按实际更新时刻重绘，见[持续播放与独立定位](development/README.md#持续播放与独立定位)。请按最新提交核对 Actions。
