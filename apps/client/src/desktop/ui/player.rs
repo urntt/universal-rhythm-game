@@ -799,6 +799,11 @@ impl Ui {
                 (12.0 * grade.scale as f32, 0xffdd84, 800, alpha * grade.opacity as f32),
             )
         });
+        let grade = grade.filter(|&(part, at, _, (size, _, _, opacity))| {
+            !self
+                .scene
+                .combo_image(at, 0.5, size, opacity, part, place == Place::Floor)
+        });
         for (part, at, text, (size, color, weight, opacity)) in parts.into_iter().filter(|_| show_count).chain(grade) {
             if let Some(part) = part {
                 self.carried_text(part, at, 0.5, at, &text, (size, color, weight, opacity));

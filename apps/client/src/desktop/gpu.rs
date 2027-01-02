@@ -772,6 +772,57 @@ mod tests {
 
     #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn combo_images_stay_under_notes_and_follow_carried_hud_parts() -> Result<()> {
+        use crate::scene::Rect;
+        use urg_client::attach::Carried;
+        use urg_client::stage::Layers;
+        use urg_library::local::GradePosition;
+        use urg_renderer::batch::{Paint, Point};
+        use urg_urc::line::UiElement;
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let player = urg_client::Player::read(b"&inote_5=(120){4}1b,,,,E\n", None, None)?;
+        let mut scene = Scene::default();
+        scene.begin([120.0, 60.0], 0);
+        scene.stage.skin = Some(crate::skins::tests::grade_skin([255, 0, 0, 255])?);
+        scene.stage.grade_style.ring_grade = GradePosition::Combo;
+        scene.stage.draw(&player, 0.08, [60.0, 60.0], Layers::default());
+        // Replace the playfield with a solid disc and a strip representing a note in front of the grade.
+        scene.stage.batch.clear();
+        let center = Point(30.0, 30.0);
+        scene
+            .stage
+            .batch
+            .rect(center, [60.0; 2], 0.0, 0.0, Paint::rgb([0, 0, 255]));
+        scene.stage.fixed_instances = 1;
+        scene
+            .stage
+            .batch
+            .rect(center, [6.0, 45.0], 0.0, 0.0, Paint::rgb([0, 255, 0]));
+        assert!(scene.combo_image((30.0, 30.0), 0.5, 8.0, 1.0, None, true));
+        scene.game(Rect::new(0.0, 0.0, 60.0, 60.0), None);
+        let part = Carried {
+            element: UiElement::Combo,
+            offset: [10.0, 0.0],
+            angle: 90.0,
+            scale: [-1.0, 1.0],
+            opacity: 1.0,
+            color: [128, 255, 255],
+        };
+        assert!(scene.combo_image((80.0, 30.0), 0.5, 8.0, 1.0, Some(part), false));
+        let image = renderer.readback(&scene, 120, 60)?;
+        assert_eq!(image.get_pixel(20, 30).0, [255, 0, 0, 255]);
+        assert_eq!(image.get_pixel(30, 30).0, [0, 255, 0, 255]);
+        assert_eq!(image.get_pixel(30, 55).0, [0, 0, 255, 255]);
+        assert!(image.get_pixel(90, 16).0[0].abs_diff(128) <= 1);
+        assert_eq!(image.get_pixel(80, 30).0[0], 0);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn screen_effects_change_only_their_area_and_what_is_drawn_before_them() -> Result<()> {
         use crate::scene::Rect;
         use image::Rgba;

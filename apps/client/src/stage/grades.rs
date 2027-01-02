@@ -7,7 +7,21 @@ use urg_library::local::GradePosition;
 use super::*;
 use urg_library::local::Adjustment;
 
-use crate::grades::{Award, LABEL_SECONDS, Landing};
+use crate::grades::{Award, ComboArt, ComboGrade, LABEL_SECONDS, Landing};
+
+fn draw_images(
+    (base, overlay): (sprites::Stamp, Option<sprites::Stamp>),
+    batch: &mut Batch,
+    center: Point,
+    bounds: [f64; 2],
+    opacity: f64,
+    progress: f64,
+) {
+    base.fit(batch, center, bounds, opacity);
+    if let Some(shine) = overlay {
+        shine.fit(batch, center, bounds, opacity * (1.0 - progress).powi(2));
+    }
+}
 
 impl Stage {
     pub(super) fn grades(&mut self, player: &Player, at: f64, size: [f64; 2]) {
@@ -48,7 +62,7 @@ impl Stage {
                             if labels.last().is_some_and(|mark| mark.at >= hit.at) {
                                 break;
                             }
-                            self.combo_grade = Some(style.combo(award.text(), progress));
+                            self.combo_label(award, progress);
                             return;
                         }
                         if style.outer_distance == 0 || remaining == 0 {
@@ -73,7 +87,7 @@ impl Stage {
                     let progress = (at - mark.at) / life;
                     let award = style.award(mark);
                     if placement == GradePosition::Combo {
-                        self.combo_grade = Some(style.combo(award.text(), progress));
+                        self.combo_label(award, progress);
                         return;
                     }
                     let distance = match mark.landing {
@@ -110,7 +124,7 @@ impl Stage {
                 for hit in view.demo().settled(at - life, at).iter().rev() {
                     let progress = (at - hit.at) / life;
                     if placement == GradePosition::Combo {
-                        self.combo_grade = Some(style.combo("PERFECT".to_owned(), progress));
+                        self.combo_label(Award::plain(false), progress);
                         return;
                     }
                     if remaining == 0 {
@@ -147,6 +161,33 @@ impl Stage {
         }
     }
 
+    fn combo_label(&mut self, award: Award, progress: f64) {
+        let art = self.grade_sprites(award).and_then(|sprites| {
+            let mut batch = Batch::default();
+            let wide = matches!(award, Award::Word { critical: true, .. });
+            let bounds = [if wide { 10.4 } else { 5.6 }, 1.6];
+            draw_images(sprites, &mut batch, Point(0.0, 0.0), bounds, 1.0, progress);
+            let layers = batch.data().as_chunks::<{ urg_renderer::batch::STRIDE }>().0;
+            // Include any off-centre URS anchor in the box that the host will turn and tint.
+            let size = std::array::from_fn(|i| {
+                layers
+                    .iter()
+                    .map(|row| (row[i].abs() + row[i + 4]) * 2.0)
+                    .fold(0.0, f32::max)
+            });
+            (!layers.is_empty()).then(|| ComboArt {
+                size,
+                layers: layers.to_vec(),
+            })
+        });
+        self.combo_grade = Some(ComboGrade {
+            text: award.text(),
+            opacity: self.grade_style.grade_alpha(progress),
+            scale: self.grade_style.feedback.factor(Adjustment::GradeSize),
+            art,
+        });
+    }
+
     fn grade_at(&mut self, point: Point, award: Award, progress: f64, size: [f64; 2], remaining: &mut usize) {
         if *remaining == 0 || !(0.0..1.0).contains(&progress) {
             return;
@@ -167,12 +208,9 @@ impl Stage {
             point.0.clamp(extent, w - extent),
             (point.1 + opening * font * 0.28).clamp(cap, h - cap),
         );
-        if let Some((base, overlay)) = self.grade_sprites(award) {
+        if let Some(sprites) = self.grade_sprites(award) {
             let bounds = [(extent * 1.86 * scale).min(w), (cap * 1.8 * scale).min(h)];
-            base.fit(&mut self.batch, center, bounds, opacity);
-            if let Some(shine) = overlay {
-                shine.fit(&mut self.batch, center, bounds, opacity * (1.0 - progress).powi(2));
-            }
+            draw_images(sprites, &mut self.batch, center, bounds, opacity, progress);
             return;
         }
         self.labels.push(Label {

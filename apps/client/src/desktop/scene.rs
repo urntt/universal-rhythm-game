@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 use urg_client::stage::{NoteCounter, Stage};
-use urg_renderer::batch::{Batch, Paint, Point};
+use urg_renderer::batch::{Batch, Paint, Point, STRIDE};
 
 use crate::model::StageTime;
 
@@ -107,6 +107,7 @@ pub struct Video {
 
 pub enum Layer {
     Shapes(Range<usize>, Option<Rect>),
+    Grade(Vec<[f32; STRIDE]>, Option<Rect>),
     Picture(Picture),
     Video(Video),
     Stage(Rect, Option<usize>),
@@ -146,6 +147,8 @@ pub struct Scene {
     /// Words drawn with the stage over its fixed shapes and under its notes, such as the combo on the ring's disc
     /// (D809), each with its weight and anchor.
     pub floor: Vec<(urg_client::stage::Label, u16, f32)>,
+    /// A skinned combo grade shares the text's place between the ring and its notes.
+    pub floor_grade: Vec<[f32; STRIDE]>,
     first: usize,
     clip: Option<Rect>,
 }
@@ -176,6 +179,7 @@ impl Scene {
         self.layers.clear();
         self.screen = None;
         self.floor.clear();
+        self.floor_grade.clear();
         self.first = 0;
         self.clip = None;
     }
@@ -250,6 +254,59 @@ impl Scene {
     /// Draw `label` with the stage drawn next, over its fixed shapes and under its notes (D809).
     pub fn floor_caption(&mut self, label: urg_client::stage::Label, weight: u16, anchor: f32) {
         self.floor.push((label, weight, anchor));
+    }
+
+    /// Transform the HUD label like carried text, without turning a numeric Break back into a word.
+    pub fn combo_image(
+        &mut self,
+        at: (f32, f32),
+        anchor: f32,
+        size: f32,
+        opacity: f32,
+        carried: Option<urg_client::attach::Carried>,
+        floor: bool,
+    ) -> bool {
+        let Some(art) = self.stage.combo_grade.as_ref().and_then(|grade| grade.art.as_ref()) else {
+            return false;
+        };
+        let origin = [f64::from(at.0), f64::from(at.1)];
+        let [sx, sy] = carried.map_or([1.0; 2], |part| part.scale);
+        let (sin, cos) = carried.map_or(0.0, |part| part.angle).to_radians().sin_cos();
+        let tint = carried.map_or([255; 3], |part| part.color);
+        let alpha = opacity * carried.map_or(1.0, |part| part.opacity as f32);
+        let mut rows = Vec::with_capacity(art.layers.len());
+        for &source in &art.layers {
+            let mut row = source;
+            let local = [
+                origin[0] + f64::from((row[0] + (0.5 - anchor) * art.size[0]) * size),
+                origin[1] + f64::from(row[1] * size),
+            ];
+            let [x, y] = carried.map_or(local, |part| part.place(local, origin, origin));
+            row[0] = x as f32;
+            row[1] = y as f32;
+            // As in Batch::sprite, a horizontal mirror is a half turn plus a vertical mirror.
+            row[2] = (cos * sx.signum()) as f32;
+            row[3] = (sin * sx.signum()) as f32;
+            row[4] *= size * sx.abs() as f32;
+            row[5] *= size * sy.abs() as f32;
+            if (sx < 0.0) != (sy < 0.0) {
+                row[7] = -1.0 - row[7];
+            }
+            for (component, channel) in row[8..11].iter_mut().zip(tint) {
+                *component *= f32::from(channel) / 255.0;
+            }
+            row[11] *= alpha;
+            if row[4] > 0.0 && row[5] > 0.0 && row[11] > 0.0 && row.iter().all(|v| v.is_finite()) {
+                rows.push(row);
+            }
+        }
+        if floor {
+            self.floor_grade = rows;
+        } else if !rows.is_empty() {
+            self.flush();
+            self.layers.push(Layer::Grade(rows, self.clip));
+        }
+        true
     }
 
     /// Draw `label` at this point among the layers, turned and scaled about `label.center`, with `anchor` of its

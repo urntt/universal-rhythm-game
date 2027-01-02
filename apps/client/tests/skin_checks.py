@@ -300,7 +300,7 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
         page.locator('nav a[href="#player"]').tap()
     picker.value.set_files({
         "name": "maidata.txt", "mimeType": "text/plain",
-        "buffer": (b"&title=Skin layers\n&inote_5=(120){4},,1xh[4:3],,,,1-5[4:1]*-3[4:1],,,,"
+        "buffer": (b"&title=Skin layers\n&inote_5=(120){4}1b,,1xh[4:3],,,,1-5[4:1]*-3[4:1],,,,"
                    b"Ch[4:1],,Ch[4:1]/2,,1w5[4:1],,,,{16}C,C,Cb,,,,E\n"),
     })
     expect(page.locator("#song")).to_have_text("Skin layers")
@@ -387,7 +387,43 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
         else:
             expect(scopes).to_contain_text("Part · Touch arrival · 3")
         page.locator("#close").tap()
-    print("Verified EX layers, Touch borders, per-note conflicts and the actual fallback images.")
+    page.locator("#seek").evaluate("""range => {
+        range.value = 0.04;
+        range.dispatchEvent(new Event("input"));
+    }""")
+    page.locator("#display").tap()
+    position = content.get_by_role("combobox", name="Ring judgments", exact=True)
+    position.select_option("combo")
+    grade = page.locator("#grade")
+    expect(grade).to_have_text("2600")
+    press("Play skins")
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        stem = "Award/JudgeTextSkins/judge_text_break_2600"
+        archive.writestr(stem + ".png", swatch([255, 0, 0, 255]))
+        archive.writestr(stem + "_shine.png", swatch([0, 0, 255, 255]))
+    page.locator("#skinFile").set_input_files({
+        "name": "Award.zip", "mimeType": "application/zip", "buffer": data.getvalue(),
+    })
+    expect(content.get_by_role("button", name="Award · 2", exact=True)).to_be_visible()
+    page.locator("#skinScope").select_option(index=0)
+    page.locator("#skinSource").select_option(label="Award")
+    page.locator("#applySkin").tap()
+    image = grade.locator("canvas")
+    expect(image).to_have_attribute("aria-label", "2600")
+    pixel = image.evaluate("""node => Array.from(node.getContext("2d")
+        .getImageData(node.width / 2, node.height / 2, 1, 1).data)""")
+    assert pixel[0] > 0 and pixel[1] == 0 and pixel[2] > 0 and pixel[3] == 255, pixel
+    press("Reset base skin")
+    expect(image).to_have_count(0)
+    expect(grade).to_have_text("2600")
+    press("Award · 2")
+    press("Remove local copy")
+    page.locator("#close").tap()
+    page.locator("#display").tap()
+    position.select_option("hit")
+    page.locator("#close").tap()
+    print("Verified EX layers, Touch borders, judgment highlights, per-note conflicts and actual fallbacks.")
 
 
 def check_line_sources(page: Page, url: str, wait_for_player):

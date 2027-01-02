@@ -378,6 +378,56 @@ function frameCache() {
     };
 }
 
+// Combo labels live in the HUD. Reuse the stage atlas and frame cache even with WebGL,
+// so drawing two small layers never downloads pixels from the GPU.
+export function createGradePainter() {
+    const cache = frameCache();
+    let canvas, art;
+    function paint(context, width, height, tint) {
+        const [w, h] = art.size;
+        const [red, green, blue] = tint ?? [255, 255, 255];
+        context.save();
+        context.scale(width / w, height / h);
+        const opacity = context.globalAlpha;
+        for (const [x, y, , , hw, hh, radius, stroke, r, g, b, a] of art.layers) {
+            const image = cache.get(-4 - radius, stroke, r * red / 255, g * green / 255, b * blue / 255);
+            if (!image) continue;
+            context.globalAlpha = opacity * a;
+            context.drawImage(image, x - hw, y - hh, 2 * hw, 2 * hh);
+        }
+        context.restore();
+    }
+    return {
+        update(element, grade, sheet) {
+            cache.skin(sheet);
+            art = sheet && grade?.art;
+            const text = grade?.text ?? "";
+            if (!art) {
+                if (element.firstElementChild || element.textContent !== text) element.textContent = text;
+                return;
+            }
+            canvas ??= document.createElement("canvas");
+            if (element.firstElementChild !== canvas) element.replaceChildren(canvas);
+            if (canvas.textContent !== text) {
+                canvas.textContent = text;
+                canvas.setAttribute("role", "img");
+                canvas.setAttribute("aria-label", text);
+            }
+            const [w, h] = art.size;
+            const factor = Math.min(48, 768 / Math.max(w, h));
+            const width = Math.ceil(w * factor), height = Math.ceil(h * factor);
+            if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+            canvas.style.width = `${w}em`;
+            canvas.style.height = `${h}em`;
+            const context = canvas.getContext("2d");
+            context.setTransform(1, 0, 0, 1, width / 2, height / 2);
+            context.clearRect(-width / 2, -height / 2, width, height);
+            paint(context, width, height);
+        },
+        paint,
+    };
+}
+
 function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
     const cache = frameCache();

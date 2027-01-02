@@ -275,3 +275,53 @@ fn folder_installation_retains_only_needed_files_and_survives_the_source_moving(
     assert_eq!(reopened.skins.ready().context("offline")?.pixels(), skin.pixels());
     Ok(())
 }
+
+pub(crate) fn grade_skin(color: [u8; 4]) -> Result<std::sync::Arc<urg_client::skins::Skin>> {
+    use std::collections::BTreeMap;
+    use urg_resources::mix::Mix;
+    use urg_resources::pack::Pack;
+
+    let mut png = Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(40, 10, image::Rgba(color)).write_to(&mut png, image::ImageFormat::Png)?;
+    let images = ["perfect", "cPerfect", "break_2600"]
+        .map(|name| (format!("JudgeTextSkins/judge_text_{name}.png"), png.get_ref().clone()));
+    let pack = Pack::from_files(images.into())?;
+    let packs = BTreeMap::from([("rose".to_owned(), pack)]);
+    Ok(std::sync::Arc::new(urg_client::skins::Skin::build(
+        &Mix::whole("rose"),
+        &packs,
+    )?))
+}
+
+#[test]
+fn compact_and_regular_combo_replace_the_text_without_hiding_the_earned_grade() -> Result<()> {
+    use crate::scene::Layer;
+    use urg_library::local::GradePosition;
+    let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--at", "68.25", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    model.settings.ring_grade = GradePosition::Combo;
+    let mut ui = crate::ui::Ui::default();
+    for (size, floor) in [([320.0, 589.0], false), ([1280.0, 720.0], true)] {
+        model.skins.store.ready = Some(grade_skin([224, 110, 32, 255])?);
+        ui.render(&mut model, size)?;
+        let grade = ui.scene.stage.combo_grade.as_ref().context("shown grade")?;
+        let text = grade.text.clone();
+        assert!(grade.art.is_some());
+        assert_eq!(ui.scene.floor_grade.len(), usize::from(floor));
+        assert_eq!(
+            ui.scene.layers.iter().any(|layer| matches!(layer, Layer::Grade(..))),
+            !floor
+        );
+        assert!(ui.scene.floor.iter().all(|(label, ..)| label.text != text));
+        assert!(ui.scene.words.iter().all(|label| label.value != text));
+        model.skins.store.ready = None;
+        ui.render(&mut model, size)?;
+        assert!(ui.scene.floor_grade.is_empty());
+        assert!(!ui.scene.layers.iter().any(|layer| matches!(layer, Layer::Grade(..))));
+        assert!(
+            ui.scene.floor.iter().any(|(label, ..)| label.text == text)
+                || ui.scene.words.iter().any(|label| label.value == text)
+        );
+    }
+    Ok(())
+}

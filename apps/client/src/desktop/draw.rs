@@ -349,6 +349,21 @@ impl Painter {
         index
     }
 
+    fn grade(&mut self, layers: &[[f32; STRIDE]], material: Material, clip: Option<Rect>) {
+        if layers.is_empty() {
+            return;
+        }
+        let first = self.count();
+        self.data.extend_from_slice(layers.as_flattened());
+        self.draws.push(Draw {
+            range: first..self.count(),
+            vertices: QUAD,
+            material,
+            clip,
+            stage_notes: None,
+        });
+    }
+
     fn art(&mut self, index: usize, values: [f32; STRIDE], clip: Option<Rect>) {
         if values[4] > 0.0 && values[5] > 0.0 && values.iter().all(|v| v.is_finite()) {
             let first = self.count();
@@ -518,6 +533,12 @@ impl Painter {
                 Layer::Caption(label, weight, anchor) => {
                     self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
                 }
+                Layer::Grade(rows, clip) => {
+                    if let Some(image) = scene.stage.skin.as_ref().and_then(|skin| skin.pixels()) {
+                        let index = self.upload(device, queue, image, false);
+                        self.grade(rows, Material::Skin(index, index), *clip);
+                    }
+                }
                 Layer::Stage(area, notes) => {
                     let skin = scene.stage.skin.as_ref().and_then(|skin| skin.pixels());
                     let chart = scene.stage.chart_sheet.as_ref();
@@ -544,7 +565,7 @@ impl Painter {
                     let end = first + strip.end as u32;
                     // Without words on the floor the shapes after the strip stay one draw.
                     let last = self.count();
-                    let floor = if scene.floor.is_empty() {
+                    let floor = if scene.floor.is_empty() && scene.floor_grade.is_empty() {
                         last
                     } else {
                         first + scene.stage.fixed_instances as u32
@@ -562,6 +583,7 @@ impl Painter {
                             for (label, weight, anchor) in &scene.floor {
                                 self.caption(device, queue, fonts, label, (*weight, *anchor), dpi);
                             }
+                            self.grade(&scene.floor_grade, material, Some(*area));
                         }
                         if !range.is_empty() {
                             self.draws.push(Draw {

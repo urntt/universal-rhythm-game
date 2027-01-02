@@ -81,14 +81,6 @@ impl GradeStyle {
         opacity(progress) * self.feedback.factor(Adjustment::GradeOpacity)
     }
 
-    pub(crate) fn combo(self, text: String, progress: f64) -> ComboGrade {
-        ComboGrade {
-            text,
-            opacity: self.grade_alpha(progress),
-            scale: self.feedback.factor(Adjustment::GradeSize),
-        }
-    }
-
     /// How the current playfield displays grades.
     pub fn placement(self, ring: bool) -> GradePosition {
         if !self.hud {
@@ -167,6 +159,18 @@ pub struct ComboGrade {
     pub opacity: f64,
     /// Multiplier on the host's usual combo label font.
     pub scale: f64,
+    /// Optional skin layers. Always keep the underlying text available to assistive technology.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art: Option<ComboArt>,
+}
+
+/// Skin atlas quads around the center of a combo label, measured in host font sizes.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ComboArt {
+    /// The smallest symmetric box covering the base and any highlight.
+    pub size: [f32; 2],
+    /// Quad data in the same format as [`urg_renderer::batch::Batch::data`], before the HUD's own fade.
+    pub layers: Vec<[f32; urg_renderer::batch::STRIDE]>,
 }
 
 pub(crate) fn opacity(progress: f64) -> f64 {

@@ -533,3 +533,42 @@ fn missing_break_digits_do_not_use_words_or_a_highlight_alone() -> Result {
     assert_eq!(stage.labels[0].text, "2600");
     Ok(())
 }
+
+#[test]
+fn combo_art_keeps_the_accessible_score_and_rebuilds_both_layers_on_seek() -> Result {
+    use urg_library::local::{Feedback, GradePosition};
+
+    let player = chart("1b,,2")?;
+    let mut stage = stage(&[
+        ("JudgeTextSkins/judge_text_break_2600.png", 1),
+        ("JudgeTextSkins/judge_text_break_2600_shine.png", 2),
+    ])?;
+    stage.grade_style.ring_grade = GradePosition::Combo;
+    let label = |stage: &mut Stage, at| {
+        assert!(images(stage, &player, at).is_empty());
+        stage.combo_grade.clone().expect("visible combo grade")
+    };
+    let first = label(&mut stage, 1.02);
+    assert_eq!(first.text, "2600");
+    let art = first.art.as_ref().ok_or("combo images")?;
+    assert_eq!(art.layers.len(), 2);
+    assert!(art.layers.iter().all(|row| row[6] <= -4.0));
+    let later = label(&mut stage, 1.12);
+    let later = later.art.ok_or("fading highlight")?;
+    assert_eq!(later.layers[0], art.layers[0]);
+    assert!(later.layers[1][11] < art.layers[1][11]);
+    let plain = label(&mut stage, 2.02);
+    assert_eq!(plain.text, "PERFECT");
+    assert!(plain.art.is_none());
+    assert_eq!(label(&mut stage, 1.02), first);
+    stage.grade_style.feedback = Feedback {
+        grade_size: Some(150),
+        grade_opacity: Some(50),
+        ..Feedback::default()
+    };
+    let adjusted = label(&mut stage, 1.02);
+    assert_eq!(adjusted.scale, 1.5);
+    assert_eq!(adjusted.opacity, first.opacity * 0.5);
+    assert_eq!(adjusted.art, first.art);
+    Ok(())
+}

@@ -211,6 +211,13 @@ impl Ui {
                         (9.0 * grade.scale as f32, 0xffdd84, 800, grade.opacity as f32),
                     )
                 });
+                let grade = grade.filter(|&(part, row, _, (size, _, _, opacity))| {
+                    let (at, anchor) = match align {
+                        Align::Right => ((row.right(), row.cy()), 1.0),
+                        _ => ((row.cx(), row.cy()), 0.5),
+                    };
+                    !self.scene.combo_image(at, anchor, size, opacity, part, false)
+                });
                 for (part, row, text, style) in rows.into_iter().filter(|_| show_count).chain(grade) {
                     match part {
                         Some(part) => {

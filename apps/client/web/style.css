@@ -300,6 +300,7 @@ option { color: CanvasText; background: Canvas; }
     line-height: 1;
     color: #ffdd84;
 }
+#grade > canvas { display: block; }
 #streak #grade { left: 50%; top: 122%; transform: translateX(-50%); }
 #streak:has(#combo[hidden]) #grade { top: 50%; transform: translate(-50%, -50%); }
 #result:has(#grade) small { display: block; line-height: 1.1; }

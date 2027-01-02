@@ -1,6 +1,6 @@
 import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
-import { createPainter } from "./draw.mjs";
+import { createGradePainter, createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
 import { activeFeedback } from "./catalog.mjs";
 import { grayscaleOf } from "./screen-effects.mjs";
@@ -47,6 +47,7 @@ export class Player {
     #words;
     #extras = new ExtraVideos($("extras"), () => this.invalidate());
     #gradeOpacity = 1;
+    #gradePainter = createGradePainter();
     #song = {};
     #played = false;
     openingChart = false;
@@ -973,7 +974,10 @@ export class Player {
         context.translate(-graphics.left, -graphics.top);
         context.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
         context.globalAlpha = opacity;
-        if (element instanceof HTMLImageElement) {
+        if (element.id === "grade" && element.firstElementChild instanceof HTMLCanvasElement) {
+            context.translate(center.x, center.y);
+            this.#gradePainter.paint(context, element.offsetWidth, element.offsetHeight, tint);
+        } else if (element instanceof HTMLImageElement) {
             if (element.complete && element.naturalWidth) {
                 const [w, h] = [element.offsetWidth, element.offsetHeight];
                 context.drawImage(element, center.x - w / 2, center.y - h / 2, w, h);
@@ -1061,7 +1065,7 @@ export class Player {
             updateText($("combo"), hud.combo);
             updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
             updateText($("scoreUnit"), ring ? "%" : "");
-            updateText(grade, hud.grade?.text ?? "");
+            this.#gradePainter.update(grade, hud.grade, this.skins?.sheet);
             const opacity = hud.grade?.opacity ?? 0;
             // Opacity alone leaves a faded judgment in the accessibility tree.
             if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
