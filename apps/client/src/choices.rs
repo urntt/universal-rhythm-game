@@ -45,6 +45,20 @@ pub struct PreviewChoice<T> {
     pub en: String,
 }
 
+/// Matching controls in the two preview menus. Limits must match the library's portable format.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FeedbackControl {
+    /// Relative adjustment or switch.
+    pub id: urg_library::local::Adjustment,
+    /// Inclusive percentage limits for HTML input controls.
+    pub range: [u8; 2],
+    /// Ring setting label, in Simplified Chinese and English.
+    pub ring: [String; 2],
+    /// Falling setting label, in Simplified Chinese and English.
+    pub line: [String; 2],
+}
+
 /// Application limits, independent of platform storage and user preferences.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -91,6 +105,8 @@ pub struct Choices {
     pub timing_default: urg_library::local::RingFilter,
     /// Default placement for both ring judgment distances, in percent.
     pub grade_distance: u8,
+    /// Per-playfield hit and grade adjustments.
+    pub feedback: Vec<FeedbackControl>,
     /// Maximum number of paired submission and music clock readings to retain.
     pub sync_samples: usize,
     /// Largest absolute presentation offset in milliseconds.

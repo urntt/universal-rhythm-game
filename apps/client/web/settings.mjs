@@ -4,7 +4,7 @@ import {
     translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
-import { gradeDistances, viewChoices } from "./catalog.mjs";
+import { feedbackFields, gradeDistances, validFeedback, viewChoices } from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
@@ -46,6 +46,7 @@ const defaults = {
     lineFilter: options.lineFilter[0].id,
     outerDistance: options.gradeDistance,
     innerDistance: options.gradeDistance,
+    ...Object.fromEntries(Object.entries(feedbackFields).map(([key, option]) => [key, option.initial])),
 };
 
 export function preferences(saved) {
@@ -63,6 +64,10 @@ export function preferences(saved) {
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
         for (const key of gradeDistances) {
             if (!Number.isInteger(result[key]) || result[key] < 0 || result[key] > 100) result[key] = defaults[key];
+        }
+        for (const [key, option] of Object.entries(feedbackFields)) {
+            const value = Object.hasOwn(saved, option.portable) ? saved[option.portable]?.[option.id] : result[key];
+            result[key] = validFeedback(option, value) ? value : option.initial;
         }
         for (const key of Object.keys(previewChoices)) {
             if (!viewChoices(key).some(item => item.id === result[key])) result[key] = defaults[key];
@@ -85,6 +90,10 @@ export function preferences(saved) {
 // The decoder and output-specific calibrations belong to this device. The general offset remains portable.
 export function portablePreferences(saved) {
     const result = preferences(saved);
+    for (const [key, { portable, id }] of Object.entries(feedbackFields)) {
+        (result[portable] ??= {})[id] = result[key];
+        delete result[key];
+    }
     delete result.video;
     excludeOutputs(result);
     return result;
@@ -288,7 +297,7 @@ export function panels(player, library, refresh, offline, backups) {
         line.append(label, editor.root);
         return line;
     };
-    const distance = (key) => {
+    const adjustment = (key) => {
         const session = player.chartSession;
         let revision = 0;
         const sync = () => editor.update(player.viewValue(key));
@@ -303,8 +312,10 @@ export function panels(player, library, refresh, offline, backups) {
                 if (revision === current && session === player.chartSession) sync();
             }
         };
-        const editor = sliderEditor(distanceTitle(key), player.viewValue(key), value => update(value).catch(report));
         const group = el("div", undefined, "scope-toggle");
+        const option = feedbackFields[key];
+        const title = option ? t(...option.names) : distanceTitle(key);
+        const editor = adjustmentEditor(player, option, title, player.viewValue(key), update);
         group.append(editor.root, scopeButton(player, key, sync));
         return group;
     };
@@ -414,7 +425,7 @@ export function panels(player, library, refresh, offline, backups) {
             player.invalidate();
         });
     const display = () => chartPanel(player, t("预览选项", "View options"), showDisplay, true);
-    const showDisplay = (title) => panel(title, [
+    const showDisplay = (title, all = false) => panel(title, [
         ...(player.info && !$("player").hidden ? [zoom()] : []),
         ...(player.skins && !$("player").hidden ? [button(t("游玩皮肤", "Play skins"),
             () => skinPanel(player, display))] : []),
@@ -437,7 +448,10 @@ export function panels(player, library, refresh, offline, backups) {
         mapping("touchLine"),
         ...slideOptions(),
         ...gradeKeys.map(key => mapping(key)),
-        ...gradeDistances.map(distance),
+        ...gradeDistances.map(adjustment),
+        ...Object.keys(feedbackFields).filter(key => all ||
+            feedbackFields[key].field === (player.info?.field === "ring" ? "ring" : "line")).map(adjustment),
+        el("p", t("贴图内的粒子无法单独关闭。", "Particles painted into an image stay visible."), "hint"),
         choice(t("近似映射策略", "Mapping"), [
             ["best_effort", t("尽力转换", "Best effort")],
             ["presentation", t("演出优先", "Presentation")],
@@ -498,7 +512,8 @@ export function panels(player, library, refresh, offline, backups) {
         el("p", t("绘制后端 ", "Renderer ") + player.backend, "hint"),
         ...(player.skins && !$("player").hidden ? [button(t("游玩皮肤", "Play skins"),
             () => skinPanel(player, settings))] : []),
-        button(t("预览选项", "View options"), display, "sliders"),
+        button(t("预览选项", "View options"), () => chartPanel(player, t("预览选项", "View options"),
+            title => showDisplay(title, true), true), "sliders"),
         button(t("音量和同步", "Mixer & sync"), audio, "volume"),
         button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
         button(t("日志与诊断", "Logs & diagnostics"), () => diagnostics(player), "pulse"),
@@ -575,12 +590,35 @@ async function refreshMapping(player, key) {
 }
 
 const distanceTitle = key => key === "outerDistance" ? t("外圈距离", "Key distance") : t("内圈距离", "Touch distance");
+
+function adjustmentEditor(player, option, title, value, update) {
+    if (option?.id === "particles") {
+        const root = toggle(title, value, update, t(
+            "只影响程序绘制的附加粒子，贴图中的粒子会保留",
+            "Affects extra particles only. Particles in the image stay visible.",
+        ));
+        return { root, update: yes => { root.querySelector("input").checked = yes; } };
+    }
+    const [min, max] = option?.range ?? [0, 100];
+    const current = player.info?.field === "ring" ? "ring" : "line";
+    const impact = player.skins?.status?.impactMs ?? player.info?.impactMs;
+    const ms = option?.id === "grade_duration" ? player.info?.gradeMs :
+        option?.id === "hit_duration" && option.field === current ? impact : null;
+    const reading = ms ? percent => {
+        const duration = Math.round(ms * percent / 100);
+        return [percent + "%\n" + duration + " ms", percent + "% · " + duration + t(" 毫秒", " milliseconds")];
+    } : "%";
+    const editor = sliderEditor(title, value, n => update(n).catch(report), min, max, reading);
+    if (ms) editor.root.classList.add("timed-adjustment");
+    return editor;
+}
+
 const touchTitle = () => t("Touch 落到判定线", "Touches on the line");
 const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
 
 function scopeButton(player, key, sync) {
     const session = player.chartSession;
-    const label = key === "touchLine" ? touchTitle() :
+    const label = feedbackFields[key] ? t(...feedbackFields[key].names) : key === "touchLine" ? touchTitle() :
         gradeDistances.includes(key) ? distanceTitle(key) :
         previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
     const update = () => {
@@ -601,7 +639,7 @@ function scopeButton(player, key, sync) {
             if (session !== player.chartSession) return;
             update();
             sync();
-            if (gradeDistances.includes(key)) player.invalidate();
+            if (gradeDistances.includes(key) || feedbackFields[key]) player.invalidate();
             else if (key === "touchLine" || Object.hasOwn(previewChoices, key)) {
                 if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);

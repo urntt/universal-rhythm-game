@@ -177,11 +177,12 @@ impl Stage {
         }
         if player.is_auto() && player.transport().is_playing() && matches!(player.view().scene(), Scene::Lines(_)) {
             self.live.get_or_insert_with(|| {
-                let history = EffectClock::with_history(crate::skins::MAX_IMPACT_SECONDS);
+                let max = f64::from(urg_library::local::Adjustment::HitDuration.range().1) / 100.0;
+                let history = EffectClock::with_history(crate::skins::MAX_IMPACT_SECONDS * max);
                 (player.effect_run.clone(), history)
             });
         }
-        let duration = self.impact_duration(urg_renderer::lines::HIT_EFFECT_DURATION);
+        let duration = self.impact_duration(false);
         let mut fresh = EffectClock::default();
         let clock = self.live.as_mut().map_or(&mut fresh, |(_, clock)| clock);
         clock.set_duration(duration);

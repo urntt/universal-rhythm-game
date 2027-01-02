@@ -62,6 +62,10 @@
 | Volume、Sound、Decoding、Rendering | 音量分层、响度、声道、缓冲、解码器、画质、同步、缩放、全屏与方向 | 2–5，输出切换、丢帧与热插拔，区分平台能力 |
 | Skin、Debug、IO、Encoding、Score、Network | 逐类核对皮肤、帧诊断、输入输出设备、录制、成绩与联网。先验证本地可用部分 | 4–5，硬件输入按 M4–M5，实玩成绩按 M6，联网依赖另列 |
 
+### 判定与打击参数复测
+
+[D861](../decisions/801-900.md#d861) 接入分玩法的判定大小、不透明度、时长与打击强度、时长、附加粒子。用《Unary》ADX 的 28.21 秒测试隐藏文字后连击仍为 152。将打击时长单独存为 100%，改动全局后当前难度保持不变，再恢复继承。桌面与网页的导出备份都要保留显式 100%、0% 和关闭状态。内置圆环 340 毫秒、下落 500 毫秒，换到带时长的素材按实际来源重算。打击尺寸沿用皮肤预设，回退时也乘一次倍率。换肤不能重置播放时钟或重排长按的发出时间，见 [D860](../decisions/801-900.md#d860)。
+
 ### 判定文字复测
 
 对照 [JudgeOptions](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/User/JudgeOptions.cs) 和 [JudgeDisplayOption](https://github.com/urntt/MajdataPlay/blob/d8ebb343fad10378f9c795f699445baeb57eaa86/Assets/Scripts/Misc/Settings/Enums/JudgeDisplayOption.cs)。以下项目在桌面和网页的预览选项与完整设置中都能分别保存全局值与当前难度覆盖。

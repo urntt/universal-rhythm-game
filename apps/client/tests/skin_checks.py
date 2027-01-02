@@ -197,6 +197,42 @@ def check_skins(page: Page, url: str, preview, seek_music):
         press("Rose · 1")
         press("Remove local copy")
         expect(content.get_by_role("button", name="Rose · 1")).to_have_count(0)
+    glow = BytesIO()
+    with ZipFile(glow, "w") as archive:
+        archive.writestr("info.yml", "name: Glow\nauthor: Lab\nhitFx: [1,1]\nhitFxDuration: 0.3\n"
+                                    "holdAtlas: [1, 2]\nholdAtlasMH: [1, 2]\n")
+        archive.writestr("hit_fx.png", swatch((84, 240, 174, 255)))
+    page.locator("#skinFile").set_input_files({
+        "name": "glow.zip", "mimeType": "application/zip", "buffer": glow.getvalue(),
+    })
+    expect(content.get_by_role("button", name="Glow · 1")).to_be_visible()
+    page.locator("#skinScope").select_option(index=0)
+    page.locator("#applySkin").tap()
+    expect(content).to_contain_text("Base · Glow")
+    page.locator("#close").tap()
+    page.locator("#display").tap()
+    duration = content.get_by_role("slider", name="Line hit time", exact=True)
+    expect(duration).to_have_attribute("aria-valuetext", "100% · 300 milliseconds")
+    local = content.locator('.view-scope[data-key="lineFeedback.hit_duration"]')
+    local.tap()
+    expect(local).to_have_text("This chart")
+    duration.evaluate("""control => {
+        control.value = 80;
+        control.dispatchEvent(new Event("input", {bubbles: true}));
+    }""")
+    expect(duration).to_have_attribute("aria-valuetext", "80% · 240 milliseconds")
+    press("Play skins")
+    press("Glow · 1")
+    press("Remove local copy")
+    expect(content).to_contain_text("Fallback assets")
+    page.locator("#close").tap()
+    page.locator("#display").tap()
+    expect(duration).to_have_attribute("aria-valuetext", "80% · 400 milliseconds")
+    local.tap()
+    expect(duration).to_have_attribute("aria-valuetext", "100% · 500 milliseconds")
+    press("Play skins")
+    press("Reset base skin")
+    expect(content).to_contain_text("Base · Built in")
     page.locator("#close").tap()
     expect(page.locator("#combo")).to_have_text("120")
     expect(page.locator("#seek")).to_have_value("26.66")

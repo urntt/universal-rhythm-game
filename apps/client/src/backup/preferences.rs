@@ -164,6 +164,12 @@ pub struct Preferences {
     /// Placement of Touch grades, in percent. Zero hides them.
     #[serde(default, rename = "innerDistance", skip_serializing_if = "Option::is_none")]
     pub inner_distance: Option<u8>,
+    /// Ring grade and impact adjustments. Missing groups leave the local settings alone.
+    #[serde(default, rename = "ringFeedback", skip_serializing_if = "Option::is_none")]
+    pub ring_feedback: Option<urg_library::local::Feedback>,
+    /// Falling grade and impact adjustments.
+    #[serde(default, rename = "lineFeedback", skip_serializing_if = "Option::is_none")]
+    pub line_feedback: Option<urg_library::local::Feedback>,
     /// Where the user moved the parts of the HUD (D819). Older backups leave it out.
     #[serde(default, rename = "hudLayout", skip_serializing_if = "Option::is_none")]
     pub hud_layout: Option<crate::hud::HudLayout>,
@@ -191,6 +197,8 @@ impl Preferences {
             && self.brightness.is_none_or(percent)
             && self.outer_distance.is_none_or(|value| value <= 100)
             && self.inner_distance.is_none_or(|value| value <= 100)
+            && self.ring_feedback.is_none_or(urg_library::local::Feedback::valid)
+            && self.line_feedback.is_none_or(urg_library::local::Feedback::valid)
             && self.hud_layout.is_none_or(|layout| layout == layout.checked())
     }
 }

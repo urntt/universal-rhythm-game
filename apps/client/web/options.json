@@ -107,6 +107,38 @@
     ],
     "timingDefault": "off",
     "gradeDistance": 100,
+    "feedback": [
+        {
+            "id": "grade_size", "range": [25, 200],
+            "ring": ["圆环判定大小", "Ring label size"],
+            "line": ["下落判定大小", "Line label size"]
+        },
+        {
+            "id": "grade_opacity", "range": [0, 100],
+            "ring": ["圆环判定不透明度", "Ring label opacity"],
+            "line": ["下落判定不透明度", "Line label opacity"]
+        },
+        {
+            "id": "grade_duration", "range": [25, 200],
+            "ring": ["圆环判定时长", "Ring label time"],
+            "line": ["下落判定时长", "Line label time"]
+        },
+        {
+            "id": "hit_duration", "range": [25, 200],
+            "ring": ["圆环打击时长", "Ring hit time"],
+            "line": ["下落打击时长", "Line hit time"]
+        },
+        {
+            "id": "hit_strength", "range": [0, 100],
+            "ring": ["圆环打击强度", "Ring hit strength"],
+            "line": ["下落打击强度", "Line hit strength"]
+        },
+        {
+            "id": "particles", "range": [0, 100],
+            "ring": ["圆环附加粒子", "Ring particles"],
+            "line": ["下落附加粒子", "Line particles"]
+        }
+    ],
     "syncSamples": 7200,
     "offsetLimitMs": 500,
     "calibrationTargets": [

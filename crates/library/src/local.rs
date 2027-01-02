@@ -306,6 +306,9 @@ pub enum LineFilter {
     Off,
 }
 
+mod feedback;
+pub use feedback::{Adjustment, Feedback};
+
 /// Explicit preferences for one difficulty. Each field belongs to a single playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -383,6 +386,12 @@ pub struct ViewOverrides {
     /// Placement of Touch grades, in percent. Zero hides them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inner_distance: Option<u8>,
+    /// Grade and hit visuals when previewing the ring.
+    #[serde(skip_serializing_if = "Feedback::is_empty")]
+    pub ring_feedback: Feedback,
+    /// Grade and hit visuals when previewing falling notes.
+    #[serde(skip_serializing_if = "Feedback::is_empty")]
+    pub line_feedback: Feedback,
 }
 
 impl ViewOverrides {
@@ -393,6 +402,8 @@ impl ViewOverrides {
             .all(|speed| speed.is_finite() && speed > 0.0)
             && self.outer_distance.is_none_or(|value| value <= 100)
             && self.inner_distance.is_none_or(|value| value <= 100)
+            && self.ring_feedback.valid()
+            && self.line_feedback.valid()
     }
 
     /// Fill gaps from a backup without overriding a value chosen on this device.
@@ -421,6 +432,8 @@ impl ViewOverrides {
         self.line_filter = self.line_filter.or(other.line_filter);
         self.outer_distance = self.outer_distance.or(other.outer_distance);
         self.inner_distance = self.inner_distance.or(other.inner_distance);
+        self.ring_feedback = self.ring_feedback.over(other.ring_feedback);
+        self.line_feedback = self.line_feedback.over(other.line_feedback);
     }
 }
 

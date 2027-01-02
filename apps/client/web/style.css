@@ -294,7 +294,7 @@ option { color: CanvasText; background: Canvas; }
     position: absolute;
     width: max-content;
     pointer-events: none;
-    font-size: clamp(11px, 1vw, 13px);
+    font-size: calc(clamp(11px, 1vw, 13px) * var(--grade-scale, 1));
     font-style: normal;
     font-weight: 800;
     line-height: 1;
@@ -302,9 +302,9 @@ option { color: CanvasText; background: Canvas; }
 }
 #streak #grade { left: 50%; top: 122%; transform: translateX(-50%); }
 #result:has(#grade) small { display: block; line-height: 1.1; }
-#result #grade { top: calc(100% + 2px); right: 0; font-size: 12px; }
+#result #grade { top: calc(100% + 2px); right: 0; font-size: calc(12px * var(--grade-scale, 1)); }
 @media (max-width: 600px), (orientation: portrait) {
-    #result #grade { width: min-content; font-size: 11px; letter-spacing: 0; }
+    #result #grade { width: min-content; font-size: calc(11px * var(--grade-scale, 1)); letter-spacing: 0; }
 }
 @media (min-height: 456px) and (orientation: portrait) {
     /* Leave room for both lines even with a long difficulty and an Approximate button. */
@@ -631,6 +631,7 @@ dialog h2 { font-size: 18px; }
 }
 #panelContent .row input[type=range] { flex: 1; min-width: 72px; }
 #panelContent .row .range-value { min-width: 44px; text-align: end; }
+#panelContent .timed-adjustment .range-value { white-space: pre; font-size: .8rem; line-height: 1.25; }
 #panelContent .row:has(input[type=checkbox]) { flex-wrap: nowrap; min-height: 44px; }
 #panelContent .row input[type=checkbox]:not(.switch) { flex: none; width: 19px; height: 19px; margin: 0; }
 input.switch {

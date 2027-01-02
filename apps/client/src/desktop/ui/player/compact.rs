@@ -201,7 +201,7 @@ impl Ui {
                         carry(UiElement::Combo),
                         row,
                         grade.text.clone(),
-                        (9.0, 0xffdd84, 800, grade.opacity as f32),
+                        (9.0 * grade.scale as f32, 0xffdd84, 800, grade.opacity as f32),
                     )
                 });
                 for (part, row, text, style) in rows.into_iter().chain(grade) {

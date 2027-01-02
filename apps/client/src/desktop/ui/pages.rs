@@ -148,9 +148,15 @@ impl Ui {
             (LineFilter, model.menu_title(Action::Adjust(LineFilter))),
             (OuterDistance, model.t("外圈距离", "Key distance")),
             (InnerDistance, model.t("内圈距离", "Touch distance")),
-            (TouchLine, model.t("Touch 落到判定线", "Touches on the line")),
-            (SlideStyle, model.menu_title(Action::Adjust(SlideStyle))),
         ];
+        for ring in [true, false] {
+            for option in &CHOICES.feedback {
+                let [zh, en] = if ring { &option.ring } else { &option.line };
+                params.push((Feedback { ring, key: option.id }, model.t(zh, en)));
+            }
+        }
+        params.push((TouchLine, model.t("Touch 落到判定线", "Touches on the line")));
+        params.push((SlideStyle, model.menu_title(Action::Adjust(SlideStyle))));
         if let Some(key) = model.slide_flick_setting() {
             params.push((key, model.menu_title(Action::Adjust(key))));
         }
@@ -170,6 +176,16 @@ impl Ui {
         let h = (available / rows as f32).clamp(if wide { 40.0 } else { 44.0 }, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
+        // Changing column count can leave just the cache control visible at the top. Keep its
+        // loading policy beside it when focus moves to either half of this pair, including on resize.
+        if matches!(self.focus, Some(Action::Adjust(MusicLoading | MusicCache)))
+            && let Some(index) = params.iter().position(|(key, _)| *key == MusicLoading)
+            && index % rows + 1 < rows
+            && 2.0 * h <= available
+        {
+            let start = (index % rows) as f32 * h;
+            model.settings_scroll = model.settings_scroll.clamp(start + 2.0 * h - available, start);
+        }
         let w = (width + 20.0) / columns as f32 - 20.0;
         for index in 0..controls {
             let x = left + (index / rows) as f32 * (w + 20.0);
@@ -252,6 +268,7 @@ impl Ui {
         let chart_ms = self
             .chart_drag
             .map_or_else(|| model.library.chart_offset(), crate::model::offset_at);
+        let mut duration_label = None;
         let (value, slider) = match key {
             Language => (
                 if s.language == LanguageCode::Chinese {
@@ -316,6 +333,38 @@ impl Ui {
             Brightness => number((s.brightness / 100.0) as f32),
             OuterDistance => number(f32::from(model.view_settings().outer_distance) / 100.0),
             InnerDistance => number(f32::from(model.view_settings().inner_distance) / 100.0),
+            Feedback { ring, key } => {
+                use urg_library::local::Adjustment;
+
+                let view = model.view_settings();
+                let settings = if ring { view.ring_feedback } else { view.line_feedback };
+                let percent = settings.get(key).unwrap_or(100);
+                if key == Adjustment::Particles {
+                    toggle(percent != 0)
+                } else {
+                    let (min, max) = key.range();
+                    let duration = match key {
+                        Adjustment::GradeDuration => Some(urg_client::grades::LABEL_SECONDS),
+                        Adjustment::HitDuration
+                            if model.song.as_ref().is_some_and(|s| s.player.view().is_ring() == ring) =>
+                        {
+                            Some(urg_client::stage::Stage::original_impact(
+                                model.skins.ready().as_deref(),
+                                ring,
+                            ))
+                        }
+                        _ => None,
+                    };
+                    duration_label = duration.map(|seconds| {
+                        let millis = (seconds * settings.factor(key) * 1000.0).round() as u32;
+                        format!("{millis} ms")
+                    });
+                    (
+                        format!("{percent}%"),
+                        Some(f32::from(percent - min) / f32::from(max - min)),
+                    )
+                }
+            }
             Wave => toggle(s.wave),
             Density => toggle(s.density),
             RingFlicks | RingDrags | RingLanes | SlideStyle | PathFlick | DragFlick | RingGrade | LineGrade
@@ -343,6 +392,17 @@ impl Ui {
             Wave => Some(s.wave),
             Density => Some(s.density),
             TouchLine => Some(model.view_settings().touch_line),
+            Feedback {
+                ring,
+                key: urg_library::local::Adjustment::Particles,
+            } => {
+                let view = model.view_settings();
+                Some(
+                    (if ring { view.ring_feedback } else { view.line_feedback })
+                        .particles
+                        .unwrap_or(true),
+                )
+            }
             Hide => Some(s.hide),
             ReduceMotion => Some(s.reduce_motion),
             _ => None,
@@ -435,7 +495,25 @@ impl Ui {
                     self.scene.label(label, value, 13.0, c.text, 500, Align::Right);
                     self.bind(label, Action::EditSpeed(which));
                 }
-                _ => self.scene.label(label, value, 13.0, c.text, 500, Align::Right),
+                _ => {
+                    if let Some(duration) = duration_label {
+                        let half = Rect {
+                            h: label.h * 0.5,
+                            ..label
+                        };
+                        self.scene.label(half, value, 13.0, c.text, 500, Align::Right);
+                        self.scene.label(
+                            Rect { y: label.cy(), ..half },
+                            duration,
+                            11.0,
+                            c.muted,
+                            500,
+                            Align::Right,
+                        );
+                    } else {
+                        self.scene.label(label, value, 13.0, c.text, 500, Align::Right);
+                    }
+                }
             }
             let x = rect.x + rect.w * progress;
             self.scene

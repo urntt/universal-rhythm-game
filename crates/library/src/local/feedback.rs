@@ -1,0 +1,166 @@
+//! Portable display preferences for one playfield. Every value can inherit independently.
+
+use serde::{Deserialize, Serialize};
+
+/// A chart may pick a different source for each adjustment in each playfield.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Adjustment {
+    /// Relative width and height of a grade label.
+    GradeSize,
+    /// Maximum opacity of a grade label.
+    GradeOpacity,
+    /// Lifetime of a label, including its fade.
+    GradeDuration,
+    /// Lifetime of a hit animation, relative to the selected asset.
+    HitDuration,
+    /// Brightness of the overlay, without affecting note or screen effects.
+    HitStrength,
+    /// Separately drawn particles, excluding those painted into a sprite.
+    Particles,
+}
+
+impl Adjustment {
+    /// Limits in percent. The particle switch has only two states, off and on.
+    pub const fn range(self) -> (u8, u8) {
+        match self {
+            Self::GradeSize | Self::GradeDuration | Self::HitDuration => (25, 200),
+            Self::GradeOpacity | Self::HitStrength | Self::Particles => (0, 100),
+        }
+    }
+}
+
+/// Relative values for a playfield or a single difficulty. Missing values inherit. An explicit
+/// 100% remains independent when a parent changes. Particle switches are stored as booleans.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Feedback {
+    /// Relative size of grade labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grade_size: Option<u8>,
+    /// Peak visibility of grade labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grade_opacity: Option<u8>,
+    /// Length of the grade animation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grade_duration: Option<u8>,
+    /// Length of a hit animation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit_duration: Option<u8>,
+    /// Strength of the light and particles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit_strength: Option<u8>,
+    /// Allow extra particles if the selected hit animation permits them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub particles: Option<bool>,
+}
+
+impl Feedback {
+    /// All attributes in this group, including the switch.
+    pub const ALL: [Adjustment; 6] = [
+        Adjustment::GradeSize,
+        Adjustment::GradeOpacity,
+        Adjustment::GradeDuration,
+        Adjustment::HitDuration,
+        Adjustment::HitStrength,
+        Adjustment::Particles,
+    ];
+
+    /// No local preferences. Omit the group from older settings and library entries.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Reject out-of-range percentages in a library or backup before applying any changes.
+    pub fn valid(self) -> bool {
+        Self::ALL.into_iter().all(|key| {
+            let (min, max) = key.range();
+            self.get(key).is_none_or(|value| (min..=max).contains(&value))
+        })
+    }
+
+    /// Raw percentage if explicitly set. Switches are exposed to controls as 0 or 100.
+    pub fn get(self, key: Adjustment) -> Option<u8> {
+        match key {
+            Adjustment::GradeSize => self.grade_size,
+            Adjustment::GradeOpacity => self.grade_opacity,
+            Adjustment::GradeDuration => self.grade_duration,
+            Adjustment::HitDuration => self.hit_duration,
+            Adjustment::HitStrength => self.hit_strength,
+            Adjustment::Particles => self.particles.map(|on| if on { 100 } else { 0 }),
+        }
+    }
+
+    /// Store a percentage, or clear just this adjustment to resume inheritance.
+    pub fn set(&mut self, key: Adjustment, value: Option<u8>) {
+        match key {
+            Adjustment::GradeSize => self.grade_size = value,
+            Adjustment::GradeOpacity => self.grade_opacity = value,
+            Adjustment::GradeDuration => self.grade_duration = value,
+            Adjustment::HitDuration => self.hit_duration = value,
+            Adjustment::HitStrength => self.hit_strength = value,
+            Adjustment::Particles => self.particles = value.map(|v| v != 0),
+        }
+    }
+
+    /// Apply this group on top of a parent without modifying either source.
+    pub fn over(mut self, parent: Self) -> Self {
+        for key in Self::ALL {
+            if self.get(key).is_none() {
+                self.set(key, parent.get(key));
+            }
+        }
+        self
+    }
+
+    /// The resolved multiplier. A missing global setting leaves the original value intact.
+    pub fn factor(self, key: Adjustment) -> f64 {
+        let (min, max) = key.range();
+        f64::from(self.get(key).unwrap_or(100).clamp(min, max)) / 100.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_scale_override_and_a_disabled_switch_beat_the_global_values() {
+        let parent = Feedback {
+            hit_duration: Some(80),
+            grade_opacity: Some(0),
+            particles: Some(true),
+            ..Feedback::default()
+        };
+        let mut local = Feedback::default();
+        local.set(Adjustment::HitDuration, Some(100));
+        local.set(Adjustment::Particles, Some(0));
+        let values = local.over(parent);
+        assert_eq!(values.particles, Some(false));
+        assert_eq!(values.factor(Adjustment::HitDuration), 1.0);
+        assert_eq!(values.factor(Adjustment::GradeOpacity), 0.0);
+        local.set(Adjustment::HitDuration, None);
+        assert_eq!(local.over(parent).hit_duration, Some(80));
+    }
+
+    #[test]
+    fn ranges_reject_invalid_saved_data_but_keep_drawing_bounded() {
+        for key in Feedback::ALL {
+            let mut feedback = Feedback::default();
+            let (min, max) = key.range();
+            for value in [min, max] {
+                feedback.set(key, Some(value));
+                assert!(feedback.valid());
+                assert_eq!(feedback.get(key), Some(value));
+            }
+            if key != Adjustment::Particles {
+                feedback.set(key, Some(max + 1));
+                assert!(!feedback.valid());
+                assert_eq!(feedback.factor(key), f64::from(max) / 100.0);
+            }
+            feedback.set(key, None);
+            assert!(feedback.is_empty());
+            assert_eq!(feedback.factor(key), 1.0);
+        }
+    }
+}

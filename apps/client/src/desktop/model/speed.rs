@@ -99,6 +99,8 @@ impl Model {
             line_filter: prefs.line_filter.unwrap_or(self.settings.line_filter),
             outer_distance: prefs.outer_distance.unwrap_or(self.settings.outer_distance),
             inner_distance: prefs.inner_distance.unwrap_or(self.settings.inner_distance),
+            ring_feedback: prefs.ring_feedback.over(self.settings.ring_feedback),
+            line_feedback: prefs.line_feedback.over(self.settings.line_feedback),
             ..self.settings
         }
     }
@@ -131,6 +133,9 @@ impl Model {
             Setting::LineFilter => prefs.line_filter.is_some(),
             Setting::OuterDistance => prefs.outer_distance.is_some(),
             Setting::InnerDistance => prefs.inner_distance.is_some(),
+            Setting::Feedback { ring, key } => (if ring { prefs.ring_feedback } else { prefs.line_feedback })
+                .get(key)
+                .is_some(),
             _ => return None,
         })
     }
@@ -183,8 +188,19 @@ impl Model {
             Setting::LineFilter => prefs.line_filter = (!local).then_some(before.line_filter),
             Setting::OuterDistance => prefs.outer_distance = (!local).then_some(before.outer_distance),
             Setting::InnerDistance => prefs.inner_distance = (!local).then_some(before.inner_distance),
+            Setting::Feedback { ring, key } => {
+                let (target, values) = if ring {
+                    (&mut prefs.ring_feedback, before.ring_feedback)
+                } else {
+                    (&mut prefs.line_feedback, before.line_feedback)
+                };
+                target.set(key, (!local).then_some(values.get(key).unwrap_or(100)));
+            }
             _ => {}
         })?;
+        if matches!(key, Setting::Feedback { .. }) {
+            return Ok(());
+        }
         if before.layout_choices() != self.view_settings().layout_choices() {
             self.remap_layout();
         }

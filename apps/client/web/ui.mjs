@@ -356,6 +356,7 @@ export function toggle(title, checked, change, help) {
 }
 
 function sliderReading(value, unit) {
+    if (typeof unit === "function") return unit(value);
     if (unit === " ms") {
         const name = t("毫秒", Math.abs(value) === 1 ? "millisecond" : "milliseconds");
         return [value + unit, value + " " + name];

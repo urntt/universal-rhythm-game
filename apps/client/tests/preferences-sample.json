@@ -48,6 +48,22 @@
         "lineFilter": "below_good",
         "outerDistance": 70,
         "innerDistance": 0,
+        "ringFeedback": {
+            "grade_size": 125,
+            "grade_opacity": 65,
+            "grade_duration": 75,
+            "hit_duration": 80,
+            "hit_strength": 45,
+            "particles": false
+        },
+        "lineFeedback": {
+            "grade_size": 80,
+            "grade_opacity": 94,
+            "grade_duration": 150,
+            "hit_duration": 120,
+            "hit_strength": 40,
+            "particles": false
+        },
         "hudLayout": {
             "title": [0.25, 0.75],
             "combo": { "side": "right", "at": 0.5 }

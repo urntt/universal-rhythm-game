@@ -5,17 +5,19 @@ use std::collections::HashSet;
 use urg_library::local::GradePosition;
 
 use super::*;
-use crate::grades::{ComboGrade, LABEL_SECONDS, Landing, opacity};
+use urg_library::local::Adjustment;
+
+use crate::grades::{LABEL_SECONDS, Landing};
 
 impl Stage {
     pub(super) fn grades(&mut self, player: &Player, at: f64, size: [f64; 2]) {
         let view = player.view();
         let style = self.grade_style;
         let placement = style.placement(view.is_ring());
-        if placement == GradePosition::Hidden {
+        if placement == GradePosition::Hidden || style.feedback.grade_opacity == Some(0) {
             return;
         }
-        let life = LABEL_SECONDS * player.transport().rate();
+        let life = LABEL_SECONDS * style.feedback.factor(Adjustment::GradeDuration) * player.transport().rate();
         let center = Point(size[0] / 2.0, size[1] / 2.0);
         let side = size[0].min(size[1]);
         let radius = side * 0.402;
@@ -47,10 +49,7 @@ impl Stage {
                             if labels.last().is_some_and(|mark| mark.at >= hit.at) {
                                 break;
                             }
-                            self.combo_grade = Some(ComboGrade {
-                                text: text.to_owned(),
-                                opacity: opacity(progress),
-                            });
+                            self.combo_grade = Some(style.combo(text.to_owned(), progress));
                             return;
                         }
                         if style.outer_distance == 0 || self.labels.len() >= LABEL_LIMIT {
@@ -69,10 +68,7 @@ impl Stage {
                     let progress = (at - mark.at) / life;
                     let text = style.label(mark);
                     if placement == GradePosition::Combo {
-                        self.combo_grade = Some(ComboGrade {
-                            text,
-                            opacity: opacity(progress),
-                        });
+                        self.combo_grade = Some(style.combo(text, progress));
                         return;
                     }
                     let distance = match mark.landing {
@@ -109,10 +105,7 @@ impl Stage {
                 for hit in view.demo().settled(at - life, at).iter().rev() {
                     let progress = (at - hit.at) / life;
                     if placement == GradePosition::Combo {
-                        self.combo_grade = Some(ComboGrade {
-                            text: "PERFECT".to_owned(),
-                            opacity: opacity(progress),
-                        });
+                        self.combo_grade = Some(style.combo("PERFECT".to_owned(), progress));
                         return;
                     }
                     if self.labels.len() >= LABEL_LIMIT {
@@ -151,7 +144,8 @@ impl Stage {
         if !(0.0..=w).contains(&point.0) || point.1 < -h * 0.055 || point.1 > h {
             return;
         }
-        let font = (w.min(h) * 0.026).clamp(10.0, 20.0);
+        let font = (w.min(h) * 0.026).clamp(10.0, 20.0) * self.grade_style.feedback.factor(Adjustment::GradeSize);
+        let opacity = self.grade_style.grade_alpha(progress);
         let wide = text.len() > 10;
         let extent = (font * if wide { 5.6 } else { 3.0 }).min(w / 2.0);
         let cap = font.min(h / 2.0);
@@ -163,7 +157,7 @@ impl Stage {
         );
         if let Some(sprite) = self.grade_sprite(&text) {
             let width = (extent * 1.86 * scale).min(w);
-            sprite.draw(&mut self.batch, center, [width; 2], 0.0, opacity(progress));
+            sprite.draw(&mut self.batch, center, [width; 2], 0.0, opacity);
             return;
         }
         self.labels.push(Label {
@@ -173,7 +167,7 @@ impl Stage {
             scale: [scale * if wide { 0.8 } else { 1.0 }, scale],
             size: font,
             color: [255, 224, 139],
-            opacity: opacity(progress),
+            opacity,
         });
     }
 }

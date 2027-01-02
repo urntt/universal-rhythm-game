@@ -169,6 +169,7 @@ fn stretch(slot: Slot, asset: &Asset, height: u32, info: Option<&Info>) -> Resul
 #[derive(Debug, Clone, Default)]
 pub struct Skin {
     pixels: Option<Arc<RgbaImage>>,
+    effect_size: Option<u16>,
     /// Preference for lines with a chart image and a usable skin replacement.
     pub line_priority: urg_resources::skin::Prefer,
     /// Selected hit sounds and effective component priority.
@@ -244,15 +245,20 @@ fn prepare<'a>(
 }
 
 impl Skin {
+    /// Multiplier on the active burst, including built-in geometry when its sprite is missing.
+    pub fn effect_scale(&self) -> f64 {
+        f64::from(self.effect_size.unwrap_or(100).clamp(25, 200)) / 100.0
+    }
+
     pub(super) fn apply_profile(&mut self, profile: &super::Profile) {
         use urg_resources::skin::Component;
         self.sounds.prefer = profile.priority.for_component(Component::HitSounds);
         self.line_priority = profile.priority.for_component(Component::JudgementAreas);
+        self.effect_size = Some(profile.effect_size);
         for (slot, sprite) in &mut self.sprites {
             let Ok(sprite) = sprite else { continue };
             let percent = match slot.part.component() {
                 Component::Notes | Component::SpecialNotes => profile.note_size,
-                Component::Effects => profile.effect_size,
                 _ => continue,
             };
             sprite.scale *= f64::from(percent.clamp(25, 200)) / 100.0;

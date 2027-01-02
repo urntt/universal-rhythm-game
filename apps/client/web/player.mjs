@@ -2,6 +2,7 @@ import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
+import { activeFeedback } from "./catalog.mjs";
 import { grayscaleOf } from "./screen-effects.mjs";
 import { Mixer } from "./media.mjs";
 import { ExtraVideos } from "./extra-videos.mjs";
@@ -789,6 +790,7 @@ export class Player {
                 lineFilter: this.viewValue("lineFilter"),
                 outerDistance: this.viewValue("outerDistance"),
                 innerDistance: this.viewValue("innerDistance"),
+                feedback: activeFeedback(this),
             };
             const request = { now, audible, offset, laps, size: viewport, grades: JSON.stringify(grades) };
             // What the page knows of the package's videos, once it changes (D810).
@@ -1051,7 +1053,10 @@ export class Player {
             // Opacity alone leaves a faded judgment in the accessibility tree.
             if (grade.hidden !== (opacity <= 0)) grade.hidden = opacity <= 0;
             this.#gradeOpacity = opacity;
-            if (opacity > 0) grade.style.opacity = opacity;
+            if (opacity > 0) {
+                grade.style.opacity = opacity;
+                grade.style.setProperty("--grade-scale", hud.grade.scale ?? 1);
+            }
         }
         // A paused stage can describe the last drawn score on focus. Never reference hidden
         // values: aria-describedby follows its targets even when CSS hides their ancestors.

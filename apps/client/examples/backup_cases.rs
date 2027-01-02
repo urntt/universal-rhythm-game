@@ -133,6 +133,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.line_filter = Some(urg_library::local::LineFilter::BelowGood);
         prefs.break_filter = Some(urg_library::local::RingFilter::Miss);
         prefs.inner_distance = Some(37);
+        prefs.ring_feedback.hit_duration = Some(100);
+        prefs.line_feedback.particles = Some(false);
         prefs.perfect_label = Some(urg_library::local::PerfectLabel::Critical);
     })?;
     entry.visual_offsets_ms.insert("advanced".into(), -5);

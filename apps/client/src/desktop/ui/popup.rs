@@ -91,9 +91,18 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(LineFilter, "下落筛选", "Falling grades"),
                 Row(OuterDistance, "外圈距离", "Key distance"),
                 Row(InnerDistance, "内圈距离", "Touch distance"),
-                Row(TouchLine, "Touch 落到判定线", "Touches on the line"),
-                Row(SlideStyle, "Slide → 下落", "Slide → Falling"),
             ];
+            let ring = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
+            for option in &urg_client::choices::CHOICES.feedback {
+                let [zh, en] = if ring { &option.ring } else { &option.line };
+                rows.push(Row(Feedback { ring, key: option.id }, zh, en));
+            }
+            rows.push(Hint(
+                "贴图内的粒子无法单独关闭",
+                "Particles painted into an image stay visible",
+            ));
+            rows.push(Row(TouchLine, "Touch 落到判定线", "Touches on the line"));
+            rows.push(Row(SlideStyle, "Slide → 下落", "Slide → Falling"));
             match model.slide_flick_setting() {
                 Some(PathFlick) => rows.push(Row(PathFlick, "整条转 Flick", "Replace path")),
                 Some(DragFlick) => rows.push(Row(DragFlick, "局部转 Flick", "Replace part")),

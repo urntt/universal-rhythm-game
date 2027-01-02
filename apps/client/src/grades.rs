@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use urg_gameplay::demo::{Demo, Target};
 use urg_gameplay::falling::Grade as LineGrade;
 use urg_gameplay::ring::{Grade, Kind, Part, Timing};
-use urg_library::local::{BreakLabel, GradePosition, HoldLabel, LineFilter, PerfectLabel, RingFilter};
+use urg_library::local::{
+    Adjustment, BreakLabel, Feedback, GradePosition, HoldLabel, LineFilter, PerfectLabel, RingFilter,
+};
 use urg_renderer::ring::touch_center;
 use urg_urc::geometry::{Point, key_position};
 use urg_urc::ring::{Key, RingNoteKind, TouchArea};
@@ -45,6 +47,9 @@ pub struct GradeStyle {
     pub outer_distance: u8,
     /// Placement of Touch grades, in percent. Zero hides them.
     pub inner_distance: u8,
+    /// Visual multipliers resolved for the active playfield.
+    #[serde(default)]
+    pub feedback: Feedback,
 }
 
 impl Default for GradeStyle {
@@ -66,11 +71,24 @@ impl Default for GradeStyle {
             line_filter: choices.line_filter[0].id,
             outer_distance: choices.grade_distance,
             inner_distance: choices.grade_distance,
+            feedback: Feedback::default(),
         }
     }
 }
 
 impl GradeStyle {
+    pub(crate) fn grade_alpha(self, progress: f64) -> f64 {
+        opacity(progress) * self.feedback.factor(Adjustment::GradeOpacity)
+    }
+
+    pub(crate) fn combo(self, text: String, progress: f64) -> ComboGrade {
+        ComboGrade {
+            text,
+            opacity: self.grade_alpha(progress),
+            scale: self.feedback.factor(Adjustment::GradeSize),
+        }
+    }
+
     /// How the current playfield displays grades.
     pub fn placement(self, ring: bool) -> GradePosition {
         if !self.hud {
@@ -147,6 +165,8 @@ pub struct ComboGrade {
     pub text: String,
     /// Fade with song time so pausing also pauses the grade.
     pub opacity: f64,
+    /// Multiplier on the host's usual combo label font.
+    pub scale: f64,
 }
 
 pub(crate) fn opacity(progress: f64) -> f64 {

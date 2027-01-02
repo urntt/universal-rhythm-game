@@ -249,6 +249,44 @@ mod tests {
     use crate::{Language, Options};
 
     #[test]
+    fn hit_and_label_adjustments_share_their_limits_and_follow_independent_sources() -> Result<()> {
+        use crate::model::{Action, Setting};
+        use urg_client::choices::CHOICES;
+        use urg_library::local::{Adjustment, Feedback};
+
+        assert_eq!(CHOICES.feedback.len(), Feedback::ALL.len());
+        for (control, expected) in CHOICES.feedback.iter().zip(Feedback::ALL) {
+            assert_eq!(control.id, expected);
+            let (min, max) = expected.range();
+            assert_eq!(control.range, [min, max]);
+        }
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let duration = Setting::Feedback {
+            ring: true,
+            key: Adjustment::HitDuration,
+        };
+        let particles = Setting::Feedback {
+            ring: false,
+            key: Adjustment::Particles,
+        };
+        model.apply(Action::Scope(duration), false, None)?;
+        model.settings.ring_feedback.hit_duration = Some(80);
+        assert_eq!(model.view_settings().ring_feedback.hit_duration, Some(100));
+        model.apply(Action::Adjust(duration), false, Some(1.0))?;
+        model.apply(Action::Scope(particles), false, None)?;
+        model.apply(Action::Adjust(particles), false, None)?;
+        assert_eq!(model.view_settings().ring_feedback.hit_duration, Some(200));
+        assert_eq!(model.view_settings().line_feedback.particles, Some(false));
+        assert_eq!(model.settings.line_feedback.particles, None);
+        model.apply(Action::Scope(duration), false, None)?;
+        assert_eq!(model.view_settings().ring_feedback.hit_duration, Some(80));
+        assert_eq!(model.local_scope(duration), Some(false));
+        assert_eq!(model.local_scope(particles), Some(true));
+        Ok(())
+    }
+
+    #[test]
     fn ring_grade_sliders_restore_the_effective_value_after_dropping_an_override() -> Result<()> {
         use crate::model::{Action, Setting};
 

@@ -8,6 +8,26 @@ import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
 
+test("feedback keeps per-field overrides isolated even at defaults and cleans up empty groups", () => {
+    const entry = freshEntry(record());
+    const size = "ringFeedback.grade_size", strength = "lineFeedback.hit_strength";
+    const particles = "lineFeedback.particles";
+    changeOverride(entry, "hard", size, 100);
+    changeOverride(entry, "hard", strength, 0);
+    changeOverride(entry, "hard", particles, false);
+    assert.deepEqual(chartOverrides(entry, "hard"), { [size]: 100, [strength]: 0, [particles]: false });
+    assert.deepEqual(entry.view_overrides.hard.ring_feedback, { grade_size: 100 });
+    for (const [key, value] of [[size, 24], [size, 201], [size, 75.2], [strength, 101], [particles, 1]]) {
+        assert.throws(() => changeOverride(entry, "hard", key, value));
+    }
+    changeOverride(entry, "hard", size, undefined);
+    assert.equal(Object.hasOwn(entry.view_overrides.hard, "ring_feedback"), false);
+    changeOverride(entry, "hard", strength, undefined);
+    assert.deepEqual(chartOverrides(entry, "hard"), { [particles]: false });
+    changeOverride(entry, "hard", particles, undefined);
+    assert.equal(entry.view_overrides, undefined);
+});
+
 test("ring distances keep explicit zero and reject invalid percentages", () => {
     const entry = freshEntry(record());
     changeOverride(entry, "hard", "outerDistance", 0);

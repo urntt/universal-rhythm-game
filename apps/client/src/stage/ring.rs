@@ -9,7 +9,7 @@ use urg_urc::ring::TapStyle;
 use super::*;
 
 /// Time from a ring judgment to the last visible particle, in real seconds.
-const FLASH_SECONDS: f64 = 0.34;
+pub(super) const FLASH_SECONDS: f64 = 0.34;
 
 /// The colors of a firework's rings and sparks, outermost first.
 const RAINBOW: [[u8; 3]; 7] = [
@@ -417,7 +417,7 @@ impl Stage {
     ) {
         let rate = player.transport().rate();
         if layers.effects {
-            let duration = self.impact_duration(FLASH_SECONDS) * rate;
+            let duration = self.impact_duration(true) * rate;
             for (finger, elapsed) in fingers.sustained(at) {
                 let point = space.place(finger.point.x, finger.point.y);
                 self.sustain(space, point, elapsed / rate, finger.track.is_some());

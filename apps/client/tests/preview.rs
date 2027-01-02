@@ -403,6 +403,115 @@ fn the_two_ring_distances_move_only_their_own_labels_and_zero_hides_them() -> Re
 }
 
 #[test]
+fn label_size_opacity_and_duration_are_independent_of_impacts_and_combo() -> Result {
+    use urg_library::local::{Feedback, GradePosition};
+
+    let player = Player::read(b"&first=0\n&inote_5=(120){4}1,,,,E\n", None, None)?;
+    let draw = |stage: &mut Stage, at| stage.draw(&player, at, [600.0, 600.0], Layers::default());
+    let mut stage = Stage::default();
+    let score = draw(&mut stage, 0.02);
+    let original = stage.clone();
+    stage.grade_style.feedback = Feedback {
+        grade_size: Some(125),
+        grade_opacity: Some(40),
+        grade_duration: Some(200),
+        ..Feedback::default()
+    };
+    assert_eq!(draw(&mut stage, 0.02), score);
+    assert_eq!(stage.batch, original.batch);
+    assert_eq!(stage.labels[0].opacity, 0.4);
+    assert_eq!(stage.labels[0].size, original.labels[0].size * 1.25);
+    stage.grade_style.ring_grade = GradePosition::Combo;
+    assert_eq!(draw(&mut stage, 0.5), score);
+    let combo = stage.combo_grade.as_ref().ok_or("extended grade")?;
+    assert_eq!(combo.scale, 1.25);
+    assert!(combo.opacity > 0.0 && combo.opacity < 0.4);
+    assert_eq!(draw(&mut stage, 0.85), score);
+    assert!(stage.combo_grade.is_none());
+    stage.grade_style.feedback.grade_opacity = Some(0);
+    assert_eq!(draw(&mut stage, 0.02), score);
+    assert!(stage.combo_grade.is_none());
+    assert_eq!(stage.batch, original.batch);
+    Ok(())
+}
+
+#[test]
+fn a_skin_size_adjustment_changes_builtin_bursts_without_scaling_notes_or_moving_the_rim() -> Result {
+    use urg_client::skins::{Catalog, Profile};
+    use urg_renderer::batch::STRIDE;
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,,,E\n", None, None)?;
+    let media = Catalog::default();
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        let draw = |size, effects| -> Result<Stage> {
+            let profile = Profile {
+                effect_size: size,
+                ..Profile::default()
+            };
+            let mut stage = Stage::default();
+            stage.skin = Some(media.prepare(&profile)?);
+            stage.draw(
+                &player,
+                0.03,
+                [640.0, 480.0],
+                Layers {
+                    effects,
+                    ..Layers::default()
+                },
+            );
+            Ok(stage)
+        };
+        assert_eq!(draw(70, false)?.batch, draw(155, false)?.batch);
+        let small = draw(70, true)?.batch;
+        let large = draw(155, true)?.batch;
+        // The glow is the first changed instance. Larger arcs can use more segments.
+        let (a, b) = small
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .zip(large.data().as_chunks::<STRIDE>().0)
+            .find(|(a, b)| a != b)
+            .ok_or("the built-in glow should scale")?;
+        assert_eq!(&a[..4], &b[..4]);
+        assert!((a[4] / b[4] - 70.0 / 155.0).abs() < 1e-5);
+    }
+    Ok(())
+}
+
+#[test]
+fn builtin_bursts_keep_a_core_without_sparks_and_zero_strength_only_hides_effects() -> Result {
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        let draw = |stage: &mut Stage, effects| {
+            let layers = Layers {
+                effects,
+                ..Layers::default()
+            };
+            stage.draw(&player, 0.03, [600.0, 600.0], layers)
+        };
+        stage.grade_style.feedback = Default::default();
+        let score = draw(&mut stage, true);
+        let full = stage.clone();
+        stage.grade_style.feedback.particles = Some(false);
+        assert_eq!(draw(&mut stage, true), score);
+        let core = stage.batch.instances();
+        assert!(core < full.batch.instances());
+        stage.grade_style.feedback.hit_strength = Some(0);
+        assert_eq!(draw(&mut stage, true), score);
+        assert_eq!(stage.labels, full.labels);
+        let dark = stage.batch.clone();
+        assert!(dark.instances() < core);
+        stage.grade_style.feedback = Default::default();
+        assert_eq!(draw(&mut stage, false), score);
+        assert_eq!(stage.batch, dark);
+    }
+    Ok(())
+}
+
+#[test]
 fn grade_positions_only_change_the_labels_and_not_the_impacts_or_score() -> Result {
     use urg_library::local::{GradePosition, PerfectLabel};
 
@@ -1584,6 +1693,14 @@ fn a_falling_preview_keeps_the_marks_of_protected_firework_and_mine_notes() -> R
 }
 
 fn play_skin(path: &str, scope: urg_resources::mix::Scope) -> Result<std::sync::Arc<urg_client::skins::Skin>> {
+    timed_skin(path, scope, 0.5)
+}
+
+fn timed_skin(
+    path: &str,
+    scope: urg_resources::mix::Scope,
+    duration: f64,
+) -> Result<std::sync::Arc<urg_client::skins::Skin>> {
     use std::collections::BTreeMap;
     use std::io::Cursor;
 
@@ -1595,7 +1712,7 @@ fn play_skin(path: &str, scope: urg_resources::mix::Scope) -> Result<std::sync::
     image.write_to(&mut bytes, image::ImageFormat::Png)?;
     let mut files = vec![(path.to_owned(), bytes.into_inner())];
     if !path.contains('/') {
-        let info = "hitFx: [1, 1]\nholdAtlas: [1, 2]\nholdAtlasMH: [1, 2]\n";
+        let info = format!("hitFx: [1, 1]\nhitFxDuration: {duration}\nholdAtlas: [1, 2]\nholdAtlasMH: [1, 2]\n");
         files.push(("info.yml".to_owned(), info.as_bytes().to_vec()));
     }
     let pack = Pack::from_files(files)?;
@@ -1603,6 +1720,33 @@ fn play_skin(path: &str, scope: urg_resources::mix::Scope) -> Result<std::sync::
     mix.assign(scope, "rose", Decision::Ask, &BTreeMap::new())?;
     let packs = BTreeMap::from([("rose".to_owned(), pack)]);
     Ok(std::sync::Arc::new(urg_client::skins::Skin::build(&mix, &packs)?))
+}
+
+#[test]
+fn hit_duration_always_uses_the_current_sprite_or_the_actual_fallback() -> Result {
+    use urg_resources::mix::Scope;
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,,,,E\n", None, None)?;
+    player.switch(Lines)?;
+    let slow = timed_skin("hit_fx.png", Scope::Whole, 0.5)?;
+    let fast = timed_skin("hit_fx.png", Scope::Whole, 0.3)?;
+    let partial = timed_skin("click.png", Scope::Whole, 0.3)?;
+    let mut stage = Stage::default();
+    stage.grade_style.feedback.hit_duration = Some(80);
+    for (skin, millis) in [(slow.clone(), 400.0), (fast, 240.0), (partial, 400.0), (slow, 400.0)] {
+        stage.skin = Some(skin);
+        let visible = |stage: &mut Stage, at| {
+            let size = [580.0, 480.0];
+            let mut layers = Layers::default();
+            let score = stage.draw(&player, at, size, layers);
+            let lit = stage.batch.clone();
+            layers.effects = false;
+            assert_eq!(stage.draw(&player, at, size, layers), score);
+            lit != stage.batch
+        };
+        assert!(visible(&mut stage, (millis - 10.0) / 1000.0));
+        assert!(!visible(&mut stage, (millis + 1.0) / 1000.0));
+    }
+    Ok(())
 }
 
 #[test]

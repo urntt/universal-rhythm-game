@@ -942,15 +942,19 @@ fn keyboard_switches_calibration_targets_and_reveals_device_reset_on_small_windo
 #[test]
 fn after_changing_playback_memory_the_notice_leaves_both_values_visible_without_keyboard_focus() -> Result<()> {
     let mut app = settings()?;
-    for size in [SMALL, [430.0, 600.0], [1100.0, 790.0]] {
+    for size in [SMALL, [430.0, 600.0], [1100.0, 790.0], [1240.0, 490.0], SMALL] {
         app.ui.focus = Some(Action::Adjust(Setting::MusicCache));
         app.ui.render(&mut app.model, size)?;
         app.ui.focus = None;
         app.model.tell("Paused. Press Play to resume.");
         app.ui.render(&mut app.model, size)?;
-        let card = control(&app, Action::DismissNotice)?.area;
+        let card = control(&app, Action::DismissNotice)
+            .with_context(|| format!("notice at {size:?}"))?
+            .area;
         for key in [Setting::MusicLoading, Setting::MusicCache] {
-            let value = control(&app, Action::Adjust(key))?.area;
+            let value = control(&app, Action::Adjust(key))
+                .with_context(|| format!("{key:?} at {size:?}, scroll {}", app.model.settings_scroll))?
+                .area;
             let overlap = card.intersection(value);
             assert!(overlap.w == 0.0 || overlap.h == 0.0, "{size:?}: {key:?} {overlap:?}");
         }

@@ -5,6 +5,24 @@ import options from "../web/options.mjs";
 import { offsetKey, outputOffset } from "../web/offsets.mjs";
 import { portablePreferences, preferences } from "../web/settings.mjs";
 
+test("feedback settings validate portable groups and preserve unrelated local values", () => {
+    const values = preferences({
+        ringFeedback: { grade_size: 125, hit_duration: 240, particles: false },
+        "lineFeedback.hit_duration": 80,
+        "lineFeedback.particles": 0,
+    });
+    assert.equal(values["ringFeedback.hit_duration"], 100);
+    assert.equal(values["lineFeedback.hit_duration"], 80);
+    assert.equal(values["lineFeedback.particles"], true);
+    const packed = portablePreferences(values);
+    assert.equal(packed.ringFeedback.particles, false);
+    assert.equal(packed.ringFeedback.grade_size, 125);
+    assert.equal(Object.hasOwn(packed, "ringFeedback.grade_size"), false);
+    const restored = preferences({ ...values, ringFeedback: {} });
+    assert.equal(restored["ringFeedback.grade_size"], 100);
+    assert.equal(restored["lineFeedback.hit_duration"], 80);
+});
+
 function read(input) {
     globalThis.localStorage = { getItem: () => JSON.stringify(input) };
     return preferences();

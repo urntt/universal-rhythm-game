@@ -429,6 +429,8 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.line_filter = "below_good";
     entries[0].view_overrides.remaster.break_filter = "miss";
     entries[0].view_overrides.remaster.inner_distance = 37;
+    entries[0].view_overrides.remaster.ring_feedback = { hit_duration: 100 };
+    entries[0].view_overrides.remaster.line_feedback = { particles: false };
     entries[0].view_overrides.remaster.perfect_label = "critical";
     delete preferences.vsync;
     preferences.compatibility = true;

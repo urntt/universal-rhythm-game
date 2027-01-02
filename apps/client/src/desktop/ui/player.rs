@@ -304,6 +304,11 @@ impl Ui {
             line_filter: view.line_filter,
             outer_distance: view.outer_distance,
             inner_distance: view.inner_distance,
+            feedback: if player.view().is_ring() {
+                view.ring_feedback
+            } else {
+                view.line_feedback
+            },
         };
         let result = self.scene.stage.draw_with_notes(
             player,
@@ -769,7 +774,7 @@ impl Ui {
                 word,
                 at,
                 grade.text.clone(),
-                (12.0, 0xffdd84, 800, alpha * grade.opacity as f32),
+                (12.0 * grade.scale as f32, 0xffdd84, 800, alpha * grade.opacity as f32),
             )
         });
         for (part, at, text, (size, color, weight, opacity)) in parts.into_iter().chain(grade) {

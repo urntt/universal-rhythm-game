@@ -169,6 +169,7 @@ impl WebPlayer {
             "lines": lines,
             "sounds": sounds,
             "soundPriority": skin.sounds.prefer,
+            "impactMs": crate::stage::Stage::original_impact(Some(&skin), view.is_ring()) * 1000.0,
             "size": size,
             "changed": changed,
         });

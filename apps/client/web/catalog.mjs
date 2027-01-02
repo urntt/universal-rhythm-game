@@ -197,6 +197,25 @@ const ringFilters = new Set(["noteFilter", "touchFilter", "slideFilter", "breakF
 
 export const gradeDistances = ["outerDistance", "innerDistance"];
 
+// IndexedDB saves deltas per setting, so two tabs editing different sliders must never write
+// a whole playfield over each other. Group them only in portable backups and library entries.
+export const feedbackFields = Object.fromEntries(["ring", "line"].flatMap(field =>
+    options.feedback.map(({ id, range, ...names }) => [field + "Feedback." + id, {
+        field, id, range, names: names[field], group: field + "_feedback", portable: field + "Feedback",
+        initial: id === "particles" ? true : 100,
+    }]),
+));
+
+export function validFeedback(option, value) {
+    if (option.id === "particles") return typeof value === "boolean";
+    return Number.isInteger(value) && value >= option.range[0] && value <= option.range[1];
+}
+
+export function activeFeedback(player) {
+    const group = player.info?.field === "ring" ? "ringFeedback." : "lineFeedback.";
+    return Object.fromEntries(options.feedback.map(({ id }) => [id, player.viewValue(group + id)]));
+}
+
 export function viewChoices(key) {
     return ringFilters.has(key) ? options.ringFilter : options[key];
 }
@@ -218,6 +237,14 @@ export function chartOverrides(entry, id) {
     const prefs = {};
     if (!table || !Object.hasOwn(table, id)) return prefs;
     const row = table[id];
+    for (const [key, option] of Object.entries(feedbackFields)) {
+        if (!Object.hasOwn(row, option.group)) continue;
+        const values = row[option.group];
+        if (!values || typeof values !== "object" || Array.isArray(values)) throw Error("Invalid feedback settings");
+        if (!Object.hasOwn(values, option.id)) continue;
+        if (!validFeedback(option, values[option.id])) throw Error("Invalid feedback value");
+        prefs[key] = values[option.id];
+    }
     for (const [key, field] of Object.entries(viewFields)) {
         if (Object.hasOwn(row, field)) {
             validateViewField(key, row[field]);
@@ -228,10 +255,20 @@ export function chartOverrides(entry, id) {
 }
 
 export function changeOverride(entry, id, key, value) {
-    if (!entry.ids.includes(id) || !Object.hasOwn(viewFields, key)) throw Error("Unknown chart setting");
+    const option = Object.hasOwn(feedbackFields, key) ? feedbackFields[key] : null;
+    if (!entry.ids.includes(id) || (!option && !Object.hasOwn(viewFields, key))) throw Error("Unknown chart setting");
     const table = { ...entry.view_overrides };
     const row = Object.hasOwn(table, id) ? { ...table[id] } : {};
-    if (value === undefined) delete row[viewFields[key]];
+    if (option) {
+        const values = { ...row[option.group] };
+        if (value === undefined) delete values[option.id];
+        else {
+            if (!validFeedback(option, value)) throw Error("Invalid feedback value");
+            values[option.id] = value;
+        }
+        if (Object.keys(values).length) row[option.group] = values;
+        else delete row[option.group];
+    } else if (value === undefined) delete row[viewFields[key]];
     else {
         validateViewField(key, value);
         row[viewFields[key]] = value;

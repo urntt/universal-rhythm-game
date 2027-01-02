@@ -45,10 +45,28 @@ impl Stage {
             .or_else(|| self.stamp(Slot::normal(part)))
     }
 
-    pub(super) fn impact_duration(&self, default: f64) -> f64 {
-        self.stamp(Slot::normal(Part::HitEffect))
-            .and_then(|image| image.source.impact)
+    /// Original hit duration, in seconds, for the selected asset or the actual built-in fallback.
+    pub fn original_impact(skin: Option<&crate::skins::Skin>, ring: bool) -> f64 {
+        let default = if ring {
+            super::ring::FLASH_SECONDS
+        } else {
+            urg_renderer::lines::HIT_EFFECT_DURATION
+        };
+        skin.and_then(|skin| skin.sprite(Slot::normal(Part::HitEffect)).ok())
+            .and_then(|image| image.impact)
             .map_or(default, |impact| impact.seconds)
+    }
+
+    pub(super) fn impact_duration(&self, ring: bool) -> f64 {
+        Self::original_impact(self.skin.as_deref(), ring)
+            * self
+                .grade_style
+                .feedback
+                .factor(urg_library::local::Adjustment::HitDuration)
+    }
+
+    pub(super) fn impact_scale(&self) -> f64 {
+        self.skin.as_ref().map_or(1.0, |skin| skin.effect_scale())
     }
 
     pub(super) fn stamp(&self, slot: Slot) -> Option<Stamp> {

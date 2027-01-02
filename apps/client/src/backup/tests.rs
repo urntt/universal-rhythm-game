@@ -576,6 +576,8 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         line_filter,
         outer_distance,
         inner_distance,
+        ring_feedback,
+        line_feedback,
         hud_layout,
     } = sample.clone();
     assert!(strategy.is_some() && ring_speed.is_some() && touch_speed.is_some() && brightness.is_some());
@@ -601,6 +603,8 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(line_filter, Some(urg_library::local::LineFilter::BelowGood));
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));
+    assert_eq!(ring_feedback.unwrap().hit_duration, Some(80));
+    assert_eq!(line_feedback.unwrap().particles, Some(false));
     assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
     let data = write(Export::plan(12, Selection::STANDARD, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
     assert_eq!(

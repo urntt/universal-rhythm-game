@@ -101,7 +101,8 @@ impl Hit {
                         | Setting::TouchSpeed
                 )
                 | Action::SlideSpeed(_)
-        );
+        ) || matches!(self.action, Action::Adjust(Setting::Feedback { key, .. })
+            if key != urg_library::local::Adjustment::Particles);
         slider.then(|| f64::from(((x - self.area.x) / self.area.w).clamp(0.0, 1.0)))
     }
 }

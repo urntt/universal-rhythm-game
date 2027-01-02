@@ -112,6 +112,10 @@ pub enum Setting {
     LineFilter,
     OuterDistance,
     InnerDistance,
+    Feedback {
+        ring: bool,
+        key: urg_library::local::Adjustment,
+    },
     /// Hide the controls a moment into playback, as the web player does (D831).
     Hide,
     /// Snap UI transitions to the final state without changing chart effects.
@@ -265,6 +269,8 @@ pub struct Settings {
     pub line_filter: urg_library::local::LineFilter,
     pub outer_distance: u8,
     pub inner_distance: u8,
+    pub ring_feedback: urg_library::local::Feedback,
+    pub line_feedback: urg_library::local::Feedback,
     /// Hide the controls a moment into playback until the pointer moves or a key is pressed (D831).
     pub hide: bool,
     pub reduce_motion: bool,
@@ -326,6 +332,8 @@ impl Default for Settings {
             line_filter: CHOICES.line_filter[0].id,
             outer_distance: CHOICES.grade_distance,
             inner_distance: CHOICES.grade_distance,
+            ring_feedback: Default::default(),
+            line_feedback: Default::default(),
             hide: false,
             reduce_motion: false,
             hud_layout: urg_client::hud::HudLayout::default(),
@@ -394,6 +402,8 @@ impl Settings {
             && (0.0..=100.0).contains(&self.brightness)
             && self.outer_distance <= 100
             && self.inner_distance <= 100
+            && self.ring_feedback.valid()
+            && self.line_feedback.valid()
             && self.unit < UNITS.len()
             && CHOICES.rate.contains(self.rate)
             && CHOICES.scroll.contains(self.scroll)
@@ -2216,6 +2226,36 @@ impl Model {
             Setting::FastLate => view_choice!(fast_late, ring_filter),
             Setting::BreakFastLate => view_choice!(break_fast_late, ring_filter),
             Setting::LineFilter => view_choice!(line_filter, line_filter),
+            Setting::Feedback { ring, key } => {
+                let prefs = self.library.overrides();
+                let (local, global) = if ring {
+                    (prefs.ring_feedback, &mut s.ring_feedback)
+                } else {
+                    (prefs.line_feedback, &mut s.line_feedback)
+                };
+                let old = local.get(key).or_else(|| global.get(key)).unwrap_or(100);
+                let (min, max) = key.range();
+                let value = if key == urg_library::local::Adjustment::Particles {
+                    if old == 0 { 100 } else { 0 }
+                } else if let Some(at) = fraction {
+                    min + (at.clamp(0.0, 1.0) * f64::from(max - min)).round() as u8
+                } else {
+                    old.saturating_add_signed(if reverse { -5 } else { 5 }).clamp(min, max)
+                };
+                if local.get(key).is_some() {
+                    self.edit_view(|prefs| {
+                        let target = if ring {
+                            &mut prefs.ring_feedback
+                        } else {
+                            &mut prefs.line_feedback
+                        };
+                        target.set(key, Some(value));
+                    })?;
+                } else {
+                    global.set(key, Some(value));
+                }
+                return Ok(());
+            }
             Setting::OuterDistance | Setting::InnerDistance => {
                 let outer = key == Setting::OuterDistance;
                 let prefs = self.library.overrides();

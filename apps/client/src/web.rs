@@ -364,6 +364,8 @@ impl WebPlayer {
             "charts": charts,
             "id": player.id(),
             "field": field_name(field),
+            "impactMs": crate::stage::Stage::original_impact(None, preview.is_ring()) * 1000.0,
+            "gradeMs": crate::grades::LABEL_SECONDS * 1000.0,
             // The falling view's canvas, which the layout editor outlines as the desktop does (D819).
             "canvas": match preview.scene() {
                 crate::Scene::Lines(scene) => Some(<[f64; 2]>::from(scene.canvas_size())),
