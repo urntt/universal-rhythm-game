@@ -649,7 +649,27 @@ test("confirmed loop pictures replace paused seeks until the loop or the video c
     step(1.41, 9);
     next()(1);
     draw();
+    draw = undefined;
     assert.equal(mounted.size, 1);
+    const [old] = mounted;
+    // Keep the same timings and dimensions. Neither a cached picture nor a pending capture
+    // belongs to the replacement movie, even if the decoder lands at the very same times.
+    step(1.8, 9);
+    next()(1.5);
+    assert.equal(typeof draw, "function");
+    const replacement = { media: { video: "second.webm" }, videoTiming: timing };
+    await mixer.load(replacement, { video: Uint8Array.of(1, 2, 3, 4) });
+    assert.equal(draw, undefined);
+    assert.equal(mounted.size, 0);
+    assert.deepEqual([old.width, old.height], [0, 0]);
+    movie.duration = 9;
+    step(1.41);
+    assert.equal(requests.size, 1);
+    assert.equal(movie.hidden, true);
+    next()(1);
+    draw();
+    assert.equal(mounted.size, 1);
+    assert.equal(mounted.has(old), false);
     mixer.prefs.video = false;
     mixer.volume();
     assert.equal(mounted.size, 0);

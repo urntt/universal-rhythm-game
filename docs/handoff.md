@@ -61,9 +61,9 @@
 
 ### 没读完的代码审查
 
-第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 51/55，Python 测试文件已读 26/27，合计查出并修好 15 处。余下文件如下。
+第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 52/55，Python 测试文件已读 26/27，合计查出并修好 16 处。余下文件如下。
 
-- `apps/client/tests/` 下的 `video-sync.test.mjs`、`storage.mjs`、`media.test.mjs`、`browser_check.py`。
+- `apps/client/tests/` 下的 `storage.mjs`、`media.test.mjs`、`browser_check.py`。
 - `crates/wasm/tests/` 下的 `smoke.mjs`。
 
 每完成一组，在逐文件表 `crates/renderer/src/svg/gif_frames.rs` 之前记录读过的范围、发现和处理结果，并同步更新 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页的进度。
