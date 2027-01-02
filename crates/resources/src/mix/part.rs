@@ -53,6 +53,12 @@ pub enum Part {
     TouchHoldLeft,
     /// The background under a Touch Hold's progress arc.
     TouchHoldBorder,
+    /// Outline for the second Touch in one area.
+    TouchSecond,
+    /// Outline for the third Touch in one area.
+    TouchThird,
+    /// Indicator for the instant an unplayed Touch arrives.
+    TouchArrival,
     /// The Drag note.
     Drag,
     /// The Flick note.
@@ -92,6 +98,9 @@ impl Part {
         Self::Fan10,
         Self::Fan11,
     ];
+
+    /// The two outlines behind the front Touch, from inside to outside.
+    pub const TOUCH_LAYERS: [Self; 2] = [Self::TouchSecond, Self::TouchThird];
 
     /// The optional Touch Hold sprites, clockwise from the top in the URG playfield.
     pub const TOUCH_HOLD_CORNERS: [Self; 4] = [

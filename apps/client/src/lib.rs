@@ -128,6 +128,7 @@ impl DifficultyRequest {
         let mut next = Player::prepare(self.source, Some(&self.id))?;
         next.transport.set_rate(0.0, self.rate)?;
         next.preview = self.preview;
+        next.selection.active.touch_counts.update(self.preview);
         next.mapping = self.mapping;
         next.slides = self.slides;
         next.gestures = self.gestures;
@@ -442,13 +443,15 @@ impl Player {
             && other.matches(field, options, self.slides, self.gestures)
         {
             std::mem::swap(&mut selection.active, other);
+            selection.active.touch_counts.update(self.preview);
             self.effect_run = Arc::new(());
             return true;
         }
         false
     }
 
-    fn install_view(&mut self, next: View) {
+    fn install_view(&mut self, mut next: View) {
+        next.touch_counts.update(self.preview);
         self.effect_run = Arc::new(());
         let selection = &mut self.selection;
         let field = next.field();
@@ -660,6 +663,7 @@ impl Player {
             self.effect_run = Arc::new(());
         }
         self.preview.is_auto = enabled;
+        self.selection.active.touch_counts.update(self.preview);
     }
 
     /// Approach multiplier of the judgment-line layout, independent of music speed (D813).
@@ -686,6 +690,7 @@ impl Player {
         }
         self.preview.tap_speed = Some(tap);
         self.preview.touch_speed = Some(touch);
+        self.selection.active.touch_counts.update(self.preview);
         Ok(())
     }
 
@@ -699,6 +704,7 @@ impl Player {
             return Err(PlayerError::InvalidScrollRate(rate));
         }
         self.preview.scroll_rate = rate;
+        self.selection.active.touch_counts.update(self.preview);
         Ok(())
     }
 

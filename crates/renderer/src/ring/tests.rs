@@ -698,3 +698,45 @@ fn unplayed_preview_touches_fade_without_losing_the_next_stack_or_expiring_a_hol
     assert_eq!(scene.auto_frame(0.5).notes.len(), 1);
     assert_eq!(scene.frame(0.8, |_| Played::Waiting).notes.len(), 2);
 }
+
+#[test]
+fn counted_touch_borders_follow_the_visible_stack_with_speed_holds_and_auto_play() {
+    let chart = scene("(120){4},Ch[4:1]/B1,C,Cb,C,,E");
+    let preview = |touch_speed, is_auto| crate::Preview {
+        touch_speed: Some(touch_speed),
+        is_auto,
+        ..crate::Preview::default()
+    };
+    for settings in [
+        preview(1.0, true),
+        preview(4.0, true),
+        preview(10.0, true),
+        preview(6.0, false),
+    ] {
+        let appearances = chart.touch_appearances(settings);
+        assert_eq!(appearances.len(), 5);
+        assert!(appearances.iter().filter(|a| a.is_each).all(|a| a.behind == [false; 2]));
+        // The break is unique: compare the sweep with independently rendered frames.
+        let mut expected = [false; 2];
+        for ms in -3500..2600 {
+            let frame = chart.preview_frame(f64::from(ms) / 1000.0, settings);
+            for stack in frame.touch_stacks {
+                for (rank, (flags, _)) in stack.behind.iter().enumerate() {
+                    expected[rank] |= flags.is_break;
+                }
+            }
+        }
+        let found = appearances.iter().find(|a| a.modifiers.is_break).unwrap();
+        assert_eq!(found.behind, expected, "{settings:?}");
+    }
+    let flags = |speed| {
+        chart
+            .touch_appearances(preview(speed, true))
+            .into_iter()
+            .find(|a| a.modifiers.is_break)
+            .unwrap()
+            .behind
+    };
+    assert_eq!(flags(10.0), [false, false]);
+    assert_eq!(flags(1.0), [false, true]);
+}

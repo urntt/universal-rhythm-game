@@ -138,7 +138,9 @@ impl Stage {
         // The same size as a Touch, whose corners meet at this distance from its center.
         let size = space.scale * 0.084 * 1.3;
         for (index, (modifiers, is_each)) in stack.behind.iter().enumerate() {
-            let paint = if modifiers.is_break {
+            let paint = if modifiers.is_mine {
+                MINE
+            } else if modifiers.is_break {
                 ORANGE
             } else if *is_each {
                 GOLD
@@ -147,6 +149,11 @@ impl Stage {
             };
             // Clear of the Touch's own diamond, so the outline reads as a frame of its own.
             let reach = size * (1.85 + 0.35 * index as f64);
+            let art = crate::skins::RingArt::new(Asset::TOUCH_LAYERS[index], *modifiers, *is_each, false);
+            if let Some(image) = self.stamp(art.base) {
+                image.draw(&mut self.batch, center, [reach * 2.0; 2], 0.0, stack.opacity);
+                continue;
+            }
             let corners = [0.0, 90.0, 180.0, 270.0].map(|angle| center.turned(angle, reach, 0.0));
             let width = (size * 0.09).max(1.0);
             for side in 0..4 {
@@ -344,6 +351,18 @@ impl Stage {
                 },
                 _,
             ) => {
+                if has_border
+                    && hold.is_none()
+                    && let Some(arrival) = self.stamp(Slot::normal(Asset::TouchArrival))
+                {
+                    arrival.draw(
+                        &mut self.batch,
+                        point,
+                        [r * 1.3 * 1.28 * MAJ_TOUCH_UNIT; 2],
+                        0.0,
+                        note.opacity,
+                    );
+                }
                 // Four corners close in from the four sides and meet as a diamond at its time (D806). A Touch Hold
                 // has a color for each corner and fills a ring as it is held; an EACH one has a gold outline.
                 let colors = if hold.is_some() && !note.modifiers.is_break && !note.modifiers.is_mine {

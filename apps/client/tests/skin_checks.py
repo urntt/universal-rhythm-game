@@ -301,7 +301,7 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
     picker.value.set_files({
         "name": "maidata.txt", "mimeType": "text/plain",
         "buffer": (b"&title=Skin layers\n&inote_5=(120){4},,1xh[4:3],,,,1-5[4:1]*-3[4:1],,,,"
-                   b"Ch[4:1],,Ch[4:1]/2,,1w5[4:1],,,,E\n"),
+                   b"Ch[4:1],,Ch[4:1]/2,,1w5[4:1],,,,{16}C,C,Cb,,,,E\n"),
     })
     expect(page.locator("#song")).to_have_text("Skin layers")
     wait_for_player(page)
@@ -376,7 +376,18 @@ def check_ring_skin(page: Page, url: str, wait_for_player):
     press("Remove local copy")
     expect(content.get_by_role("button", name="Bands · 5", exact=True)).to_have_count(0)
     page.locator("#close").tap()
-    print("Verified EX layers, per-note conflicts and the actual held, corner and fan fallback images.")
+    for enabled in (False, True):
+        page.locator("#display").tap()
+        content.get_by_role("switch", name="Auto play", exact=True).set_checked(enabled)
+        press("Play skins")
+        scopes = page.locator("#skinScope")
+        expect(scopes).to_contain_text("Touch layer 3 · Break · 1")
+        if enabled:
+            expect(scopes).not_to_contain_text("Touch arrival")
+        else:
+            expect(scopes).to_contain_text("Part · Touch arrival · 3")
+        page.locator("#close").tap()
+    print("Verified EX layers, Touch borders, per-note conflicts and the actual fallback images.")
 
 
 def check_line_sources(page: Page, url: str, wait_for_player):

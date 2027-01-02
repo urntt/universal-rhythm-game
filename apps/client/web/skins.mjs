@@ -107,7 +107,9 @@ export class LocalSkins {
     }
 
     async open() {
-        if (!this.status) await this.#run(() => this.#apply({}));
+        // Speed and auto-play changes can change which overlapping Touch borders are used.
+        // The worker reuses the composed atlas and sounds when the current mix is unchanged.
+        await this.#run(() => this.#apply({}));
         await this.audio.ready;
     }
 

@@ -872,7 +872,7 @@ impl RingScene {
                     match end {
                         Some(end) if at >= *end => continue,
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
-                        None if fades_unplayed && at >= note.time + crate::lines::FADE_OUT => continue,
+                        None if fades_unplayed && at >= stacks::touch_end(note.time, false) => continue,
                         _ => {}
                     }
                     let Some((spread, opacity)) = touch_approach(at - note.time, speed * scroll[1]) else {
@@ -1231,6 +1231,9 @@ fn each_pairs(notes: &[SceneNote]) -> Vec<EachPair> {
     }
     pairs
 }
+
+mod stacks;
+pub use stacks::TouchAppearance;
 
 #[cfg(test)]
 mod tests;

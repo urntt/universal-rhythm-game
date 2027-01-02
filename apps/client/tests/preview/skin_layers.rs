@@ -426,3 +426,61 @@ fn asset_reports_split_each_and_single_fallbacks_without_counting_hidden_arrows(
     assert_eq!(rows.iter().find(|row| row.slot == arrow).unwrap().count, 2);
     Ok(())
 }
+
+#[test]
+fn overlap_sprites_count_one_source_through_speed_changes_promotions_and_cached_views() -> Result {
+    let mut player = chart("C,C,Cb")?;
+    let mut skin = stage(&[
+        ("TouchSkins/touch_border_2.png", 2),
+        ("TouchSkins/touch_break_border_3.png", 3),
+        ("TouchSkins/touch_break_border_2.png", 4),
+        ("TouchSkins/touch_just.png", 5),
+    ])?;
+    let ids = |stage: &mut Stage, player: &Player, at| {
+        images(stage, player, at)
+            .into_iter()
+            .map(|image| image.id)
+            .collect::<Vec<_>>()
+    };
+    let count = |player: &Player, part| player.view().skin_uses(Scope::Part(part));
+    player.set_ring_speeds([7.5, 1.0])?;
+    assert_eq!(ids(&mut skin, &player, 0.95), [2, 3]);
+    assert_eq!(ids(&mut skin, &player, 1.20), [4]);
+    assert_eq!(ids(&mut skin, &player, 0.95), [2, 3]);
+    assert_eq!(count(&player, Part::TouchSecond), 2);
+    assert_eq!(count(&player, Part::TouchThird), 1);
+    assert_eq!(count(&player, Part::TouchArrival), 0);
+    let notes = Scope::Component(urg_resources::skin::Component::Notes);
+    assert_eq!(player.view().skin_uses(notes), 3);
+    let mut mix = Mix::default();
+    for part in Part::TOUCH_LAYERS {
+        let slot = Slot {
+            part,
+            variant: Variant::Break,
+        };
+        mix.assign(
+            Scope::Variant(slot),
+            "borders",
+            Decision::Keep,
+            player.view().skin_counts(),
+        )?;
+    }
+    assert_eq!(mix.conflicts(notes, "other", player.view().skin_counts()).affected, 1);
+    player.set_auto(false);
+    assert_eq!(count(&player, Part::TouchArrival), 3);
+    assert_eq!(ids(&mut skin, &player, 1.08), [5, 2, 3]);
+    assert_eq!(ids(&mut skin, &player, 1.20), [4]);
+    player.switch(super::Lines)?;
+    assert_eq!(count(&player, Part::TouchThird), 0);
+    player.set_ring_speeds([7.5, 10.0])?;
+    player.set_auto(true);
+    player.switch(super::Ring)?;
+    assert_eq!(count(&player, Part::TouchSecond), 0);
+    assert_eq!(count(&player, Part::TouchThird), 0);
+    assert_eq!(count(&player, Part::TouchArrival), 0);
+    assert!(images(&mut skin, &player, 0.95).is_empty());
+    assert_eq!(mix.conflicts(notes, "other", player.view().skin_counts()).affected, 0);
+    player.set_ring_speeds([7.5, 1.0])?;
+    assert_eq!(count(&player, Part::TouchThird), 1);
+    Ok(())
+}

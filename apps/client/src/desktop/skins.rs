@@ -221,7 +221,7 @@ impl Model {
         self.refresh_skin();
     }
 
-    fn update_skin_rows(&mut self) {
+    pub(super) fn update_skin_rows(&mut self) {
         let skins = &mut self.skins;
         let Some(song) = &self.song else { return };
         let profile = skins.store.book().profile(&skins.context);

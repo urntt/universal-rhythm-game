@@ -30,6 +30,39 @@ const VARIANTS: &[(Variant, &str)] = &[
 // Variants with a format-specific name. Each pair of duplicate paths reuses the same
 // bytes but can be replaced separately in a user mix.
 const MAJDATA_STATES: &[(Part, Variant, &str)] = &[
+    (Part::TouchArrival, Variant::Normal, "TouchSkins/touch_just.png"),
+    (Part::TouchSecond, Variant::Normal, "TouchSkins/touch_border_2.png"),
+    (Part::TouchThird, Variant::Normal, "TouchSkins/touch_border_3.png"),
+    (
+        Part::TouchSecond,
+        Variant::Simultaneous,
+        "TouchSkins/touch_border_2_each.png",
+    ),
+    (
+        Part::TouchThird,
+        Variant::Simultaneous,
+        "TouchSkins/touch_border_3_each.png",
+    ),
+    (Part::TouchSecond, Variant::Break, "TouchSkins/touch_break_border_2.png"),
+    (Part::TouchThird, Variant::Break, "TouchSkins/touch_break_border_3.png"),
+    (Part::TouchSecond, Variant::Mine, "TouchSkins/touch_mine_border_2.png"),
+    // The dev branch loads the repeated suffix. Prefer it if both spellings exist.
+    (Part::TouchThird, Variant::Mine, "TouchSkins/touch_mine_border_3.png"),
+    (
+        Part::TouchThird,
+        Variant::Mine,
+        "TouchSkins/touch_mine_border_3_mine.png",
+    ),
+    (
+        Part::TouchSecond,
+        Variant::BreakMine,
+        "TouchSkins/touch_break_mine_border_2.png",
+    ),
+    (
+        Part::TouchThird,
+        Variant::BreakMine,
+        "TouchSkins/touch_break_mine_border_3.png",
+    ),
     (Part::TouchPoint, Variant::Normal, "TouchSkins/touch_point.png"),
     (
         Part::TouchPoint,
@@ -63,6 +96,9 @@ const MAJDATA_STATES: &[(Part, Variant, &str)] = &[
 ];
 
 const ASTRO_STATES: &[(Part, Variant, &str)] = &[
+    (Part::TouchArrival, Variant::Normal, "touch_hit"),
+    (Part::TouchSecond, Variant::Normal, "touch_stack"),
+    (Part::TouchThird, Variant::Normal, "touch_stack"),
     (Part::TouchHoldBorder, Variant::Normal, "touch_hold_bg"),
     (Part::TouchHoldBorder, Variant::Break, "touch_hold_break_bg"),
     (Part::TouchHoldBorder, Variant::Mine, "touch_hold_mine_bg"),

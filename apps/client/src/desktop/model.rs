@@ -1765,6 +1765,9 @@ impl Model {
                 self.skins.editor = None;
                 self.skins.tab = crate::skins::Tab::Mix;
                 self.popup = (self.popup != Some(popup) && self.page == Page::Player).then_some(popup);
+                if self.popup == Some(Popup::Skins) {
+                    self.update_skin_rows();
+                }
                 self.popup_scroll = 0.0;
                 self.shortcuts = false;
                 self.menu = None;

@@ -149,6 +149,7 @@ pub struct View {
     demo: Demo,
     marks: crate::grades::RingMarks,
     pub(crate) skin_counts: crate::skins::Counts,
+    pub(crate) touch_counts: crate::skins::TouchCounts,
     line_textures: crate::skins::LineTextures,
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
@@ -311,6 +312,7 @@ impl View {
             HashMap::new()
         };
         let mut view = Self {
+            touch_counts: crate::skins::TouchCounts::default(),
             skin_counts: crate::skins::counts(
                 chart,
                 &scene,

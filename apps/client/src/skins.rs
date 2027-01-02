@@ -23,6 +23,27 @@ pub use sounds::{HitSample, HitSounds, SKIN_SOUNDS};
 
 pub use urg_resources::mix::Counts;
 
+// Only ring Touch overlaps depend on the preview controls. Recompute lazily when
+// inspecting the mixer, never for every frame or every input while moving a slider.
+#[derive(Default)]
+pub(crate) struct TouchCounts {
+    preview: urg_renderer::Preview,
+    cached: std::sync::OnceLock<Counts>,
+}
+
+impl TouchCounts {
+    pub fn update(&mut self, preview: urg_renderer::Preview) {
+        let previous = self.preview;
+        self.preview = preview;
+        if preview.is_auto != previous.is_auto
+            || preview.touch_speed != previous.touch_speed
+            || (preview.touch_speed.is_none() && preview.scroll_rate != previous.scroll_rate)
+        {
+            self.cached.take();
+        }
+    }
+}
+
 impl View {
     // Count sound slots before host decoding and same-onset voice merging. A temporarily masked
     // choice still belongs to the preset and must be included in a replacement prompt.
@@ -42,12 +63,27 @@ impl View {
 
     /// The exact variant counts for conflict prompts, including assets masked by the current priority.
     pub fn skin_counts(&self) -> &Counts {
-        &self.skin_counts
+        let Scene::Ring { scene, .. } = self.scene() else {
+            return &self.skin_counts;
+        };
+        let preview = self.touch_counts.preview;
+        self.touch_counts.cached.get_or_init(|| {
+            let mut counts = self.skin_counts.clone();
+            for touch in scene.touch_appearances(preview) {
+                if self.gestures.entries.contains_key(&touch.id) {
+                    continue;
+                }
+                let art = RingArt::new(Part::Touch, touch.modifiers, touch.is_each, false);
+                let arrival = !preview.is_auto && !touch.is_hold;
+                TouchArt::new(art.base, touch.is_hold).record(&mut counts, touch.behind, arrival);
+            }
+            counts
+        })
     }
 
     /// Count the occurrences targeted by an edit without mutating or playing the chart.
     pub fn skin_uses(&self, scope: Scope) -> usize {
-        self.skin_counts.uses(scope)
+        self.skin_counts().uses(scope)
     }
 }
 
@@ -148,12 +184,26 @@ impl TouchArt {
         Self::new(art.base, piece.end > piece.start)
     }
 
-    fn record(self, counts: &mut Counts) {
-        if let Some(([top, right, bottom, left], border)) = self.hold {
-            counts.record(&[self.base, self.point, top, right, bottom, left, border], 1);
-        } else {
-            counts.record(&[self.base, self.point], 1);
+    fn record(self, counts: &mut Counts, behind: [bool; 2], arrival: bool) {
+        let mut slots = [self.base; 10];
+        slots[1] = self.point;
+        let mut used = 2;
+        if let Some((corners, border)) = self.hold {
+            slots[2..6].copy_from_slice(&corners);
+            slots[6] = border;
+            used = 7;
         }
+        for (part, shown) in Part::TOUCH_LAYERS.into_iter().zip(behind) {
+            if shown {
+                slots[used] = Slot { part, ..self.base };
+                used += 1;
+            }
+        }
+        if arrival {
+            slots[used] = Slot::normal(Part::TouchArrival);
+            used += 1;
+        }
+        counts.record(&slots[..used], 1);
     }
 }
 
@@ -172,7 +222,7 @@ pub(crate) fn counts(
                 if let Some(piece) = touches.get(&note.id) {
                     // Four converging pieces are one Touch in the player's count.
                     if piece.is_judged {
-                        TouchArt::from_piece(piece).record(&mut counts);
+                        TouchArt::from_piece(piece).record(&mut counts, [false; 2], false);
                     }
                 } else {
                     counts.record(&[line_slot(note.kind, each)], 1);
@@ -211,12 +261,8 @@ pub(crate) fn counts(
                     } => Part::Tap,
                     RingNoteKind::Tap { .. } => Part::Slide,
                     RingNoteKind::Hold { .. } => Part::Hold,
-                    RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } => {
-                        let art = RingArt::new(Part::Touch, note.modifiers, each, false);
-                        TouchArt::new(art.base, matches!(note.kind, RingNoteKind::TouchHold { .. }))
-                            .record(&mut counts);
-                        continue;
-                    }
+                    // Added by View::skin_counts at the active Touch speed.
+                    RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } => continue,
                     RingNoteKind::Slide { head, .. } => match head {
                         SlideHead::Tap => Part::Tap,
                         SlideHead::Star => Part::Slide,

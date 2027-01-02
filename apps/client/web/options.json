@@ -37,7 +37,10 @@
         "fan08": ["扇形 8", "Fan 8"],
         "fan09": ["扇形 9", "Fan 9"],
         "fan10": ["扇形 10", "Fan 10"],
-        "fan11": ["扇形 11", "Fan 11"]
+        "fan11": ["扇形 11", "Fan 11"],
+        "touch_second": ["Touch 第 2 层", "Touch layer 2"],
+        "touch_third": ["Touch 第 3 层", "Touch layer 3"],
+        "touch_arrival": ["Touch 到点", "Touch arrival"]
     },
     "skinVariants": {
         "normal": ["普通", "Normal"],

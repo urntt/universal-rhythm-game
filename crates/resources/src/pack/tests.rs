@@ -466,3 +466,26 @@ fn all_eleven_fan_bands_use_zero_based_paths_and_independent_modifiers() {
         }
     }
 }
+
+#[test]
+fn touch_borders_preserve_each_and_mine_specific_file_names_and_alternate_spelling() {
+    let three = Slot {
+        part: Part::TouchThird,
+        variant: Variant::Mine,
+    };
+    let each = Slot::note(Part::TouchSecond, true);
+    let custom = files(&[
+        ("TouchSkins/touch_border_2_each.png", "each"),
+        ("TouchSkins/touch_mine_border_3_mine.png", "dev"),
+        ("TouchSkins/touch_mine_border_3.png", "short"),
+    ])
+    .unwrap();
+    assert_eq!(custom.asset(each).unwrap().1, b"each");
+    assert_eq!(custom.asset(three).unwrap().1, b"dev");
+    let alt = files(&[("TouchSkins/touch_mine_border_3.png", "short")]).unwrap();
+    assert_eq!(alt.asset(three).unwrap().1, b"short");
+    let shared = files(&[("skin.json", "{}"), ("touch_stack.png", "same")]).unwrap();
+    for part in Part::TOUCH_LAYERS {
+        assert_eq!(shared.asset(Slot::normal(part)).unwrap().1, b"same");
+    }
+}
