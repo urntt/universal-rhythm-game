@@ -194,6 +194,8 @@ async function exercise(offline = false, compiled) {
         assert.equal(converted.info.sounds.length, 1770);
         assert.deepEqual(converted.info.fireworkTimes, info.fireworkTimes);
         assert.deepEqual(converted.info.firework, info.firework);
+        assert.deepEqual(converted.info.touchHolds, info.touchHolds);
+        assert.deepEqual(converted.info.riser, info.riser);
         const reusable = info.media;
         const first = await call("select", { id: "basic", reusable });
         assert.equal(first.info.id, "basic");

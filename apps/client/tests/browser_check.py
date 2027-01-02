@@ -2774,7 +2774,7 @@ def scheduled_hitsounds(page: Page):
             sounds: [{ code: 0, bytes: data, gain: 0.5, id: "test" }],
             soundPriority: priority,
         });
-        async function render(sounds, files, bank, levels = {}, auto = true) {
+        async function render(sounds, files, bank, levels = {}, auto = true, held, at = 0) {
             const ctx = new OfflineAudioContext(1, 24000, 48000);
             window.AudioContext = class {
                 state = "running";
@@ -2793,8 +2793,10 @@ def scheduled_hitsounds(page: Page):
                     await bank.ready;
                     mixer.skinAudio = bank;
                 }
-                mixer.sync({ ...state, auto }, true);
-                mixer.cues({ ...state, auto }, sounds);
+                const now = { ...state, auto, position: at, at, visual: at, end: 4 };
+                if (held) mixer.setTouchHolds(held);
+                mixer.sync(now, true);
+                mixer.cues(now, sounds);
                 const status = mixer.mediaStatus;
                 return { samples: (await ctx.startRendering()).getChannelData(0), status };
             } finally {
@@ -2822,10 +2824,13 @@ def scheduled_hitsounds(page: Page):
             const { Client } = await import("./client.mjs");
             const { playbackCues } = await import("./hit-levels.mjs");
             const worker = new Client();
-            let info;
+            let info, held;
             try {
                 const data = new TextEncoder().encode("&first=0.04\\n&inote_5=(120){4}Cf/B1f,1,,E\\n");
                 info = (await worker.call("open", { files: [{ name: "maidata.txt", data }] })).info;
+                const body = new TextEncoder().encode("&first=0.04\\n&inote_5=(120){4}Ch[1:1],B1h[1:1],,,,,2,E\\n");
+                held = (await worker.call("open", { files: [{ name: "maidata.txt", data: body }] })).info;
+                if (held.touchHolds.length !== 1) throw Error("Overlapping Touch Holds play more than one tone");
             } finally {
                 worker.dispose();
             }
@@ -2836,9 +2841,17 @@ def scheduled_hitsounds(page: Page):
             const quiet = await render(burst, [], null, { "hitLevels.firework": 0, guide: 100 });
             const manual = await render(burst, [], null, { guide: 100 }, false);
             const expected = peak(info.firework.pcm) * 0.45 * 0.5;
+            const first = await render([], [], null, {}, true, held);
+            const tail = await render([], [], null, {}, true, held, 2.48);
+            const low = await render([], [], null, { "hitLevels.touch": 50 }, true, held);
+            const paused = await render([], [], null, { guide: 100 }, false, held);
             return {
                 sparks: peak(sparks.samples) / expected,
                 silent: Math.max(peak(quiet.samples), peak(manual.samples)),
+                body: peak(first.samples),
+                half: peak(low.samples) / peak(first.samples),
+                tail: peak(tail.samples, 0, 2000),
+                gap: Math.max(peak(first.samples, 0, 1800), peak(tail.samples, 3500), peak(paused.samples)),
                 skin: [chart, user, layered, damaged, substitute, chartGroup, skinGroup]
                     .map((item) => item.samples[0.2 * 48000]),
                 level: own.samples[0.2 * 48000],
@@ -2855,6 +2868,8 @@ def scheduled_hitsounds(page: Page):
     }""")
     assert abs(result["level"] - 0.5 * 0.45 * 0.5) < 2e-3, result
     assert abs(result["sparks"] - 1) < 1e-3 and result["silent"] == 0, result
+    assert 0.015 < result["body"] < 0.03 and 0.015 < result["tail"] < 0.03, result
+    assert abs(result["half"] - 0.5) < 1e-3 and result["gap"] == 0, result
     for actual, gain in zip(result["skin"], [1, 0.5, 0.5, 1, 0.5, 1.5, 0.75], strict=True):
         assert abs(actual - result["level"] * gain) < 2e-3, result
     assert result["after"] < 1e-6 and result["quiet"] == "", result

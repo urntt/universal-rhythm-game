@@ -744,6 +744,17 @@ impl RingScene {
         [taps, touches]
     }
 
+    /// The half-open intervals of Touch Holds pressed by auto play, in song seconds.
+    /// Zero-length holds and mines have no sustained contact.
+    pub fn auto_touch_holds(&self) -> impl Iterator<Item = [f64; 2]> + '_ {
+        self.notes.iter().filter_map(|note| {
+            let SceneShape::Touch { end: Some(end), .. } = note.shape else {
+                return None;
+            };
+            (!note.modifiers.is_mine && end > note.time).then_some([note.time, end])
+        })
+    }
+
     /// Firework events in chart order. A Touch bursts at its time and a Touch Hold at its end (D795).
     /// A mine sets none off. Sound and picture both use the same settlement, in song seconds.
     pub fn firework_events(&self) -> impl Iterator<Item = (ObjectId, TouchArea, f64)> + '_ {

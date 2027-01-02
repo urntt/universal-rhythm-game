@@ -768,6 +768,31 @@ fn on_line_touch_conflicts_keep_one_attack_and_all_original_firework_times() -> 
 }
 
 #[test]
+fn touch_hold_audio_merges_overlaps_and_survives_both_falling_mappings() -> Result {
+    use urg_converter::TouchLayout;
+    let data = b"&first=1\n&inote_5=(120){4}1/B1hf[1:1],Ch[2:1],D1h[1:1],2h[1:1],,,,E1h[4:1],E\n";
+    let mut player = Player::read(data, None, None)?;
+    let spans = [[1.0, 4.0], [4.5, 5.0]];
+    assert_eq!(&*player.view().touch_holds(), &spans);
+    for touches in [TouchLayout::Line, TouchLayout::Converge] {
+        player.switch_with(
+            Lines,
+            &Options {
+                touches,
+                ..Options::default()
+            },
+        )?;
+        assert_eq!(&*player.view().touch_holds(), &spans);
+        assert_eq!(player.view().firework_times(), [3.0]);
+    }
+    let mut native = Player::read(&unary("Unary.pez")?, None, None)?;
+    assert!(native.view().touch_holds().is_empty());
+    native.switch(Ring)?;
+    assert!(native.view().touch_holds().is_empty());
+    Ok(())
+}
+
+#[test]
 fn unary_touch_fireworks_follow_the_mapping_and_only_burst_at_settlement() -> Result {
     use urg_converter::{FireworkLayout, LINE_Y, TouchLayout};
     let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;

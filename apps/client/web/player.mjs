@@ -247,6 +247,7 @@ export class Player {
         delete info.chartSheet;
         this.info = info;
         this.#accented = info.firework ? playbackCues(info) : undefined;
+        this.mixer.setTouchHolds(info);
         if (info.skin) this.skins.accept(info.skin);
         this.mixer.skinAudio = this.skins?.audio;
         this.#painter?.skin(this.skins?.sheet, this.#chartSheet);

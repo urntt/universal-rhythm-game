@@ -78,6 +78,12 @@ pub fn firework_sample() -> Vec<f32> {
     crate::accents::FIREWORK.to_vec()
 }
 
+/// Mono rising Touch Hold sound, with a loopable tail after the first octave.
+#[wasm_bindgen(js_name = riserSample)]
+pub fn riser_sample() -> Vec<f32> {
+    crate::accents::RISER.to_vec()
+}
+
 /// Decode a single Ogg Vorbis stream into interleaved little-endian signed PCM for local preview.
 /// Reject an incomplete stream or one whose layout differs from the worker's validated page index.
 #[wasm_bindgen(js_name = decodeVorbis)]
@@ -408,6 +414,10 @@ impl WebPlayer {
             "sounds": sounds,
             "fireworkTimes": preview.firework_times(),
             "fireworkRate": crate::accents::RATE,
+            "touchHolds": &*preview.touch_holds(),
+            "riserRate": crate::accents::RISER_RATE,
+            "sustain": crate::accents::SUSTAIN,
+            "release": crate::accents::RELEASE,
             "hitsounds": preview.hitsounds(),
             "backgroundDim": player.background_dim(),
             "screenPrograms": screen_programs(player),

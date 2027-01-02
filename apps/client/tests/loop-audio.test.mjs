@@ -1,11 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { LoopCues } from "../web/loop-audio.mjs";
+import { HoldCues, LoopCues } from "../web/loop-audio.mjs";
 import { fitsLoop, loopRange, loopSamples, pcmSamples, RATE, temporaryPcm } from "../web/pcm.mjs";
 
 const always = () => true;
 const blob = new Blob([new Uint8Array([0, 1, 2, 3])]);
+
+test("holds crossing a seek or A resume at the played age and never borrow a neighboring lap", () => {
+    const spans = new HoldCues([[0, 1], [1.5, 2.125], [2.25, 3.5], [4.5, 5]]);
+    const clock = new LoopCues({ start: 2, stop: 3 }, { position: 2, rate: 2 }, 10).holdClock();
+    const events = [];
+    const fill = (now, until) => spans.fill(clock, now, until, 64, (...args) => events.push(args));
+    assert.equal(fill(10, 10.125), 10.125);
+    assert.deepEqual(events, [[10, 0.25, 10.0625]]);
+    assert.equal(fill(10.0625, 10.25), 10.5);
+    assert.equal(fill(10.125, 10.375), 10.5);
+    assert.equal(fill(10.375, 10.625), 10.625);
+    assert.deepEqual(events.slice(1), [[10.125, 0, 10.5], [10.5, 0.25, 10.5625]]);
+    assert.equal(fill(2010.25, 2010.375), 2010.5);
+    assert.deepEqual(events.slice(3), [[2010.25, 0.125, 2010.5]]);
+    spans.cancel();
+    assert.equal(fill(10.25, 10.375), 10.5);
+    assert.deepEqual(events[4], [10.25, 0.125, 10.5]);
+});
+
+test("a hold split at music startup resumes after zero and a full queue can retry the current body", () => {
+    const holds = new HoldCues([[-1, 1]]);
+    const events = [];
+    const play = (...args) => events.push(args);
+    holds.fill({ origin: 1, start: -0.25, stop: 0, rate: 1 }, 1, 1.1, 4, play);
+    holds.fill({ origin: 1.125, start: -0.125, stop: 0, rate: 1 }, 1.125, 1.2, 4, play);
+    const clock = { origin: 2, start: 0, stop: 4, rate: 1 };
+    assert.equal(holds.fill(clock, 2, 2.125, 0, play), 2.125);
+    holds.fill(clock, 2.25, 2.375, 4, play);
+    assert.deepEqual(events, [[1, 0.75, 1.25], [2.25, 1.25, 3]]);
+});
+
+test("one-sample loops bound the number of sustain sources, including when both endpoints are held", () => {
+    const clock = { origin: 0, start: 1, stop: 1 + 1 / RATE, rate: 1, period: 1 / RATE };
+    const spans = new HoldCues([[0.5, 2]]);
+    const events = [];
+    assert.equal(spans.fill(clock, 0, 1, 4, (...args) => events.push(args)), 1);
+    assert.equal(events.length, 4);
+    assert.equal(events[0][1], 0.5);
+    assert.equal(new HoldCues([[0, 1], [clock.stop, 3]]).fill(clock, 0, 1, 4, assert.fail), undefined);
+});
 
 function decoder(test, channels) {
     const decoded = {

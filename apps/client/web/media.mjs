@@ -1,8 +1,8 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { Client } from "./client.mjs";
-import { HitFaders } from "./hit-levels.mjs";
+import { HitFaders, touchMask } from "./hit-levels.mjs";
 import { logEvent } from "./journal.mjs";
-import { firstCue, LoopAudio } from "./loop-audio.mjs";
+import { firstCue, HoldCues, LoopAudio } from "./loop-audio.mjs";
 import { LoopPictures } from "./loop-pictures.mjs";
 import { loopEnd, MediaClock, SEEK_TOLERANCE } from "./media-clock.mjs";
 import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
@@ -212,6 +212,8 @@ export class Mixer extends EventTarget {
     #queued = new Set();
     #hitsounds = [];
     #accents = new WeakMap();
+    #holdCues;
+    #riser;
     skinAudio = new SkinAudio();
 
     skinSoundReport(cues) {
@@ -478,6 +480,7 @@ export class Mixer extends EventTarget {
 
     cancel() {
         this.#loop.cues?.cancel();
+        this.#holdCues?.cancel();
         if (this.#cueStart) this.#cueStart.refill = undefined;
         clearTimeout(this.#cueTimer);
         this.#cueTimer = undefined;
@@ -1540,6 +1543,21 @@ export class Mixer extends EventTarget {
         }
     }
 
+    setTouchHolds({ touchHolds, riser }) {
+        this.#riser = riser;
+        this.#holdCues = riser && new HoldCues(touchHolds);
+    }
+
+    #sustain(state, clock, now) {
+        if (!this.#holdCues || !state.auto || !this.prefs.hits) return;
+        const available = Math.max(0, MAX_QUEUED_TONES - this.#queued.size);
+        return this.#holdCues.fill(clock, now, now + CUE_LOOKAHEAD, available,
+            (at, age, finish) => {
+                const { buffer } = this.#accent(this.#riser);
+                this.#sample(at, buffer, 1, this.#queued, touchMask, { age, finish });
+            });
+    }
+
     cues(state, sounds, elapsed = 0) {
         clearTimeout(this.#cueTimer);
         this.#cueTimer = undefined;
@@ -1594,6 +1612,10 @@ export class Mixer extends EventTarget {
                     sounds, base, MAX_CUE_LATENESS, base + CUE_LOOKAHEAD, MAX_QUEUED_TONES, play,
                 );
                 flush();
+                if (this.#holdCues) {
+                    const held = this.#sustain(state, this.#loop.cues.holdClock(), base);
+                    if (held !== undefined && (next === undefined || held < next)) next = held;
+                }
             } catch {
                 this.#disableTones();
                 return;
@@ -1620,6 +1642,7 @@ export class Mixer extends EventTarget {
         const first = firstCue(sounds, from);
         let i = first;
         const base = audio.currentTime;
+        let held;
         try {
             for (; i < sounds.length && sounds[i][0] < to; i++) {
                 const [start, , sound, custom, group] = sounds[i];
@@ -1630,13 +1653,17 @@ export class Mixer extends EventTarget {
                 play(when, sound, custom, start, group);
             }
             flush();
+            if (this.#holdCues) {
+                held = this.#sustain(state, { start: at, stop: end, rate: state.rate, origin: base }, base);
+            }
         } catch {
             this.#disableTones();
             return;
         }
         // Sleep through rests. If the next render is late, refill from the same
         // uncorrected observation, without asking the worker for another drawing.
-        const next = sounds[i]?.[0];
+        const sustainAt = held === undefined ? Infinity : at + (held - base) * state.rate;
+        const next = Math.min(sounds[i]?.[0] ?? Infinity, sustainAt);
         if (next < end) {
             // Revisit the earlier deadline if a temporarily lagging decoder
             // catches up. Never poll faster than one refill interval.
@@ -1709,24 +1736,37 @@ export class Mixer extends EventTarget {
         return this.#accents.get(sound);
     }
 
-    #sample(at, buffer, volume, queue = this.#queued, groups) {
+    #sample(at, buffer, volume, queue = this.#queued, groups, span) {
         if (!this.prefs.hits || queue.size >= MAX_QUEUED_TONES) return;
         const audio = this.#audio;
         const source = audio.createBufferSource();
         const gain = audio.createGain();
         source.buffer = buffer;
         gain.gain.value = HITSOUND_GAIN * volume;
-        at = Math.max(at, audio.currentTime);
+        const scheduled = Math.max(at, audio.currentTime);
+        if (span && scheduled >= span.finish) return;
         source.connect(gain);
         if (queue === this.#queued) {
             const trim = audio.createGain();
             gain.connect(trim).connect(this.#cueOutput("triangle"));
-            this.#hitFaders.add(source, trim, groups, at);
+            this.#hitFaders.add(source, trim, groups, scheduled, Boolean(span));
         } else gain.connect(this.#cueOutput("triangle"));
         source.onended = () => this.#ended(source, queue);
-        source.start(at);
+        if (span) {
+            const { sustain, release } = this.#riser;
+            const cycle = buffer.duration - sustain;
+            const age = span.age + (scheduled - at);
+            source.loop = true;
+            source.loopStart = sustain;
+            source.loopEnd = buffer.duration;
+            const time = Math.max(scheduled, span.finish - release);
+            const fraction = Math.min(1, (span.finish - time) / release);
+            gain.gain.setValueAtTime(HITSOUND_GAIN * volume * fraction, time);
+            gain.gain.linearRampToValueAtTime(0, span.finish);
+            source.start(scheduled, age < sustain ? age : sustain + (age - sustain) % cycle);
+        } else source.start(scheduled);
         queue.add(source);
-        source.stop(at + Math.min(buffer.duration, MAX_HITSOUND_SECONDS));
+        source.stop(span?.finish ?? scheduled + Math.min(buffer.duration, MAX_HITSOUND_SECONDS));
     }
 
     // Decode the package's own hit sounds, by their place in `names` (D816). A failed decode

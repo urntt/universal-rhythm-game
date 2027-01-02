@@ -959,6 +959,39 @@ test("fireworks at A repeat once per lap, never at B or on the guide bus", async
     assert.ok(sources.every(source => source.stopped));
 });
 
+test("a single held voice reconnects at A, follows Touch during playback and stops with the loop", async test => {
+    const { mixer, options, sources, audio, tick } = await mixerTest(test, undefined, { hits: 50, guide: 40 });
+    await prepare(mixer);
+    const riser = { rate: RATE, pcm: new Float32Array(RATE * 1.25), sustain: 1, release: 0.008 };
+    mixer.setTouchHolds({ touchHolds: [[-1.25, 0.5]], riser });
+    mixer.sync(section, true);
+    mixer.cues(section, []);
+    mixer.cues(section, []);
+    assert.equal(sources.length, 2);
+    const body = sources[1];
+    assert.equal(body.loop, true);
+    assert.equal(body.loopStart, 1);
+    assert.equal(body.loopEnd, 1.25);
+    assert.equal(body.when, 2);
+    assert.equal(body.offset, 1.125);
+    assert.equal(body.stopAt, 2.25);
+    options["hitLevels.touch"] = 0;
+    mixer.volume();
+    assert.equal(body.gain.output.gain.value, 0);
+    audio.currentTime = 2.2;
+    options["hitLevels.touch"] = 125;
+    mixer.volume();
+    assert.equal(body.gain.output.gain.value, 1.25);
+    tick(300);
+    assert.equal(sources.length, 3);
+    assert.equal(sources[2].when, 2.25);
+    assert.equal(sources[2].offset, 1.125);
+    assert.equal(sources[2].stopAt, 2.5);
+    assert.equal(tones.length, 0);
+    mixer.pause();
+    assert.ok(sources.every(source => source.stopped));
+});
+
 test("the loop reads a numeric copy of optional browser underruns only on an active music clock", async (test) => {
     const { mixer, audio } = await mixerTest(test, undefined, { hits: 0, guide: 0 });
     await prepare(mixer);

@@ -14,7 +14,9 @@ use super::{Loading, Track};
 use crate::Player;
 
 mod groups;
+mod sustain;
 use groups::{Fade, Gains};
+use sustain::Bank;
 
 const TONE_SECONDS: f64 = 0.060;
 
@@ -138,7 +140,7 @@ struct Trigger {
 pub struct Plan {
     transport: Transport,
     cues: Arc<[Trigger]>,
-    clips: Arc<[Option<Clip>]>,
+    bank: Arc<Bank>,
     // The longest a voice rings, in song seconds at the normal speed.
     longest: f64,
     hitsound_offset: f64,
@@ -220,10 +222,14 @@ impl Plan {
             cues.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.guide.cmp(&b.guide)));
         }
         let longest = clips.iter().flatten().map(Clip::seconds).fold(TONE_SECONDS, f64::max);
+        let holds = view.touch_holds();
+        if !holds.is_empty() {
+            std::sync::LazyLock::force(&crate::accents::RISER);
+        }
         let mut plan = Self {
             transport: player.transport().clone(),
             cues: cues.into(),
-            clips,
+            bank: Arc::new(Bank { clips, holds }),
             longest,
             hitsound_offset: 0.0,
             max_voices: devices::DEFAULT_VOICES,
@@ -272,7 +278,7 @@ impl Plan {
             groups: 1 << HitGroup::Tap.index(),
             guide: false,
         }]);
-        plan.clips = Arc::new([Some(clip)]);
+        Arc::make_mut(&mut plan.bank).clips = Arc::new([Some(clip)]);
         plan.longest = duration;
         Ok((plan, duration))
     }
@@ -294,7 +300,7 @@ impl Plan {
         Ok(Self {
             transport,
             cues: cues.into(),
-            clips: Arc::new([]),
+            bank: Arc::default(),
             longest: TONE_SECONDS,
             hitsound_offset: 0.0,
             max_voices: devices::DEFAULT_VOICES,
@@ -338,7 +344,24 @@ impl Plan {
 
     /// Only schedule notes belonging to this seek or lap. If there is no room for compensation at
     /// either edge, keep the original onset instead of dropping it or leaking into another lap.
-    fn schedule(&self, first: f64) -> Arc<[Trigger]> {
+    fn schedule(&self, first: f64) -> Schedule {
+        let mut end = self.transport.length().unwrap_or(f64::INFINITY);
+        if let Some(region) = self.transport.loop_range()
+            && first < region.end()
+        {
+            end = end.min(region.end());
+        }
+        let offsets = Offsets {
+            hitsound: self.hitsound_offset,
+            ..Offsets::default()
+        };
+        Schedule {
+            hits: self.triggers(first, end, offsets),
+            holds: self.bank.holds(first, end, offsets, self.transport.rate()),
+        }
+    }
+
+    fn triggers(&self, first: f64, end: f64, offsets: Offsets) -> Arc<[Trigger]> {
         let guide = self.controls.guide > 0.0;
         let enabled = if self.controls.hits == 0.0 {
             0
@@ -351,17 +374,6 @@ impl Plan {
         if self.hitsound_offset == 0.0 && enabled == u8::MAX {
             return self.cues.clone();
         }
-        let mut end = self.transport.length().unwrap_or(f64::INFINITY);
-        if let Some(region) = self.transport.loop_range()
-            && first < region.end()
-            && region.start() < end
-        {
-            end = end.min(region.end());
-        }
-        let offsets = Offsets {
-            hitsound: self.hitsound_offset,
-            ..Offsets::default()
-        };
         let begin = self.cues.partition_point(|cue| cue.start < first);
         let stop = self.cues.partition_point(|cue| cue.start < end);
         let mut events = Vec::new();
@@ -452,7 +464,9 @@ impl Tones {
         }
         let tempo = plan.transport.rate();
         let gains = state.fade.at(state.written + 1);
+        let mut voices = 0;
         for (cue, clip) in state.voices(position, true) {
+            let mut active = false;
             let since = (position - cue.start) / tempo;
             let tones = self.samples.get((since * rate).round() as usize);
             // A muted layer may be absent from the compensated voice schedule. Do
@@ -464,9 +478,11 @@ impl Tones {
                 if hit >= CUSTOM {
                     if let Some(level) = clip.and_then(|clip| clip.at(since)) {
                         layers.hits += level * CLIP_GAIN * gain;
+                        active = true;
                     }
                 } else if let Some(tones) = tones {
                     layers.hits += tones[usize::from(hit).min(DRAG)] * gain;
+                    active = true;
                 }
             }
             if controls.guide > 0.0
@@ -474,15 +490,26 @@ impl Tones {
                 && let Some(tones) = tones
             {
                 layers.guide += tones[GUIDE];
+                active = true;
             }
+            voices += u16::from(active);
+        }
+        if voices < plan.max_voices && controls.hits > 0.0 && !state.schedule.holds.is_empty() {
+            let gain = gains.loudest(1 << HitGroup::Touch.index());
+            layers.hits += sustain::voice(&state.schedule.holds, position, tempo) * gain;
         }
     }
+}
+
+struct Schedule {
+    hits: Arc<[Trigger]>,
+    holds: Arc<[[f64; 2]]>,
 }
 
 struct Playing {
     plan: Plan,
     fade: Fade,
-    schedule: Arc<[Trigger]>,
+    schedule: Schedule,
     schedule_start: f64,
     // Only started voices retain a reference to their exact sample across bank changes.
     ringing: Vec<(Trigger, Option<Clip>)>,
@@ -501,14 +528,14 @@ impl Playing {
         let earliest = self
             .first
             .max(position - self.plan.longest * self.plan.transport.rate());
-        let end = self.schedule.partition_point(|cue| {
+        let end = self.schedule.hits.partition_point(|cue| {
             if include_now {
                 cue.start <= position
             } else {
                 cue.start < position
             }
         });
-        self.schedule[..end]
+        self.schedule.hits[..end]
             .iter()
             .rev()
             .take_while(|cue| cue.start >= self.schedule_start)
@@ -516,7 +543,7 @@ impl Playing {
                 let clip = cue
                     .hit
                     .and_then(|hit| hit.checked_sub(CUSTOM))
-                    .and_then(|index| self.plan.clips.get(usize::from(index)))
+                    .and_then(|index| self.plan.bank.clips.get(usize::from(index)))
                     .and_then(Option::as_ref);
                 (cue, clip)
             })
@@ -725,7 +752,7 @@ impl Mixer {
         state.plan.max_voices = plan.max_voices;
         if cues_changed {
             state.plan.cues = plan.cues;
-            state.plan.clips = plan.clips;
+            state.plan.bank = plan.bank;
             state.plan.longest = state
                 .ringing
                 .iter()

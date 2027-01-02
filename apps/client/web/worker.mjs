@@ -1,6 +1,6 @@
 import init, {
     LoosePackage, WebDocument, WebLogs, WebSkinFolder, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment,
-    decodeVorbis, fireworkSample, logOptions, playerModule, stretchLoop, summarizeSync,
+    decodeVorbis, fireworkSample, logOptions, playerModule, riserSample, stretchLoop, summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE, vorbisPreview } from "./pcm.mjs";
@@ -86,6 +86,11 @@ function describe(includeMedia, current = player, reusable) {
     if (info.fireworkTimes.length) {
         const pcm = fireworkSample();
         info.firework = { pcm, rate: info.fireworkRate };
+        transfer.push(pcm.buffer);
+    }
+    if (info.touchHolds.length) {
+        const pcm = riserSample();
+        info.riser = { pcm, rate: info.riserRate, sustain: info.sustain, release: info.release };
         transfer.push(pcm.buffer);
     }
     if (info.lineTextureSize) {

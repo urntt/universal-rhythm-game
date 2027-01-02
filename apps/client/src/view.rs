@@ -233,6 +233,7 @@ pub struct View {
     screen: Option<Screen>,
     videos: Option<Videos>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
+    touch_holds: Arc<[[f64; 2]]>,
     eaches: HashMap<ObjectId, bool>,
     /// The notes of an approximated falling layout made from a protected (EX) ring note (D828).
     exes: HashSet<ObjectId>,
@@ -354,9 +355,12 @@ impl View {
             .flatten();
         // A falling layout approximated from a ring chart marks EACH where the ring does (D806). Its own marks
         // would count the four pieces of a Touch, and Break markers, as notes at the same time.
-        let (touch_pieces, eaches, exes, head_groups) = match (&mapping, field) {
-            (Some((_, report)), PlayfieldKind::Lines) => {
-                let ring = ring_input.ring_scene(Some(id), None, None)?.eaches();
+        let mut touch_holds = Arc::default();
+        let (touch_pieces, eaches, exes, head_groups) = match (&mapping, &scene) {
+            (Some((_, report)), Scene::Lines(_)) => {
+                let original = ring_input.ring_scene(Some(id), None, None)?;
+                touch_holds = merged_holds(&original);
+                let ring = original.eaches();
                 let heads = heads(chart);
                 // Only a head is EACH in the ring: a slide's Drags and Flicks are not.
                 let eaches: HashMap<_, _> = report
@@ -421,7 +425,8 @@ impl View {
                     head_groups,
                 )
             }
-            (_, PlayfieldKind::Ring) => {
+            (_, Scene::Ring { scene, .. }) => {
+                touch_holds = merged_holds(scene);
                 let groups = chart
                     .ring
                     .iter()
@@ -488,6 +493,7 @@ impl View {
             screen,
             videos,
             touch_pieces,
+            touch_holds,
             eaches,
             exes,
             head_groups,
@@ -725,6 +731,12 @@ impl View {
             .collect()
     }
 
+    /// Disjoint spans of sustained Touch Hold audio, including holds merged into an on-line attack.
+    /// Times are in song seconds. The release boundary is exclusive.
+    pub fn touch_holds(&self) -> Arc<[[f64; 2]]> {
+        self.touch_holds.clone()
+    }
+
     /// One sound per simultaneous burst. A merged Touch can have no separate hit to attach a sound to.
     pub fn firework_times(&self) -> Vec<f64> {
         let mut times: Vec<_> = match &self.scene {
@@ -884,6 +896,21 @@ fn touch_pieces(
         }
     }
     pieces
+}
+
+// MajdataPlay has one rising voice while any Touch Hold is pressed. A later overlapping
+// hold must not restart that voice or be cut short when the first finger lifts.
+fn merged_holds(scene: &RingScene) -> Arc<[[f64; 2]]> {
+    let mut spans: Vec<_> = scene.auto_touch_holds().collect();
+    spans.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+    spans.dedup_by(|next, current| {
+        if next[0] > current[1] {
+            return false;
+        }
+        current[1] = current[1].max(next[1]);
+        true
+    });
+    spans.into()
 }
 
 // Match the order in MajdataPlay's PlayTapSound. Classify after applying modifiers, before selecting a recording.

@@ -82,6 +82,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "audio/formats.rs",
     "audio/mixer.rs",
     "audio/mixer/groups.rs",
+    "audio/mixer/sustain.rs",
     "audio/mod.rs",
     "audio/routes.rs",
     "audio/track.rs",

@@ -230,6 +230,61 @@ export function firstCue(sounds, position) {
     return lowerBound(0, sounds.length, position, (i) => sounds[i][0]);
 }
 
+// A sustained note can straddle a seek, zero or A without any onset inside the new window.
+// Remember only the most recent scheduled span. The Rust timeline merges all overlapping contacts.
+export class HoldCues {
+    #spans;
+    #lap = -1;
+    #index = -1;
+    #edge;
+
+    constructor(spans) {
+        this.#spans = spans;
+    }
+
+    cancel() {
+        this.#lap = this.#index = -1;
+        this.#edge = undefined;
+    }
+
+    // origin is the audio time of start. Only a real looping buffer repeats on that clock.
+    fill({ origin, start, stop, rate, period }, now, until, limit, play) {
+        // The lead-in is deliberately clipped at zero until the media clock starts. A body
+        // crossing it must re-enter at its real age once the other side becomes available.
+        if (this.#edge !== undefined && start >= this.#edge) this.cancel();
+        this.#edge = period ? undefined : stop;
+        const spans = this.#spans;
+        const first = lowerBound(0, spans.length, start, i => spans[i][1]);
+        const begin = spans[first]?.[1] === start ? first + 1 : first;
+        const end = firstCue(spans, stop);
+        if (begin >= end) return;
+        const current = period ? Math.max(0, Math.floor((now - origin) / period)) : 0;
+        let lap = Math.max(current, this.#lap);
+        let count = 0;
+        // Limit the work even for an extremely short repeating region.
+        for (let pass = 0; pass <= limit; ++pass, ++lap) {
+            const base = period ? origin + lap * period : origin;
+            const position = start + Math.max(0, now - base) * rate;
+            const next = this.#lap === lap ? Math.max(begin, this.#index + 1) : begin;
+            let i = lowerBound(next, end, position, index => spans[index][1]);
+            for (; i < end; ++i) {
+                const [head, tail] = spans[i];
+                const onset = base + (head - start) / rate;
+                const when = Math.max(base, now, onset);
+                const finish = base + (Math.min(tail, stop) - start) / rate;
+                if (finish <= when) continue;
+                if (when >= until) return when;
+                if (count++ >= limit) return until;
+                play(when, when - onset, finish);
+                this.#lap = lap;
+                this.#index = i;
+            }
+            if (!period) return;
+        }
+        return until;
+    }
+}
+
 // Schedule against the source's own repeating period. The host may be waiting
 // for a video seek or a lap number when the first note of the next lap sounds.
 export class LoopCues {
@@ -251,6 +306,12 @@ export class LoopCues {
 
     cancel() {
         this.#through = undefined;
+    }
+
+    holdClock() {
+        return {
+            origin: this.#origin, start: this.#start, stop: this.#stop, rate: this.#rate, period: this.#period,
+        };
     }
 
     fill(sounds, now, lateness, until, limit, play) {

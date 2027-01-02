@@ -1119,3 +1119,72 @@ fn audition_uses_the_hit_gain_without_the_song_guide_or_a_second_onset() -> Resu
     assert!(samples[1024..].iter().flatten().all(|&s| s == 0.0));
     Ok(())
 }
+
+#[test]
+fn a_single_touch_riser_survives_seek_rate_loops_and_cross_view_playback() -> Result<()> {
+    use urg_library::local::{HitGroup, HitLevels};
+    use urg_urc::PlayfieldKind::{Lines, Ring};
+    let data = b"&first=0.25\n&inote_5=(120){4}B1h[1:1],Ch[1:1],,,,,,1,E\n";
+    const RATE: usize = 8192;
+    let mut player = Player::read(data, None, None)?;
+    let render = |player: &Player, gain: u8, offset: f64| -> Result<Vec<f32>> {
+        let mut levels = HitLevels::default();
+        levels.set(HitGroup::Touch, Some(gain)).map_err(anyhow::Error::msg)?;
+        let mut plan = Plan::new(
+            player,
+            Controls {
+                hits: 1.0,
+                ..Default::default()
+            },
+        );
+        plan.set_hit_levels(levels);
+        plan.set_output_profile(urg_audio::devices::Profile {
+            hitsound_offset: offset,
+            ..Default::default()
+        })?;
+        let mut mixer = Mixer::new(None, RATE as u32)?;
+        mixer.apply(plan, 0.0)?;
+        let mut output = vec![Layers::default(); RATE * 3];
+        mixer.render_layers(&mut output)?;
+        assert!(output.iter().all(|s| s.guide == 0.0));
+        Ok(output.into_iter().map(|s| s.hits).collect())
+    };
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        player.set_loop(0.0, None)?;
+        player.seek(0.0, 0.0)?;
+        player.set_rate(0.0, 1.0)?;
+        player.set_auto(true);
+        player.play(0.0);
+        assert_eq!(&*player.view().touch_holds(), &[[0.25, 2.75]]);
+        let normal = render(&player, 100, 0.0)?;
+        let early = render(&player, 100, 0.125)?;
+        assert_eq!(&normal[RATE / 4..], &early[RATE / 8..RATE * 23 / 8]);
+        assert!(normal[..RATE / 4].iter().all(|&s| s == 0.0));
+        assert!(normal[RATE * 11 / 4..].iter().all(|&s| s == 0.0));
+        let body = &normal[RATE..RATE * 2];
+        assert!(body.chunks(256).all(|slice| slice.iter().any(|s| s.abs() > 0.03)));
+        assert_eq!(body[RATE / 4..RATE / 2], body[RATE / 2..RATE * 3 / 4]);
+        let half = render(&player, 50, 0.0)?;
+        for i in RATE..RATE * 2 {
+            assert_eq!(half[i], normal[i] * 0.5);
+        }
+        assert!(render(&player, 0, 0.0)?[RATE..].iter().all(|&s| s == 0.0));
+        player.set_auto(false);
+        assert!(render(&player, 100, 0.0)?.iter().all(|&s| s == 0.0));
+        player.set_auto(true);
+        player.seek(0.0, 1.0)?;
+        assert_eq!(&render(&player, 100, 0.0)?[..RATE], body);
+        player.set_rate(0.0, 2.0)?;
+        player.seek(0.0, 1.75)?;
+        assert_eq!(&render(&player, 100, 0.0)?[..RATE / 4], &body[..RATE / 4]);
+        player.set_loop(0.0, Some((1.75, 2.25)))?;
+        let looping = render(&player, 100, 0.0)?;
+        for lap in looping.chunks(RATE / 4) {
+            assert_eq!(lap, &body[..RATE / 4]);
+        }
+        player.pause(0.0);
+        assert!(render(&player, 100, 0.0)?.iter().all(|&s| s == 0.0));
+    }
+    Ok(())
+}

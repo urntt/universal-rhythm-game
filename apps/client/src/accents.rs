@@ -27,9 +27,38 @@ pub(crate) static FIREWORK: LazyLock<Arc<[f32]>> = LazyLock::new(|| {
         .collect()
 });
 
+// After the first second the last quarter-second loops. Both oscillators and the soft
+// amplitude ripple make whole cycles inside that interval, including at the octave change.
+pub(crate) const RISER_RATE: u32 = 12_000;
+pub(crate) const SUSTAIN: f64 = 1.0;
+pub(crate) const CYCLE: f64 = 0.25;
+pub(crate) const RELEASE: f64 = 0.008;
+pub(crate) static RISER: LazyLock<Arc<[f32]>> = LazyLock::new(|| {
+    let length = (f64::from(RISER_RATE) * (SUSTAIN + CYCLE)) as u32;
+    (0..length)
+        .map(|n| {
+            let t = f64::from(n) / f64::from(RISER_RATE);
+            let rise = t.min(SUSTAIN);
+            let phase = TAU * 330.0 * (rise * (1.0 + 0.5 * rise / SUSTAIN) + 2.0 * (t - rise));
+            let shimmer = 0.92 + 0.08 * (TAU * t / CYCLE).cos();
+            let wave = phase.sin() + 0.14 * (2.0 * phase).sin();
+            (0.10 * wave * shimmer * (t / 0.035).min(1.0)) as f32
+        })
+        .collect()
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sustained_touch_tone_wraps_on_a_matching_zero_crossing() {
+        let repeat = (SUSTAIN * f64::from(RISER_RATE)) as usize;
+        assert_eq!(RISER[0], 0.0);
+        assert!(RISER[repeat].abs() < 0.00001);
+        assert!((RISER[repeat + 1] + RISER[RISER.len() - 1]).abs() < 0.00001);
+        assert!(RISER.iter().all(|s| s.abs() < 0.12));
+    }
 
     #[test]
     fn firework_has_a_clean_attack_audible_sparks_and_a_quiet_tail() {

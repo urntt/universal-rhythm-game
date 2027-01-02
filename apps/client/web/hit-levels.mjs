@@ -5,6 +5,7 @@ export const hitKeys = options.hitGroups.map(({ id }) => "hitLevels." + id);
 
 // Build one ordered schedule per view. Keep the chart's note count and sound-source report intact.
 const fireworkGroup = hitKeys.indexOf("hitLevels.firework");
+export const touchMask = 1 << hitKeys.indexOf("hitLevels.touch");
 export function playbackCues({ sounds, firework, fireworkTimes }) {
     if (!firework || !fireworkTimes.length) return sounds;
     const bursts = fireworkTimes.map(at => [at, at, firework, -1, fireworkGroup]);
@@ -22,13 +23,13 @@ export class HitFaders {
         for (const voice of this.#voices.values()) {
             // A queued note still follows all changes. Once heard, a group that was silent at its
             // onset cannot revive the tail of a long clip, even if another action shared the clip.
-            if (voice.when <= now) voice.groups &= voice.active;
+            if (!voice.sustained && voice.when <= now) voice.groups &= voice.active;
             this.#apply(voice, now);
         }
     }
 
-    add(source, trim, groups, when) {
-        const voice = { trim, groups, when };
+    add(source, trim, groups, when, sustained = false) {
+        const voice = { trim, groups, when, sustained };
         this.#apply(voice);
         this.#voices.set(source, voice);
     }
