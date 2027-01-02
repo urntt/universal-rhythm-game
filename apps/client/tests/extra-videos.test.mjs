@@ -23,6 +23,8 @@ function page() {
                 duration: NaN, videoWidth: 0, videoHeight: 0,
                 play() { this.paused = false; return Promise.resolve(); },
                 pause() { this.paused = true; },
+                removeAttribute(key) { delete this[key]; },
+                load() { this.readyState = 0; },
             });
         }
         return node;
@@ -125,4 +127,39 @@ test("package videos paint turned, clipped, faded and mirrored for screen effect
     assert.deepEqual(calls.find(([name]) => name === "drawImage").slice(2), [-200, -50, 400, 100]);
     assert.deepEqual(calls.find(([name]) => name === "globalAlpha"), ["globalAlpha", 0.75]);
     assert.ok(calls.some(([name, value]) => name === "filter" && /tint-128-128-128/.test(value)));
+});
+
+test("disabled videos never attach or leak into effects, and re-enabling follows the paused playhead", async () => {
+    const container = page();
+    const paths = ["a.webm"];
+    const videos = new ExtraVideos(container);
+    videos.enabled = false;
+    await videos.load(paths, [new Uint8Array(4)]);
+    const frame = container.children[0];
+    const video = frame.children[0];
+    assert.equal(video.src, undefined);
+    videos.enabled = true;
+    assert.equal(video.src, "blob:video");
+    Object.assign(video, { duration: 4, videoWidth: 320, videoHeight: 180, readyState: 4 });
+    video.dispatch("loadedmetadata");
+    videos.render([placed()], paths, 1, { playing: true, rate: 1 });
+    assert.equal(frame.hidden, false);
+    assert.equal(video.paused, false);
+    videos.enabled = false;
+    assert.equal(frame.hidden, true);
+    assert.equal(video.src, undefined);
+    assert.equal(video.paused, true);
+    video.readyState = 4;
+    video.dispatch("loadedmetadata");
+    videos.render([placed()], paths, 1, { playing: true, rate: 1 });
+    assert.equal(videos.paint({}, [placed()], paths), false);
+    assert.deepEqual(videos.clips(paths), [null]);
+    assert.equal(video.paused, true);
+    videos.enabled = true;
+    video.dispatch("loadedmetadata");
+    videos.render([placed({ elapsed: 3.5 })], paths, 1, { playing: false, rate: 1 });
+    assert.equal(video.currentTime, 3.5);
+    assert.equal(frame.hidden, false);
+    videos.clear();
+    assert.equal(video.src, undefined);
 });

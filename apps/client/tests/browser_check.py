@@ -4475,6 +4475,51 @@ def open_video(page: Page, url: str, clip: Path):
         mark("ready")
 
 
+def extra_video_controls(page: Page, url: str, clip: Path):
+    # A PEZ video is placed on the stage, independently of the ordinary background movie.
+    note = {"type": 1, "startTime": [8, 0, 1], "endTime": [8, 0, 1], "positionX": 0, "above": 1}
+    chart = {
+        "META": {"RPEVersion": 150, "offset": 0, "name": "Video overlays"},
+        "BPMList": [{"bpm": 60, "startTime": [0, 0, 1]}],
+        "judgeLineList": [{"notes": [note]}],
+    }
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.writestr("chart.json", json.dumps(chart))
+        archive.writestr("info.yml", "name: Video overlays\nchart: chart.json\n")
+        archive.writestr("extra.json", json.dumps({"bpm": 60, "videos": [{"time": [0, 0, 1], "path": "note.webm"}]}))
+        archive.writestr("note.webm", clip.read_bytes())
+    page.goto(url + "/player/")
+    page.locator("#library").wait_for()
+    page.locator("#files").set_input_files({
+        "name": "layer.pez", "mimeType": "application/zip", "buffer": data.getvalue(),
+    })
+    expect(page.locator("#song")).to_have_text("Video overlays")
+    wait_for_player(page)
+    page.locator("#seek").evaluate("""node => {
+        node.valueAsNumber = 1.5;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    ready = """() => {
+        const video = document.querySelector("#extras video");
+        return video?.readyState >= 2 && !video.seeking && video.paused && !video.parentElement.hidden
+            && Math.abs(video.currentTime - 1.5) < 0.03;
+    }"""
+    page.wait_for_function(ready)
+    page.locator("#display").tap()
+    toggle = page.get_by_role("switch", name="Background video", exact=True)
+    toggle.uncheck()
+    expect(page.locator("#extras video[src]")).to_have_count(0)
+    toggle.check()
+    page.wait_for_function(ready)
+    brightness = page.get_by_role("slider", name="Background", exact=True)
+    brightness.press("Home")
+    expect(page.locator("#extras video[src]")).to_have_count(0)
+    brightness.press("ArrowRight")
+    page.wait_for_function(ready)
+    print("Verified PEZ layers follow the video switch, zero brightness and the paused playhead.")
+
+
 def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = False):
     open_video(page, url, clip)
     mp4 = clip.suffix == ".mp4"
@@ -5267,6 +5312,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "immediate.mp4")
                 sparse_video_seeks(context.pages[0], origin, www / "player" / "sparse.mp4", delayed=True)
                 sparse_video_loop(context.pages[0], delayed=True)
+                extra_video_controls(context.pages[0], origin, www / "player" / "numbered.webm")
             assert not errors, errors
             return
 

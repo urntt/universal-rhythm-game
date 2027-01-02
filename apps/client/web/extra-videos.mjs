@@ -22,6 +22,7 @@ export class ExtraVideos {
     #container;
     #items = [];
     #generation = 0;
+    #enabled = true;
     changed = false;
 
     #redraw;
@@ -30,6 +31,26 @@ export class ExtraVideos {
     constructor(container, redraw = () => {}) {
         this.#container = container;
         this.#redraw = redraw;
+    }
+
+    // Keep object URLs to re-enable without re-reading the archive, but release the media decoders.
+    set enabled(value) {
+        if (this.#enabled === value) return;
+        this.#enabled = value;
+        for (const item of this.#items) {
+            if (!item.video) continue;
+            if (value) item.video.src = item.url;
+            else this.#detach(item);
+        }
+        this.changed = true;
+    }
+
+    #detach(item) {
+        item.clip = null;
+        item.frame.hidden = true;
+        item.video.pause();
+        item.video.removeAttribute("src");
+        item.video.load();
     }
 
     // Open the videos `paths`, by their place in the file, from their bytes `files`.
@@ -51,6 +72,7 @@ export class ExtraVideos {
             video.setAttribute("aria-hidden", "true");
             const item = { path, url: URL.createObjectURL(blob), frame, video, clip: null };
             video.addEventListener("loadedmetadata", () => {
+                if (!this.#enabled || generation !== this.#generation) return;
                 const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
                 item.clip = [duration, video.videoWidth, video.videoHeight];
                 this.changed = true;
@@ -59,10 +81,10 @@ export class ExtraVideos {
             // A picture that arrives while the song is paused shows on the next frame.
             for (const event of ["loadeddata", "seeked"]) {
                 video.addEventListener(event, () => {
-                    if (video.paused) this.#redraw();
+                    if (this.#enabled && generation === this.#generation && video.paused) this.#redraw();
                 });
             }
-            video.src = item.url;
+            if (this.#enabled) video.src = item.url;
             frame.hidden = true;
             frame.append(video);
             this.#container.append(frame);
@@ -74,7 +96,7 @@ export class ExtraVideos {
     clear() {
         this.#generation++;
         for (const item of this.#items) {
-            item.video?.pause();
+            if (item.video && this.#enabled) this.#detach(item);
             item.frame?.remove();
             if (item.url) URL.revokeObjectURL(item.url);
         }
@@ -91,6 +113,7 @@ export class ExtraVideos {
     // Show the videos placed by `placed` on a stage `width` stage pixels wide whose canvas is `css` page pixels
     // per stage pixel, at playback `rate` while `playing`. Every other video is hidden and paused.
     render(placed = [], paths = [], css, { playing, rate }) {
+        if (!this.#enabled) return;
         const shown = new Set();
         for (const place of placed) {
             const item = this.#items.find((item) => item.path === paths[place.index]);
@@ -128,6 +151,7 @@ export class ExtraVideos {
     // Paint the videos placed by `placed` into `context`, in the stage's pixels, for screen effects (D810).
     // Returns whether any was painted.
     paint(context, placed = [], paths = []) {
+        if (!this.#enabled) return false;
         let painted = false;
         for (const place of placed) {
             const video = this.#items.find((item) => item.path === paths[place.index])?.video;

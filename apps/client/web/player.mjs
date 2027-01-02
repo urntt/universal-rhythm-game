@@ -143,6 +143,7 @@ export class Player {
         $("stage").classList.toggle("mark-input", Boolean(this.prefs.inputMarkers));
         this.#configureMonitor();
         this.mixer.volume();
+        this.#extras.enabled = this.mixer.videoEnabled;
         this.invalidate();
     }
 

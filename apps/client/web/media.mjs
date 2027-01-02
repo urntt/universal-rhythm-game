@@ -1093,10 +1093,14 @@ export class Mixer extends EventTarget {
         this.#mediaNotice(asset.copyIssue);
     }
 
+    get videoEnabled() {
+        return this.prefs.video !== false && this.prefs.brightness !== 0;
+    }
+
     #attachMovie() {
         const video = this.#assets.get("video");
         if (!video) return;
-        const enabled = this.prefs.video !== false && this.prefs.brightness !== 0;
+        const enabled = this.videoEnabled;
         if (enabled === movie.hasAttribute("src")) return;
         this.#cancelMovie();
         this.#video = new VideoSync();
