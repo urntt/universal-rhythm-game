@@ -1360,6 +1360,64 @@ fn retained_ring_gestures_do_not_claim_keys_merge_or_disappear_under_a_hold() {
 }
 
 #[test]
+fn a_touch_yields_only_to_a_real_press_in_the_same_lane_and_beat_of_the_preview() {
+    use urg_converter::{SlideTarget, TouchLayout, preview_lines};
+    let document = Simai
+        .import(b"&inote_5=(120){4}B1f/1,2h[8:1]/E2,D3/3-7[4:1],,,,A4/4?-8[4:1],,,,5/C/4,B6/D6,B6,E\n")
+        .unwrap()
+        .document;
+    let chart = &document.charts[0];
+    let ring = chart.ring.as_ref().unwrap();
+    let options = Options {
+        touches: TouchLayout::Line,
+        ..Default::default()
+    };
+    let losses = |report: &urg_converter::Report| {
+        report
+            .entries
+            .iter()
+            .filter(|entry| entry.diagnostic.code == "convert.touch_lane_occupied" && entry.kind == ChangeKind::Lost)
+            .count()
+    };
+    for mode in [
+        None,
+        Some(SlideTarget::Track),
+        Some(SlideTarget::StartFlick),
+        Some(SlideTarget::EndFlick),
+    ] {
+        let preview = preview_lines(chart, ring, &options, mode).unwrap();
+        assert_eq!(losses(&preview.report), 4);
+        assert_eq!(preview.fireworks.len(), 1);
+        assert_eq!(preview.report.summary.source_objects, ring.notes.len());
+        assert_eq!(
+            preview
+                .report
+                .origins
+                .iter()
+                .map(|o| o.source)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            ring.notes.len() - 4
+        );
+    }
+    for touches in [TouchLayout::Converge, TouchLayout::Hover] {
+        let preview = preview_lines(chart, ring, &Options { touches, ..options }, None).unwrap();
+        assert_eq!(losses(&preview.report), 0);
+    }
+    let (_, report) = convert_with(&document, Target::Lines, &options).unwrap();
+    assert_eq!(losses(&report), 0);
+    assert_eq!(
+        report
+            .origins
+            .iter()
+            .map(|o| o.source)
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        ring.notes.len()
+    );
+}
+
+#[test]
 fn break_touches_become_flicks_only_in_the_on_line_preview_and_keep_their_fireworks() {
     use urg_converter::{TouchLayout, preview_lines};
     use urg_urc::line::LineNoteKind;

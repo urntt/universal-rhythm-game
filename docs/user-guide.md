@@ -48,6 +48,8 @@
 
 “圆环多押高亮”和“下落多押高亮”默认开启。关闭后，多押使用单押外观，圆环也隐藏同拍连接弧。Break、EX、地雷和共头双星仍有各自的标记。多押皮肤的单独指定会保留，重新开启后恢复使用。
 
+开启“Touch 落到判定线”后，同拍同列已有按键、长按起点或可按的 Slide 起点时，预览不会额外判定 Touch。只有多个 Touch 或 Touch Hold 重合时保留第一个。中心 C 独立落在第 4、5 列之间。烟花仍按每个原标记的时间绽放，Touch Hold 的烟花等到长按结束。原位汇聚和文件导出不合并这些音符。
+
 打开“下落 Break 转 Flick”，落到判定线的 Break 单击、Slide 起点和 Break Touch 会变为 Flick。保留在圆环上的 Slide 起点、原位汇聚的 Touch 和长按不变。Slide 起点同时指定转 Flick 时只判一次。烟花仍按原时刻触发。此项默认关闭。
 
 “全 Break”“全 EX”“全 Touch”默认关闭，可以叠加。前两项依次给圆环音符加标记，Slide 路径也可变成 Break。全 Touch 再把按键、长按和 Slide 起点移到对应的 A 区，保留已有标记和 Slide 路径。原生下落谱保持原样。圆环谱转下落时先应用这三项，下落谱转圆环时先转换再应用。保留原动作的 Flick、Drag 和地雷不参与。自动演示按变换后的音符计算，原件和导出不变。
@@ -1026,6 +1028,8 @@ Both players open a chart paused at its start. If you pause partway through a so
 - **Grades and hits.** Open View options for the active playfield or use Settings to adjust both separately. Set label size, label time and hit time to 25–200% of their original values. Label opacity and hit strength range from 0 to 100%. The time in milliseconds uses the actual component. At 80%, a 500 ms effect lasts 400 ms. Switching to a 300 ms effect makes it last 240 ms. Zero hit strength keeps authored screen effects and fireworks. Turn off extra particles to keep just the central burst and particles already in the image.
 
 Ring and Line multi-note highlights are on by default. Turn them off to use single-note appearances and hide the ring’s connecting arcs. Breaks, EX notes, mines and shared double stars keep their markings. Your multi-note skin choices return when you turn highlights back on.
+
+With Touches on the line enabled, a tap, Hold start or playable Slide head takes priority over Touches at the same beat in the same lane. If only Touches or Touch Holds coincide, the first one wins. C lands separately between lanes 4 and 5. Every original firework keeps its timing, including the end of a Touch Hold. Converging Touches and file export keep separate notes.
 
 Enable Falling Break to Flick to turn Break taps, Slide heads and Break Touches on the judgment line into Flicks. Slide heads kept on the ring, converging Touches and Holds stay unchanged. Setting a Slide head to Flick twice still gives one judgment. Fireworks keep their timing. This option starts off.
 

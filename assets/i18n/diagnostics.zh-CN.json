@@ -37,6 +37,7 @@
     "convert.star_spin": "星星头的旋转用判定线演出呈现。",
     "convert.star_tap": "星星头已改为普通点按音符。",
     "convert.touch_converge": "用聚拢动画表现 Touch，附加的假音符不参与判定。",
+    "convert.touch_lane_occupied": "同拍同列已有音符，此 Touch 不再单独判定。带标记的烟花仍按原时间绽放。",
     "convert.touch_to_line_note": "Touch 已映射到对应触摸区的下落式轨道。",
     "ma2.export.ambiguous_connection": "多段 Slide 在同一时刻、同一按键结束，下一段可能接错。请检查连接点。",
     "ma2.export.bend": "MA2 不支持这个转向位置，会改用两段直线。请检查 Slide 路径。",

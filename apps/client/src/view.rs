@@ -633,16 +633,14 @@ impl View {
         if slides.fireworks.is_empty() || !life.is_finite() || life <= 0.0 || !seconds.is_finite() {
             return Vec::new();
         }
-        self.demo
-            .settled(seconds - life, seconds)
+        let first = slides.fireworks.partition_point(|f| f.at <= seconds - life);
+        slides.fireworks[first..]
             .iter()
-            .filter_map(|hit| {
-                let &point = slides.fireworks.get(&hit.id)?;
-                Some(urg_renderer::ring::DrawnFirework {
-                    id: hit.id,
-                    point,
-                    progress: (seconds - hit.at) / life,
-                })
+            .take_while(|f| f.at <= seconds)
+            .map(|f| urg_renderer::ring::DrawnFirework {
+                id: f.id,
+                point: f.point,
+                progress: (seconds - f.at) / life,
             })
             .collect()
     }

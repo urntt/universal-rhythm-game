@@ -700,6 +700,47 @@ fn unary_falling_hold_tracks_live_updates_without_retriggering_audio_or_score() 
 }
 
 #[test]
+fn on_line_touch_conflicts_keep_one_attack_and_all_original_firework_times() -> Result {
+    use urg_converter::{LINE_Y, TouchLayout};
+
+    let data = b"&first=1\n&inote_5=(120){4}B1hf[1:1]/1,D2f/E2f,4/5/Cf,3h[8:1]/D3f,,,,E\n";
+    let mut player = Player::read(data, None, None)?;
+    let options = Options {
+        touches: TouchLayout::Line,
+        ..Default::default()
+    };
+    player.switch_with(Lines, &options)?;
+    let view = player.view();
+    assert_eq!(view.demo().hits().len(), 6);
+    assert_eq!(view.cues().iter().filter(|cue| cue.start == 1.0).count(), 1);
+    let bursts = |at| {
+        view.line_fireworks(at, 1.0)
+            .into_iter()
+            .filter(|f| f.progress == 0.0)
+            .collect::<Vec<_>>()
+    };
+    assert!(bursts(1.0).is_empty());
+    let pair = bursts(1.5);
+    assert_eq!(pair.len(), 2);
+    assert_ne!(pair[0].id, pair[1].id);
+    assert_eq!(pair[0].point, pair[1].point);
+    assert_eq!(bursts(2.0)[0].point.x, 0.0);
+    assert_eq!(bursts(2.5).len(), 1);
+    assert_eq!(bursts(3.0)[0].point.y, LINE_Y);
+    player.seek(0.0, 3.0)?;
+    assert!(player.view().line_fireworks(3.0, 1.0).iter().any(|f| f.progress == 0.0));
+    player.switch_with(
+        Lines,
+        &Options {
+            touches: TouchLayout::Converge,
+            ..options
+        },
+    )?;
+    assert_eq!(player.view().demo().hits().len(), 9);
+    Ok(())
+}
+
+#[test]
 fn unary_touch_fireworks_follow_the_mapping_and_only_burst_at_settlement() -> Result {
     use urg_converter::{FireworkLayout, LINE_Y, TouchLayout};
     let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;

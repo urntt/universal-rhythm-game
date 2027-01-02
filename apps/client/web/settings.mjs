@@ -695,7 +695,8 @@ const switchNames = {
 const switchHelp = {
     breakFlick: ["适用于落到判定线的 Break 单击和 Slide 起点，长按不变",
         "Turn Break taps and Slide heads on the line into Flicks. Keep Holds."],
-    touchLine: ["将 Touch 和 Touch Hold 落到判定线", "Map Touch and Touch Hold to the line in Falling."],
+    touchLine: ["将 Touch 和 Touch Hold 落到判定线。同拍同列优先保留按键，烟花照常绽放",
+        "Map Touch and Touch Hold to the line. Simultaneous keys take priority. Keep all fireworks."],
     allBreak: ["圆环音符和 Slide 路径都转为 Break", "Turn ring notes and Slide paths into Breaks."],
     allEx: ["圆环音符和 Slide 起点都加上 EX", "Apply EX to ring notes and Slide heads."],
     allTouch: ["将按键和长按移到 A 区，Slide 保留路径", "Move presses and Holds to the A sensors. Keep Slide paths."],

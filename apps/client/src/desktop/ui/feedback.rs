@@ -296,8 +296,8 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Turn Break taps and Slide heads on the line into Flicks. Keep Holds.",
         ),
         Action::Adjust(Setting::TouchLine) => t(
-            "下落式中将 Touch 和 Touch Hold 落到判定线，圆环原谱不变",
-            "Map Touch and Touch Hold to the line in Falling. Ring stays unchanged.",
+            "将 Touch 和 Touch Hold 落到判定线。同拍同列优先保留按键，烟花照常绽放",
+            "Map Touch and Touch Hold to the line. Simultaneous keys take priority. Keep all fireworks.",
         ),
         Action::Adjust(Setting::ChartOffset) => t("只校正当前难度的画面", "Adjust visuals for this difficulty only"),
         Action::Adjust(Setting::Offset) => t("画面偏晚时调大偏移", "Increase this offset if notes appear late"),

@@ -60,9 +60,15 @@ pub(crate) struct Stop {
     pub distance: f64,
 }
 
+pub(crate) struct Firework {
+    pub at: f64,
+    pub point: Point,
+    pub id: ObjectId,
+}
+
 pub(crate) struct Slides {
     pub mode: SlidePreview,
-    pub fireworks: HashMap<ObjectId, Point>,
+    pub fireworks: Vec<Firework>,
     pub paths: Vec<Path>,
     pub ring: Option<Box<(RingScene, AutoFingers)>>,
     pub sources: HashSet<ObjectId>,
@@ -158,18 +164,25 @@ impl Slides {
             }
         }
         let layout = preview_lines(chart, &input, options, target).map_err(ApiError::from)?;
-        let fireworks = layout
+        // Merged Touches do not generate a hit. Schedule their fireworks by source beat, including the
+        // full hold tail, so seeking across them never depends on a different note's settlement.
+        let timeline = Timeline::from_timing(&chart.timing);
+        let mut fireworks: Vec<_> = layout
             .fireworks
             .into_iter()
-            .map(|f| (f.target, Point { x: f.x, y: f.y }))
+            .map(|f| Firework {
+                at: timeline.seconds_at(f.beat),
+                point: Point { x: f.x, y: f.y },
+                id: f.target,
+            })
             .collect();
+        fireworks.sort_by(|a, b| a.at.total_cmp(&b.at));
         let mut generated = chart.clone();
         generated.lines = Some(layout.field);
         if options.mines == MineLayout::Block {
             urg_urc::noise::set_areas(&mut generated.extensions, &layout.areas);
         }
         let file = Chart::from_document(source.document().with_chart(generated));
-        let timeline = Timeline::from_timing(&chart.timing);
         let mut targets = HashMap::new();
         let mut sources = HashSet::new();
         let mut hidden = HashSet::new();

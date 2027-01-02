@@ -47,7 +47,8 @@ pub struct LaneTrack {
 /// A marked Touch's single firework, placed before any helper lines are reused.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LineFirework {
-    /// Generated judgment ID, never one of the three fake corners.
+    /// Generated judgment ID, or the original Touch ID if a lane conflict suppressed its judgment.
+    /// Generated IDs start above all source IDs, so simultaneous fireworks remain distinct.
     pub target: ObjectId,
     /// Final beat, including a Touch Hold's full duration.
     pub beat: Rational,
@@ -75,6 +76,8 @@ pub struct LinePreview {
 /// Prepare one transient layout without changing the source chart or the options used for file export.
 ///
 /// A whole-track `target` keeps a visible head separate and overrides `options.slide_flicks`.
+/// On-line Touches share lanes with key notes. Only the first Touch in a vacant lane becomes a judgment.
+/// The report identifies suppressed Touches. Every marked non-mine retains its original firework timing.
 /// Pass `None` for independent Drags and their partial replacements. All layouts retain each
 /// marked Touch's location for the player, even if the file export would omit fireworks.
 ///
@@ -93,6 +96,38 @@ pub fn preview_lines(
         options.slide_flicks = SlideFlickLayout::None;
     }
     prepare_lines(chart, ring, &options, target, true)
+}
+
+/// MajdataPlay dev's ConvertTouchToLaneTap gives actual presses priority regardless of source order.
+/// Compare exact beats, not rounded playback times. Mines and headless paths occupy no press.
+pub(super) struct TouchLanes(HashMap<Rational, u16>);
+
+impl TouchLanes {
+    pub(super) fn new(ring: &RingPlayfield) -> Self {
+        let mut lanes = HashMap::new();
+        for note in &ring.notes {
+            if note.modifiers.is_mine {
+                continue;
+            }
+            let key = match note.kind {
+                RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } => key,
+                RingNoteKind::Slide { key, head, .. } if !matches!(head, SlideHead::Hidden { .. }) => key,
+                _ => continue,
+            };
+            *lanes.entry(note.beat).or_default() |= 1u16 << key.number();
+        }
+        Self(lanes)
+    }
+
+    pub(super) fn reserve(&mut self, beat: Rational, area: TouchArea) -> bool {
+        // Bit zero is the gap between lanes four and five, shared by the center sensors.
+        let lane = if area.group() == TouchGroup::C { 0 } else { area.index() };
+        let mask = 1u16 << lane;
+        let occupied = self.0.entry(beat).or_default();
+        let vacant = *occupied & mask == 0;
+        *occupied |= mask;
+        vacant
+    }
 }
 
 pub(super) fn lane_points(start: Key, path: &Path, timing: &SlideTiming) -> Vec<LanePoint> {

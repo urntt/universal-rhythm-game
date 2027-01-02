@@ -383,6 +383,7 @@ fn prepare_lines(
     context.report.summary.source_objects = ring.notes.len();
     let chart_id = chart.id.as_str();
     let mut mines = Vec::new();
+    let mut occupancy = (is_preview && options.touches == TouchLayout::Line).then(|| preview::TouchLanes::new(ring));
 
     for note in &ring.notes {
         let source = object(chart_id, note.id);
@@ -446,6 +447,30 @@ fn prepare_lines(
                     TouchLayout::Line => 0.0,
                     TouchLayout::Hover | TouchLayout::Converge => hover_height(*area),
                 };
+                let marked = matches!(
+                    note.kind,
+                    RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. }
+                );
+                if !note.modifiers.is_mine
+                    && let Some(lanes) = &mut occupancy
+                    && !lanes.reserve(note.beat, *area)
+                {
+                    context.entry(ReportEntry::new(
+                        ChangeKind::Lost,
+                        "convert.touch_lane_occupied",
+                        format!("a simultaneous press already occupies the lane of area {area}"),
+                        source,
+                    ))?;
+                    if marked {
+                        fireworks.push(LineFirework {
+                            target: note.id,
+                            beat: end,
+                            x,
+                            y: LINE_Y,
+                        });
+                    }
+                    continue;
+                }
                 let (code, message) = match options.touches {
                     TouchLayout::Hover => {
                         let kind = if is_hold {
@@ -519,9 +544,7 @@ fn prepare_lines(
                         )
                     }
                 };
-                if let RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. } =
-                    note.kind
-                {
+                if marked {
                     let y = LINE_Y + height;
                     if is_preview && !note.modifiers.is_mine {
                         if let Some(&target) = produced.first() {
