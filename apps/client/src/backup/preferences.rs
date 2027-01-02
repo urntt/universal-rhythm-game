@@ -107,6 +107,15 @@ pub struct Preferences {
     /// Draw falling Touch notes on the judgment line. Older backups leave it out.
     #[serde(default, rename = "touchLine", skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Mark ring notes and Slide tracks as Breaks.
+    #[serde(default, rename = "allBreak", skip_serializing_if = "Option::is_none")]
+    pub all_break: Option<bool>,
+    /// Mark ring notes and Slide heads as EX.
+    #[serde(default, rename = "allEx", skip_serializing_if = "Option::is_none")]
+    pub all_ex: Option<bool>,
+    /// Replace presses and holds on ring keys with Touches.
+    #[serde(default, rename = "allTouch", skip_serializing_if = "Option::is_none")]
+    pub all_touch: Option<bool>,
     /// Which tap replaces each falling Flick in the ring preview.
     #[serde(default, rename = "ringFlicks", skip_serializing_if = "Option::is_none")]
     pub ring_flicks: Option<urg_library::local::RingFlicks>,

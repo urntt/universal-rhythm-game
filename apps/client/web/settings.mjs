@@ -4,7 +4,7 @@ import {
     translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
-import { feedbackFields, gradeDistances, validFeedback, viewChoices } from "./catalog.mjs";
+import { feedbackFields, gradeDistances, mappingSwitches, validFeedback, viewChoices } from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
@@ -26,6 +26,9 @@ const defaults = {
     auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
     video: true, touchLine: false, hudLayout: {},
+    allBreak: false,
+    allEx: false,
+    allTouch: false,
     ringFlicks: options.ringFlicks[0].id,
     ringDrags: options.ringDrags[0].id,
     ringLanes: options.ringLanes[0].id,
@@ -336,8 +339,9 @@ export function panels(player, library, refresh, offline, backups) {
                 sync();
             }
         };
-        const touch = key === "touchLine";
-        const line = touch ? toggle(touchTitle(), player.viewValue(key), update)
+        const binary = mappingSwitches.includes(key);
+        const line = binary ? toggle(t(...switchNames[key]), player.viewValue(key), update,
+            switchHelp[key] && t(...switchHelp[key]))
             : choice(t(...previewChoices[key]), viewChoices(key).map(item => [item.id, t(item.zh, item.en)]),
                 player.viewValue(key), value => update(key === "ringRotation" ? Number(value) : value));
         if (key === "lineMirror") line.dataset.help = t(
@@ -357,7 +361,7 @@ export function panels(player, library, refresh, offline, backups) {
             "Fade 440 to 220 ms before each note starts, including Holds.",
         );
         const sync = () => {
-            if (touch) line.querySelector("input").checked = player.viewValue(key);
+            if (binary) line.querySelector("input").checked = player.viewValue(key);
             else line.querySelector("select").value = player.viewValue(key);
             afterSync?.();
         };
@@ -469,7 +473,7 @@ export function panels(player, library, refresh, offline, backups) {
         check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
             t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
         ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation"].map(key => mapping(key)),
-        mapping("touchLine"),
+        ...mappingSwitches.map(key => mapping(key)),
         ...slideOptions(),
         ...gradeKeys.map(key => mapping(key)),
         ...gradeDistances.map(adjustment),
@@ -615,6 +619,10 @@ async function refreshMapping(player, key) {
         player.invalidate();
         return;
     }
+    if (key.startsWith("all")) {
+        await player.refreshNoteMods();
+        return;
+    }
     const target = key.startsWith("ring") ? "ring" : "lines";
     await player.refreshMapping(target, key === "ringMirror" || key === "ringRotation");
 }
@@ -653,12 +661,24 @@ function adjustmentEditor(player, option, title, value, update) {
     return editor;
 }
 
-const touchTitle = () => t("Touch 落到判定线", "Touches on the line");
+const switchNames = {
+    touchLine: ["Touch 落到判定线", "Touches on the line"],
+    allBreak: ["全 Break", "All Break"],
+    allEx: ["全 EX", "All EX"],
+    allTouch: ["全 Touch", "All Touch"],
+};
+const switchHelp = {
+    touchLine: ["将 Touch 和 Touch Hold 落到判定线", "Map Touch and Touch Hold to the line in Falling."],
+    allBreak: ["圆环音符和 Slide 路径都转为 Break", "Turn ring notes and Slide paths into Breaks."],
+    allEx: ["圆环音符和 Slide 起点都加上 EX", "Apply EX to ring notes and Slide heads."],
+    allTouch: ["将按键和长按移到 A 区，Slide 保留路径", "Move presses and Holds to the A sensors. Keep Slide paths."],
+};
 const isLocal = (player, key) => Object.hasOwn(player.viewOverrides ?? {}, key);
 
 function scopeButton(player, key, sync) {
     const session = player.chartSession;
-    const label = feedbackFields[key] ? t(...feedbackFields[key].names) : key === "touchLine" ? touchTitle() :
+    const label = feedbackFields[key] ? t(...feedbackFields[key].names) :
+        mappingSwitches.includes(key) ? t(...switchNames[key]) :
         gradeDistances.includes(key) ? distanceTitle(key) :
         previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
     const update = () => {
@@ -680,7 +700,7 @@ function scopeButton(player, key, sync) {
             update();
             sync();
             if (gradeDistances.includes(key) || feedbackFields[key]) player.invalidate();
-            else if (key === "touchLine" || Object.hasOwn(previewChoices, key)) {
+            else if (mappingSwitches.includes(key) || Object.hasOwn(previewChoices, key)) {
                 if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);
         } finally {

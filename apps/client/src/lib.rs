@@ -103,6 +103,20 @@ pub struct PreviewLayout {
     pub gestures: urg_converter::RingGestures,
     /// Changes to ring notes, applied after conversion and before building the scene.
     pub ring: RingPreview,
+    /// Modifiers for ring content, including a ring used as input to a falling conversion.
+    pub mods: NoteMods,
+}
+
+/// Optional, composable note changes in the player's private preview.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NoteMods {
+    /// Mark ring notes and Slide tracks as Breaks.
+    pub all_break: bool,
+    /// Mark ring notes and Slide heads as EX.
+    pub all_ex: bool,
+    /// Turn pressable keys into Touches on the corresponding A sensors.
+    pub all_touch: bool,
 }
 
 /// Changes to the preview's ring chart. The original package is never modified.

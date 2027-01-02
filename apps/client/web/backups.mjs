@@ -257,7 +257,8 @@ export async function backups(player, library, refresh) {
                 }
                 const after = player.mappingSettings();
                 const ringChanged = player.info?.field === "ring" &&
-                    JSON.stringify(before.ring) !== JSON.stringify(after.ring);
+                    (JSON.stringify(before.ring) !== JSON.stringify(after.ring) ||
+                        JSON.stringify(before.mods) !== JSON.stringify(after.mods));
                 if (ringChanged || (player.info?.mapping && JSON.stringify(before) !== JSON.stringify(after))) {
                     await player.layout(player.info.field);
                 }

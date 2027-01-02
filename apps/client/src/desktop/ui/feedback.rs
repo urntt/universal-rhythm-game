@@ -278,6 +278,18 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "关闭后多押使用单押外观，保留单独指定的皮肤",
             "Use single-note art when off. Keeps your multi-note skin choices.",
         ),
+        Action::Adjust(Setting::AllBreak) => t(
+            "圆环音符和 Slide 路径都转为 Break",
+            "Turn ring notes and Slide paths into Breaks.",
+        ),
+        Action::Adjust(Setting::AllEx) => t(
+            "圆环音符和 Slide 起点都加上 EX",
+            "Apply EX to ring notes and Slide heads.",
+        ),
+        Action::Adjust(Setting::AllTouch) => t(
+            "将按键和长按移到 A 区，Slide 保留路径",
+            "Move presses and Holds to the A sensors. Keep Slide paths.",
+        ),
         Action::Adjust(Setting::TouchLine) => t(
             "下落式中将 Touch 和 Touch Hold 落到判定线，圆环原谱不变",
             "Map Touch and Touch Hold to the line in Falling. Ring stays unchanged.",

@@ -268,7 +268,9 @@ export class Player {
         // Per-difficulty settings become available only after the library opens the visit.
         // The initial worker view is native or a default conversion from a preview link.
         const settings = this.mappingSettings();
-        if (info.mapping || (info.field === "ring" && (settings.ring.mirror !== "off" || settings.ring.rotation))) {
+        const changed = settings.ring.mirror !== "off" || settings.ring.rotation ||
+            Object.values(settings.mods).some(Boolean);
+        if (info.mapping || (info.field === "ring" && changed)) {
             await this.#loadLayout(info.field, settings);
         }
         for (const key of PLAYBACK_OPTIONS) {
@@ -348,7 +350,17 @@ export class Player {
             drags: this.viewValue("ringDrags"),
             lanes: this.viewValue("ringLanes"),
             ring: { mirror: this.viewValue("ringMirror"), rotation: this.viewValue("ringRotation") },
+            mods: {
+                all_break: this.viewValue("allBreak"),
+                all_ex: this.viewValue("allEx"),
+                all_touch: this.viewValue("allTouch"),
+            },
         };
+    }
+
+    async refreshNoteMods() {
+        const target = this.#layoutIntent?.field ?? this.info?.field;
+        if (target && (this.#layoutIntent || target === "ring" || this.info.mapping)) await this.layout(target);
     }
 
     async refreshMapping(target, native = false) {

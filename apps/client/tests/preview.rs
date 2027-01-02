@@ -2200,3 +2200,133 @@ fn falling_slide_visibility_keeps_the_demo_and_does_not_count_automatic_trails_a
     }
     Ok(())
 }
+
+#[test]
+fn note_mods_compose_once_in_ring_and_converted_falling_previews() -> Result {
+    use urg_client::grades::{Family, Landing};
+    use urg_client::{NoteMods, PreviewLayout};
+    use urg_urc::ring::{TouchArea, TouchGroup};
+
+    let sample = b"&first=1\n&inote_5=(120){4}1,2h[8:1],B3,4-8[4:2],,,,6,E\n";
+    let mut player = Player::read(sample, None, None)?;
+    let original = player.frame_at(0.94);
+    let cues = player.view().cues();
+    for flags in 0..8 {
+        let mods = NoteMods {
+            all_break: flags & 1 != 0,
+            all_ex: flags & 2 != 0,
+            all_touch: flags & 4 != 0,
+        };
+        player.set_layout(PreviewLayout {
+            mods,
+            mapping: Options {
+                touches: urg_converter::TouchLayout::Converge,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        player.switch(Ring)?;
+        let view = player.view();
+        let marks = view.ring_marks().between(0.0, 5.0);
+        assert_eq!(view.demo().hits().len(), 6, "the Slide has one head and one path");
+        assert_eq!(marks.iter().filter(|m| m.is_press).count(), 1);
+        assert!(marks.iter().all(|m| (m.family == Family::Break) == mods.all_break));
+        assert_eq!(
+            view.demo().at(5.0).score,
+            Value::Achievement(if mods.all_break { 101.0 } else { 100.0 })
+        );
+        if mods.all_touch {
+            assert_eq!(marks[0].landing, Landing::Touch(TouchArea::new(TouchGroup::A, 1)?));
+            assert_eq!(marks.iter().filter(|m| matches!(m.landing, Landing::Key(_))).count(), 1);
+        }
+        let Picture::Ring { notes, .. } = player.frame_at(0.94).picture else {
+            return Err("expected ring".into());
+        };
+        let first = notes.notes.iter().find(|n| n.id == marks[0].id).ok_or("first note")?;
+        assert_eq!(first.modifiers.is_ex, mods.all_ex);
+        assert_eq!(first.modifiers.is_break, mods.all_break);
+        assert_eq!(view.cues().len(), cues.len());
+        player.switch(Lines)?;
+        let Picture::Lines { field, .. } = player.frame_at(0.94).picture else {
+            return Err("expected falling".into());
+        };
+        let view = player.view();
+        assert!(field.notes.iter().any(|n| view.touch_piece(n.id).is_some()) == mods.all_touch);
+        assert!(field.notes.iter().any(|n| view.is_ex(n.id)) == mods.all_ex);
+        player.switch(Ring)?;
+        assert!(!player.needs_remap());
+    }
+    player.set_layout(PreviewLayout::default());
+    player.switch(Ring)?;
+    assert_eq!(player.view().cues(), cues);
+    assert!(player.frame_at(0.94) == original);
+    Ok(())
+}
+
+#[test]
+fn note_mods_preserve_kept_gestures_and_report_the_displayed_key_in_unary() -> Result {
+    use urg_client::{NoteMods, PreviewLayout, RingPreview};
+    use urg_converter::{GesturePlacement, RingGestures};
+    use urg_library::local::{Mirror, RingRotation};
+    use urg_urc::line::LineNoteKind;
+
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let at = player.timeline().seconds_at(urg_core::Rational::new(107, 2)?);
+    let native = player.frame_at(at);
+    let mods = NoteMods {
+        all_break: true,
+        all_ex: true,
+        all_touch: true,
+    };
+    for place in [GesturePlacement::Key, GesturePlacement::Line] {
+        player.set_layout(PreviewLayout {
+            gestures: RingGestures {
+                flicks: place,
+                drags: place,
+            },
+            ring: RingPreview {
+                mirror: Mirror::Horizontal,
+                rotation: RingRotation::try_from(1)?,
+            },
+            mods,
+            ..Default::default()
+        });
+        assert!(
+            !player.needs_remap(),
+            "the authored falling field never uses ring changes"
+        );
+        player.switch(Ring)?;
+        let view = player.view();
+        let pair = view.demo().settled(at.next_down(), at);
+        assert_eq!(pair.len(), 2);
+        let action = pair
+            .iter()
+            .find_map(|hit| view.ring_gesture(hit.id))
+            .ok_or("kept Flick")?;
+        assert_eq!(action.kind, LineNoteKind::Flick);
+        assert_eq!(view.demo().hits().len(), 1024);
+        assert!(
+            view.cues()
+                .iter()
+                .any(|cue| cue.judged == at && cue.sound == Sound::Flick)
+        );
+        let Picture::Ring { notes, gestures, .. } = player.frame_at(at - 0.032).picture else {
+            return Err("expected the mapped ring".into());
+        };
+        let carrier = notes.notes.iter().find(|note| note.id == action.target);
+        if place == GesturePlacement::Key {
+            let key = action.key.ok_or("Flick key")?;
+            assert_eq!(key.number(), 4, "mirror key 6 to 3 and rotate one step clockwise");
+            let note = carrier.ok_or("carrier")?;
+            assert!(matches!(note.part, urg_renderer::ring::RingPart::Tap { key: actual, .. } if actual == key));
+            assert!(!note.modifiers.is_break && !note.modifiers.is_ex);
+        } else {
+            assert!(action.key.is_none() && carrier.is_none());
+            let lines = gestures.ok_or("retained lines")?;
+            assert!(lines.field.notes.iter().any(|n| n.id == action.source));
+        }
+        assert!(player.begin_switch(Lines).is_none());
+        assert!(native == player.frame_at(at));
+    }
+    Ok(())
+}

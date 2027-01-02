@@ -170,6 +170,9 @@ export function checkpoint(entry, id, visit, at) {
 
 // The on-disk names match the native library. A false value is distinct from inheritance.
 const viewFields = {
+    allBreak: "all_break",
+    allEx: "all_ex",
+    allTouch: "all_touch",
     ringSpeed: "ring_speed", touchSpeed: "touch_speed", scroll: "scroll", touchLine: "touch_line",
     ringFlicks: "ring_flicks",
     ringDrags: "ring_drags",
@@ -220,6 +223,8 @@ export function activeFeedback(player) {
     return Object.fromEntries(options.feedback.map(({ id }) => [id, player.viewValue(group + id)]));
 }
 
+export const mappingSwitches = ["touchLine", "allBreak", "allEx", "allTouch"];
+
 export function viewChoices(key) {
     if (key === "lineMirror" || key === "ringMirror") return options.mirror;
     return ringFilters.has(key) ? options.ringFilter : options[key];
@@ -227,7 +232,7 @@ export function viewChoices(key) {
 
 function validateViewField(key, value) {
     if (!Object.hasOwn(viewFields, key)) throw Error("Invalid chart setting");
-    if (key === "touchLine") {
+    if (mappingSwitches.includes(key)) {
         if (typeof value === "boolean") return;
     } else if (gradeDistances.includes(key)) {
         if (Number.isInteger(value) && value >= 0 && value <= 100) return;

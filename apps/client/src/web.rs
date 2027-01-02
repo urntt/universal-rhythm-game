@@ -298,6 +298,8 @@ impl WebPlayer {
             path_flick: Option<urg_library::local::PathFlick>,
             #[serde(default)]
             ring: crate::RingPreview,
+            #[serde(default)]
+            mods: crate::NoteMods,
         }
         let mut layout: Layout = serde_json::from_str(settings).map_err(error)?;
         let gestures = crate::map_ring_gestures(&mut layout.options, layout.flicks, layout.drags);
@@ -311,6 +313,7 @@ impl WebPlayer {
             slides,
             gestures,
             ring: layout.ring,
+            mods: layout.mods,
         });
         self.player.switch(target).map_err(error)
     }

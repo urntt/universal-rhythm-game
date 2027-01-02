@@ -96,6 +96,15 @@ async function exercise(offline = false, compiled) {
         assert.deepEqual(await draw(), turned);
         await orient({});
         assert.deepEqual(await draw(), before);
+        const mods = { all_touch: true, all_ex: true, all_break: true };
+        await call("layout", { field: "ring", settings: { mods } });
+        const changed = await draw();
+        assert.notDeepEqual(changed.data, before.data);
+        assert.equal(changed.hud.at, before.hud.at);
+        await assert.rejects(call("layout", { field: "ring", settings: { mods: { all_touch: 42 } } }));
+        assert.deepEqual(await draw(), changed);
+        await call("layout", { field: "ring", settings: {} });
+        assert.deepEqual(await draw(), before);
         const consecutive = await Promise.all(Array.from({ length: 12 }, draw));
         for (const frame of consecutive) assert.deepEqual(frame, before);
 
@@ -478,6 +487,9 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.line_fade = "fade_out";
     entries[0].view_overrides.remaster.ring_rotation = -5;
     entries[0].view_overrides.remaster.ring_mirror = "horizontal";
+    entries[0].view_overrides.remaster.all_break = false;
+    entries[0].view_overrides.remaster.all_ex = false;
+    entries[0].view_overrides.remaster.all_touch = false;
     entries[0].view_overrides.remaster.line_mirror = "both";
     entries[0].view_overrides.remaster.break_filter = "miss";
     entries[0].view_overrides.remaster.inner_distance = 37;

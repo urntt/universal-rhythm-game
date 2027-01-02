@@ -389,6 +389,15 @@ pub struct ViewOverrides {
     /// Map ring touches to the judgment line in the falling playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_line: Option<bool>,
+    /// Mark ring notes and Slide tracks as Breaks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_break: Option<bool>,
+    /// Mark ring notes and Slide heads as EX.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_ex: Option<bool>,
+    /// Replace presses and holds on ring keys with Touches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_touch: Option<bool>,
     /// Which tap replaces each falling Flick in the ring preview.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring_flicks: Option<RingFlicks>,
@@ -487,6 +496,9 @@ impl ViewOverrides {
         self.touch_speed = self.touch_speed.or(other.touch_speed);
         self.scroll = self.scroll.or(other.scroll);
         self.touch_line = self.touch_line.or(other.touch_line);
+        self.all_break = self.all_break.or(other.all_break);
+        self.all_ex = self.all_ex.or(other.all_ex);
+        self.all_touch = self.all_touch.or(other.all_touch);
         self.ring_flicks = self.ring_flicks.or(other.ring_flicks);
         self.ring_drags = self.ring_drags.or(other.ring_drags);
         self.ring_lanes = self.ring_lanes.or(other.ring_lanes);

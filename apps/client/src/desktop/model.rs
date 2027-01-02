@@ -93,6 +93,9 @@ pub enum Setting {
     RingSpeed,
     TouchSpeed,
     TouchLine,
+    AllBreak,
+    AllEx,
+    AllTouch,
     RingFlicks,
     RingDrags,
     RingLanes,
@@ -257,6 +260,9 @@ pub struct Settings {
     pub monitor: bool,
     /// Approximated falling views put hovering Touches on the judgment line (D800).
     pub touch_line: bool,
+    pub all_break: bool,
+    pub all_ex: bool,
+    pub all_touch: bool,
     pub ring_flicks: urg_library::local::RingFlicks,
     pub ring_drags: urg_library::local::RingDrags,
     pub ring_lanes: urg_library::local::RingLanes,
@@ -325,6 +331,9 @@ impl Default for Settings {
             compatibility: false,
             monitor: false,
             touch_line: false,
+            all_break: false,
+            all_ex: false,
+            all_touch: false,
             ring_flicks: CHOICES.ring_flicks[0].id,
             ring_drags: CHOICES.ring_drags[0].id,
             ring_lanes: CHOICES.ring_lanes[0].id,
@@ -414,6 +423,11 @@ impl Settings {
             mapping: options,
             slides: self.slide_preview(),
             gestures,
+            mods: urg_client::NoteMods {
+                all_break: self.all_break,
+                all_ex: self.all_ex,
+                all_touch: self.all_touch,
+            },
             ring: urg_client::RingPreview {
                 mirror: self.ring_mirror,
                 rotation: self.ring_rotation,
@@ -2166,6 +2180,17 @@ impl Model {
         let picked = self.picked.take();
         let s = &mut self.settings;
         // Keep all typed preview choices on the same write path. Layout choices also rebuild the view.
+        macro_rules! view_toggle {
+            ($field:ident) => {{
+                if let Some(local) = self.library.overrides().$field {
+                    self.edit_view(|prefs| prefs.$field = Some(!local))?;
+                } else {
+                    s.$field = !s.$field;
+                }
+                self.remap_layout();
+                return Ok(());
+            }};
+        }
         macro_rules! view_choice {
             ($field:ident, $list:ident $(, $refresh:ident)?) => {{
                 let local = self.library.overrides().$field;
@@ -2333,15 +2358,10 @@ impl Model {
                 }
                 return Ok(());
             }
-            Setting::TouchLine => {
-                if let Some(local) = self.library.overrides().touch_line {
-                    self.edit_view(|prefs| prefs.touch_line = Some(!local))?;
-                } else {
-                    s.touch_line = !s.touch_line;
-                }
-                self.remap_layout();
-                return Ok(());
-            }
+            Setting::TouchLine => view_toggle!(touch_line),
+            Setting::AllBreak => view_toggle!(all_break),
+            Setting::AllEx => view_toggle!(all_ex),
+            Setting::AllTouch => view_toggle!(all_touch),
         }
         if !s.video_enabled()
             && let Some(movie) = self.song.as_mut().and_then(|song| song.movie.as_mut())

@@ -11,7 +11,7 @@ use urg_renderer::lines::{DrawnEffect, EffectClock, LineScene};
 use urg_renderer::ring::{RingFrame, RingScene};
 use urg_urc::ring::RingNoteKind;
 use urg_urc::{ObjectId, PlayfieldKind};
-use urg_wasm::Chart;
+use urg_wasm::{ApiError, Chart};
 
 use crate::screen::Screen;
 use crate::slides::Slides;
@@ -173,10 +173,47 @@ impl crate::RingPreview {
     }
 }
 
+impl crate::NoteMods {
+    fn apply(self, chart: &mut urg_urc::Chart, gestures: &crate::gestures::Gestures) -> Result<(), PlayerError> {
+        use urg_converter::transform::{NoteChange, change_notes};
+
+        // A retained Flick or Drag drawn on a key uses a Tap only as its position carrier.
+        // Keep its action and scoring semantics even when the surrounding Taps become Touches.
+        let mut kept = HashMap::new();
+        if !gestures.entries.is_empty() {
+            for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
+                if gestures.entries.contains_key(&note.id) {
+                    kept.insert(note.id, note.clone());
+                }
+            }
+        }
+        // MajdataPlay applies the flags to heads before it creates their replacement Touches.
+        for change in [
+            self.all_break.then_some(NoteChange::AllBreak),
+            self.all_ex.then_some(NoteChange::AllEx),
+            self.all_touch.then_some(NoteChange::AllTouch),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            change_notes(chart, change).map_err(ApiError::from)?;
+        }
+        if !kept.is_empty() {
+            for note in chart.ring.iter_mut().flat_map(|ring| &mut ring.notes) {
+                if let Some(carrier) = kept.remove(&note.id) {
+                    *note = carrier;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One native or derived layout for the selected difficulty.
 pub struct View {
     scene: Scene,
     ring: crate::RingPreview,
+    mods: crate::NoteMods,
     demo: Demo,
     marks: crate::grades::RingMarks,
     pub(crate) skin_counts: crate::skins::Counts,
@@ -211,10 +248,27 @@ impl View {
         let keep = layout.gestures;
         let converted;
         let mut gestures = crate::gestures::Gestures::default();
-        let (file, mapping, mut slides) = if source.chart(Some(id))?.has_playfield(field) {
+        let native = source.chart(Some(id))?.has_playfield(field);
+        let mods = if native && field == PlayfieldKind::Lines {
+            Default::default()
+        } else {
+            layout.mods
+        };
+        // Transform the ring input once. The mapping, origins and Touch modifiers must all refer
+        // to exactly the same notes, including any freshly allocated Slide-head replacements.
+        let modified;
+        let ring_input = if !native && field == PlayfieldKind::Lines && mods != Default::default() {
+            let mut chart = source.chart(Some(id))?.clone();
+            mods.apply(&mut chart, &gestures)?;
+            modified = Chart::from_document(source.document().with_chart(chart));
+            &modified
+        } else {
+            source
+        };
+        let (file, mapping, mut slides) = if native {
             (source, None, None)
         } else if field == PlayfieldKind::Lines {
-            let (file, report, slides) = Slides::prepare(source, id, options, slides)?;
+            let (file, report, slides) = Slides::prepare(ring_input, id, options, slides)?;
             converted = file;
             (&converted, Some((*options, report)), Some(slides))
         } else if keep != Default::default() {
@@ -232,7 +286,19 @@ impl View {
         } else {
             Default::default()
         };
-        let prepared = ring.apply(file.chart(Some(id))?);
+        let mut prepared = ring.apply(file.chart(Some(id))?);
+        if field == PlayfieldKind::Ring && mods != Default::default() {
+            mods.apply(prepared.to_mut(), &gestures)?;
+        }
+        if ring != Default::default() && !gestures.entries.is_empty() {
+            for note in prepared.ring.iter().flat_map(|ring| &ring.notes) {
+                if let RingNoteKind::Tap { key, .. } = note.kind
+                    && let Some(action) = gestures.entries.get_mut(&note.id)
+                {
+                    action.key = Some(key);
+                }
+            }
+        }
         let chart = prepared.as_ref();
         let missing = || PlayerError::NoPlayfield(id.to_owned());
         let mut demo = if gestures.lines.is_some() {
@@ -281,7 +347,7 @@ impl View {
         // would count the four pieces of a Touch, and Break markers, as notes at the same time.
         let (touch_pieces, eaches, exes) = match (&mapping, field) {
             (Some((_, report)), PlayfieldKind::Lines) => {
-                let ring = source.ring_scene(Some(id), None, None)?.eaches();
+                let ring = ring_input.ring_scene(Some(id), None, None)?.eaches();
                 let heads = heads(chart);
                 // Only a head is EACH in the ring: a slide's Drags and Flicks are not.
                 let eaches: HashMap<_, _> = report
@@ -292,7 +358,7 @@ impl View {
                     .collect();
                 // A protected note keeps its halo, and a Touch with a firework its mark, in the falling view, which
                 // has neither (D828).
-                let ring_notes = source.chart(Some(id))?.ring.iter().flat_map(|ring| &ring.notes);
+                let ring_notes = ring_input.chart(Some(id))?.ring.iter().flat_map(|ring| &ring.notes);
                 let made_from = |pick: &dyn Fn(&urg_urc::ring::RingNote) -> bool| -> HashSet<ObjectId> {
                     let sources: HashSet<_> = ring_notes
                         .clone()
@@ -370,6 +436,7 @@ impl View {
             gestures,
             scene,
             ring,
+            mods,
             marks: if field == PlayfieldKind::Ring {
                 crate::grades::RingMarks::prepare(chart, &demo)
             } else {
@@ -450,6 +517,7 @@ impl View {
         // Conversely a choice of Ring keys cannot change the density or the cue list of a Falling view.
         self.field() == field
             && (field != PlayfieldKind::Ring || self.ring == layout.ring)
+            && ((field == PlayfieldKind::Lines && self.mapping.is_none()) || self.mods == layout.mods)
             && self.mapping.as_ref().is_none_or(|(used, _)| {
                 if field == PlayfieldKind::Ring && self.gestures.choices != keep {
                     return false;

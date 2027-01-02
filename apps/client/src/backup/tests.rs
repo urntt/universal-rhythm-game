@@ -557,6 +557,9 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         hide,
         reduce_motion,
         touch_line,
+        all_break,
+        all_ex,
+        all_touch,
         ring_flicks,
         ring_drags,
         ring_lanes,
@@ -612,6 +615,9 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         Some(urg_library::local::RingRotation::try_from(3).unwrap())
     );
     assert_eq!(ring_mirror, Some(urg_library::local::Mirror::Vertical));
+    assert_eq!(all_break, Some(true));
+    assert_eq!(all_ex, Some(true));
+    assert_eq!(all_touch, Some(true));
     assert_eq!(line_mirror, Some(urg_library::local::Mirror::Horizontal));
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));
