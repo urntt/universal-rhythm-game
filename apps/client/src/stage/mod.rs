@@ -329,7 +329,7 @@ impl Stage {
                         .is_some_and(|slides| slides.stars.contains(&note.id))
                     {
                         let center = space.place(note.x, note.y);
-                        let radius = space.scale * 22.0;
+                        let radius = space.scale * 22.0 * self.line_size_factor();
                         self.batch.star(center, radius, note.rotation, DARK.fade(note.opacity));
                         self.batch
                             .star(center, radius * 0.72, note.rotation, WHITE.fade(note.opacity));

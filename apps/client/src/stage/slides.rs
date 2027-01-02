@@ -89,6 +89,7 @@ impl Stage {
         let reach = space.center.1 / space.scale + MARGIN - y;
         let contacts = layers.contacts && player.is_auto();
         let trail = if contacts { TRAIL_SECONDS * rate } else { 0.0 };
+        let unit = space.scale * self.line_size_factor();
         for path in &slides.paths {
             if at > path.end + trail {
                 continue;
@@ -124,9 +125,9 @@ impl Stage {
                 }
                 if (path.start..path.end).contains(&at) && self.grade_style.feedback.shows_guide() {
                     let point = space.place(position(arm, at), y);
-                    self.batch.star(point, 28.0 * space.scale, 0.0, DARK);
-                    self.batch.star(point, 24.0 * space.scale, 0.0, paint);
-                    self.batch.star(point, 13.0 * space.scale, 0.0, WHITE);
+                    self.batch.star(point, 28.0 * unit, 0.0, DARK);
+                    self.batch.star(point, 24.0 * unit, 0.0, paint);
+                    self.batch.star(point, 13.0 * unit, 0.0, WHITE);
                 }
                 // A contact trail is an independent aid. It does not make a hidden Slide visible.
                 if let Some(counter) = &mut counter {
@@ -170,7 +171,7 @@ impl Stage {
             return;
         }
         let at = |f: f64| space.place(x0 + f * dx, y + h0 + f * dy);
-        let scale = space.scale;
+        let scale = space.scale * self.line_size_factor();
         self.batch.line(at(passed), at(end), 13.0 * scale, color.fade(0.32));
         self.batch.line(at(passed), at(end), 3.0 * scale, WHITE.fade(0.65));
         let steps = (length / ARROW_GAP).round().max(1.0);

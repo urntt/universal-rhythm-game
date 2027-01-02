@@ -1052,3 +1052,50 @@ fn chained_arrow_modes_change_only_the_layout_at_authored_connections() -> Resul
     assert_eq!(render(&straight, Classic, 0.97), render(&straight, ArcFill, 0.97));
     Ok(())
 }
+
+#[test]
+fn falling_size_scales_converging_art_without_displacing_the_hold_or_its_travel() -> Result {
+    let mut player = chart("Ch[4:2]")?;
+    player.switch_with(
+        super::Lines,
+        &super::Options {
+            touches: urg_converter::TouchLayout::Converge,
+            ..Default::default()
+        },
+    )?;
+    let mut stage = stage(&[
+        ("TouchSkins/touch_point.png", 1),
+        ("TouchHoldSkins/touchhold_0.png", 2),
+        ("TouchHoldSkins/touchhold_1.png", 3),
+        ("TouchHoldSkins/touchhold_2.png", 4),
+        ("TouchHoldSkins/touchhold_3.png", 5),
+    ])?;
+    let layers = |stage: &mut Stage, at| {
+        let mut parts = images(stage, &player, at);
+        parts.sort_by_key(|part| part.id);
+        assert_eq!(parts.len(), 5);
+        parts
+    };
+    let held = layers(&mut stage, 1.3);
+    let before = layers(&mut stage, 0.95);
+    for raw in [160, 201, 240] {
+        stage.grade_style.feedback.line_size = Some(raw);
+        let factor = f32::from(raw) / 200.0;
+        let after = layers(&mut stage, 1.3);
+        let moving = layers(&mut stage, 0.95);
+        let arrival = layers(&mut stage, 1.0 - 1e-8);
+        for index in 0..5 {
+            let old = held[index].placement;
+            let new = after[index].placement;
+            for axis in [0, 1] {
+                let center = held[0].placement[axis];
+                assert!((new[axis + 4] - old[axis + 4] * factor).abs() < 1e-4);
+                assert!((new[axis] - center - (old[axis] - center) * factor).abs() < 1e-4);
+                assert!((arrival[index].placement[axis] - new[axis]).abs() < 1e-3);
+                let travel = before[index].placement[axis] - old[axis];
+                assert!((moving[index].placement[axis] - new[axis] - travel).abs() < 1e-4);
+            }
+        }
+    }
+    Ok(())
+}

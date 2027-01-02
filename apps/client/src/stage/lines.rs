@@ -142,6 +142,12 @@ impl Stage {
         self.batch.rect(center, [w, h], turn, h * 0.25, paint);
     }
 
+    pub(super) fn line_size_factor(&self) -> f64 {
+        self.grade_style
+            .feedback
+            .factor(urg_library::local::Adjustment::LineSize)
+    }
+
     pub(super) fn falling_note(
         &mut self,
         space: Space,
@@ -153,11 +159,7 @@ impl Stage {
         let is_each = is_each && self.grade_style.feedback.highlights_multi();
         let point = space.place(note.x, note.y);
         // Scale artwork, never distances in the chart. In particular the Hold tail stays at its original time.
-        let unit = space.scale
-            * self
-                .grade_style
-                .feedback
-                .factor(urg_library::local::Adjustment::LineSize);
+        let unit = space.scale * self.line_size_factor();
         let w = note.width.abs() * unit;
         let h = unit * 22.0 * note.height_scale.abs();
         let turn = note.rotation;
@@ -259,7 +261,8 @@ impl Stage {
             ..*piece
         };
         let half = urg_converter::touch_square_half();
-        let size = half * space.scale;
+        let adjusted_half = half * self.line_size_factor();
+        let size = adjusted_half * space.scale;
         let (dx, dy) = piece.side.outward();
         let is_hold = piece.end > piece.start;
         let angle = match piece.side {
@@ -303,7 +306,10 @@ impl Stage {
             TouchSide::Bottom => 2,
             TouchSide::Left => 3,
         };
-        let apex = space.place(note.x, note.y);
+        // Each corner's line already ends one unscaled half-width from the center. Move just that
+        // offset so the pieces meet their held positions without changing their approach speed.
+        let extra = adjusted_half - half;
+        let apex = space.place(note.x + dx * extra, note.y + dy * extra);
         self.touch_corner(
             apex,
             angle,

@@ -2630,3 +2630,43 @@ fn generated_lanes_can_count_the_source_ring_without_changing_active_notes_or_cu
     );
     Ok(())
 }
+
+#[test]
+fn falling_size_scales_the_pressable_head_and_moving_stars_without_retiming_a_slide() -> Result {
+    use urg_renderer::batch::{STAR_SHARPNESS, STRIDE};
+
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1-5[4:2],,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    for mode in [SlidePreview::Track, SlidePreview::Floating] {
+        player.set_slide_preview(mode);
+        player.switch(Lines)?;
+        for at in [0.95, 1.75] {
+            let mut stars = |raw| {
+                stage.grade_style.feedback.line_size = Some(raw);
+                let score = stage.draw(&player, at, [1350.0, 900.0], Layers::default());
+                let shapes = stage
+                    .batch
+                    .data()
+                    .as_chunks::<STRIDE>()
+                    .0
+                    .iter()
+                    .filter(|row| row[6] == -(STAR_SHARPNESS as f32))
+                    .copied()
+                    .collect::<Vec<_>>();
+                (score, shapes)
+            };
+            let (state, normal) = stars(200);
+            assert!(!normal.is_empty(), "{mode:?} at {at}");
+            for raw in [160, 201, 240] {
+                let (resized_state, resized) = stars(raw);
+                assert_eq!(state, resized_state);
+                assert_eq!(normal.len(), resized.len());
+                for (a, b) in normal.iter().zip(resized) {
+                    assert_eq!(&a[..4], &b[..4]);
+                    assert!((b[4] - a[4] * f32::from(raw) / 200.0).abs() < 1e-4, "{mode:?} at {at}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
