@@ -2469,3 +2469,112 @@ fn break_flicks_replace_only_taps_on_the_line_and_never_double_a_slide_or_lose_a
     assert!(native == player.frame_at(0.98));
     Ok(())
 }
+
+#[test]
+fn lane_lights_follow_the_demo_clock_and_never_overlay_an_authored_playfield() -> Result {
+    use urg_library::local::Mirror;
+    use urg_renderer::batch::STRIDE;
+
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1/8h[4:1],,,C,,,,E\n", None, None)?;
+    player.switch(Lines)?;
+    let mut stage = Stage::default();
+    let shapes = |stage: &mut Stage, p: &Player, at: f64| {
+        let layers = Layers {
+            contacts: false,
+            effects: false,
+        };
+        stage.draw(p, at, [1350.0, 900.0], layers);
+        stage.batch.data().as_chunks::<STRIDE>().0.to_vec()
+    };
+    let lights = |stage: &mut Stage, p: &Player, at: f64| {
+        shapes(stage, p, at)
+            .into_iter()
+            .filter(|row| row[6] == 0.0 && row[7] == -2.0)
+            .collect::<Vec<_>>()
+    };
+    let original = shapes(&mut stage, &player, 1.0);
+    assert!(lights(&mut stage, &player, 1.0).is_empty());
+    let walls: Vec<_> = original
+        .iter()
+        .filter(|row| row[5] == 450.0 && row[11] == 0.25)
+        .collect();
+    assert_eq!(walls.len(), 9);
+    assert_eq!((walls[0][0], walls[8][0]), (135.0, 1215.0));
+    stage.grade_style.feedback.lane_highlight = Some(true);
+    assert!(lights(&mut stage, &player, 0.99).is_empty());
+    let pair = lights(&mut stage, &player, 1.0);
+    assert_eq!(pair.len(), 2);
+    assert_eq!((pair[0][0], pair[1][0]), (202.5, 1147.5));
+    assert_eq!((pair[0][11], pair[1][11]), (0.22, 0.22));
+    assert_eq!(pair[0][1] + pair[0][5], 750.0);
+    let held = lights(&mut stage, &player, 1.4);
+    assert_eq!(held, pair[1..]);
+    assert_eq!(lights(&mut stage, &player, 1.0), pair);
+    for rate in [0.5, 1.0, 2.0, 4.0] {
+        player.set_rate(0.0, rate)?;
+        let tail = lights(&mut stage, &player, 1.5 + 0.05 * rate);
+        assert_eq!(tail.len(), 1);
+        assert!((tail[0][11] - 0.11).abs() < 1e-5);
+        assert!(lights(&mut stage, &player, 1.5 + 0.11 * rate).is_empty());
+    }
+    stage.grade_style.line_mirror = Mirror::Both;
+    let reflected = lights(&mut stage, &player, 1.6);
+    assert_eq!(reflected.len(), 1);
+    assert_eq!(reflected[0][0], 202.5);
+    assert_eq!(reflected[0][1] - reflected[0][5], 150.0);
+    assert_eq!(reflected[0][2], -1.0);
+    stage.grade_style.line_mirror = Mirror::Off;
+    player.set_auto(false);
+    assert!(lights(&mut stage, &player, 1.0).is_empty());
+    player.set_auto(true);
+    stage.grade_style.feedback.lane_dividers = Some(false);
+    assert!(lights(&mut stage, &player, 1.0).is_empty());
+    let native = Player::read(&unary("Unary.pez")?, None, None)?;
+    let plain = shapes(&mut stage, &native, 15.2);
+    stage.grade_style.feedback.lane_dividers = Some(true);
+    assert_eq!(shapes(&mut stage, &native, 15.2), plain);
+    Ok(())
+}
+
+#[test]
+fn lane_lights_rebuild_fan_contacts_and_ignore_original_ring_overlays() -> Result {
+    use urg_renderer::batch::STRIDE;
+    let lit = |player: &Player, at: f64| {
+        let mut stage = Stage::default();
+        stage.grade_style.feedback.lane_highlight = Some(true);
+        stage.draw(player, at, [1350.0, 900.0], Layers::default());
+        stage
+            .batch
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .filter(|row| row[6] == 0.0 && row[7] == -2.0)
+            .map(|row| (row[0], row[11]))
+            .collect::<Vec<_>>()
+    };
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1w5[4:2],,,,,E\n", None, None)?;
+    for mode in [SlidePreview::Track, SlidePreview::Floating, SlidePreview::Original] {
+        player.set_slide_preview(mode);
+        player.switch(Lines)?;
+        let lights = lit(&player, 2.49);
+        if mode == SlidePreview::Original {
+            assert!(lights.is_empty());
+        } else {
+            assert_eq!(
+                lights.iter().filter(|(_, level)| *level == 0.22).count(),
+                3,
+                "{lights:?}"
+            );
+        }
+        assert!(lit(&player, 2.61).is_empty());
+    }
+    let mut remaster = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    remaster.set_slide_preview(SlidePreview::Track);
+    remaster.switch(Lines)?;
+    let start = lit(&remaster, 68.25);
+    assert_eq!(start, [(202.5, 0.22)]);
+    assert!(lit(&remaster, 68.5).len() > 1);
+    assert_eq!(lit(&remaster, 68.25), start);
+    Ok(())
+}

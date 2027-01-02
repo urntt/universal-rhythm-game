@@ -199,7 +199,7 @@ fn progress(a: Stop, b: Stop, time: f64) -> f64 {
     ((time - a.time) / (b.time - a.time)).clamp(0.0, 1.0)
 }
 
-fn position(arm: &[Stop], at: f64) -> f64 {
+pub(super) fn position(arm: &[Stop], at: f64) -> f64 {
     let next = arm.partition_point(|point| point.time <= at);
     let a = arm[next.saturating_sub(1)];
     let b = arm[next.min(arm.len() - 1)];

@@ -213,7 +213,7 @@ export const feedbackFields = Object.fromEntries(["ring", "line"].flatMap(field 
         const { id, range, units = 1, initial = 100 * units, section = "feedback" } = option;
         return [field + "Feedback." + id, {
             field, id, range, units, section, names: option[field], group: field + "_feedback",
-            portable: field + "Feedback", initial,
+            portable: field + "Feedback", initial, mappedLinesOnly: field === "line" && !!option.mappedLinesOnly,
         }];
     }),
 ));

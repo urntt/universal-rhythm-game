@@ -823,6 +823,35 @@ mod tests {
 
     #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn lane_highlights_fade_quadratically_away_from_either_judgment_edge() -> Result<()> {
+        use urg_renderer::batch::{Paint, Point};
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let mut scene = Scene::default();
+        let size = [48.0, 100.0];
+        scene.begin(size, 0);
+        let light = Paint::hex(0xffffff).fade(0.22).fade_up();
+        for x in [12.0, 36.0] {
+            scene.shapes.rect(Point(x, 50.0), [16.0, 100.0], 0.0, 0.0, light);
+        }
+        scene.shapes.mirror(1, size.map(f64::from), [false, true]);
+        scene.flush();
+        let image = renderer.readback(&scene, 48, 100)?;
+        for y in 1..99 {
+            let expected = (0.22 * ((f64::from(y) + 0.5) / 100.0).powi(2) * 255.0).round();
+            for (x, row) in [(12, y), (36, 99 - y)] {
+                let actual = f64::from(image.get_pixel(x, row)[0]);
+                assert!((actual - expected).abs() <= 1.0, "{x}, {row}: {actual} vs {expected}");
+            }
+            assert_eq!(image.get_pixel(24, y).0, [0, 0, 0, 255]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn screen_effects_change_only_their_area_and_what_is_drawn_before_them() -> Result<()> {
         use crate::scene::Rect;
         use image::Rgba;

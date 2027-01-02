@@ -104,6 +104,14 @@ impl Paint {
         self
     }
 
+    /// Increase opacity quadratically from the local top edge to full strength at the bottom.
+    /// The gradient follows the shape across rotations and reflections.
+    #[must_use]
+    pub fn fade_up(mut self) -> Self {
+        self.stroke = -2.0;
+        self
+    }
+
     /// Brighten and wash out toward middle gray by `amount` from 0 to 1, as MajdataPlay makes a Break shine: each
     /// channel is multiplied by 1 + 0.65 × `amount`, then drawn toward 0.5 by 0.55 × `amount`.
     #[must_use]
@@ -135,7 +143,8 @@ impl Batch {
     /// Three four-float attributes per instance, in this order.
     ///
     /// 1. Center x and y, cosine and sine of the clockwise angle.
-    /// 2. Half width and half height, corner radius, stroke thickness (0 for fill, -1 for glow). A negative corner
+    /// 2. Half width and half height, corner radius, stroke thickness (0 for fill, -1 for glow,
+    ///    -2 for a quadratic fade from bottom to top). A negative corner
     ///    radius marks a five-pointed star pointing up, whose half width is the distance to its points and whose
     ///    negated radius is [`STAR_SHARPNESS`]. For a sprite the last two values are instead
     ///    `-4 - x - (width - 1) * 4096` and `y + (height - 1) * 4096` in source pixels. A vertically

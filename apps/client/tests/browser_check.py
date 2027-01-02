@@ -296,14 +296,16 @@ def stage_glow(page: Page, chromium: bool):
                 ctx.fill = (...args) => { fills++; fill(...args); };
             }
             try {
-                for (const [label, w, h, r, a, c, s] of [
+                for (const [label, w, h, r, a, c, s, paint = -1] of [
                     ["line", 80, 20, 8, 0.16, 1, 0],
                     ["hold", 80, 20, 14, 1, 0.6, 0.8],
                     ["vertical", 20, 80, 14, 0.7, 1, 0],
                     ["circle", 32, 32, 32, 0.7, 1, 0],
+                    ["lane", 20, 80, 0, 0.22, 1, 0, -2],
+                    ["mirrored lane", 20, 80, 0, 0.22, -1, 0, -2],
                 ]) {
                     const data = new Float32Array([
-                        mid + 0.5, mid + 0.5, c, s, w, h, r, -1, 1, 0.3, 0.2, a,
+                        mid + 0.5, mid + 0.5, c, s, w, h, r, paint, 1, 0.3, 0.2, a,
                         8.5, 8.5, 1, 0, 3, 3, 0, 0, 1, 1, 1, 1,
                     ]);
                     fills = 0;
@@ -324,7 +326,9 @@ def stage_glow(page: Page, chromium: bool):
                             const dx = Math.abs(c * x + s * y) - w + r;
                             const dy = Math.abs(c * y - s * x) - h + r;
                             const d = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(0, Math.max(dx, dy)) - r;
-                            const expected = a * (Math.max(0, -d) / Math.min(w, h)) ** 2.2;
+                            const expected = paint === -2
+                                ? (d > 0 ? 0 : a * (0.5 + 0.5 * c * y / h) ** 2)
+                                : a * (Math.max(0, -d) / Math.min(w, h)) ** 2.2;
                             worst = Math.max(worst, Math.abs(expected - alpha(mid + x, mid + y)));
                         }
                     }
@@ -340,6 +344,10 @@ def stage_glow(page: Page, chromium: bool):
     for key, error in errors.items():
         # Allow for antialiasing, 8-bit blending and the stepped approximation on Canvas.
         limit = 0.004 if key.startswith("WebGL") else 0.025 if key.endswith("circle") else 0.08
+        if key.startswith("Canvas") and key.endswith("lane"):
+            # Canvas quantizes both the gradient stops and the final pixel. A quadratic over
+            # eight linear segments adds at most one quarter of the squared step at peak alpha.
+            limit = 2 / 255 + 0.22 / (4 * 8**2)
         assert error < limit, (key, error)
 
 
@@ -1357,6 +1365,25 @@ def chart_view_scopes(page: Page):
     page.locator("#close").tap()
     page.locator("#lines").tap()
     expect(page.locator("#lines")).to_have_attribute("aria-pressed", "true")
+    options()
+    boundaries = content.get_by_role("switch", name="Eight-lane dividers", exact=True)
+    highlight = content.get_by_role("switch", name="Lane highlights", exact=True)
+    lane_scope = content.locator(".view-scope[data-key='lineFeedback.lane_highlight']")
+    expect(boundaries).to_be_checked()
+    expect(highlight).not_to_be_checked()
+    lane_scope.tap()
+    expect(lane_scope).to_have_text("This chart")
+    highlight.check()
+    boundaries.uncheck()
+    expect(highlight).to_be_checked()
+    page.locator("#close").tap()
+    options()
+    expect(boundaries).not_to_be_checked()
+    expect(highlight).to_be_checked()
+    boundaries.check()
+    lane_scope.tap()
+    expect(highlight).not_to_be_checked()
+    page.locator("#close").tap()
     chip = page.locator("#scroll")
     expect(chip).to_have_value("1.25")
     chip.tap()

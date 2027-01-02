@@ -89,7 +89,10 @@ fn draw_shape(v: Vertex) -> vec4f {
         d = max(d, -d - v.style.w);
     }
     var alpha = cover(d);
-    if v.style.w < 0.0 {
+    if v.style.w == -2.0 {
+        let t = clamp(0.5 + 0.5 * v.local.y / max(0.01, v.style.y), 0.0, 1.0);
+        alpha *= t * t;
+    } else if v.style.w < 0.0 {
         alpha = pow(clamp(-d / max(0.01, min(v.style.x, v.style.y)), 0.0, 1.0), 2.2);
     }
     return output(v.tint.rgb, alpha * v.tint.a);

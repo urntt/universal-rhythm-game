@@ -76,7 +76,10 @@ void main() {
         : length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - shape.z;
     if (shape.w > 0.0) d = max(d, -d - shape.w);
     float alpha = 1.0 - smoothstep(-0.75, 0.75, d);
-    if (shape.w < 0.0) {
+    if (shape.w == -2.0) {
+        float t = clamp(0.5 + 0.5 * local.y / max(${MIN_GLOW_SIZE}, shape.y), 0.0, 1.0);
+        alpha *= t * t;
+    } else if (shape.w < 0.0) {
         float size = max(${MIN_GLOW_SIZE}, min(shape.x, shape.y));
         alpha = pow(clamp(-d / size, 0.0, 1.0), ${GLOW_POWER});
     }
@@ -469,6 +472,20 @@ function fallback(ctx) {
                 }
                 const rgb = [r, g, b].map((n) => Math.round(n * 255)).join(",");
                 ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX, c * scaleY, x * scaleX, y * scaleY);
+                if (stroke === -2) {
+                    const gradient = ctx.createLinearGradient(0, -h, 0, h);
+                    for (let i = 0; i <= GRADIENT_INTERVALS; i++) {
+                        const t = i / GRADIENT_INTERVALS;
+                        gradient.addColorStop(t, `rgba(${rgb},${a * t * t})`);
+                    }
+                    ctx.fillStyle = gradient;
+                    ctx.beginPath();
+                    if (radius < 0) starPath(ctx, w, 0);
+                    else ctx.roundRect(-w, -h, 2 * w, 2 * h, radius);
+                    ctx.fill("evenodd");
+                    paths++;
+                    continue;
+                }
                 if (stroke < 0 && (w !== h || radius !== w)) {
                     paths += boxGlow(ctx, w, h, radius, rgb, Math.min(1, a));
                     continue;

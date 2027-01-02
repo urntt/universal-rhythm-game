@@ -6,6 +6,7 @@ mod grades;
 
 /// Bound the number of text overlays. Chart-authored line text takes priority over grade labels.
 pub const LABEL_LIMIT: usize = 64;
+mod lanes;
 mod lines;
 mod ring;
 mod slides;
@@ -287,6 +288,9 @@ impl Stage {
                 };
                 let view = player.view();
                 let axes = self.grade_style.line_mirror.axes();
+                if view.report().is_some() {
+                    self.lanes(space, player, seconds, scene);
+                }
                 if layers.effects && frame.demo.is_some() {
                     for burst in view.line_fireworks(seconds, player.transport().rate()) {
                         let center = space.place(burst.point.x, burst.point.y);

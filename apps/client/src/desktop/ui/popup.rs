@@ -160,12 +160,16 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
         }
     }
     let active = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
+    let mapped = model.song.as_ref().is_some_and(|s| s.player.view().report().is_some());
     for ring in [true, false] {
         if model.page == Page::Player && active != ring {
             continue;
         }
         for option in &CHOICES.feedback {
             if option.section.unwrap_or(ViewSection::Feedback) != section {
+                continue;
+            }
+            if model.page == Page::Player && !ring && option.mapped_lines_only && !mapped {
                 continue;
             }
             if let Some([zh, en]) = if ring { &option.ring } else { &option.line } {
@@ -376,5 +380,40 @@ impl Ui {
                 stop.1 = shift;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Field, Options};
+    use clap::Parser;
+    use urg_library::local::Adjustment;
+
+    #[test]
+    fn only_a_mapped_line_preview_offers_lane_controls_on_the_player() -> anyhow::Result<()> {
+        let controls = |model: &Model| {
+            view_settings(model, ViewSection::Display)
+                .into_iter()
+                .filter_map(|(item, _)| match item {
+                    Setting::Feedback {
+                        ring: false,
+                        key: key @ (Adjustment::LaneDividers | Adjustment::LaneHighlight),
+                    } => Some(key),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for demo in ["adx", "pez"] {
+            let options = Options::try_parse_from(["urg-player", "--demo", demo, "--temporary"])?;
+            let mut model = Model::new(&options)?;
+            assert!(controls(&model).is_empty());
+            model.apply(Action::Switch(Field::Lines), false, None)?;
+            model.wait_for_layout();
+            assert_eq!(controls(&model).len(), if demo == "adx" { 2 } else { 0 });
+            model.page = Page::Settings;
+            assert_eq!(controls(&model), [Adjustment::LaneDividers, Adjustment::LaneHighlight]);
+        }
+        Ok(())
     }
 }

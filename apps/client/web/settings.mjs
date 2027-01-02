@@ -488,7 +488,8 @@ export function panels(player, library, refresh, offline, backups) {
         const field = player.info?.field === "ring" ? "ring" : "line";
         const adjustments = section => Object.keys(feedbackFields).filter(key => {
             const item = feedbackFields[key];
-            return item.section === section && (all || item.field === field);
+            const applicable = item.field === field && (!item.mappedLinesOnly || player.info?.mapping);
+            return item.section === section && (all || applicable);
         }).map(adjustment);
         const groups = {
             playback: [
@@ -697,6 +698,12 @@ function adjustmentEditor(player, option, title, value, update) {
         const help = option.id === "particles" ? t(
             "只影响程序绘制的附加粒子，贴图中的粒子会保留",
             "Affects extra particles only. Particles in the image stay visible.",
+        ) : option.id === "lane_dividers" ? t(
+            "仅在圆环转下落的八轨布局中显示边界。关闭后也会隐藏按列高亮",
+            "Show boundaries in the eight-lane preview of a ring chart. Hiding them also hides lane highlights.",
+        ) : option.id === "lane_highlight" ? t(
+            "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
+            "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",
         ) : option.id === "slide_guide" ? t(
             "只控制沿轨迹移动的星星，起点和判定不变",
             "Show the moving star. The tap head and judgments stay unchanged.",

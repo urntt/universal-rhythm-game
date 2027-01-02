@@ -261,12 +261,12 @@
             "line": ["下落多押高亮", "Line multi-note highlights"]
         },
         {
-            "id": "slide_guide", "range": [0, 100], "initial": true,
+            "id": "slide_guide", "mappedLinesOnly": true, "range": [0, 100], "initial": true,
             "ring": ["圆环 Slide 引导星", "Ring Slide guide"],
             "line": ["下落 Slide 引导星", "Falling Slide guide"]
         },
         {
-            "id": "slide_track", "range": [0, 100], "initial": true,
+            "id": "slide_track", "mappedLinesOnly": true, "range": [0, 100], "initial": true,
             "ring": ["圆环 Slide 轨迹", "Ring Slide path"],
             "line": ["下落 Slide 轨迹", "Falling Slide path"]
         },
@@ -294,6 +294,14 @@
         {
             "id": "slide_size", "range": [0, 200], "section": "display",
             "ring": ["圆环 Slide 箭头尺寸", "Ring Slide arrow size"]
+        },
+        {
+            "id": "lane_dividers", "mappedLinesOnly": true, "range": [0, 100], "initial": true, "section": "display",
+            "line": ["八轨分道线", "Eight-lane dividers"]
+        },
+        {
+            "id": "lane_highlight", "mappedLinesOnly": true, "range": [0, 100], "initial": false, "section": "display",
+            "line": ["按列高亮", "Lane highlights"]
         }
     ],
     "syncSamples": 7200,

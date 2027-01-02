@@ -325,6 +325,20 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Resize path arrows and fan bands. 0% hides them. Star heads and guides stay unchanged.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::LaneDividers,
+            ..
+        }) => t(
+            "仅在圆环转下落的八轨布局中显示边界。关闭后也会隐藏按列高亮",
+            "Show boundaries in the eight-lane preview of a ring chart. Hiding them also hides lane highlights.",
+        ),
+        Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::LaneHighlight,
+            ..
+        }) => t(
+            "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
+            "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LineSize,
             ..
         }) => t(

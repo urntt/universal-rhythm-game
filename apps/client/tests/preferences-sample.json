@@ -92,6 +92,8 @@
             "slide_track": false,
             "rainbow": true,
             "line_size": 201,
+            "lane_dividers": false,
+            "lane_highlight": true,
             "particles": false
         },
         "hudLayout": {

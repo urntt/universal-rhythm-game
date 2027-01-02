@@ -75,6 +75,9 @@ pub struct FeedbackControl {
     pub initial: Option<bool>,
     /// Section for this control. Omitted when the control belongs to Hit feedback.
     pub section: Option<ViewSection>,
+    /// In the falling quick panel, show only for a generated eight-lane playfield.
+    #[serde(default, rename = "mappedLinesOnly")]
+    pub mapped_lines_only: bool,
     /// Slider units per percent. Defaults to whole percentages.
     pub units: Option<u8>,
     /// Inclusive slider limits for HTML input controls.
