@@ -92,6 +92,19 @@ pub fn riser_sample() -> Vec<f32> {
     crate::accents::RISER.to_vec()
 }
 
+/// Measure music on a separate worker. Return integrated LUFS, sample peak and the peak-limited gain.
+/// An unreadable or unmeasurable track leaves the normal playback level intact.
+#[wasm_bindgen(js_name = musicLevel)]
+pub fn music_level(bytes: Vec<u8>) -> Option<Vec<f64>> {
+    if bytes.len() > crate::choices::CHOICES.preview_audio_bytes {
+        return None;
+    }
+    let level = crate::music_source::scan(bytes.into(), || false, |_, _| {})
+        .ok()??
+        .level?;
+    Some(vec![level.integrated_lufs(), level.sample_peak(), level.gain()])
+}
+
 /// Decode a single Ogg Vorbis stream into interleaved little-endian signed PCM for local preview.
 /// Reject an incomplete stream or one whose layout differs from the worker's validated page index.
 #[wasm_bindgen(js_name = decodeVorbis)]

@@ -1,6 +1,7 @@
 import init, {
     LoosePackage, WebDocument, WebLogs, WebSkinFolder, WebSkins, assessCalibration, bookmarkTolerance, logEnvironment,
-    decodeVorbis, fireworkSample, logOptions, playerModule, riserSample, softenCover, stretchLoop, summarizeSync,
+    decodeVorbis, fireworkSample, logOptions, musicLevel, playerModule, riserSample, softenCover, stretchLoop,
+    summarizeSync,
 } from "./pkg/urg_client.js";
 import { ArchiveDownloads, Archives } from "./archives.mjs";
 import { fitsLoop, RATE, vorbisPreview } from "./pcm.mjs";
@@ -204,6 +205,15 @@ function run(request, memory) {
             const pixels = softenCover(request.width, request.height, request.pixels, request.mode);
             if (!pixels) throw Error("Invalid artwork preview");
             return [pixels, [pixels.buffer]];
+        }
+        case "musicLevel": {
+            if (!(request.bytes instanceof Uint8Array) || request.bytes.byteLength > options.previewAudioBytes) {
+                return [null];
+            }
+            const level = musicLevel(request.bytes);
+            if (!level) return [null];
+            const [lufs, peak, gain] = level;
+            return [{ lufs, peak, gain }];
         }
         case "decodeVorbis": {
             const result = vorbisPreview(request.bytes, decodeVorbis);

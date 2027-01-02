@@ -55,15 +55,17 @@ def third_party_notices(report, library):
     return "\n\n".join(section.strip() for section in sections) + "\n"
 
 # Limit these additional choices to the audio dependencies of the two player distributions.
-VORBIS_CRATES = (
-    "symphonia", "symphonia-codec-vorbis", "symphonia-core", "symphonia-format-ogg",
+PLAYER_AUDIO_CRATES = (
+    "symphonia", "symphonia-bundle-flac", "symphonia-bundle-mp3", "symphonia-codec-aac",
+    "symphonia-codec-pcm", "symphonia-codec-vorbis", "symphonia-core", "symphonia-format-isomp4",
+    "symphonia-format-ogg", "symphonia-format-riff",
     "symphonia-metadata", "symphonia-utils-xiph",
 )
 
 
 def player_license_config(base, *additional_rules):
     lines = [base.strip()]
-    for rules in ({"MPL-2.0": VORBIS_CRATES}, *additional_rules):
+    for rules in ({"MPL-2.0": PLAYER_AUDIO_CRATES}, *additional_rules):
         for license_id, libraries in rules.items():
             for library in libraries:
                 lines.extend((f"[{library}]", f'accepted = ["{license_id}"]'))
@@ -72,7 +74,7 @@ def player_license_config(base, *additional_rules):
 
 def player_notices(report, library):
     packages = [row["package"] for row in report["crates"]]
-    if not set(VORBIS_CRATES) <= {package["name"] for package in packages}:
+    if not set(PLAYER_AUDIO_CRATES) <= {package["name"] for package in packages}:
         raise ValueError("Player audio dependency inventory is incomplete")
     links = set()
     for package in packages:

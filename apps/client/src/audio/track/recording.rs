@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Context, Result, ensure};
 use urg_audio::analysis::Waveform;
 use urg_audio::loading::{Limits, Strategy};
+use urg_audio::loudness::TrackLevel;
 use urg_audio::stretch::Stereo;
 
 use super::{Cache, Reader, Stream, Track, automatic, scan};
@@ -59,6 +60,7 @@ pub struct Recording {
     length: Option<usize>,
     loading: Loading,
     prepared: OnceLock<Result<Samples, LoadStatus>>,
+    level: Arc<OnceLock<TrackLevel>>,
 }
 
 impl Recording {
@@ -77,7 +79,14 @@ impl Recording {
             length: stream.length,
             loading,
             prepared: OnceLock::new(),
+            level: Arc::default(),
         })
+    }
+
+    /// Integrated music loudness and peak after a successful scan of this recording.
+    /// Returns `None` during analysis and if the measurement is unavailable.
+    pub fn level(&self) -> Option<TrackLevel> {
+        self.level.get().copied()
     }
 
     /// Whether another difficulty refers to the exact same immutable input.
@@ -105,6 +114,7 @@ impl Recording {
             length: self.length,
             loading,
             prepared: OnceLock::new(),
+            level: self.level.clone(),
         };
         if new.status() == LoadStatus::Preparing
             && let Some(samples) = self.ready()
@@ -152,26 +162,24 @@ impl Recording {
     /// Reports unreadable audio or waveform analysis errors. Exceeding the PCM
     /// budget only disables the preload, so the waveform can still finish.
     pub fn scan(&self, cancelled: impl Fn() -> bool) -> Result<Option<Waveform>> {
-        if self.status() != LoadStatus::Preparing {
-            return Track::waveform(self.bytes.clone(), cancelled);
-        }
         let limit = self.loading.budget / size_of::<Stereo>();
-        let mut pcm = Ok(Vec::new());
+        let mut pcm = (self.status() == LoadStatus::Preparing).then(|| Ok(Vec::new()));
         let result = scan(self.bytes.clone(), cancelled, |start, packet| {
-            if let Ok(samples) = &mut pcm
+            if let Some(Ok(samples)) = &mut pcm
                 && let Err(reason) = retain(samples, start, packet, self.length.unwrap_or_default(), limit)
             {
-                pcm = Err(reason);
+                pcm = Some(Err(reason));
             }
         });
-        match &result {
-            Ok(Some(_)) => {
-                self.prepared.get_or_init(|| pcm.map(Arc::new));
-            }
-            Ok(None) => {}
-            Err(_) => self.unavailable(),
+        let analysis = result.inspect_err(|_| self.unavailable())?;
+        let Some(analysis) = analysis else { return Ok(None) };
+        if let Some(pcm) = pcm {
+            self.prepared.get_or_init(|| pcm.map(Arc::new));
         }
-        result
+        if let Some(level) = analysis.level {
+            self.level.get_or_init(|| level);
+        }
+        Ok(Some(analysis.waveform))
     }
 
     /// Report a worker startup failure or unexpected exit without losing playback.

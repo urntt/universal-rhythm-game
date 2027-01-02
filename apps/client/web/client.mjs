@@ -73,7 +73,7 @@ export class Client {
             const serial = ++this.#serial;
             const message = { ...params, type, serial, requestLogOptions: !journal.options };
             if (type === "open" && !compiled) message.requestModule = true;
-            if (serial === 1 && compiled && (type === "stretchLoop" || type === "decodeVorbis")) {
+            if (serial === 1 && compiled && ["stretchLoop", "decodeVorbis", "musicLevel"].includes(type)) {
                 message.compiled = compiled;
             }
             try {

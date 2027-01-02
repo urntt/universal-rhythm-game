@@ -22,13 +22,16 @@ def bindings():
 
 
 class StaticDistribution(unittest.TestCase):
-    def test_web_player_limits_extra_notices_to_the_vorbis_decoder_and_keeps_the_sdk_unchanged(self):
+    def test_web_player_limits_extra_notices_to_shared_audio_decoders_and_keeps_the_sdk_unchanged(self):
         with TemporaryDirectory() as folder:
             config = web_bindings.license_config("urg-client", Path(folder)).read_text(encoding="utf-8")
             self.assertTrue(config.startswith((ROOT / "about.toml").read_text(encoding="utf-8").strip() + "\n"))
             self.assertIn('[symphonia-codec-vorbis]\naccepted = ["MPL-2.0"]', config)
             self.assertIn('[symphonia-format-ogg]\naccepted = ["MPL-2.0"]', config)
-            self.assertNotIn("[symphonia-codec-aac]", config)
+            for name in ("codec-aac", "codec-pcm", "bundle-mp3", "bundle-flac", "format-riff", "format-isomp4"):
+                self.assertIn(f'[symphonia-{name}]\naccepted = ["MPL-2.0"]', config)
+            for name in ("codec-adpcm", "codec-alac", "format-mkv", "format-caf"):
+                self.assertNotIn(f"[symphonia-{name}]", config)
             self.assertNotIn("[option-ext]", config)
             self.assertEqual(web_bindings.license_config("urg-wasm", Path(folder)), ROOT / "about.toml")
 

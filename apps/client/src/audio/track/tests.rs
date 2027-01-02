@@ -1,13 +1,12 @@
+use anyhow::Context;
 use std::io::Read;
 use std::path::Path;
 
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Work {
-    pub(super) seeks: usize,
-    pub(super) frames: usize,
-}
+use crate::music_source::{Work, mp4_edit};
+use symphonia::core::codecs::{CODEC_TYPE_AAC, CodecParameters};
+use symphonia::core::units::TimeBase;
 
 fn work(track: &Track) -> Work {
     let Source::Live(reader) = &track.source else {
@@ -22,6 +21,29 @@ fn unary() -> Result<Arc<[u8]>> {
     let mut music = Vec::new();
     package.by_name("Unary/track.ogg")?.read_to_end(&mut music)?;
     Ok(music.into())
+}
+
+#[test]
+fn a_complete_unary_scan_applies_the_sample_peak_limit_and_survives_policy_changes() -> Result<()> {
+    let music = Recording::open(unary()?, Loading::default())?;
+    assert!(music.scan(|| true)?.is_none());
+    assert_eq!(music.level(), None);
+    music.scan(|| false)?.context("complete scan")?;
+    let level = music.level().context("integrated music level")?;
+    // Cross-checked against the independent FFmpeg ebur128 decoder.
+    assert!((level.integrated_lufs() + 13.9).abs() < 0.11, "{level:?}");
+    assert!((20.0 * level.sample_peak().log10() + 1.2).abs() < 0.11, "{level:?}");
+    assert!((level.gain() * level.sample_peak() - 1.0).abs() < 1e-9);
+    assert_eq!(
+        music
+            .with_loading(Loading {
+                strategy: Some(Strategy::Stream),
+                ..Loading::default()
+            })
+            .level(),
+        Some(level)
+    );
+    Ok(())
 }
 
 fn visit(track: &mut Track, at: f64, bounds: Range<f64>) -> Result<Stereo> {

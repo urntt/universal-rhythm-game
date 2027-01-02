@@ -111,6 +111,12 @@ async function exercise(offline = false, compiled) {
         await backup(call, entry, source.data);
         if (process.argv[3]) await exchange(call, process.argv[3], source.data);
         assert.ok(media.music.byteLength > 1_000_000);
+        const level = await call("musicLevel", { bytes: media.music });
+        assert.ok(Math.abs(level.lufs + 13.9) < 0.1);
+        assert.ok(Math.abs(level.peak - 0.868) < 0.001);
+        assert.ok(Math.abs(level.gain * level.peak - 1) < 1e-6);
+        assert.equal(await call("musicLevel", { bytes: media.music.subarray(0, 7) }), null);
+        assert.equal(await call("musicLevel", {}), null);
         const vorbis = await call("decodeVorbis", { bytes: media.music });
         assert.equal(vorbis.channels, 2);
         assert.equal(vorbis.duration, 7_841_637 / 48_000);

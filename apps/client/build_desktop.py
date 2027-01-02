@@ -22,14 +22,12 @@ from release_paths import build_env, check_paths, release_paths
 
 HOSTS = {"pc-windows-msvc": "windows", "apple-darwin": "macos", "unknown-linux-gnu": "linux"}
 APP = "Universal Rhythm Game.app/Contents"
-# In addition to the common Vorbis libraries, allow only the named desktop dependencies.
+# In addition to the shared audio decoders, allow only the named desktop dependencies.
 EXTRA = {
     "CC0-1.0": ("hexf-parse",),
     "MPL-2.0": (
-        "option-ext", "symphonia-bundle-flac", "symphonia-bundle-mp3", "symphonia-codec-aac",
-        "symphonia-codec-adpcm", "symphonia-codec-alac", "symphonia-codec-pcm",
-        "symphonia-format-caf", "symphonia-format-isomp4", "symphonia-format-mkv",
-        "symphonia-format-riff",
+        "option-ext", "symphonia-codec-adpcm", "symphonia-codec-alac",
+        "symphonia-format-caf", "symphonia-format-mkv",
     ),
 }
 PLATFORM = {

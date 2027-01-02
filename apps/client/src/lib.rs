@@ -18,6 +18,8 @@ pub mod exchange;
 mod gestures;
 pub mod grades;
 pub mod hud;
+#[cfg(any(feature = "desktop", target_arch = "wasm32"))]
+mod music_source;
 pub mod performance;
 pub mod screen;
 pub mod skins;

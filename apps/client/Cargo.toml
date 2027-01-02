@@ -107,7 +107,8 @@ wgpu = { workspace = true, optional = true, features = ["counters", "glsl", "nag
 winit = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-symphonia = { workspace = true, features = ["ogg", "vorbis"] }
+anyhow.workspace = true
+symphonia = { workspace = true, features = ["aac", "flac", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 urg-audio.workspace = true
 wasm-bindgen.workspace = true
 

@@ -16,5 +16,4 @@ pub use mixer::{Clip, Controls, MAX_CLIP_SECONDS, Mixer, Plan};
 pub use routes::{Endpoint, OutputKey, available_outputs, resolve_output_key};
 pub use track::{LoadStatus, Loading, Recording, Track, Window};
 
-/// Highest source and device sample rate accepted by the desktop mixer, in Hz.
-pub const MAX_SAMPLE_RATE: u32 = 384_000;
+pub use crate::music_source::MAX_SAMPLE_RATE;
