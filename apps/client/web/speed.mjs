@@ -124,7 +124,9 @@ export function speedEditor(key, value, change) {
     root.append(range, field);
     let current = value;
     let original = value;
+    let typing = false;
     const show = (next, typed = false) => {
+        typing = typed;
         range.value = next;
         range.setAttribute("aria-valuetext", speedLabel(key, next));
         if (!typed) input.value = next.toFixed(s.decimals ?? 2);
@@ -145,6 +147,7 @@ export function speedEditor(key, value, change) {
     input.oninput = () => {
         const filtered = filterTyped(input.value, signed);
         if (filtered !== input.value) input.value = filtered;
+        typing = true;
         const typed = clampSpeed(s, read());
         if (typed !== undefined) show(typed, true);
     };
@@ -185,8 +188,7 @@ export function speedEditor(key, value, change) {
         // Show a value set elsewhere, unless it is being typed.
         update(next) {
             current = next;
-            if (document.activeElement === input) range.value = next;
-            else show(next);
+            if (!typing || document.activeElement !== input) show(next);
         },
     };
 }

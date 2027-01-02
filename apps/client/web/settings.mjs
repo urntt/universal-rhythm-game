@@ -407,9 +407,11 @@ export function panels(player, library, refresh, offline, backups) {
             if (session !== player.chartSession || player.openingChart) return;
             const current = ++revision;
             try {
-                if (isLocal(player, key)) await player.setOverride(key, value, session);
-                else set(key, value);
-                if (session === player.chartSession) player.invalidate();
+                if (isLocal(player, key)) await commitView(player, key, value, session);
+                else {
+                    set(key, value);
+                    player.invalidate();
+                }
             } finally {
                 if (revision === current && session === player.chartSession) sync();
             }
@@ -427,9 +429,11 @@ export function panels(player, library, refresh, offline, backups) {
         const update = async (value) => {
             if (session !== player.chartSession || player.openingChart) return;
             try {
-                if (isLocal(player, key)) await player.setOverride(key, value, session);
-                else set(key, value);
-                if (session === player.chartSession) await refreshMapping(player, key);
+                if (isLocal(player, key)) await commitView(player, key, value, session);
+                else {
+                    set(key, value);
+                    await refreshMapping(player, key);
+                }
             } finally {
                 sync();
             }
@@ -998,14 +1002,8 @@ function scopeButton(player, key, sync) {
         const before = player.viewValue(key);
         control.disabled = true;
         try {
-            await player.setOverride(key, isLocal(player, key) ? undefined : before, session);
-            if (session !== player.chartSession) return;
-            update();
-            sync();
-            if (gradeDistances.includes(key) || key === "brightness" || scopedFields[key]) player.invalidate();
-            else if (mappingSwitches.includes(key) || Object.hasOwn(previewChoices, key)) {
-                if (before !== player.viewValue(key)) await refreshMapping(player, key);
-            } else await applySpeed(player, key);
+            await commitView(player, key, isLocal(player, key) ? undefined : before, session);
+            if (session === player.chartSession && control.isConnected) sync();
         } finally {
             // A second input can already have targeted this scope while the first write was in flight.
             if (session === player.chartSession && control.isConnected) update();
@@ -1013,8 +1011,41 @@ function scopeButton(player, key, sync) {
         }
     }, "", "view-scope");
     control.dataset.key = key;
+    control.addEventListener("viewrestore", () => {
+        if (session !== player.chartSession) return;
+        update();
+        sync();
+    });
     update();
     return control;
+}
+
+// A completed edit can already see the next pending value, including a change to a different
+// field of the same layout. Reconcile the live worker on rollback as well as on success.
+async function commitView(player, key, value, session) {
+    const pin = value !== undefined && value === player.viewValue(key);
+    let saved = false;
+    try {
+        await player.setOverride(key, value, session);
+        saved = true;
+    } catch (cause) {
+        throw Error(t(
+            "本谱设置未保存，请检查浏览器存储空间和权限后重试。",
+            "Chart setting not saved. Check site storage and permissions, then try again.",
+        ), { cause });
+    } finally {
+        if (session === player.chartSession && !player.openingChart) {
+            if (!saved) {
+                // The dialog may have been closed and reopened while the transaction was pending.
+                for (const control of document.querySelectorAll(".view-scope")) {
+                    if (control.dataset.key === key) control.dispatchEvent(new Event("viewrestore"));
+                }
+            }
+            if (SPEED_KEYS.includes(key)) await applySpeed(player, key);
+            else if (gradeDistances.includes(key) || key === "brightness" || scopedFields[key]) player.invalidate();
+            else if (!saved || !pin || value !== player.viewValue(key)) await refreshMapping(player, key);
+        }
+    }
 }
 
 async function applySpeed(player, key) {
@@ -1031,13 +1062,9 @@ async function applySpeed(player, key) {
 async function setSpeed(player, key, value) {
     if (player.openingChart) return;
     const session = player.chartSession;
-    if (isLocal(player, key)) {
-        await player.setOverride(key, value, session);
-        if (session !== player.chartSession || player.openingChart) return;
-    } else {
-        player.prefs[key] = value;
-        save(player.prefs);
-    }
+    if (isLocal(player, key)) return commitView(player, key, value, session);
+    player.prefs[key] = value;
+    save(player.prefs);
     await applySpeed(player, key);
 }
 
@@ -1264,7 +1291,7 @@ function noteSpeedButton(player) {
             build();
         } else {
             editor.update(player.viewValue(key));
-            $("speedNow").textContent = speedLabel(key, player.viewValue(key));
+            $("speedNow").textContent = speedLabel(key, editor.range.valueAsNumber);
         }
     };
     player.onlanguage = build;

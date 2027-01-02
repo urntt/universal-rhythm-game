@@ -1466,6 +1466,113 @@ def view_sections(page: Page):
     print("Verified view section jumps, focus and other panels.")
 
 
+def chart_override_rollback(page: Page):
+    """A previous save can see later, still uncommitted overrides. Check the worker as well as the controls."""
+    page.locator("#scroll").tap()
+    speed = page.locator("#speedPop .view-scope")
+    speed.tap()
+    expect(speed).to_have_text("This chart")
+    run = """async field => {
+        const db = await import("./database.mjs");
+        const { Library } = await import("./library.mjs");
+        const { Client } = await import("./client.mjs");
+        const save = Library.prototype.setOverride;
+        const call = Client.prototype.call;
+        const put = IDBObjectStore.prototype.put;
+        const saves = [], calls = [], applied = [];
+        const setting = field === "ring_speed" ? "ringSpeed" : "ringRotation";
+        const chart = document.getElementById("chart").value;
+        const read = entry => entry.view_overrides?.[chart]?.[field];
+        const failed = field === "ring_speed" ? 9 : 2;
+        Library.prototype.setOverride = function (...args) {
+            const promise = save.apply(this, args);
+            if (args[1] === setting) saves.push(promise);
+            return promise;
+        };
+        Client.prototype.call = function (type, args) {
+            const request = call.apply(this, arguments);
+            if (type === "control" && args.command === "ringSpeeds" && field === "ring_speed") {
+                calls.push(request);
+                applied.push(args.a);
+            } else if (type === "layout" && field === "ring_rotation") {
+                calls.push(request);
+                applied.push(args.settings.ring.rotation);
+            }
+            return request;
+        };
+        IDBObjectStore.prototype.put = function (row) {
+            if (this.name === "records" && read(row) === failed) {
+                throw new DOMException("Synthetic full disk", "QuotaExceededError");
+            }
+            return put.apply(this, arguments);
+        };
+        try {
+            const slider = document.querySelector("#speedPop input[type=range]");
+            const input = document.getElementById("scroll");
+            const rotation = () => document.querySelector(".view-scope[data-key=ringRotation]").parentNode
+                .querySelector("select");
+            const choose = value => {
+                if (field === "ring_speed") {
+                    slider.value = value;
+                    slider.dispatchEvent(new Event("input"));
+                } else {
+                    rotation().value = value;
+                    return rotation().onchange();
+                }
+            };
+            const actions = [choose(field === "ring_speed" ? 6 : 1), choose(failed)];
+            if (field === "ring_rotation") {
+                document.getElementById("close").click();
+                document.getElementById("display").click();
+            }
+            const results = await Promise.allSettled(saves);
+            await Promise.all(actions);
+            const row = (await db.snapshot()).entries.find(entry => entry.card.format === "adx");
+            await Promise.all(calls);
+            const visible = field === "ring_speed" ? [slider.valueAsNumber, Number(input.value)] :
+                [Number(rotation().value)];
+            if (field === "ring_speed") {
+                // The next draft is already visible when the preceding typed change fails.
+                input.focus();
+                input.value = failed;
+                input.onchange();
+                input.value = "7.25";
+                input.dispatchEvent(new Event("input"));
+                await Promise.allSettled(saves);
+                await Promise.all(calls);
+                visible.push(input.value, slider.valueAsNumber, slider.getAttribute("aria-valuetext"));
+            }
+            return [results.map(item => item.reason?.name ?? "OK"), read(row), applied.at(-1), visible];
+        } finally {
+            IDBObjectStore.prototype.put = put;
+            Library.prototype.setOverride = save;
+            Client.prototype.call = call;
+        }
+    }"""
+    page.locator("#scroll").tap()
+    page.locator("#speedPop input[type=range]").focus()
+    first = page.evaluate(run, "ring_speed")
+    page.locator("#scroll").press("Escape")
+    expect(page.locator("#scroll")).to_have_value("6.00")
+    page.locator("#scroll").tap()
+    speed.tap()
+    expect(speed).to_have_text("Global")
+    page.locator("#display").tap()
+    rotation = page.locator("#panelContent .view-scope[data-key=ringRotation]")
+    rotation.tap()
+    expect(rotation).to_have_text("This chart")
+    second = page.evaluate(run, "ring_rotation")
+    expect(page.locator("#notice")).to_contain_text("Chart setting not saved.")
+    page.locator("#notice").tap()
+    rotation.tap()
+    expect(rotation).to_have_text("Global")
+    page.locator("#close").tap()
+    outcome = ["OK", "QuotaExceededError"]
+    assert first == [outcome, 6, 6, [6, 6, "7.25", 7.25, "7.25"]], first
+    assert second == [outcome, 1, 1, [1]], second
+    print("Verified speed and rotation after the last of two rapid chart edits could not be saved.")
+
+
 def chart_view_scopes(page: Page):
     chart = page.locator("#chart")
     content = page.locator("#panelContent")
@@ -1923,7 +2030,7 @@ def interface_feedback(page: Page):
     whole = field.bounding_box()
     page.locator("#display").tap()
     card = page.locator("#panel").bounding_box()
-    scope = page.locator(".view-scope[data-key=ringSpeed]")
+    scope = page.locator("#panelContent .view-scope[data-key=ringSpeed]")
     scope.hover()
     expect(hint).to_have_text("Save separately for this difficulty")
     assert scope.evaluate("""node => {
@@ -5672,6 +5779,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             resume_preview(page)
             view_sections(page)
             chart_view_scopes(page)
+            chart_override_rollback(page)
             slide_preview_modes(page)
             grade_modes(page)
             interface_feedback(page)
