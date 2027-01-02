@@ -1477,12 +1477,38 @@ def frame_monitor(page: Page):
     expect(rate).to_have_text("Paused")
     muted = page.locator("#music").evaluate("node => node.muted")
     page.locator("#music").evaluate("node => node.muted = true")
+    # A browser may round two real submission timestamps to the same value. A hidden
+    # graph is correct only when the meter was actually fed such a pair (D859).
+    output.evaluate("""node => {
+        const send = Worker.prototype.postMessage;
+        let previous;
+        node.stopClockCheck = () => { Worker.prototype.postMessage = send; };
+        Worker.prototype.postMessage = function(message, ...args) {
+            const result = send.call(this, message, ...args);
+            if (message.type === "draw" && message.frame) {
+                const at = message.frame[0];
+                if (at === previous) node.equalTimes = true;
+                previous = at;
+            }
+            return result;
+        };
+    }""")
     page.locator("#play").tap()
     page.evaluate("() => document.activeElement?.blur()")
     expect(rate).to_have_text(re.compile(r"\d+\.\d FPS"))
     expect(page.locator("#frameAverage")).to_contain_text("1% Low")
-    expect(page.locator("#frameWork")).to_contain_text("Stutters")
-    expect(page.locator("#frameCurve")).to_be_visible()
+    work = page.locator("#frameWork")
+    expect(work).to_contain_text(re.compile(r"Stutters|Limited timer precision"))
+    clock = output.evaluate("""node => ({
+        repeated: !!node.equalTimes,
+        work: document.getElementById("frameWork").textContent,
+        visible: document.getElementById("frameCurve").getBoundingClientRect().width > 0,
+    })""")
+    if clock["work"] == "Limited timer precision":
+        assert clock["repeated"] and not clock["visible"], clock
+        expect(page.locator("#frameAverage")).to_contain_text("1% Low —")
+    else:
+        assert clock["visible"], clock
     page.locator("#player.quiet").wait_for()
     expect(output).to_be_visible()
     expect(page.locator("#fullscreen")).to_be_hidden()
@@ -1534,7 +1560,20 @@ def frame_monitor(page: Page):
     gpu = page.locator("#frameGpu")
     duration = re.compile(r"(?:<0\.01|\d+\.\d{2}) ms")
     expect(worker).to_be_visible()
-    expect(worker).to_have_text(duration)
+    # Even when submission intervals are distinct, an individual very fast Worker
+    # task can round to zero. Wait for a measurable task or a confirmed coarse session.
+    worker_clock = page.wait_for_function("""() => {
+        const elapsed = document.getElementById("frameWorker").textContent;
+        const work = document.getElementById("frameWork").textContent;
+        const repeated = !!document.getElementById("performance").equalTimes;
+        if (work === "Limited timer precision" || (elapsed && elapsed !== "—")) {
+            return { elapsed, work, repeated };
+        }
+    }""").json_value()
+    if worker_clock["work"] == "Limited timer precision":
+        assert worker_clock["repeated"] and worker_clock["elapsed"] == "—", worker_clock
+    else:
+        assert duration.fullmatch(worker_clock["elapsed"]), worker_clock
     expect(gpu).to_be_visible()
     expect(geometry).to_have_text(re.compile(r"Notes \d+\s+(Draws \d+\s+Vertices|Paths) \d+"))
     if fenced:
@@ -1585,6 +1624,7 @@ def frame_monitor(page: Page):
     expect(geometry).to_be_empty()
     expect(page.locator("#frameCurve")).to_be_hidden()
     page.locator("#music").evaluate("(node, muted) => node.muted = muted", muted)
+    output.evaluate("node => { node.stopClockCheck(); delete node.stopClockCheck; delete node.equalTimes; }")
     setting(False)
     expect(output).to_be_hidden()
     assert audio.evaluate("node => node.hidden")

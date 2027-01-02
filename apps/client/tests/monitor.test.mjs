@@ -184,7 +184,13 @@ test("graph order and stutter flags match the worker even at the height limit", 
     monitor.submitted(monitor.begin({}), { ...report, graph: [], workMs: null, low: null, stutters: null });
     assert.equal(elements.frameCurve.hidden, true);
     assert.equal(elements.frameAverage.textContent, "Avg 56.3   1% Low —");
-    assert.equal(elements.frameWork.textContent, "To submit — ms   Stutters —/110");
+    assert.equal(elements.frameWork.textContent, "Limited timer precision");
+    monitor.configure(true, false, "Canvas 2D");
+    assert.equal(elements.frameWork.textContent, "");
+    monitor.configure(true, true, "Canvas 2D");
+    monitor.submitted(monitor.begin({}), report);
+    assert.equal(elements.frameCurve.hidden, false);
+    assert.equal(elements.frameWork.textContent, "To submit 8.0 ms   Stutters 5/110");
     elements.frameCurve.getContext = () => null;
     monitor.submitted(monitor.begin({}), report);
     assert.equal(elements.frameCurve.hidden, true);

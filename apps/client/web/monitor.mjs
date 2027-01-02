@@ -124,9 +124,14 @@ export class FrameMonitor {
         updateText($("frameRate"), this.#session ? decimal(stats?.fps) + " FPS" : t("暂停", "Paused"));
         updateText($("frameAverage"), stats ?
             t("平均 ", "Avg ") + decimal(stats.average) + "   1% Low " + decimal(stats.low) : "");
-        updateText($("frameWork"), stats ?
-            t("提交前 ", "To submit ") + decimal(stats.workMs) + " ms   " +
-            t("卡顿 ", "Stutters ") + (stats.stutters ?? "—") + "/" + stats.samples : "");
+        let work = "";
+        if (stats) {
+            work = stats.workMs === null ?
+                t("计时精度不足", "Limited timer precision") :
+                t("提交前 ", "To submit ") + decimal(stats.workMs) + " ms   " +
+                t("卡顿 ", "Stutters ") + stats.stutters + "/" + stats.samples;
+        }
+        updateText($("frameWork"), work);
         plot($("frameCurve"), stats);
     }
 }
