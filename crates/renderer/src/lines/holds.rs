@@ -21,8 +21,9 @@ pub enum EffectPhase {
 pub struct EffectClock {
     previous: Option<f64>,
     duration: Option<f64>,
+    history: f64,
     held: HashMap<ObjectId, Pending>,
-    pub(super) visible: Vec<Particle>,
+    particles: Vec<Particle>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +41,17 @@ pub(super) struct Particle {
 }
 
 impl EffectClock {
+    /// Keep emission times for at least this many real seconds, including across skin changes.
+    /// Set this to the longest selectable lifetime for a live preview. A single still frame
+    /// needs only the current duration and can use the cheaper default clock.
+    #[must_use]
+    pub fn with_history(seconds: f64) -> Self {
+        Self {
+            history: if seconds.is_finite() { seconds.max(0.0) } else { 0.0 },
+            ..Self::default()
+        }
+    }
+
     /// Duration of one particle, in real seconds. Changing the image lifetime must not reschedule
     /// the next press or pulse. Invalid values restore the default.
     pub fn set_duration(&mut self, duration: f64) {
@@ -51,11 +63,20 @@ impl EffectClock {
         self.duration.unwrap_or(HIT_EFFECT_DURATION)
     }
 
+    pub(super) fn retained(&self) -> f64 {
+        self.history.max(self.duration())
+    }
+
+    pub(super) fn visible(&self) -> impl Iterator<Item = &Particle> {
+        let duration = self.duration();
+        self.particles.iter().filter(move |particle| particle.age < duration)
+    }
+
     /// Forget a previous run, so the next sample reconstructs the target position.
     pub fn reset(&mut self) {
         self.previous = None;
         self.held.clear();
-        self.visible.clear();
+        self.particles.clear();
     }
 
     pub(super) fn begin(&mut self, at: f64, rate: f64) -> Option<f64> {
@@ -63,12 +84,12 @@ impl EffectClock {
             self.reset();
         }
         let previous = self.previous.replace(at);
-        let duration = self.duration();
+        let retained = self.retained();
         if let Some(last) = previous {
             let elapsed = (at - last) / rate;
-            self.visible.retain_mut(|particle| {
+            self.particles.retain_mut(|particle| {
                 particle.age += elapsed;
-                particle.age < duration
+                particle.age < retained
             });
         }
         previous
@@ -76,8 +97,8 @@ impl EffectClock {
 
     pub(super) fn update(&mut self, id: ObjectId, from: f64, to: f64, previous: Option<f64>, at: f64, rate: f64) {
         let Some(last) = previous else {
-            let next = reconstruct(from, to, at, rate, self.duration(), |phase, time| {
-                self.visible.push(Particle {
+            let next = reconstruct(from, to, at, rate, self.retained(), |phase, time| {
+                self.particles.push(Particle {
                     id,
                     phase,
                     at: time,
@@ -116,7 +137,7 @@ impl EffectClock {
                 EffectPhase::Pulse
             }
         };
-        self.visible.push(Particle {
+        self.particles.push(Particle {
             id,
             phase,
             at,
@@ -141,9 +162,13 @@ pub(super) fn reconstruct(
         return from;
     }
     // Anchor to the press, avoiding drift and unbounded iteration for arbitrary public API rates.
-    // The limit far exceeds the number of particles visible even at the fastest player preset.
-    const MAX_SAMPLES: usize = 512;
-    let first = ((at - from - life) / interval).floor().max(0.0);
+    // A 20-second animation at 4x can show 2,134 pulses. Above the supported range keep
+    // the most recent pulses and compute the correct next deadline even on an extreme seek.
+    const MAX_SAMPLES: usize = 4096;
+    let first = ((at - from - life) / interval)
+        .floor()
+        .max(((at - from) / interval).ceil() - MAX_SAMPLES as f64)
+        .max(0.0);
     let count = ((life / interval).ceil() as usize).min(MAX_SAMPLES) + 2;
     let mut previous = f64::NEG_INFINITY;
     let mut next = from;

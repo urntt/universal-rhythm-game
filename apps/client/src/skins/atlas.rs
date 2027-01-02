@@ -85,7 +85,7 @@ impl Sprite {
         {
             // Reject unbounded lifetimes on this one slot, so a malformed file cannot retain
             // every hit in a long song. The rest of the pack remains usable.
-            if info.hit_fx_duration > 10.0 {
+            if info.hit_fx_duration > super::MAX_IMPACT_SECONDS {
                 return Err(Problem::Invalid);
             }
             grid = info.hit_fx;

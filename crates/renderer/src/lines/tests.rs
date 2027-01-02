@@ -510,7 +510,7 @@ fn notes_that_share_their_time_with_any_other_note_are_marked() {
 fn skin_lifetimes_change_visibility_but_keep_hold_deadlines_and_real_time() {
     let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [4, 9, 10]"#])]);
     let scene = LineScene::new(&chart).unwrap();
-    let mut clock = EffectClock::default();
+    let mut clock = EffectClock::with_history(1.0);
     clock.set_duration(1.0);
     let visible = scene.auto_effects_with_clock(2.5, 1.0, &mut clock);
     assert_eq!(visible.len(), 4);
@@ -521,9 +521,13 @@ fn skin_lifetimes_change_visibility_but_keep_hold_deadlines_and_real_time() {
     assert_eq!(short.len(), 1);
     assert_eq!(short[0].phase, EffectPhase::Release);
     assert!(close(short[0].progress, 0.5));
+    clock.set_duration(1.0);
+    assert_eq!(scene.auto_effects_with_clock(2.5, 1.0, &mut clock), visible);
+    clock.set_duration(0.1);
     clock.reset();
     assert_eq!(scene.auto_effects_with_clock(2.5, 1.0, &mut clock), short);
     clock.set_duration(1.0);
+    assert_eq!(scene.auto_effects_with_clock(2.5, 1.0, &mut clock), visible);
     clock.reset();
     let fast = scene.auto_effects_with_clock(2.5, 2.0, &mut clock);
     assert!(close(fast[0].progress, 0.25));
@@ -533,10 +537,45 @@ fn skin_lifetimes_change_visibility_but_keep_hold_deadlines_and_real_time() {
     assert!(scene.auto_effects_with_clock(2.10, 1.0, &mut clock).is_empty());
     clock.set_duration(0.75);
     let next = scene.auto_effects_with_clock(2.16, 1.0, &mut clock);
-    assert_eq!(next.len(), 1);
-    assert_eq!(next[0].phase, EffectPhase::Pulse);
+    assert_eq!(next.len(), 2);
+    assert_eq!(next[0].phase, EffectPhase::Press);
+    assert_eq!(next[1].phase, EffectPhase::Pulse);
     clock.set_duration(f64::NAN);
     assert_eq!(clock.duration(), HIT_EFFECT_DURATION);
+}
+
+#[test]
+fn changing_skin_lifetime_preserves_actual_stalled_frames_and_their_ages() {
+    let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [7, 0, 1]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let mut clock = EffectClock::with_history(1.0);
+    clock.set_duration(0.05);
+    let _ = scene.auto_effects_with_clock(2.0, 1.0, &mut clock);
+    let _ = scene.auto_effects_with_clock(2.07, 1.0, &mut clock);
+    let _ = scene.auto_effects_with_clock(2.57, 2.0, &mut clock);
+    assert_eq!(scene.auto_effects_with_clock(3.5, 2.0, &mut clock).len(), 1);
+    clock.set_duration(1.0);
+    let restored = scene.auto_effects_with_clock(3.5, 1.0, &mut clock);
+    assert_eq!(restored.len(), 3);
+    assert!(close(restored[0].progress, 0.715));
+    assert!(close(restored[1].progress, 0.465));
+    assert_eq!(restored[2].phase, EffectPhase::Release);
+    assert!(scene.auto_effects_with_clock(4.5, 1.0, &mut clock).is_empty());
+    assert_eq!(clock.visible().count(), 0);
+    // A jump starts a new run, which does not inherit the delays of the preceding one.
+    assert_eq!(scene.auto_effects_with_clock(2.35, 1.0, &mut clock).len(), 3);
+}
+
+#[test]
+fn long_effects_at_four_times_speed_reconstruct_the_latest_hold_pulses() {
+    let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [200, 0, 1]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let mut clock = EffectClock::default();
+    clock.set_duration(20.0);
+    let visible = scene.auto_effects_with_clock(91.0, 4.0, &mut clock);
+    assert_eq!(visible.len(), 2133);
+    assert!(visible[0].progress > 0.999);
+    assert!(visible.last().unwrap().progress < 0.001);
 }
 
 #[test]

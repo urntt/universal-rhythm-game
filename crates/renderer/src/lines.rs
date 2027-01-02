@@ -704,6 +704,7 @@ impl LineScene {
         let previous = clock.begin(at, rate);
         let duration = clock.duration();
         let life = duration * rate;
+        let since = previous.unwrap_or_else(|| at - clock.retained() * rate);
         for (line, scene) in self.lines.iter().enumerate() {
             let notes = &self.playfield.lines[line].notes;
             for timed in &scene.notes {
@@ -712,7 +713,7 @@ impl LineScene {
                     continue;
                 }
                 if note.kind == LineNoteKind::Hold {
-                    if at - timed.end_time < life || previous.is_some_and(|last| last < timed.end_time) {
+                    if since < timed.end_time {
                         clock.update(note.id, timed.time, timed.end_time, previous, at, rate);
                     }
                 } else if at - timed.time < life {
@@ -729,7 +730,7 @@ impl LineScene {
                 }
             }
         }
-        for particle in &clock.visible {
+        for particle in clock.visible() {
             if let Some(&(line, index)) = self.places.get(&particle.id) {
                 let note = &self.playfield.lines[line].notes[index];
                 self.push_effect(

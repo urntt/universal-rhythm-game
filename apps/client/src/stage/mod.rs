@@ -176,8 +176,10 @@ impl Stage {
             self.live = None;
         }
         if player.is_auto() && player.transport().is_playing() && matches!(player.view().scene(), Scene::Lines(_)) {
-            self.live
-                .get_or_insert_with(|| (player.effect_run.clone(), EffectClock::default()));
+            self.live.get_or_insert_with(|| {
+                let history = EffectClock::with_history(crate::skins::MAX_IMPACT_SECONDS);
+                (player.effect_run.clone(), history)
+            });
         }
         let duration = self.impact_duration(urg_renderer::lines::HIT_EFFECT_DURATION);
         let mut fresh = EffectClock::default();

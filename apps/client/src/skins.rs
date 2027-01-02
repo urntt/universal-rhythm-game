@@ -14,6 +14,9 @@ mod atlas;
 mod library;
 mod lines;
 mod sounds;
+/// Longest accepted hit animation before applying the player's duration multiplier.
+pub(crate) const MAX_IMPACT_SECONDS: f64 = 10.0;
+
 pub use atlas::{AtlasError, Impact, Skin, Sprite, Stretch};
 pub use library::{Assignment, Book, Catalog, Context, Edit, EditError, ImportError, Installed, Profile, Selection};
 pub use lines::{LineSource, LineTextures, LineUsage};
