@@ -546,6 +546,24 @@ impl RingScene {
         self.settings
     }
 
+    /// Include notes on an accompanying playfield in the simultaneous head highlight (D855).
+    /// Their onsets are in song seconds. They have no ring key to connect with an arc, and
+    /// don't take part in slide path groups.
+    #[must_use]
+    pub fn with_other_heads(mut self, onsets: impl Iterator<Item = f64>) -> Self {
+        let mut times: Vec<_> = onsets.collect();
+        times.sort_by(f64::total_cmp);
+        for note in &mut self.notes {
+            if !note.modifiers.is_mine
+                && !matches!(note.shape, SceneShape::Path { .. })
+                && times.binary_search_by(|time| time.total_cmp(&note.time)).is_ok()
+            {
+                note.is_each = true;
+            }
+        }
+        self
+    }
+
     /// The notes whose Tap, Hold, slide head, Touch or Touch Hold shares its beat with another such part
     /// ([`DrawnRingNote::is_each`]). A player that draws the chart as judgment lines can mark the same notes (D806).
     #[must_use]

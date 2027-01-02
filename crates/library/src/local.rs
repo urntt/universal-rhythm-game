@@ -162,6 +162,10 @@ pub enum RingFlicks {
     Ex,
     /// Use an ordinary tap.
     Tap,
+    /// Keep the Flick action at its projected ring key.
+    Key,
+    /// Keep the Flick on its original line.
+    Line,
 }
 
 /// How consecutive falling Drags appear in the ring preview.
@@ -172,6 +176,10 @@ pub enum RingDrags {
     Slide,
     /// Replace each Drag with an independent EX tap.
     Tap,
+    /// Keep independent Drags at their projected ring keys.
+    Key,
+    /// Keep independent Drags on their original lines.
+    Line,
 }
 
 /// Where the ring preview samples the position of a note on a moving line.

@@ -338,25 +338,16 @@ impl Settings {
         urg_client::SlidePreview::resolve(self.slide_style, self.path_flick)
     }
 
-    pub fn layout_choices(self) -> (urg_converter::Options, urg_client::SlidePreview) {
-        (self.mapping(), self.slide_preview())
-    }
-
-    /// How the player approximates a view the chart doesn't have.
-    pub fn mapping(self) -> urg_converter::Options {
+    pub fn layout_choices(
+        self,
+    ) -> (
+        urg_converter::Options,
+        urg_client::SlidePreview,
+        urg_converter::RingGestures,
+    ) {
         // A Touch stays where it is and its corners close in on it, a firework shows as rainbow lines through it
         // (D806), and a mine shows as a gray note that is never judged (D828).
         let mut options = urg_converter::Options {
-            flicks: match self.ring_flicks {
-                urg_library::local::RingFlicks::BreakEx => urg_converter::FlickMapping::BreakEx,
-                urg_library::local::RingFlicks::Break => urg_converter::FlickMapping::Break,
-                urg_library::local::RingFlicks::Ex => urg_converter::FlickMapping::Ex,
-                urg_library::local::RingFlicks::Tap => urg_converter::FlickMapping::Tap,
-            },
-            drags: match self.ring_drags {
-                urg_library::local::RingDrags::Slide => urg_converter::DragMapping::Slide,
-                urg_library::local::RingDrags::Tap => urg_converter::DragMapping::Tap,
-            },
             lanes: match self.ring_lanes {
                 urg_library::local::RingLanes::Screen => urg_converter::LaneSource::Screen,
                 urg_library::local::RingLanes::Line => urg_converter::LaneSource::Line,
@@ -376,7 +367,8 @@ impl Settings {
         if self.touch_line {
             options.touches = urg_converter::TouchLayout::Line;
         }
-        options
+        let gestures = urg_client::map_ring_gestures(&mut options, Some(self.ring_flicks), Some(self.ring_drags));
+        (options, self.slide_preview(), gestures)
     }
 
     pub fn video_enabled(self) -> bool {

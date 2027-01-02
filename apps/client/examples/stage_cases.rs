@@ -8,6 +8,7 @@ use urg_client::Player;
 use urg_client::exchange::Request;
 use urg_client::stage::{Layers, NoteCounter, Stage};
 use urg_gameplay::demo::{State, Value as Score};
+use urg_library::local::{RingDrags, RingFlicks};
 use urg_urc::PlayfieldKind::{Lines, Ring};
 use urg_urc::ring::{RingNoteKind, SlideDuration};
 use urg_wasm::Chart;
@@ -60,7 +61,16 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
             .iter()
             .map(|mark| [mark.at, mark.bpm.to_f64()])
             .collect();
-        for (field, layout) in [(Ring, "ring"), (Lines, "lines")] {
+        let mut layouts = vec![(Ring, "ring", None), (Lines, "lines", None)];
+        if file.ends_with("Unary.pez") {
+            layouts.push((Ring, "ring", Some((RingFlicks::Line, RingDrags::Key))));
+            layouts.push((Ring, "ring", Some((RingFlicks::Key, RingDrags::Line))));
+        }
+        for (field, layout, gestures) in layouts {
+            let mut options = urg_converter::Options::default();
+            let (flicks, drags) = gestures.unzip();
+            player.set_ring_gestures(urg_client::map_ring_gestures(&mut options, flicks, drags));
+            player.set_mapping(options);
             player.switch(field)?;
             let view = player.view();
             let cues = view.cues();
@@ -77,6 +87,7 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 "file":file, "to":to, "format":player.source().format().name(),
                 "title":document.metadata.title, "artist":document.metadata.artist,
                 "id":id, "field":layout, "mapping":mapping, "start":start, "end":end,
+                "options": { "flicks": flicks, "drags": drags },
                 "tempo":tempo, "bars":player.timeline().measure_lines(start, end), "sounds":sounds,
             });
             // Retain the original Unary regression positions. Use relative samples for shorter pieces.
@@ -105,6 +116,13 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 (hit + 0.001).min(end),
             ];
             positions.extend(&joints);
+            if gestures.is_some() {
+                // Check both sides of the Tap / Flick pair and the independent Drag at 22¾.
+                for quarter in [91, 214] {
+                    let at = player.timeline().seconds_at(urg_core::Rational::new(quarter, 4)?);
+                    positions.extend([at - 0.032, at, at + 0.04]);
+                }
+            }
             for &[at, _] in tempo.iter().skip(1) {
                 if start < at && at < end {
                     positions.extend([at - 0.001, at, at + 0.001]);

@@ -8,11 +8,15 @@
         { "id": "break_ex", "zh": "Break EX Tap", "en": "Break EX Tap" },
         { "id": "break", "zh": "Break Tap", "en": "Break Tap" },
         { "id": "ex", "zh": "EX Tap", "en": "EX Tap" },
-        { "id": "tap", "zh": "普通 Tap", "en": "Plain Tap" }
+        { "id": "tap", "zh": "普通 Tap", "en": "Plain Tap" },
+        { "id": "key", "zh": "圆环 Flick", "en": "Flick on key" },
+        { "id": "line", "zh": "原判定线 Flick", "en": "Flick on original line" }
     ],
     "ringDrags": [
         { "id": "slide", "zh": "自动合并", "en": "Auto merge" },
-        { "id": "tap", "zh": "逐个 EX Tap", "en": "EX Tap each" }
+        { "id": "tap", "zh": "逐个 EX Tap", "en": "EX Tap each" },
+        { "id": "key", "zh": "圆环 Drag", "en": "Drag on key" },
+        { "id": "line", "zh": "原判定线 Drag", "en": "Drag on original line" }
     ],
     "ringLanes": [
         { "id": "screen", "zh": "屏幕坐标", "en": "Screen" },

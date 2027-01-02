@@ -72,6 +72,17 @@ pub struct Demo {
 impl Demo {
     /// Prepare the selected playfield. Returns `None` for a missing field, but includes empty fields.
     pub fn new(chart: &Chart, field: PlayfieldKind) -> Option<Self> {
+        Self::prepare(chart, field, false)
+    }
+
+    /// Score a generated ring together with the Flicks and Drags left on its source lines.
+    /// Each retained gesture earns one ordinary key's weight, keeping the ring achievement scale.
+    /// Use [`Self::new`] for authored dual-layout charts where the two fields are alternatives.
+    pub fn ring_with_line_gestures(chart: &Chart) -> Option<Self> {
+        Self::prepare(chart, PlayfieldKind::Ring, true)
+    }
+
+    fn prepare(chart: &Chart, field: PlayfieldKind, keep_gestures: bool) -> Option<Self> {
         if !chart.has_playfield(field) {
             return None;
         }
@@ -79,16 +90,32 @@ impl Demo {
             PlayfieldKind::Ring => ring::KeyJudge::demo_hits(chart),
             PlayfieldKind::Lines => falling::demo_hits(chart),
         };
+        let ring_count = hits.len();
+        if keep_gestures {
+            hits.extend(falling::demo_hits(chart).into_iter().filter(|hit| {
+                matches!(
+                    hit.target,
+                    Target::Line {
+                        kind: LineNoteKind::Drag | LineNoteKind::Flick,
+                        ..
+                    }
+                )
+            }));
+        }
         hits.sort_by(|a, b| a.at.total_cmp(&b.at));
         let mut prefix = Vec::with_capacity(hits.len() + 1);
         match field {
             PlayfieldKind::Ring => {
-                let mut score = ring::Score::of_chart(chart);
+                let mut kinds = ring::Kind::of_chart(chart);
+                kinds.extend(std::iter::repeat_n(ring::Kind::Tap, hits.len() - ring_count));
+                let mut score = ring::Score::new(&kinds);
                 prefix.push(Value::Achievement(0.0));
                 for hit in &hits {
-                    if let Target::Ring { kind, .. } = hit.target {
-                        score.add(kind, ring::Grade::CriticalPerfect, None);
-                    }
+                    let kind = match hit.target {
+                        Target::Ring { kind, .. } => kind,
+                        Target::Line { .. } => ring::Kind::Tap,
+                    };
+                    score.add(kind, ring::Grade::CriticalPerfect, None);
                     prefix.push(Value::Achievement(score.achievement()));
                 }
             }

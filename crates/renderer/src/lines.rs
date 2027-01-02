@@ -949,20 +949,36 @@ fn kind_order(kind: LineNoteKind) -> u8 {
     }
 }
 
-/// What every note of one line shares in one frame.
-/// Marks every note that shares its time in seconds with another note of any line, as Phira does: the times are
-/// worked out the same way, so equal times are compared exactly.
-fn mark_each(lines: &mut [SceneLine]) {
-    let mut times: Vec<f64> = lines
+/// The original cross-line highlights, including decorations, without preparing any line
+/// transforms or scroll paths. Useful when just a subset will be drawn (D855).
+#[must_use]
+pub fn simultaneous_notes(field: &LinePlayfield, timeline: &Timeline) -> std::collections::HashSet<ObjectId> {
+    let notes: Vec<_> = field
+        .lines
         .iter()
-        .flat_map(|line| line.notes.iter().map(|note| note.time))
+        .flat_map(|line| &line.notes)
+        .map(|note| (note.id, timeline.seconds_at(note.beat)))
         .collect();
+    let shared = shared_times(notes.iter().map(|&(_, time)| time));
+    notes
+        .into_iter()
+        .filter_map(|(id, time)| shared.binary_search_by(|t| t.total_cmp(&time)).is_ok().then_some(id))
+        .collect()
+}
+
+/// As in Phira, compare song times exactly since they are computed by the same timeline.
+fn shared_times(times: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut times: Vec<f64> = times.collect();
     times.sort_by(f64::total_cmp);
-    let shared: Vec<f64> = times
+    times
         .windows(2)
         .filter(|pair| pair[0] == pair[1])
         .map(|pair| pair[0])
-        .collect();
+        .collect()
+}
+
+fn mark_each(lines: &mut [SceneLine]) {
+    let shared = shared_times(lines.iter().flat_map(|line| line.notes.iter().map(|note| note.time)));
     for note in lines.iter_mut().flat_map(|line| line.notes.iter_mut()) {
         note.is_each = shared.binary_search_by(|time| time.total_cmp(&note.time)).is_ok();
     }

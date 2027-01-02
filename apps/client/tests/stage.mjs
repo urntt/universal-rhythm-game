@@ -39,7 +39,7 @@ async function open({ file, id, to }) {
 }
 
 function checkView(player, view, name) {
-    player.layout(view.field, "{}");
+    player.layout(view.field, JSON.stringify(view.options));
     const actual = JSON.parse(player.describe());
     for (const key of ["title", "artist", "format", "id", "field", "mapping"]) {
         assert.deepEqual(actual[key], view[key], name + " " + key);
@@ -155,7 +155,7 @@ function checkFrame(player, view, frame, name) {
     player.control("play", 0, 0, 0);
     player.layout(view.field === "ring" ? "lines" : "ring", "{}");
     player.draw(dt / 2, undefined, ...size);
-    player.layout(view.field, "{}");
+    player.layout(view.field, JSON.stringify(view.options));
     const later = player.draw(dt, undefined, ...size);
     const playing = JSON.parse(player.hud());
     assert.ok(!("visibleNotes" in playing), where);
@@ -178,7 +178,8 @@ try {
     for (const { to, format, ...view } of cases) {
         const { file, id, field } = view;
         const source = [file, to ?? "original"].join(" ");
-        const variant = [source, id, field].join(" ");
+        const settings = JSON.stringify(view.options);
+        const variant = [source, id, field, settings].join(" ");
         assert.ok(!variants.has(variant), "duplicate " + variant);
         variants.add(variant);
         if (key !== source) {
@@ -193,7 +194,7 @@ try {
         assert.deepEqual(new Set(checked.map((frame) => frame.rate)), rates, variant + " missing loop coverage");
         for (const frame of view.frames) checkFrame(player, view, frame, variant);
         // A URC should retain the complete result, including negative time, paths and line events.
-        const group = [file, id, field].join(" ");
+        const group = [file, id, field, settings].join(" ");
         if (views.has(group)) assert.ok(isDeepStrictEqual(view, views.get(group)), variant + " after URC round trip");
         views.set(group, view);
         sources.add(source);
@@ -202,7 +203,9 @@ try {
     player?.free();
 }
 assert.equal(sources.size, 10 * 3);
-assert.equal(views.size, 14 * 2);
+assert.equal(views.size, 14 * 2 + 2);
+assert.equal(cases.filter((view) => view.options.flicks === "line" && view.options.drags === "key").length, 3);
+assert.equal(cases.filter((view) => view.options.flicks === "key" && view.options.drags === "line").length, 3);
 assert.equal(cases.length, views.size * 3);
 assert.ok(cases.every((view) => view.frames.length >= 20));
 for (const sample of ["majsimai", "ma2"]) {

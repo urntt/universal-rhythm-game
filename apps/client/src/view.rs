@@ -90,6 +90,8 @@ pub enum Picture {
     Ring {
         /// Visible parts in drawing order.
         notes: RingFrame,
+        /// Original-line gestures selected for a generated ring, if any.
+        gestures: Option<Box<crate::GestureFrame>>,
         /// Where the simulated hands are now.
         fingers: Vec<Finger>,
     },
@@ -147,6 +149,7 @@ pub struct View {
     notes: NoteIndex,
     mapping: Option<(Options, Report)>,
     pub(crate) slides: Option<Slides>,
+    pub(crate) gestures: crate::gestures::Gestures,
     screen: Option<Screen>,
     videos: Option<Videos>,
     touch_pieces: HashMap<ObjectId, TouchPiece>,
@@ -166,14 +169,21 @@ impl View {
         field: PlayfieldKind,
         options: &Options,
         slides: SlidePreview,
+        keep: urg_converter::RingGestures,
     ) -> Result<Self, PlayerError> {
         let converted;
+        let mut gestures = crate::gestures::Gestures::default();
         let (file, mapping, mut slides) = if source.chart(Some(id))?.has_playfield(field) {
             (source, None, None)
         } else if field == PlayfieldKind::Lines {
             let (file, report, slides) = Slides::prepare(source, id, options, slides)?;
             converted = file;
             (&converted, Some((*options, report)), Some(slides))
+        } else if keep != Default::default() {
+            let (file, report, layout) = crate::gestures::Gestures::prepare(source, id, options, keep)?;
+            converted = file;
+            gestures = layout;
+            (&converted, Some((*options, report)), None)
         } else {
             let (file, report) = source.convert_selected(field, options, Some(id.to_owned()))?;
             converted = file;
@@ -181,8 +191,15 @@ impl View {
         };
         let chart = file.chart(Some(id))?;
         let missing = || PlayerError::NoPlayfield(id.to_owned());
-        let mut demo = Demo::new(chart, field).ok_or_else(missing)?;
-        let notes = if let Some(slides) = &slides {
+        let mut demo = if gestures.lines.is_some() {
+            Demo::ring_with_line_gestures(chart)
+        } else {
+            Demo::new(chart, field)
+        }
+        .ok_or_else(missing)?;
+        let notes = if gestures.lines.is_some() {
+            Some(NoteIndex::new(chart))
+        } else if let Some(slides) = &slides {
             let start = |id| slides.gesture(id).map(|p| p.start);
             demo = demo.with_gesture_starts(start);
             NoteIndex::for_gestures(chart, field, start)
@@ -191,10 +208,20 @@ impl View {
         }
         .ok_or_else(missing)?;
         let scene = match field {
-            PlayfieldKind::Ring => Scene::Ring {
-                scene: Box::new(file.ring_scene(Some(id), None, None)?),
-                fingers: AutoFingers::new(chart),
-            },
+            PlayfieldKind::Ring => {
+                let mut scene = file.ring_scene(Some(id), None, None)?;
+                if gestures.lines.is_some() {
+                    scene = scene.with_other_heads(
+                        demo.hits()
+                            .iter()
+                            .filter_map(|hit| matches!(hit.target, Target::Line { .. }).then_some(hit.start)),
+                    );
+                }
+                Scene::Ring {
+                    scene: Box::new(scene),
+                    fingers: AutoFingers::new(chart),
+                }
+            }
             // An approximated layout leaves no Touch hovering (D806), so it marks no judgment places (D793).
             PlayfieldKind::Lines => Scene::Lines(Box::new(file.line_scene(Some(id), None)?)),
         };
@@ -256,19 +283,35 @@ impl View {
             _ => (HashMap::new(), HashMap::new(), HashSet::new()),
         };
         let hitsounds = hitsounds(source, source.chart(Some(id))?);
-        // Only a chart shown as written has the notes that name the sounds.
+        // A retained action keeps its source sound even when drawn on a new ring key.
         let sounds = if field == PlayfieldKind::Lines && mapping.is_none() {
             line_sounds(chart, &hitsounds)
+        } else if !gestures.entries.is_empty() {
+            let source = line_sounds(source.chart(Some(id))?, &hitsounds);
+            gestures
+                .entries
+                .values()
+                .filter_map(|action| source.get(&action.source).map(|&sound| (action.target, sound)))
+                .collect()
         } else {
             HashMap::new()
         };
         let mut view = Self {
-            skin_counts: crate::skins::counts(chart, &scene, mapping.is_some().then_some(&eaches), &touch_pieces),
+            skin_counts: crate::skins::counts(
+                chart,
+                &scene,
+                mapping.is_some().then_some(&eaches),
+                &touch_pieces,
+                &gestures,
+            ),
             line_textures: if field == PlayfieldKind::Lines {
                 crate::skins::LineTextures::prepare(chart, source)
+            } else if gestures.lines.is_some() {
+                crate::skins::LineTextures::for_gestures(chart, source, &gestures.visible)
             } else {
                 crate::skins::LineTextures::default()
             },
+            gestures,
             scene,
             marks: if field == PlayfieldKind::Ring {
                 crate::grades::RingMarks::prepare(chart, &demo)
@@ -341,11 +384,20 @@ impl View {
         &self.hitsounds
     }
 
-    pub(super) fn matches(&self, field: PlayfieldKind, options: &Options, slides: SlidePreview) -> bool {
+    pub(super) fn matches(
+        &self,
+        field: PlayfieldKind,
+        options: &Options,
+        slides: SlidePreview,
+        keep: urg_converter::RingGestures,
+    ) -> bool {
         // Do not rebuild a displayed Ring or restart its audio plan when only Falling preferences change.
         // Conversely a choice of Ring keys cannot change the density or the cue list of a Falling view.
         self.field() == field
             && self.mapping.as_ref().is_none_or(|(used, _)| {
+                if field == PlayfieldKind::Ring && self.gestures.choices != keep {
+                    return false;
+                }
                 if field == PlayfieldKind::Lines
                     && self.slides.as_ref().map_or(SlidePreview::Independent, |s| s.mode) != slides
                 {
@@ -381,6 +433,11 @@ impl View {
     /// The piece of a converging Touch that note `id` of an approximated falling layout is, if it is one (D806).
     pub fn touch_piece(&self, id: ObjectId) -> Option<&TouchPiece> {
         self.touch_pieces.get(&id)
+    }
+
+    /// Original gesture and location for one target in a generated ring.
+    pub fn ring_gesture(&self, id: ObjectId) -> Option<&urg_converter::KeptGesture> {
+        self.gestures.entries.get(&id)
     }
 
     /// Whether note `id` of an approximated falling layout was made from a protected (EX) ring note (D828).
@@ -487,7 +544,7 @@ impl View {
                 Target::Ring {
                     part: Part::Path(_), ..
                 } => (Sound::Path, None),
-                Target::Ring { .. } => (Sound::Tap, None),
+                Target::Ring { .. } => self.sounds.get(&hit.id).copied().unwrap_or((Sound::Tap, None)),
                 Target::Line { kind, .. } => self.sounds.get(&hit.id).copied().unwrap_or((kind_sound(kind), None)),
             };
             Cue {
@@ -503,8 +560,9 @@ impl View {
         let picture = match &self.scene {
             Scene::Ring { scene, fingers } => Picture::Ring {
                 notes: scene.preview_frame(seconds, preview),
+                gestures: self.gestures.frame(seconds, rate, preview, clock),
                 fingers: if preview.is_auto {
-                    fingers.at(seconds)
+                    self.gestures.contacts(fingers, seconds)
                 } else {
                     Vec::new()
                 },

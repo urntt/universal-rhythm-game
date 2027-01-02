@@ -695,6 +695,10 @@ fn steady(level: i16, frames: usize) -> Vec<u8> {
 /// A falling chart at 120 BPM whose notes at 1, 2, 3 and 4 s name a file of the package, nothing, Phira's own Tap
 /// sound and a second file.
 fn sounding(second: Option<Vec<u8>>) -> Result<Player> {
+    sounding_with_gestures(second, "", r#", "hitsound": "tap.mp3""#)
+}
+
+fn sounding_with_gestures(second: Option<Vec<u8>>, drag: &str, flick: &str) -> Result<Player> {
     let note = |kind: u8, beat: u8, sound: &str| {
         format!(
             r#"{{"type": {kind}, "startTime": [{beat}, 0, 1], "endTime": [{beat}, 0, 1], "positionX": 0, "above": 1,
@@ -705,8 +709,8 @@ fn sounding(second: Option<Vec<u8>>) -> Result<Player> {
         r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
         "judgeLineList": [{{"notes": [{}, {}, {}, {}]}}]}}"#,
         note(1, 2, r#", "hitsound": "keys/a.wav""#),
-        note(4, 4, ""),
-        note(3, 6, r#", "hitsound": "tap.mp3""#),
+        note(4, 4, drag),
+        note(3, 6, flick),
         note(1, 8, r#", "hitsound": "keys/b.wav""#),
     );
     let mut chart = urg_wasm::Chart::read_as_written(json.as_bytes(), None, None, true)?;
@@ -717,6 +721,59 @@ fn sounding(second: Option<Vec<u8>>) -> Result<Player> {
     let mut player = Player::open(chart, None)?;
     player.set_audio_length(0.0, Some(5.0))?;
     Ok(player)
+}
+
+#[test]
+fn retained_ring_actions_keep_named_sounds_while_converted_taps_play_their_own() -> Result<()> {
+    use crate::Sound;
+    use urg_converter::{
+        GesturePlacement::{Convert, Key, Line},
+        RingGestures,
+    };
+    use urg_urc::PlayfieldKind::{Lines, Ring};
+
+    let mut player = sounding_with_gestures(
+        Some(steady(-8192, 4096)),
+        r#", "hitsound": "keys/b.wav""#,
+        r#", "hitsound": "drag.mp3""#,
+    )?;
+    let cues = |player: &Player| {
+        player
+            .view()
+            .cues()
+            .iter()
+            .map(|cue| (cue.start, cue.sound, cue.custom))
+            .collect::<Vec<_>>()
+    };
+    let original = cues(&player);
+    for (drags, flicks) in [
+        (Key, Line),
+        (Line, Key),
+        (Convert, Key),
+        (Line, Convert),
+        (Convert, Convert),
+    ] {
+        player.set_ring_gestures(RingGestures { flicks, drags });
+        player.switch(Ring)?;
+        let tap = (Sound::Tap, None);
+        let drag = if drags == Convert { tap } else { (Sound::Drag, Some(1)) };
+        let flick = if flicks == Convert { tap } else { (Sound::Drag, None) };
+        assert_eq!(
+            cues(&player),
+            [
+                (1.0, Sound::Tap, None),
+                (2.0, drag.0, drag.1),
+                (3.0, flick.0, flick.1),
+                (4.0, Sound::Tap, None)
+            ]
+        );
+        if drags != Convert {
+            assert!(player.view().clips()[1].is_some());
+        }
+    }
+    player.switch(Lines)?;
+    assert_eq!(cues(&player), original);
+    Ok(())
 }
 
 #[test]

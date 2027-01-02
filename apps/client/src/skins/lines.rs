@@ -207,8 +207,30 @@ impl LineTextures {
     }
 
     fn load<'a>(lines: &[JudgeLine], read: impl Fn(&str) -> Option<&'a [u8]>) -> Self {
+        Self::load_visible(lines, read, |_| true)
+    }
+
+    pub(crate) fn for_gestures(
+        chart: &urg_urc::Chart,
+        source: &urg_wasm::Chart,
+        visible: &std::collections::HashSet<usize>,
+    ) -> Self {
+        let Some(field) = &chart.lines else {
+            return Self::default();
+        };
+        Self::load_visible(&field.lines, |path| source.file_bytes(path), |i| visible.contains(&i))
+    }
+
+    fn load_visible<'a>(
+        lines: &[JudgeLine],
+        read: impl Fn(&str) -> Option<&'a [u8]>,
+        visible: impl Fn(usize) -> bool,
+    ) -> Self {
         let mut requested = BTreeMap::<&str, bool>::new();
-        for line in lines.iter().filter(|line| drawable(line)) {
+        for (i, line) in lines.iter().enumerate() {
+            if !visible(i) || !drawable(line) {
+                continue;
+            }
             if let Some(path) = line.texture.as_deref() {
                 *requested.entry(path).or_default() |= line.extended.gif.is_some();
             }
@@ -231,8 +253,9 @@ impl LineTextures {
         let Sheet { pixels, textures } = sheet(images);
         let lines = lines
             .iter()
-            .map(|line| {
-                if !drawable(line) {
+            .enumerate()
+            .map(|(i, line)| {
+                if !visible(i) || !drawable(line) {
                     return Line::Other;
                 }
                 let Some(path) = line.texture.as_deref() else {

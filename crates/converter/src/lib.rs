@@ -55,7 +55,7 @@ use urg_urc::{Document, ObjectId, SourceMap};
 pub use urg_urc::PlayfieldKind as Target;
 
 pub use file_report::{ChangeCounts, FileReport, changes_by_code};
-pub use lines_to_ring::lines_to_ring;
+pub use lines_to_ring::{GesturePlacement, KeptGesture, RingGestures, RingPreview, lines_to_ring, preview_ring};
 pub use presentation::{TouchSide, touch_square_half};
 pub use ring_to_lines::{
     LANE_SPACING, LINE_Y, LanePoint, LaneTrack, LineFirework, LinePreview, SlideTarget, preview_lines, ring_to_lines,

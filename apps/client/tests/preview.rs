@@ -67,7 +67,7 @@ fn an_instant_slide_section_and_a_hold_release_share_their_song_time() -> Result
         let demo = frame.demo.ok_or("demo")?;
         assert_eq!(demo.combo, combo);
         assert_eq!(demo.score, Value::Achievement(earned / 3500.0 * 100.0));
-        let Picture::Ring { notes, fingers } = frame.picture else {
+        let Picture::Ring { notes, fingers, .. } = frame.picture else {
             return Err("expected ring".into());
         };
         let expected = key_position(Key::new(key)?);
@@ -1795,5 +1795,117 @@ fn a_chart_gif_and_skin_line_share_the_stage_and_seek_independently_of_host_time
     assert_eq!(draw(&mut stage, 0.15), score);
     assert_eq!(sprites(&stage).len(), 5);
     assert!(sprites(&stage).iter().all(|row| row[11] > 0.0));
+    Ok(())
+}
+
+#[test]
+fn unary_retained_actions_have_one_visual_sound_and_judgment_and_keep_cross_line_doubles() -> Result {
+    use urg_converter::{GesturePlacement, RingGestures};
+    use urg_resources::conversion::Part;
+    use urg_resources::mix::{Scope, Slot};
+    use urg_urc::line::LineNoteKind;
+
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    let at = player.timeline().seconds_at(urg_core::Rational::new(107, 2)?);
+    let before = at - 0.032;
+    let original = player.frame_at(before);
+    let expected_cues = player.view().cues();
+    let mut reference = None;
+    for placement in [GesturePlacement::Key, GesturePlacement::Line] {
+        player.set_ring_gestures(RingGestures {
+            flicks: placement,
+            drags: placement,
+        });
+        player.switch(Ring)?;
+        let view = player.view();
+        let pair = view.demo().settled(at.next_down(), at);
+        assert_eq!(pair.len(), 2);
+        let action = pair
+            .iter()
+            .find_map(|hit| view.ring_gesture(hit.id))
+            .ok_or("missing flick")?;
+        assert_eq!(action.kind, LineNoteKind::Flick);
+        assert_eq!(view.skin_uses(Scope::Variant(Slot::note(Part::Flick, true))), 46);
+        assert_eq!(view.skin_uses(Scope::Variant(Slot::normal(Part::Flick))), 3);
+        assert_eq!(view.skin_uses(Scope::Part(Part::FlickSound)), 49);
+        assert_eq!(view.demo().hits().len(), 1024);
+        assert_eq!(view.demo().at(f64::INFINITY).score, Value::Achievement(100.0));
+        let sounds = view.cues();
+        assert_eq!(sounds.iter().filter(|c| c.judged == at).count(), 2);
+        for sound in [Sound::Drag, Sound::Flick] {
+            let onsets = |list: &[urg_client::Cue]| {
+                list.iter()
+                    .filter(|c| c.sound == sound)
+                    .map(|c| c.start)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(onsets(&sounds), onsets(&expected_cues));
+        }
+        for quarter in [91, 92, 94] {
+            let time = player.timeline().seconds_at(urg_core::Rational::new(quarter, 4)?);
+            let hits = view.demo().settled(time.next_down(), time);
+            assert_eq!(
+                hits.iter()
+                    .filter_map(|hit| view.ring_gesture(hit.id))
+                    .filter(|g| g.kind == LineNoteKind::Drag)
+                    .count(),
+                1
+            );
+        }
+        let Picture::Ring { notes, gestures, .. } = player.frame_at(before).picture else {
+            return Err("not a ring".into());
+        };
+        let carrier_count = notes.notes.iter().filter(|note| note.id == action.target).count();
+        assert!(
+            notes.notes.iter().any(|note| {
+                matches!(note.part, urg_renderer::ring::RingPart::Tap { key, .. } if key.number() == 3) && note.is_each
+            }),
+            "the Tap opposite a {placement:?} Flick must also be marked as simultaneous"
+        );
+        if placement == GesturePlacement::Line {
+            assert!(action.key.is_none());
+            assert_eq!(carrier_count, 0);
+            let field = gestures.ok_or("missing original lines")?.field;
+            let flick = field
+                .notes
+                .iter()
+                .find(|note| note.id == action.target)
+                .ok_or("hidden flick")?;
+            assert!(flick.is_each);
+            assert!(flick.opacity > 0.0);
+            let Picture::Lines { field, .. } = &original.picture else {
+                unreachable!()
+            };
+            assert_eq!(field.notes.iter().find(|n| n.id == action.source), Some(flick));
+        } else {
+            assert_eq!(action.key.map(|key| key.number()), Some(6));
+            assert_eq!(carrier_count, 1);
+            assert!(gestures.is_none());
+            let Picture::Ring { fingers, .. } = player.frame_at(at + 0.04).picture else {
+                unreachable!()
+            };
+            let finger = fingers
+                .iter()
+                .find(|finger| finger.note == action.target)
+                .ok_or("missing flick swipe")?;
+            assert!(finger.point.x.hypot(finger.point.y) > 1.0);
+        }
+        let mut stage = Stage::default();
+        let size = [960.0, 540.0];
+        let layers = Layers::default();
+        stage.draw(&player, before, size, layers);
+        if let Some(ring) = reference.take() {
+            assert_ne!(stage, ring);
+        }
+        reference = Some(stage.clone());
+        let after = at + 0.04;
+        let result = stage.draw(&player, after, size, layers);
+        let expected = stage.clone();
+        stage.draw(&player, at + 1.5, size, layers);
+        assert_eq!(stage.draw(&player, after, size, layers), result);
+        assert_eq!(stage, expected);
+        player.switch(Lines)?;
+        assert!(player.frame_at(before) == original);
+    }
     Ok(())
 }

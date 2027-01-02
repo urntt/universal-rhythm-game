@@ -189,13 +189,47 @@ impl Stage {
         let center = Point(size[0] * 0.5, size[1] * 0.5);
         let screen = size[0].min(size[1]);
         match (player.view().scene(), frame.picture) {
-            (Scene::Ring { scene, fingers }, Picture::Ring { notes, .. }) => {
+            (Scene::Ring { scene, fingers }, Picture::Ring { notes, gestures, .. }) => {
                 let space = Space {
                     center,
                     scale: screen * 0.402,
                 };
                 self.disc(space);
                 self.fixed_instances = self.batch.instances();
+                if let (Some(gestures), Some(scene)) = (gestures, player.view().gestures.lines.as_deref()) {
+                    let (width, height) = scene.canvas_size();
+                    let line_space = Space {
+                        center,
+                        scale: (size[0] / width).min(size[1] / height),
+                    };
+                    for line in gestures.field.lines {
+                        self.judgment_line(line_space, line, player.view().line_textures());
+                    }
+                    for note in &gestures.field.notes {
+                        let first = self.batch.instances();
+                        self.falling_note(line_space, note, note.is_each, false, width);
+                        if let Some(counter) = &mut counter {
+                            counter.observe(note.id, &self.batch, first, size);
+                        }
+                        if self.batch.is_truncated() {
+                            break;
+                        }
+                    }
+                    if layers.effects {
+                        for effect in gestures.effects {
+                            let paint = effect.tint.map_or(GOLD, Paint::rgb);
+                            self.falling_burst(
+                                line_space.place(effect.x, effect.y),
+                                width * line_space.scale * 0.064,
+                                &effect,
+                                paint,
+                            );
+                        }
+                    }
+                    if layers.contacts && frame.demo.is_some() {
+                        self.line_contacts(line_space, player, seconds, scene);
+                    }
+                }
                 if layers.effects && frame.demo.is_some() {
                     // Fireworks bloom under the notes, so the notes after them stay readable (D795).
                     for firework in scene.auto_fireworks(seconds, player.transport().rate()) {
@@ -211,7 +245,12 @@ impl Stage {
                 let shine = break_shine(seconds / player.transport().rate().max(f64::MIN_POSITIVE));
                 for note in &notes.notes {
                     let first = self.batch.instances();
-                    self.ring_note(space, scene, note, shine);
+                    if let Some(action) = player.view().ring_gesture(note.id) {
+                        let each = player.view().gestures.simultaneous.contains(&note.id);
+                        self.ring_gesture(space, note, action.kind, each);
+                    } else {
+                        self.ring_note(space, scene, note, shine);
+                    }
                     if let Some(counter) = &mut counter {
                         counter.observe(note.id, &self.batch, first, size);
                     }

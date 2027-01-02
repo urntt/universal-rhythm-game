@@ -11,6 +11,7 @@ pub mod calibration;
 pub mod choices;
 pub mod diagnostics;
 pub mod exchange;
+mod gestures;
 pub mod grades;
 pub mod hud;
 pub mod performance;
@@ -31,6 +32,7 @@ use urg_playback::{Bookmarks, LoopRange, NoteIndex, PlaybackError, Timeline, Tra
 use urg_urc::PlayfieldKind;
 use urg_wasm::{ApiError, Chart, Format};
 
+pub use gestures::{GestureFrame, map_ring_gestures};
 pub use slides::SlidePreview;
 pub use view::{BUILT_IN_HITSOUNDS, Cue, Frame, MAX_HITSOUNDS, Picture, Scene, Sound, TouchPiece, View};
 
@@ -102,6 +104,7 @@ pub struct Player {
     preview: urg_renderer::Preview,
     mapping: Options,
     slides: SlidePreview,
+    gestures: urg_converter::RingGestures,
 }
 
 /// A difficulty and its immutable package, ready to prepare independently of the live player.
@@ -112,6 +115,7 @@ pub struct DifficultyRequest {
     preview: urg_renderer::Preview,
     mapping: Options,
     slides: SlidePreview,
+    gestures: urg_converter::RingGestures,
 }
 
 impl DifficultyRequest {
@@ -126,6 +130,7 @@ impl DifficultyRequest {
         next.preview = self.preview;
         next.mapping = self.mapping;
         next.slides = self.slides;
+        next.gestures = self.gestures;
         Ok(next)
     }
 }
@@ -137,6 +142,7 @@ pub struct ViewRequest {
     field: PlayfieldKind,
     mapping: Options,
     slides: SlidePreview,
+    gestures: urg_converter::RingGestures,
 }
 
 impl ViewRequest {
@@ -146,7 +152,14 @@ impl ViewRequest {
     ///
     /// Reports the same mapping and scene errors as [`Player::switch`].
     pub fn prepare(self) -> Result<PreparedView, PlayerError> {
-        let view = View::prepare(&self.source, &self.id, self.field, &self.mapping, self.slides)?;
+        let view = View::prepare(
+            &self.source,
+            &self.id,
+            self.field,
+            &self.mapping,
+            self.slides,
+            self.gestures,
+        )?;
         Ok(PreparedView {
             source: Arc::downgrade(&self.source),
             id: self.id,
@@ -188,7 +201,14 @@ impl Selection {
         } else {
             return Err(PlayerError::NoPlayfield(chart.id.clone()));
         };
-        let active = View::prepare(source, &chart.id, field, &Options::default(), SlidePreview::Independent)?;
+        let active = View::prepare(
+            source,
+            &chart.id,
+            field,
+            &Options::default(),
+            SlidePreview::Independent,
+            Default::default(),
+        )?;
         // The initial view already indexed one native field. Include the other only if it exists,
         // so a later switch never moves either endpoint, even with an empty or all-fake field.
         let other = match field {
@@ -255,6 +275,7 @@ impl Player {
             preview: urg_renderer::Preview::default(),
             mapping: Options::default(),
             slides: SlidePreview::Independent,
+            gestures: Default::default(),
         })
     }
 
@@ -304,6 +325,7 @@ impl Player {
             preview: self.preview,
             mapping: self.mapping,
             slides: self.slides,
+            gestures: self.gestures,
         }
     }
 
@@ -328,6 +350,12 @@ impl Player {
     /// next switch; [`Self::switch`] and [`Self::begin_switch`] then prepare a view with these options (D800).
     pub fn set_mapping(&mut self, mapping: Options) {
         self.mapping = mapping;
+    }
+
+    /// Choose the independent actions for a generated ring on the next layout switch.
+    /// Authored layouts and the conversion options used for export are not changed.
+    pub fn set_ring_gestures(&mut self, gestures: urg_converter::RingGestures) {
+        self.gestures = gestures;
     }
 
     /// Choose how to show a ring slide when a missing falling layout is prepared on the next switch.
@@ -363,7 +391,14 @@ impl Player {
     /// Reports a mapping or scene error without replacing a working view.
     pub fn switch_with(&mut self, field: PlayfieldKind, options: &Options) -> Result<(), PlayerError> {
         if !self.switch_cached(field, options) {
-            let view = View::prepare(&self.source, &self.selection.id, field, options, self.slides)?;
+            let view = View::prepare(
+                &self.source,
+                &self.selection.id,
+                field,
+                options,
+                self.slides,
+                self.gestures,
+            )?;
             self.install_view(view);
         }
         Ok(())
@@ -383,6 +418,7 @@ impl Player {
             field,
             mapping: self.mapping,
             slides: self.slides,
+            gestures: self.gestures,
         })
     }
 
@@ -399,11 +435,11 @@ impl Player {
 
     fn switch_cached(&mut self, field: PlayfieldKind, options: &Options) -> bool {
         let selection = &mut self.selection;
-        if selection.active.matches(field, options, self.slides) {
+        if selection.active.matches(field, options, self.slides, self.gestures) {
             return true;
         }
         if let Some(other) = &mut selection.other
-            && other.matches(field, options, self.slides)
+            && other.matches(field, options, self.slides, self.gestures)
         {
             std::mem::swap(&mut selection.active, other);
             self.effect_run = Arc::new(());

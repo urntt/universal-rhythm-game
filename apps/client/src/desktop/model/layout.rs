@@ -59,10 +59,11 @@ impl Model {
 
     /// Use the mapping options of the settings, and prepare the shown layout again if it is approximated.
     pub(crate) fn remap_layout(&mut self) {
-        let (mapping, slides) = self.view_settings().layout_choices();
+        let (mapping, slides, gestures) = self.view_settings().layout_choices();
         let Some(song) = &mut self.song else { return };
         song.player.set_mapping(mapping);
         song.player.set_slide_preview(slides);
+        song.player.set_ring_gestures(gestures);
         // The other layout is prepared again when it is next shown, since its options no longer match.
         self.layout.other = None;
         let view = song.player.view();
@@ -428,7 +429,37 @@ mod tests {
                 .iter()
                 .any(|n| n.beat.to_f64() == 53.5 && n.modifiers.is_break && !n.modifiers.is_ex)
         );
-        assert_eq!(model.settings.mapping().drags, urg_converter::DragMapping::Slide);
+        assert_eq!(
+            model.settings.layout_choices().0.drags,
+            urg_converter::DragMapping::Slide
+        );
+        // Cycle past EX and ordinary Taps to keep a Flick on a key, and then on its original line.
+        // Exercise the worker queue while two independent per-chart choices change in succession.
+        for _ in 0..2 {
+            model.apply(Action::Adjust(Setting::RingFlicks), false, None)?;
+        }
+        for on_key in [true, false] {
+            for key in [Setting::RingDrags, Setting::RingFlicks] {
+                model.apply(Action::Adjust(key), false, None)?;
+            }
+            model.wait_for_layout();
+            let player = &model.song.as_ref().context("retained gestures")?.player;
+            assert_eq!(hits(&model)?, source.hits().len());
+            assert_eq!(player.frame(model.clock()).seconds, 18.0);
+            assert!(!player.is_playing(model.clock()));
+            for kind in [urg_urc::line::LineNoteKind::Drag, urg_urc::line::LineNoteKind::Flick] {
+                let mut retained = player
+                    .view()
+                    .demo()
+                    .hits()
+                    .iter()
+                    .filter_map(|hit| player.view().ring_gesture(hit.id))
+                    .filter(|action| action.kind == kind)
+                    .peekable();
+                assert!(retained.peek().is_some());
+                assert!(retained.all(|action| action.key.is_some() == on_key));
+            }
+        }
         for key in [Setting::RingDrags, Setting::RingFlicks] {
             model.apply(Action::Scope(key), false, None)?;
         }

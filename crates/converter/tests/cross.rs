@@ -1295,3 +1295,66 @@ fn line_speeds_become_steps_relative_to_the_first_note() {
         (vec![("1".to_owned(), "2".to_owned())], Some(ChangeKind::Approximated))
     );
 }
+
+#[test]
+fn retained_ring_gestures_do_not_claim_keys_merge_or_disappear_under_a_hold() {
+    use urg_converter::{GesturePlacement, RingGestures, lines_to_ring, preview_ring};
+    use urg_urc::line::LineNoteKind;
+
+    let notes = [
+        r#"{"type":2,"startTime":[0,0,1],"endTime":[2,0,1],"positionX":-472.5}"#,
+        r#"{"type":4,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":-472.5}"#,
+        r#"{"type":3,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":472.5}"#,
+        r#"{"type":1,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":472.5}"#,
+        r#"{"type":3,"startTime":[2,0,1],"endTime":[2,0,1],"positionX":0,"isFake":1}"#,
+    ];
+    let doc = Rpe.import(rpe_line(&notes.join(","), "").as_bytes()).unwrap().document;
+    let chart = &doc.charts[0];
+    let lines = chart.lines.as_ref().unwrap();
+    let opts = Options::default();
+    let (original, report) = lines_to_ring(chart, lines, &opts).unwrap();
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|e| e.diagnostic.code == "convert.drag_covered")
+    );
+    for placement in [GesturePlacement::Key, GesturePlacement::Line] {
+        let keep = RingGestures {
+            flicks: placement,
+            drags: placement,
+        };
+        let result = preview_ring(chart, lines, &opts, keep).unwrap();
+        assert_eq!(result.gestures.len(), 2);
+        assert_eq!(result.report.summary.source_objects, 5);
+        assert_eq!(result.report.summary.target_objects, 4);
+        for action in &result.gestures {
+            let expected = if action.kind == LineNoteKind::Drag { 1 } else { 8 };
+            assert_eq!(
+                action.key.map(|key| key.number()),
+                (placement == GesturePlacement::Key).then_some(expected)
+            );
+            assert_eq!(action.target == action.source, placement == GesturePlacement::Line);
+            assert!(
+                result
+                    .report
+                    .origins
+                    .iter()
+                    .any(|o| o.source == action.source && o.note == action.target)
+            );
+        }
+        let keys = result
+            .field
+            .notes
+            .iter()
+            .filter(|note| !result.gestures.iter().any(|a| a.target == note.id))
+            .collect::<Vec<_>>();
+        assert_eq!(keys.len(), 2);
+        assert!(matches!(keys[1].kind, RingNoteKind::Tap { key, .. } if key.number() == 8));
+        assert!(!result.report.entries.iter().any(|e| matches!(
+            e.diagnostic.code.as_str(),
+            "convert.drag_covered" | "convert.flick_to_tap" | "convert.key_taken"
+        )));
+    }
+    assert_eq!(lines_to_ring(chart, lines, &opts).unwrap().0, original);
+}

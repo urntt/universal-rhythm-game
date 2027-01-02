@@ -23,6 +23,48 @@ impl Stage {
         match view.scene() {
             Scene::Ring { .. } => {
                 let labels = view.ring_marks().latest(at - life, at, |mark| style.accepts(mark));
+                if let Some(scene) = view.gestures.lines.as_deref()
+                    && style.shows_ring(crate::grades::Family::Key, urg_gameplay::ring::Grade::CriticalPerfect)
+                {
+                    let (width, height) = scene.canvas_size();
+                    let space = Space {
+                        center,
+                        scale: (size[0] / width).min(size[1] / height),
+                    };
+                    let text = if style.perfect_label == urg_library::local::PerfectLabel::Critical {
+                        "CRITICAL PERFECT"
+                    } else {
+                        "PERFECT"
+                    };
+                    let mut seen = HashSet::new();
+                    for hit in view.demo().settled(at - life, at).iter().rev() {
+                        if !matches!(hit.target, urg_gameplay::demo::Target::Line { .. }) {
+                            continue;
+                        }
+                        let progress = (at - hit.at) / life;
+                        if placement == GradePosition::Combo {
+                            // A simultaneous ring Break may need to show its score instead.
+                            if labels.last().is_some_and(|mark| mark.at >= hit.at) {
+                                break;
+                            }
+                            self.combo_grade = Some(ComboGrade {
+                                text: text.to_owned(),
+                                opacity: opacity(progress),
+                            });
+                            return;
+                        }
+                        if style.outer_distance == 0 || self.labels.len() >= LABEL_LIMIT {
+                            break;
+                        }
+                        if let Some(pose) = scene.impact(hit.id, hit.at) {
+                            let spot = space.place(pose.x, pose.y);
+                            if seen.insert((spot.0.round() as i64, spot.1.round() as i64)) {
+                                let gap = 2.0 - f64::from(style.outer_distance.min(100)) / 100.0;
+                                self.grade_at(spot.offset(0.0, -side * 0.055 * gap), text.to_owned(), progress, size);
+                            }
+                        }
+                    }
+                }
                 for mark in labels.into_iter().rev() {
                     let progress = (at - mark.at) / life;
                     let text = style.label(mark);

@@ -157,6 +157,46 @@ impl Stage {
         }
     }
 
+    /// A retained action uses its falling skin slot but approaches the key with the ring's speed.
+    pub(super) fn ring_gesture(
+        &mut self,
+        space: Space,
+        note: &DrawnRingNote,
+        kind: urg_urc::line::LineNoteKind,
+        each: bool,
+    ) {
+        let center = space.place(note.x, note.y);
+        let turn = note.rotation;
+        let r = space.scale * 0.084 * note.scale;
+        if let Some(sprite) = self.stamp(crate::skins::line_slot(kind, each)) {
+            sprite.draw(&mut self.batch, center, [2.6 * r; 2], turn, note.opacity);
+            return;
+        }
+        let flick = kind == urg_urc::line::LineNoteKind::Flick;
+        let paint = if flick { PINK } else { GOLD }.fade(note.opacity);
+        let edge = if each { GOLD } else { DARK }.fade(note.opacity);
+        let white = WHITE.fade(note.opacity);
+        let bar = if flick { 0.45 } else { 0.30 };
+        self.batch
+            .rect(center, [2.64 * r, (bar + 0.24) * r], turn, 0.18 * r, edge);
+        self.batch.rect(center, [2.36 * r, bar * r], turn, 0.11 * r, paint);
+        self.batch
+            .rect(center, [2.0 * r, bar * r * 0.46], turn, 0.05 * r, white);
+        if flick {
+            for y in [0.48, 0.94] {
+                let tip = center.turned(turn, 0.0, -(y + 0.4) * r);
+                for side in [-1.0, 1.0] {
+                    let tail = center.turned(turn, side * r * 0.72, -y * r);
+                    self.batch.line(tail, tip, r * 0.26, paint);
+                    self.batch.line(tail, tip, r * 0.10, white);
+                }
+            }
+        } else {
+            self.batch.rect(center, [0.92 * r; 2], turn + 45.0, r * 0.14, paint);
+            self.batch.rect(center, [0.55 * r; 2], turn + 45.0, r * 0.1, white);
+        }
+    }
+
     /// Draw one note of the ring. `shine` is how far through its flash a Break is, from 0 to 1 (D818).
     pub(super) fn ring_note(&mut self, space: Space, scene: &RingScene, note: &DrawnRingNote, shine: f64) {
         let turn = note.rotation;
@@ -366,7 +406,8 @@ impl Stage {
         if layers.contacts {
             for i in 1..=TRACE_SAMPLES {
                 let fraction = i as f64 / TRACE_SAMPLES as f64;
-                for finger in fingers.at(at - (1.0 - fraction) * TRAIL_SECONDS * rate) {
+                let time = at - (1.0 - fraction) * TRAIL_SECONDS * rate;
+                for finger in player.view().gestures.contacts(fingers, time) {
                     let point = space.place(finger.point.x, finger.point.y);
                     self.contact(point, space.scale * 0.084, fraction);
                 }

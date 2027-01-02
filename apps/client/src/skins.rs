@@ -79,6 +79,7 @@ pub(crate) fn counts(
     scene: &Scene,
     mapped: Option<&HashMap<ObjectId, bool>>,
     touches: &HashMap<ObjectId, TouchPiece>,
+    gestures: &crate::gestures::Gestures,
 ) -> Counts {
     let mut counts = Counts::new();
     let mut add = |slot| *counts.entry(slot).or_default() += 1;
@@ -97,11 +98,17 @@ pub(crate) fn counts(
             }
         }
         Scene::Ring { scene, .. } => {
+            for action in gestures.entries.values() {
+                add(line_slot(action.kind, gestures.simultaneous.contains(&action.target)));
+            }
             let eaches = scene.eaches();
             for (modifiers, each) in scene.path_appearances() {
                 add(ring_slot(Part::SlidePath, modifiers, each));
             }
             for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
+                if gestures.entries.contains_key(&note.id) {
+                    continue;
+                }
                 let each = eaches.contains(&note.id);
                 let part = match &note.kind {
                     RingNoteKind::Tap {

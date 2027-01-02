@@ -140,6 +140,7 @@ fn tidy(raw: &[Leg]) -> Vec<Leg> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Code {
     Fake,
+    GestureKey,
     Flick,
     LoneDrag,
     DragsToSlide,
@@ -155,6 +156,7 @@ impl Code {
     fn as_str(self) -> &'static str {
         match self {
             Self::Fake => "convert.fake_dropped",
+            Self::GestureKey => "preview.gesture_on_key",
             Self::Flick => "convert.flick_to_tap",
             Self::LoneDrag => "convert.drag_to_ex_tap",
             Self::DragsToSlide => "convert.drags_to_slide",
@@ -172,6 +174,10 @@ impl Code {
             Self::Fake => (
                 ChangeKind::Lost,
                 format!("{count} fake note(s) on line {line} were dropped"),
+            ),
+            Self::GestureKey => (
+                ChangeKind::Approximated,
+                format!("{count} gesture(s) on line {line} kept their actions at ring keys"),
             ),
             Self::Flick => (
                 ChangeKind::Approximated,
@@ -790,6 +796,68 @@ pub fn lines_to_ring(
     lines: &LinePlayfield,
     options: &Options,
 ) -> Result<(RingPlayfield, Report), ConversionError> {
+    let preview = preview_ring(chart, lines, options, RingGestures::default())?;
+    Ok((preview.field, preview.report))
+}
+
+/// Whether a gesture on a falling chart becomes a ring note or stays a separate action in a preview.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GesturePlacement {
+    /// Use the normal export mapping and occupancy rules.
+    #[default]
+    Convert,
+    /// Follow a ring lane to its key. A gesture may share the landing with a held key.
+    Key,
+    /// Remain on the original moving line and use its position, appearance and visibility.
+    Line,
+}
+
+/// Independent choices for retaining gestures. These do not change any export option.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RingGestures {
+    /// How to preview Flicks.
+    pub flicks: GesturePlacement,
+    /// How to preview Drags.
+    pub drags: GesturePlacement,
+}
+
+/// Correspondence between an original gesture and its single visible representation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeptGesture {
+    /// Original note identifier.
+    pub source: ObjectId,
+    /// ID to use for drawing, demo feedback and sound scheduling.
+    pub target: ObjectId,
+    /// Original line index, including parent lines.
+    pub line: usize,
+    /// Original gesture kind.
+    pub kind: LineNoteKind,
+    /// The temporary ring carrier's key, or `None` for the unchanged line note.
+    pub key: Option<Key>,
+}
+
+/// A preview-only combination of a ring and retained gestures.
+pub struct RingPreview {
+    /// Ordinary notes and a single Tap carrier for each gesture placed on a key.
+    pub field: RingPlayfield,
+    /// Locations and source IDs, including identity links for actions kept on their lines.
+    pub report: Report,
+    /// Gestures which keep their original action and sound, in source order.
+    pub gestures: Vec<KeptGesture>,
+}
+
+/// Project the notes of a falling chart onto a ring for auto play, optionally preserving gestures.
+/// All notes participate in lane fitting. Only converted notes compete for unoccupied keys.
+///
+/// # Errors
+///
+/// Returns the same strict conversion and object ID errors as [`lines_to_ring`].
+pub fn preview_ring(
+    chart: &Chart,
+    lines: &LinePlayfield,
+    options: &Options,
+    retain: RingGestures,
+) -> Result<RingPreview, ConversionError> {
     let strategy = options.strategy;
     let last_source = lines
         .lines
@@ -840,17 +908,57 @@ pub fn lines_to_ring(
         .lane_width
         .filter(|width| width.is_finite() && *width > 0.0)
         .unwrap_or(2.0 * reach / 7.0);
-    let placed: Vec<Placed<'_>> = screen
-        .into_iter()
-        .map(|(line, note, x)| Placed {
+    let mut placed = Vec::with_capacity(screen.len());
+    let mut gestures = Vec::new();
+    let mut notes: Vec<RingNote> = Vec::new();
+    for (line, note, x) in screen {
+        let u = (x / lane_width + 4.0).clamp(0.0, 8.0);
+        let placement = match note.kind {
+            LineNoteKind::Flick => retain.flicks,
+            LineNoteKind::Drag => retain.drags,
+            _ => GesturePlacement::Convert,
+        };
+        let (target, key) = match placement {
+            GesturePlacement::Convert => {
+                placed.push(Placed { line, note, u });
+                continue;
+            }
+            GesturePlacement::Key => {
+                let id = ids.allocate()?;
+                let key = key_of(lane_of(u));
+                notes.push(RingNote {
+                    id,
+                    beat: note.beat,
+                    kind: RingNoteKind::Tap {
+                        key,
+                        style: TapStyle::Ring,
+                    },
+                    modifiers: NoteModifiers::default(),
+                    extensions: Extensions::new(),
+                });
+                groups.add(line, Code::GestureKey, note.id, &[id]);
+                (id, Some(key))
+            }
+            GesturePlacement::Line => {
+                report.summary.exact += 1;
+                (note.id, None)
+            }
+        };
+        gestures.push(KeptGesture {
+            source: note.id,
+            target,
             line,
-            note,
-            u: (x / lane_width + 4.0).clamp(0.0, 8.0),
-        })
-        .collect();
+            kind: note.kind,
+            key,
+        });
+        report.origins.push(Origin {
+            chart: chart_id.to_owned(),
+            note: target,
+            source: note.id,
+        });
+    }
 
     let mut busy = Busy::default();
-    let mut notes: Vec<RingNote> = Vec::new();
     for item in items_of(&placed, options) {
         let first = &placed[item.sources[0]];
         let start = item.beat;
@@ -990,7 +1098,7 @@ pub fn lines_to_ring(
     }
 
     notes.sort_by_key(|note| note.beat);
-    report.summary.target_objects = notes.len();
+    report.summary.target_objects = notes.len() + gestures.iter().filter(|action| action.key.is_none()).count();
     let speed_changes = note_speeds(&mut report, strategy, chart_id, lines, &names)?;
     if lines.lines.len() > 1 {
         report.push(
@@ -1003,7 +1111,11 @@ pub fn lines_to_ring(
             strategy,
         )?;
     }
-    Ok((RingPlayfield { notes, speed_changes }, report))
+    Ok(RingPreview {
+        field: RingPlayfield { notes, speed_changes },
+        report,
+        gestures,
+    })
 }
 
 #[cfg(test)]
