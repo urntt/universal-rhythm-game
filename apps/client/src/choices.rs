@@ -154,6 +154,8 @@ pub struct Choices {
     pub line_filter: Vec<PreviewChoice<urg_library::local::LineFilter>>,
     /// Visibility as falling notes approach their onset.
     pub line_fade: Vec<PreviewChoice<urg_library::local::LineFade>>,
+    /// Whether to draw the simulated contact radius and samples.
+    pub touch_radius: Vec<PreviewChoice<urg_library::local::TouchRadius>>,
     /// Color scheme of the ring touch map.
     pub sensor_style: Vec<PreviewChoice<urg_library::local::SensorStyle>>,
     /// Options for all three ring readings. The first three are their defaults.

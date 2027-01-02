@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use urg_library::local::{Adjustment, SensorStyle};
+use urg_gameplay::ring::touch::{FINGER_RADIUS, contact_samples};
+use urg_library::local::{Adjustment, SensorStyle, TouchRadius};
 use urg_playback::Finger;
 use urg_urc::geometry::{Point as RingPoint, touch_area_at, touch_outline, touch_position};
 use urg_urc::ring::TouchArea;
@@ -64,11 +65,47 @@ impl Stage {
         }
     }
 
+    pub(super) fn contact_radii(&mut self, space: Space, contacts: &[Finger]) {
+        let mode = self.grade_style.touch_radius;
+        if mode == TouchRadius::Off {
+            return;
+        }
+        let width = (space.scale * 0.005).clamp(1.0, 3.0);
+        let radius = space.scale * FINGER_RADIUS;
+        let edge = Paint::hex(0xffffff).fade(0.95);
+        let shadow = Paint::hex(0x100c29).fade(0.87);
+        for finger in contacts {
+            let center = screen(space, finger.point);
+            self.batch.circle(center, radius + width, shadow.stroke(width * 3.0));
+            self.batch.circle(center, radius, edge.stroke(width));
+            self.batch.circle(center, width * 2.1, shadow);
+            self.batch.circle(center, width * 1.35, edge);
+            if mode == TouchRadius::All {
+                let area = touch_area_at(finger.point);
+                for sample in contact_samples(finger.point, FINGER_RADIUS).skip(1) {
+                    let point = screen(space, sample);
+                    let paint = if touch_area_at(sample) == area {
+                        PRESSED
+                    } else {
+                        Paint::hex(0xffc766)
+                    };
+                    self.batch.circle(point, width * 1.95, shadow);
+                    self.batch.circle(point, width * 1.25, paint);
+                }
+            }
+            if self.batch.is_truncated() {
+                break;
+            }
+        }
+    }
+
     pub(super) fn touch_highlights(&mut self, space: Space, contacts: &[Finger]) {
         let opacity = self.grade_style.feedback.factor(Adjustment::SensorOpacity);
         let mut lit = [false; TouchArea::COUNT];
         for finger in contacts {
-            lit[touch_area_at(finger.point).ordinal()] = true;
+            for point in contact_samples(finger.point, FINGER_RADIUS) {
+                lit[touch_area_at(point).ordinal()] = true;
+            }
         }
         let style = self.grade_style.sensor_style;
         if style != SensorStyle::Outline {

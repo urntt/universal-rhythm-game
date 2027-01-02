@@ -28,6 +28,20 @@ use crate::replay::{AutoTouches, MAX_AUTO_TOUCHES, Touch};
 /// size of a fingertip on a phone held in portrait.
 pub const FINGER_RADIUS: f64 = 0.05;
 
+/// Sample the center of a contact, then eight points on its perimeter clockwise from the top.
+/// A nonpositive or nonfinite radius covers only the center. The judge and the ring preview
+/// share this stencil so that boundaries have the same behavior in both.
+pub fn contact_samples(center: Point, radius: f64) -> impl Iterator<Item = Point> {
+    let count = if radius.is_finite() && radius > 0.0 { 8 } else { 0 };
+    std::iter::once(center).chain((0..count).map(move |step| {
+        let (sin, cos) = (f64::from(step) * 45.0).to_radians().sin_cos();
+        Point {
+            x: center.x + radius * sin,
+            y: center.y + radius * cos,
+        }
+    }))
+}
+
 /// The most distance, in units of the ring's radius, between two moves of auto play's finger along a slide path, so
 /// that no area is skipped however fast the slide.
 pub const AUTO_STEP: f64 = 0.02;
@@ -165,16 +179,9 @@ impl TouchJudge {
 
     /// The touch areas a finger at `x`, `y` covers, each once, in the order of the key judge's areas.
     pub fn areas_at(&self, x: f64, y: f64) -> Vec<TouchArea> {
-        let mut areas = vec![geometry::touch_area_at(Point { x, y })];
-        if self.radius > 0.0 {
-            for step in 0..8 {
-                let (sin, cos) = (f64::from(step) * 45.0).to_radians().sin_cos();
-                areas.push(geometry::touch_area_at(Point {
-                    x: x + self.radius * sin,
-                    y: y + self.radius * cos,
-                }));
-            }
-        }
+        let mut areas: Vec<_> = contact_samples(Point { x, y }, self.radius)
+            .map(geometry::touch_area_at)
+            .collect();
         areas.sort_by_key(|&area| area_position(area));
         areas.dedup();
         areas

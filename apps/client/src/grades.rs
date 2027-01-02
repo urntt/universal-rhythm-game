@@ -46,6 +46,9 @@ pub struct GradeStyle {
     /// Optional song-time fade on approaching notes, including Holds.
     #[serde(default)]
     pub line_fade: urg_library::local::LineFade,
+    /// Whether to draw the simulated contact radius and samples.
+    #[serde(default)]
+    pub touch_radius: urg_library::local::TouchRadius,
     /// Color scheme of the ring touch map.
     #[serde(default)]
     pub sensor_style: urg_library::local::SensorStyle,
@@ -108,6 +111,7 @@ impl Default for GradeStyle {
             break_fast_late: choices.timing_default,
             line_filter: choices.line_filter[0].id,
             line_fade: choices.line_fade[0].id,
+            touch_radius: choices.touch_radius[0].id,
             sensor_style: choices.sensor_style[0].id,
             ring_primary: choices.ring_meters[0].id,
             ring_secondary: choices.ring_meters[1].id,

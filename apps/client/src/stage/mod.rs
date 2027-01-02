@@ -297,6 +297,7 @@ impl Stage {
                 }
                 if frame.demo.is_some() {
                     self.ring_contacts(space, player, seconds, fingers, layers);
+                    self.contact_radii(space, &current);
                 }
             }
             (Scene::Lines(scene), Picture::Lines { mut field, effects }) => {

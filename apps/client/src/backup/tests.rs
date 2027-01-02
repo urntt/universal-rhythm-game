@@ -625,6 +625,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         break_fast_late,
         line_filter,
         line_fade,
+        touch_radius,
         sensor_style,
         ring_primary,
         ring_secondary,
@@ -663,6 +664,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(break_fast_late, Some(urg_library::local::RingFilter::BelowCp));
     assert_eq!(line_filter, Some(urg_library::local::LineFilter::BelowGood));
     assert_eq!(line_fade, Some(urg_library::local::LineFade::FadeIn));
+    assert_eq!(touch_radius, Some(urg_library::local::TouchRadius::Base));
     assert_eq!(sensor_style, Some(urg_library::local::SensorStyle::Classic));
     assert_eq!(ring_primary, Some(urg_library::local::RingMeter::DxRank));
     assert_eq!(ring_secondary, Some(urg_library::local::RingMeter::ClassicBase));

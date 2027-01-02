@@ -291,6 +291,11 @@
         { "id": "brightness", "zh": "明暗", "en": "Brightness" },
         { "id": "classic", "zh": "经典", "en": "Classic" }
     ],
+    "touchRadius": [
+        { "id": "off", "zh": "关闭", "en": "Off" },
+        { "id": "base", "zh": "基础圆", "en": "Base circle" },
+        { "id": "all", "zh": "全部采样点", "en": "All samples" }
+    ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },
         { "id": "fade_in", "zh": "渐显", "en": "Fade in" },

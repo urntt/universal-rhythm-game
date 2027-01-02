@@ -2861,3 +2861,57 @@ fn filled_sensor_styles_replace_the_idle_tint_and_follow_seek_without_rebuilding
     }
     Ok(())
 }
+
+#[test]
+fn sliding_across_the_center_lights_all_areas_sampled_by_the_touch_judge() -> Result {
+    let player = Player::read(b"&first=0\n&inote_5=(120){4}1-5[4:2],,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    stage.grade_style.feedback.sensor_map = Some(true);
+    // The center of the moving finger is 0.26 ring radii from the origin at 0.87 s.
+    // C ends at 0.25, so only the simulated fingertip's perimeter enters it.
+    for (at, expected) in [(0.87, vec!["B1", "C"]), (1.0, vec!["C"]), (1.13, vec!["B5", "C"])] {
+        stage.draw(&player, at, [1000.0; 2], Layers::default());
+        assert_eq!(pressed_sensors(&stage), expected, "at {at}");
+    }
+    Ok(())
+}
+
+#[test]
+fn contact_radii_are_live_overlays_independent_of_trails_and_the_touch_map() -> Result {
+    use urg_library::local::TouchRadius;
+    use urg_renderer::batch::STRIDE;
+
+    let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1-5[4:2],,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    let layers = Layers {
+        contacts: false,
+        effects: false,
+    };
+    let mut render = |player: &Player, mode| {
+        stage.grade_style.touch_radius = mode;
+        let score = stage.draw(player, 0.87, [1000.0; 2], layers);
+        (score, stage.batch.data().to_vec())
+    };
+    let (score, off) = render(&player, TouchRadius::Off);
+    let (base_score, base) = render(&player, TouchRadius::Base);
+    let (all_score, all) = render(&player, TouchRadius::All);
+    assert_eq!(score, base_score);
+    assert_eq!(all_score, score);
+    assert!(base.starts_with(&off));
+    assert!(all.starts_with(&base));
+    assert_eq!(base.len() - off.len(), 4 * STRIDE);
+    assert_eq!(all.len() - base.len(), 8 * 2 * STRIDE);
+    let circle = &base[off.len() + STRIDE..];
+    assert_eq!(circle[6], (402.0 * urg_gameplay::ring::touch::FINGER_RADIUS) as f32);
+    let mut other_area = 0;
+    for dot in all[base.len()..].as_chunks::<STRIDE>().0.iter().skip(1).step_by(2) {
+        let dx = dot[0] - circle[0];
+        let dy = dot[1] - circle[1];
+        assert!((dx.hypot(dy) - circle[6]).abs() < 0.001);
+        other_area += usize::from(dot[8] > dot[9]);
+    }
+    assert!((1..8).contains(&other_area));
+    player.set_auto(false);
+    assert_eq!(render(&player, TouchRadius::Off), render(&player, TouchRadius::All));
+    Ok(())
+}

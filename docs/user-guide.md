@@ -65,6 +65,8 @@
 
 在“显示”中打开“圆环触区图”可查看 33 个触区，默认关闭。默认的红绿轮廓用绿色表示按下。“明暗”加深按下的区域，“经典”把蓝色区域切换成红色。触区不透明度默认为 20%，可在 10% 到 90% 之间逐点调整。自动演示时，当前触区会亮起粗边和圆点，同一区域多指接触只亮一次。关闭手指轨迹或打击特效后仍可看触区，关闭自动演示只留底图。此图显示模拟接触，不读取外设。
 
+“圆环触点半径”默认关闭。“基础圆”标出每根演示手指的中心和半径，半径为圆环半径的 5%。“全部采样点”另外标出圆周上的八个判定采样点，绿色与中心同区，黄色表示跨区。跨区时触区图会同时点亮覆盖的区域。可以独立显示触点半径，不必打开触区图或手指轨迹。
+
 “圆环星星头自转”默认打开。关闭后，星形起点向外移动时保持方向，沿路径移动的引导星不受影响。在下落式中选择保留原圆环 Slide 时，仍沿用圆环的自转、Tap 尺寸和 Slide 箭头尺寸。
 
 “圆环镜像”和“圆环旋转”默认关闭。可先左右或上下翻转，再顺时针（正数）或逆时针（负数）转 1 到 7 键，每键 45°。例如左右翻转后再转 +2 键，1 键会落到 2 键。键位、Touch、Slide 轨迹和判定落点同步变化。下落谱转到圆环也可用，保留在原判定线上的 Flick 和 Drag 不动。
@@ -1083,6 +1085,8 @@ Under Playback & speed, move the slider or click the number to type. Both settin
 - **Slide fade offset** shifts when the ring arrows first appear. It defaults to 0 ms and ranges from −5000 to +5000 ms in steps of 1 ms. Negative values show arrows earlier. A large positive delay can hide a whole path. The guide stars and sounds still follow the song. Set the offset back to 0 to restore normal timing.
 
 Turn on Ring touch areas under Display to see all 33 regions. The map is off by default. Red/green outlines turn green on contact. Brightness darkens pressed areas, and Classic changes them from blue to red. Opacity starts at 20% and ranges from 10% to 90% in steps of one percentage point. During auto play, a thicker outline and a dot mark each area currently touched, even if several fingers share it. Hiding trails or hit effects keeps the map visible. With auto play off, only the idle map remains. The map shows simulated contacts and does not read a hardware panel.
+
+Ring contact radius is off by default. Base circle marks the center and radius of each simulated finger, 5% of the ring radius. All samples also shows the eight points the touch judge checks around the perimeter. Green points share the center area. Amber points reach another area. The map lights all touched areas together. You can show contact radii independently of the map and trails.
 
 Ring star rotation is on by default. Turn it off to keep star heads at a fixed angle as they approach the rim. The guides still follow their paths. Slides kept on the original ring in a falling preview use the ring's star rotation, Tap size and Slide arrow size.
 
