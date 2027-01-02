@@ -164,9 +164,16 @@ export async function publish(hash, value, previous) {
     }
 }
 
+// Split the previous combined switch before merging new values. An unrelated write must not
+// turn screen effects back on for a returning player or overwrite a choice made in another tab.
+export function splitEffects(saved) {
+    if (typeof saved?.effects !== "boolean" || typeof saved.screenEffects === "boolean") return saved;
+    return { ...saved, screenEffects: saved.effects };
+}
+
 export function saveSettings(defaults, changed) {
     return atomic(["meta"], "readwrite", (s) => [s.meta.get("settings")], (s, old) => {
-        const data = { ...defaults, ...old?.data, ...changed };
+        const data = { ...defaults, ...splitEffects(old?.data), ...changed };
         const value = { data, revision: (old?.revision ?? 0) + 1 };
         s.meta.put(value, "settings");
         return value;

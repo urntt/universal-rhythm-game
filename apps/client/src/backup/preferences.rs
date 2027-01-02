@@ -77,6 +77,9 @@ pub struct Preferences {
     pub auto: bool,
     /// Render hit effects.
     pub effects: bool,
+    /// Play authored screen effects. Absent in backups with a combined effect switch.
+    #[serde(default, rename = "screenEffects", skip_serializing_if = "Option::is_none")]
+    pub screen_effects: Option<bool>,
     /// Render simulated contacts.
     pub contacts: bool,
     /// Display automatic performance.

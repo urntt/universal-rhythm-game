@@ -82,6 +82,7 @@ pub enum Setting {
     Compatibility,
     Monitor,
     Effects,
+    ScreenEffects,
     Trails,
     Hud,
     Video,
@@ -233,6 +234,9 @@ pub struct Settings {
     pub video: bool,
     pub brightness: f64,
     pub layers: Layers,
+    /// Store only a difference from the old combined switch. Snapshots of both values travel in backups.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_effects: Option<bool>,
     pub wave: bool,
     pub density: bool,
     pub unit: usize,
@@ -299,6 +303,7 @@ impl Default for Settings {
             video: true,
             brightness: f64::from(CHOICES.background_percent),
             layers: Layers::default(),
+            screen_effects: None,
             wave: true,
             density: true,
             unit: 0,
@@ -381,6 +386,15 @@ impl Settings {
 
     pub fn video_enabled(self) -> bool {
         self.video && !self.compatibility && self.brightness > 0.0
+    }
+
+    pub fn screen_effects_enabled(self) -> bool {
+        self.screen_effects.unwrap_or(self.layers.effects)
+    }
+
+    pub(super) fn set_effects(&mut self, hits: bool, screen: bool) {
+        self.layers.effects = hits;
+        self.screen_effects = (hits != screen).then_some(screen);
     }
 
     pub fn active_layers(self) -> Layers {
@@ -522,7 +536,7 @@ impl Model {
             settings.vsync = VerticalSync(VSync::On);
             settings.compatibility = false;
             settings.video = false;
-            settings.layers.effects = false;
+            settings.set_effects(false, false);
             settings.layers.contacts = false;
         }
         settings.language = options.language.unwrap_or(settings.language);
@@ -2192,7 +2206,8 @@ impl Model {
             Setting::Renderer => s.renderer = choose(&Backend::options(), s.renderer, reverse, picked),
             Setting::Compatibility => s.compatibility = !s.compatibility,
             Setting::Monitor => s.monitor = !s.monitor,
-            Setting::Effects => s.layers.effects = !s.layers.effects,
+            Setting::Effects => s.set_effects(!s.layers.effects, s.screen_effects_enabled()),
+            Setting::ScreenEffects => s.set_effects(s.layers.effects, !s.screen_effects_enabled()),
             Setting::Trails => s.layers.contacts = !s.layers.contacts,
             Setting::Hud => s.hud = !s.hud,
             Setting::Video => s.video = !s.video,
@@ -2293,8 +2308,8 @@ impl Model {
             self.tell(self.t("下次启动时尝试所选后端", "The selection applies on the next launch."));
         } else if key == Setting::Compatibility && self.settings.compatibility {
             self.tell(self.t(
-                "兼容模式已暂停视频、打击特效与触摸轨迹",
-                "Compatibility mode pauses video, hit effects and contacts.",
+                "兼容模式已暂停视频、打击特效、屏幕特效与触摸轨迹",
+                "Compatibility mode pauses video, hit and screen effects, and contacts.",
             ));
         }
         Ok(())

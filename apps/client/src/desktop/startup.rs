@@ -27,6 +27,7 @@ const FEATURES: &[(&str, (&str, &str))] = &[
     (RENDERER, ("渲染后端", "renderer")),
     ("video", ("背景视频", "background video")),
     ("effects", ("打击特效", "hit effects")),
+    ("screen_effects", ("屏幕特效", "screen effects")),
     ("contacts", ("触摸轨迹", "touch trails")),
     ("vsync", ("垂直同步", "vertical sync")),
 ];
@@ -211,6 +212,7 @@ impl Session {
             Setting::Renderer => (RENDERER, settings.renderer != Backend::Auto),
             Setting::Video => ("video", settings.video),
             Setting::Effects => ("effects", settings.layers.effects),
+            Setting::ScreenEffects => ("screen_effects", settings.screen_effects_enabled()),
             Setting::Trails => ("contacts", settings.layers.contacts),
             Setting::Vsync => ("vsync", settings.vsync.0 != VSync::On),
             _ => return,

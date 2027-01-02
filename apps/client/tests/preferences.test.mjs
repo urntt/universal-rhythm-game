@@ -5,6 +5,18 @@ import options from "../web/options.mjs";
 import { offsetKey, outputOffset } from "../web/offsets.mjs";
 import { portablePreferences, preferences } from "../web/settings.mjs";
 
+test("the old effect switch seeds both new controls without coupling subsequent edits", () => {
+    for (const effects of [false, true]) {
+        const saved = preferences({ effects });
+        assert.equal(saved.effects, effects);
+        assert.equal(saved.screenEffects, effects);
+        saved.effects = !effects;
+        const restored = preferences(portablePreferences(saved));
+        assert.equal(restored.effects, !effects);
+        assert.equal(restored.screenEffects, effects);
+    }
+});
+
 test("feedback settings validate portable groups and preserve unrelated local values", () => {
     const values = preferences({
         ringFeedback: { grade_size: 125, hit_duration: 240, particles: false },

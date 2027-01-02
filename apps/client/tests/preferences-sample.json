@@ -17,6 +17,7 @@
         "brightness": 40,
         "auto": false,
         "effects": false,
+        "screenEffects": false,
         "contacts": false,
         "hud": false,
         "wave": false,

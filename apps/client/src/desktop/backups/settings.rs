@@ -47,6 +47,7 @@ impl Settings {
             offset: self.offset_ms,
             auto: self.auto,
             effects: self.layers.effects,
+            screen_effects: Some(self.screen_effects_enabled()),
             contacts: self.layers.contacts,
             hud: self.hud,
             wave: self.wave,
@@ -112,6 +113,7 @@ impl Settings {
             },
             offset_ms: source.offset,
             auto: source.auto,
+            screen_effects: source.screen_effects.filter(|enabled| *enabled != source.effects),
             layers: Layers {
                 effects: source.effects,
                 contacts: source.contacts,
@@ -240,6 +242,30 @@ mod tests {
             Settings::default().hud_layout
         );
         assert_eq!(sender.importing(&portable)?.hud_layout, sender.hud_layout);
+        Ok(())
+    }
+
+    #[test]
+    fn older_profiles_and_archives_seed_both_effects_before_independent_changes() -> Result<()> {
+        use crate::profile;
+        for enabled in [false, true] {
+            let saved = serde_json::json!({"version": 1, "settings": {
+                "layers": { "effects": enabled, "contacts": true }
+            }});
+            let mut settings = profile::decode(&serde_json::to_vec(&saved)?).map_err(|_| anyhow::anyhow!("profile"))?;
+            assert_eq!(settings.screen_effects_enabled(), enabled);
+            let mut old = settings.portable()?;
+            old.screen_effects = None;
+            settings.set_effects(enabled, !enabled);
+            assert_eq!(settings.importing(&old)?.screen_effects_enabled(), enabled);
+            let independent = settings.portable()?;
+            let restored = Settings::default().importing(&independent)?;
+            assert_eq!(restored.layers.effects, enabled);
+            assert_eq!(restored.screen_effects_enabled(), !enabled);
+            let encoded = profile::encode(restored).map_err(|_| anyhow::anyhow!("encode"))?;
+            let loaded = profile::decode(&encoded).map_err(|_| anyhow::anyhow!("decode"))?;
+            assert_eq!(loaded, restored);
+        }
         Ok(())
     }
 

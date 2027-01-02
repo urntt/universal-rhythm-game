@@ -360,7 +360,10 @@ impl Ui {
         }
         self.scene.game(game, image);
         // A global effect also covers the song's title, score and combo (D807), so it waits until they are drawn.
-        let screen = player.view().screen().filter(|_| settings.active_layers().effects);
+        let screen = player
+            .view()
+            .screen()
+            .filter(|_| settings.screen_effects_enabled() && !settings.compatibility);
         let covers_interface = screen.is_some_and(|screen| screen.covers_interface(sampled.visual));
         let mut effects = screen.map(|screen| {
             let (time, passes) = screen.passes(sampled.visual);

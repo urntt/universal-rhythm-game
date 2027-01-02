@@ -122,7 +122,8 @@ impl Ui {
             ),
             (Compatibility, model.t("兼容模式", "Compatibility")),
             (Monitor, model.t("性能监视器", "Performance")),
-            (Effects, model.t("打击与画面特效", "Hit and screen effects")),
+            (Effects, model.t("打击特效", "Hit effects")),
+            (ScreenEffects, model.t("屏幕特效", "Screen effects")),
             (Trails, model.t("触摸轨迹", "Touch trails")),
             (Hud, model.t("判定和分数", "Judgment and score")),
             (Video, model.t("背景视频", "Background video")),
@@ -327,6 +328,7 @@ impl Ui {
             Compatibility => toggle(s.compatibility),
             Monitor => toggle(s.monitor),
             Effects => layer(s.layers.effects),
+            ScreenEffects => layer(s.screen_effects_enabled()),
             Trails => layer(s.layers.contacts),
             Hud => toggle(s.hud),
             Video => layer(s.video),
@@ -386,6 +388,7 @@ impl Ui {
             Compatibility => Some(s.compatibility),
             Monitor => Some(s.monitor),
             Effects => Some(s.layers.effects),
+            ScreenEffects => Some(s.screen_effects_enabled()),
             Trails => Some(s.layers.contacts),
             Hud => Some(s.hud),
             Video => Some(s.video),
@@ -534,7 +537,7 @@ impl Ui {
         } else if let Some(on) = switch {
             // A setting that is on or off is a switch (D794). A layer the compatibility mode pauses says so.
             let knob = Rect::new(r.right() - 58.0, r.cy() - 12.0, 44.0, 24.0);
-            if on && s.compatibility && matches!(key, Effects | Trails | Video) {
+            if on && s.compatibility && matches!(key, Effects | ScreenEffects | Trails | Video) {
                 let note = Rect::new(r.x + 124.0, r.y, knob.x - r.x - 134.0, r.h);
                 self.scene
                     .name(note, model.t("已暂停", "Paused"), 12.0, c.muted, 550, Align::Right);

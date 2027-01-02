@@ -545,6 +545,7 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
         brightness,
         auto: _,
         effects: _,
+        screen_effects: _,
         contacts: _,
         hud: _,
         wave: _,

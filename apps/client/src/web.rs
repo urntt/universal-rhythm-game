@@ -161,6 +161,7 @@ pub struct WebPlayer {
     package: Option<Package>,
     stage: Stage,
     layers: Layers,
+    screen_effects: bool,
     hud: String,
     /// What the page knows of each `extra.json` video it has opened, by its place in the file (D810).
     clips: Vec<Option<crate::videos::Clip>>,
@@ -421,6 +422,7 @@ impl WebPlayer {
             "ringSpeeds" => player.set_ring_speeds([a, b]).map_err(error)?,
             "auto" => player.set_auto(a != 0.0),
             "effects" => self.layers.effects = a != 0.0,
+            "screenEffects" => self.screen_effects = a != 0.0,
             "contacts" => self.layers.contacts = a != 0.0,
             "loop" => player.set_loop(now, Some((a, b))).map_err(error)?,
             "beginLoop" => player.begin_loop(now, a, b).map_err(error)?,
@@ -584,7 +586,7 @@ impl WebPlayer {
     /// The screen effects to draw over this frame (D796): the chart time and each pass as its preset's place in
     /// `Preset::ALL` followed by its packed parameters, or null.
     fn screen_passes(&self, visual: f64) -> Value {
-        let Some(screen) = self.player.view().screen().filter(|_| self.layers.effects) else {
+        let Some(screen) = self.player.view().screen().filter(|_| self.screen_effects) else {
             return Value::Null;
         };
         let (time, passes) = screen.passes(visual);
@@ -635,6 +637,7 @@ impl WebPlayer {
             "ringSpeeds":player.ring_speeds(),
             "auto":player.is_auto(),
             "effects":self.layers.effects,
+            "screenEffects":self.screen_effects,
             "contacts":self.layers.contacts,
             "loop":transport.loop_range().map(|r| [r.start(), r.end()]),
             "end":player.end(),
@@ -708,6 +711,7 @@ impl WebDocument {
             package: self.package,
             stage: Stage::default(),
             layers: Layers::default(),
+            screen_effects: true,
             hud: String::new(),
             clips: Vec::new(),
         })

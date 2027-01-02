@@ -177,10 +177,44 @@ async function exercise(offline = false, compiled) {
         const actual = await call("open", { files: [{ name: "test.pez", data: output.data }] });
         assert.equal(actual.info.sounds.length, converted.info.sounds.length);
         assert.equal(actual.info.mapping, null);
+        await independentEffects(call);
         assert.equal(pending.size, 0);
     } finally {
         await thread.terminate();
     }
+}
+
+async function independentEffects(call) {
+    const json = (name, value) => ({ name, data: new TextEncoder().encode(JSON.stringify(value)) });
+    const hit = { type: 1, startTime: [2, 0, 1], endTime: [2, 0, 1], positionX: 0, above: 1 };
+    const filter = { start: [1, 0, 1], end: [3, 0, 1], shader: "grayscale", vars: { factor: 0.25 } };
+    await call("open", { files: [
+        json("info.yml", { chart: "chart.json", name: "Layer test" }),
+        json("chart.json", {
+            BPMList: [{ bpm: 60, startTime: [0, 0, 1] }], META: { RPEVersion: 150, offset: 0 },
+            judgeLineList: [{ notes: [hit] }],
+        }),
+        json("extra.json", { bpm: 60, effects: [filter] }),
+    ] });
+    const set = (command, a) => call("control", { command, a, now: 0 });
+    const draw = () => call("draw", { now: 0, size: [900, 540] });
+    await set("seek", 2.025);
+    const both = await draw();
+    assert.ok(both.hud.screen);
+    await set("effects", 0);
+    const screen = await draw();
+    assert.deepEqual(screen.hud.screen, both.hud.screen);
+    assert.ok(screen.data.length < both.data.length);
+    await set("screenEffects", 0);
+    const neither = await draw();
+    assert.equal(neither.hud.screen, null);
+    assert.deepEqual(neither.data, screen.data);
+    await set("effects", 1);
+    const lights = await draw();
+    assert.equal(lights.hud.screen, null);
+    assert.deepEqual(lights.data, both.data);
+    assert.equal(lights.hud.combo, 1);
+    assert.equal(lights.hud.score, neither.hud.score);
 }
 
 async function loopAudio(call) {

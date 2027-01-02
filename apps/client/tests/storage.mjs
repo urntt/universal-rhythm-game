@@ -1057,7 +1057,15 @@ async function run() {
     save(prefs);
     await flushSettings();
     check((await loadPreferences()).rate === 1.5, "IndexedDB settings win on reload");
-    await db.saveSettings(prefs, { music: 21 });
+    const previous = { ...prefs, effects: false };
+    delete previous.screenEffects;
+    await db.restore(await db.snapshot(), null, previous);
+    const migratedEffects = await loadPreferences();
+    check(!migratedEffects.effects && !migratedEffects.screenEffects, "Legacy effect opt-out on both switches");
+    await db.saveSettings(prefs, { music: 21, "ringFeedback.hit_duration": 80 });
+    check(!(await db.settings()).data.screenEffects, "An unrelated write respects the old effect opt-out");
+    prefs.screenEffects = false;
+    prefs["ringFeedback.grade_size"] = 125;
     for (let i = 0; i <= 100; ++i) {
         prefs.hits = i;
         save(prefs);
@@ -1065,6 +1073,9 @@ async function run() {
     await flushSettings();
     const concurrent = (await db.settings()).data;
     check(concurrent.music === 21 && concurrent.hits === 100, "Slider changes preserve other tabs' settings");
+    check(concurrent.effects && !concurrent.screenEffects, "Restoring hits leaves screen effects off");
+    check(concurrent["ringFeedback.grade_size"] === 125 && concurrent["ringFeedback.hit_duration"] === 80,
+        "Simultaneous edits of different feedback sliders survive in one playfield");
     const library = new Library();
     await library.load();
     await failedMigration(library, tolerance);

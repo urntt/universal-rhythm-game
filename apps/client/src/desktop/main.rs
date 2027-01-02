@@ -131,7 +131,7 @@ struct Options {
     /// Prefer a graphics API for this session. Unavailable choices fall back automatically.
     #[arg(long, value_enum)]
     renderer: Option<gpu::Backend>,
-    /// Suspend video, hit effects and touch trails for this session.
+    /// Suspend video, hit and screen effects, and touch trails for this session.
     #[arg(long)]
     compatibility: bool,
     /// Start with conservative graphics and keep preference changes in memory.

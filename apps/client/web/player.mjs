@@ -17,7 +17,7 @@ import { $, act, el, format, icon, notice, report, t, timerDelay, tip, updateTex
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
 const MIN_LOOP_INTERVAL_MS = 16;
-const PLAYBACK_OPTIONS = ["rate", "scroll", "ringSpeeds", "auto", "effects", "contacts"];
+const PLAYBACK_OPTIONS = ["rate", "scroll", "ringSpeeds", "auto", "effects", "screenEffects", "contacts"];
 
 export class Player {
     #client = new Client();

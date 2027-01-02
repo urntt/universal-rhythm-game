@@ -154,7 +154,9 @@ export class Transfer {
             await retain(file, bytes);
             progress(++completed, total);
         }
-        const prefs = data.preferences && preferences({ ...this.#local.prefs?.data, ...data.preferences });
+        const prefs = data.preferences && preferences({
+            ...this.#local.prefs?.data, ...db.splitEffects(data.preferences),
+        });
         if (this.#closed) throw Error("Closed");
         await db.restore(this.#local, data.entries, prefs, skins);
         return { prefs, missing: data.summary.missing, skins: !!skins };

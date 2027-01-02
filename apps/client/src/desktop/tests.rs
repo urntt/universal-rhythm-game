@@ -926,6 +926,47 @@ fn unpacked_demo(dir: &std::path::Path) -> Result<Vec<PathBuf>> {
 }
 
 #[test]
+fn a_screen_shader_and_a_hit_burst_can_each_play_without_the_other() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut files = unpacked_demo(dir.path())?;
+    let extra = br#"{"bpm": 102, "effects": [
+        {"start": [45,0,1], "end": [46,0,1], "shader": "grayscale", "vars": {"factor": 0.25}}
+    ]}"#;
+    let path = dir.path().join("extra.json");
+    std::fs::write(&path, extra)?;
+    files.push(path);
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--temporary"])?)?;
+    model.open_and_wait(&files)?;
+    let now = model.clock();
+    model
+        .song
+        .as_mut()
+        .context("song")?
+        .player
+        .seek(now, 45.5 * 60.0 / 102.0 + 0.025)?;
+    let mut ui = Ui::default();
+    let mut draw = |model: &mut Model, screen| -> Result<_> {
+        ui.render(model, [970.0, 660.0])?;
+        assert_eq!(ui.scene.screen.is_some(), screen);
+        Ok(ui.scene.stage.batch.clone())
+    };
+    let lit = draw(&mut model, true)?;
+    model.apply(Action::Adjust(Setting::Effects), false, None)?;
+    let plain = draw(&mut model, true)?;
+    assert!(plain.instances() < lit.instances());
+    model.apply(Action::Adjust(Setting::ScreenEffects), false, None)?;
+    assert_eq!(draw(&mut model, false)?, plain);
+    model.apply(Action::Adjust(Setting::Effects), false, None)?;
+    assert_eq!(draw(&mut model, false)?, lit);
+    model.apply(Action::Adjust(Setting::ScreenEffects), false, None)?;
+    model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
+    assert!(draw(&mut model, false)?.instances() <= plain.instances());
+    model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
+    assert_eq!(draw(&mut model, true)?, lit);
+    Ok(())
+}
+
+#[test]
 fn a_package_video_that_cannot_play_says_why_and_the_chart_plays_on() -> Result<()> {
     // The demo package with an extra.json video that is not a video at all (D833).
     let dir = tempfile::tempdir()?;

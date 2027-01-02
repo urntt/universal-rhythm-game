@@ -23,7 +23,7 @@ const defaults = {
     theme: "dark", strategy: "best_effort", rate: 1, unit: "seconds",
     ringSpeed: options.ringSpeed.default, touchSpeed: options.ringSpeed.default, scroll: options.scroll.default,
     music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
-    auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
+    auto: true, effects: true, screenEffects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: false, reduceMotion: false,
     video: true, touchLine: false, hudLayout: {},
     ringFlicks: options.ringFlicks[0].id,
@@ -53,6 +53,7 @@ export function preferences(saved) {
     const result = { ...defaults };
     try {
         if (saved === undefined) saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+        saved = db.splitEffects(saved);
         for (const [key, value] of Object.entries(defaults)) {
             if (typeof saved[key] === typeof value) result[key] = saved[key];
         }
@@ -168,7 +169,7 @@ export async function applySettings(player, next) {
     player.onlanguage?.();
     player.onrate?.(baseline.rate);
     if (previous.compatibility !== baseline.compatibility) player.createPainter();
-    for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
+    for (const key of ["rate", "scroll", "auto", "effects", "screenEffects", "contacts"]) {
         await player.control(key, Number(player.viewValue(key)));
     }
     await player.control("ringSpeeds", player.viewValue("ringSpeed"), player.viewValue("touchSpeed"));
@@ -277,7 +278,7 @@ export function panels(player, library, refresh, offline, backups) {
         player.appearance();
     };
     const check = (name, key, help) => toggle(name, prefs[key], async (yes) => {
-        if (["auto", "effects", "contacts"].includes(key)) await player.control(key, Number(yes));
+        if (["auto", "effects", "screenEffects", "contacts"].includes(key)) await player.control(key, Number(yes));
         set(key, yes);
     }, help);
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
@@ -433,7 +434,10 @@ export function panels(player, library, refresh, offline, backups) {
         ...SPEED_KEYS.map(speed),
         check(t("判定和分数", "Judgment and score"), "hud"),
         check(t("触摸轨迹", "Touch trails"), "contacts"),
-        check(t("打击与画面特效", "Hit and screen effects"), "effects"),
+        check(t("打击特效", "Hit effects"), "effects",
+            t("命中闪光、长按反馈和烟花", "Bursts, hold feedback and fireworks")),
+        check(t("屏幕特效", "Screen effects"), "screenEffects",
+            t("谱面编排的屏幕着色器", "Screen shaders authored in the chart")),
         ...(player.backend === "Canvas 2D" ? [el("p", t(
             "兼容绘制保留打击特效，暂时不显示全屏着色器。",
             "Canvas 2D keeps hit effects but skips full-screen shaders.",
