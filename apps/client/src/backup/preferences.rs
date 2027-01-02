@@ -185,6 +185,9 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Color scheme of the ring touch map.
+    #[serde(default, rename = "sensorStyle", skip_serializing_if = "Option::is_none")]
+    pub sensor_style: Option<urg_library::local::SensorStyle>,
     /// Main ring reading in the score area.
     #[serde(default, rename = "ringPrimary", skip_serializing_if = "Option::is_none")]
     pub ring_primary: Option<urg_library::local::RingMeter>,

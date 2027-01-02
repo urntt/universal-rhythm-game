@@ -2831,3 +2831,33 @@ fn touch_map_opacity_changes_the_idle_layer_and_the_current_contact_without_movi
     }
     Ok(())
 }
+
+#[test]
+fn filled_sensor_styles_replace_the_idle_tint_and_follow_seek_without_rebuilding_the_chart() -> Result {
+    use urg_library::local::SensorStyle;
+    use urg_renderer::batch::{STRIDE, TRIANGLE};
+
+    let player = Player::read(b"&first=1\n&inote_5=(120){4}C,5,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    stage.grade_style.feedback.sensor_map = Some(true);
+    for (style, active, idle) in [
+        (SensorStyle::Brightness, [0, 0, 0, 102], [0, 0, 0, 26]),
+        (SensorStyle::Classic, [93, 13, 6, 51], [0, 13, 105, 51]),
+    ] {
+        stage.grade_style.sensor_style = style;
+        for (at, expected) in [(1.0, active), (1.5, idle), (1.0, active)] {
+            stage.draw(&player, at, [1000.0; 2], Layers::default());
+            let rows = stage.batch.data().as_chunks::<STRIDE>().0;
+            let center = rows
+                .iter()
+                .filter(|row| row[6] == TRIANGLE as f32 && row[..2] == [500.0; 2]);
+            let circle = urg_urc::geometry::touch_outline(urg_urc::ring::TouchArea::CENTER);
+            assert_eq!(center.clone().count(), circle.len() - 1);
+            for row in center {
+                let rgba = [row[8], row[9], row[10], row[11]].map(|v| (v * 255.0).round() as u8);
+                assert_eq!(rgba, expected);
+            }
+        }
+    }
+    Ok(())
+}

@@ -98,3 +98,18 @@ test("the 2D path crops the selected atlas region, tints it once and forgets a r
     painter.draw(sprite, 200, 100);
     assert.equal(calls.filter((name) => name === "drawImage").length, 3);
 });
+
+test("canvas groups adjoining fan triangles without crossing paint or floor boundaries", () => {
+    const triangle = (x, y, u, v, a = 0.6) => [50, 30, x, y, u, v, -1, 0, 1, 0, 1, a];
+    const data = new Float32Array([
+        ...triangle(-5, 0, 0, 5), ...triangle(0, 5, 5, 0),
+        ...triangle(5, 0, 0, -5, 0.9), ...triangle(0, -5, -5, 0, 0.9),
+    ]);
+    for (const [floor, count] of [[0, 2], [1, 3], [2, 2], [3, 3]]) {
+        const { painter, calls } = fallbackPainter();
+        const words = { under: { canvas: {} } };
+        painter.draw(data, 200, 100, 0, false, null, undefined, () => words, floor);
+        assert.equal(calls.filter(call => call === "fill").length, count);
+        assert.equal(calls.filter(call => call === "drawImage").length, Number(floor > 0));
+    }
+});

@@ -31,6 +31,9 @@ pub const STAR_SHARPNESS: f64 = 3.0725;
 /// How far from the center a star's inner corners are, as a share of its points' distance.
 pub const STAR_INNER: f64 = 0.45;
 
+/// Shape tag for a solid triangle. The first six floats hold a vertex and two edge vectors.
+pub const TRIANGLE: f64 = -1.0;
+
 /// Hard bound on transient instance data per batch, including for malformed or very dense charts.
 pub const MAX_INSTANCES: usize = 65_536;
 
@@ -144,7 +147,8 @@ impl Batch {
     ///
     /// 1. Center x and y, cosine and sine of the clockwise angle.
     /// 2. Half width and half height, corner radius, stroke thickness (0 for fill, -1 for glow,
-    ///    -2 for a quadratic fade from bottom to top). A negative corner
+    ///    -2 for a quadratic fade from bottom to top). With radius [`TRIANGLE`], the first six floats
+    ///    instead hold the origin and two edge vectors of a filled triangle. A different negative corner
     ///    radius marks a five-pointed star pointing up, whose half width is the distance to its points and whose
     ///    negated radius is [`STAR_SHARPNESS`]. For a sprite the last two values are instead
     ///    `-4 - x - (width - 1) * 4096` and `y + (height - 1) * 4096` in source pixels. A vertically
@@ -173,6 +177,17 @@ impl Batch {
             }
             if y {
                 row[1] = (h - row[1]).min(f32::MAX);
+            }
+            if row[6] == TRIANGLE as f32 {
+                for vector in row[2..6].as_chunks_mut::<2>().0 {
+                    if x {
+                        vector[0] = -vector[0];
+                    }
+                    if y {
+                        vector[1] = -vector[1];
+                    }
+                }
+                continue;
             }
             // Reflect the rotated local x axis. For an odd reflection the y axis reverses
             // relative to it. Sprites carry that sign in V. Other shapes, including stars,
@@ -241,27 +256,28 @@ impl Batch {
         if w <= 0.0 || h <= 0.0 || paint.opacity <= 0.0 {
             return;
         }
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        self.record(center, [cos, sin, w, h], radius, paint);
+    }
+
+    /// A filled triangle. Contiguous triangles with a shared apex can form a solid fan without
+    /// blending their interior edges twice. Stroke and glow are ignored.
+    pub fn triangle(&mut self, a: Point, b: Point, c: Point, mut paint: Paint) {
+        let edges = [b.0 - a.0, b.1 - a.1, c.0 - a.0, c.1 - a.1];
+        if paint.opacity <= 0.0 || edges[0] * edges[3] == edges[1] * edges[2] {
+            return;
+        }
+        paint.stroke = 0.0;
+        self.record(a, edges, TRIANGLE, paint);
+    }
+
+    fn record(&mut self, p: Point, [x, y, w, h]: [f64; 4], radius: f64, paint: Paint) {
         if self.instances() >= MAX_INSTANCES {
             self.truncated = true;
             return;
         }
-        let (sin, cos) = degrees.to_radians().sin_cos();
         let [r, g, b] = paint.rgb.map(|n| f64::from(n) / 255.0);
-        let instance = [
-            center.0,
-            center.1,
-            cos,
-            sin,
-            w,
-            h,
-            radius,
-            paint.stroke,
-            r,
-            g,
-            b,
-            paint.opacity,
-        ]
-        .map(|n| n as f32);
+        let instance = [p.0, p.1, x, y, w, h, radius, paint.stroke, r, g, b, paint.opacity].map(|n| n as f32);
         if instance.iter().all(|n| n.is_finite()) {
             self.data.extend_from_slice(&instance);
         }
@@ -301,6 +317,24 @@ impl Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn triangle_edges_are_relative_and_mirror_with_their_anchor() {
+        let mut batch = Batch::default();
+        let paint = Paint::hex(0x81aabb).fade(0.25).stroke(2.0);
+        let (a, b, c) = (Point(40.0, 20.0), Point(30.0, 10.0), Point(70.0, 22.0));
+        batch.triangle(a, b, c, paint);
+        batch.triangle(a, a, c, paint);
+        batch.triangle(a, b, Point(f64::NAN, 1.0), paint);
+        batch.triangle(a, b, c, paint.fade(0.0));
+        assert_eq!(batch.instances(), 1);
+        assert_eq!(&batch.data()[..8], &[40.0, 20.0, -10.0, -10.0, 30.0, 2.0, -1.0, 0.0]);
+        assert_eq!(batch.data()[11], 0.25);
+        batch.mirror(0, [100.0, 90.0], [true, false]);
+        assert_eq!(&batch.data()[..6], &[60.0, 20.0, 10.0, -10.0, -30.0, 2.0]);
+        batch.mirror(0, [100.0, 90.0], [false, true]);
+        assert_eq!(&batch.data()[..6], &[60.0, 70.0, 10.0, 10.0, -30.0, -2.0]);
+    }
 
     #[test]
     fn mirroring_applies_in_screen_space_without_modifying_prior_layers_or_source_pixels() {

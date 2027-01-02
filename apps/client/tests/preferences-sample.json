@@ -55,6 +55,7 @@
         "breakFastLate": "below_cp",
         "lineFilter": "below_good",
         "lineFade": "fade_in",
+        "sensorStyle": "classic",
         "ringPrimary": "dx_rank",
         "ringSecondary": "classic_base",
         "ringCenter": "critical_combo",

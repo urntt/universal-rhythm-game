@@ -422,6 +422,7 @@ mod tests {
             Setting::BreakFastLate,
             Setting::LineFilter,
             Setting::LineFade,
+            Setting::SensorStyle,
             Setting::RingPrimary,
             Setting::RingSecondary,
             Setting::RingCenter,

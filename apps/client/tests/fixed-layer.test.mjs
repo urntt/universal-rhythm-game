@@ -167,3 +167,11 @@ test("allocation failure falls back to the complete list without retrying every 
     }
     assert.equal(warning.mock.callCount(), 3);
 });
+
+test("triangle bounds include negative edge vectors and never assume a rotated box", () => {
+    const layer = harness();
+    const data = new Float32Array([50, 40, -38, 3, 20, -27, -1, 0, 0, 1, 0, 0.5]);
+    assert.equal(layer.draw(data).length, 0);
+    assert.deepEqual(layer.sizes, [[58, 30]]);
+    assert.deepEqual(layer.views, [[-12, -57, 120, 100], [0, 0, 120, 100]]);
+});

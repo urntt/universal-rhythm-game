@@ -486,6 +486,7 @@ export class Player {
             breakFastLate: this.viewValue("breakFastLate"),
             lineFilter: this.viewValue("lineFilter"),
             lineFade: this.viewValue("lineFade"),
+            sensorStyle: this.viewValue("sensorStyle"),
             ringPrimary: this.viewValue("ringPrimary"),
             ringSecondary: this.viewValue("ringSecondary"),
             ringCenter: this.viewValue("ringCenter"),

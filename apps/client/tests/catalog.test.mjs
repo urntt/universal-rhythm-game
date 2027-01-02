@@ -48,12 +48,14 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     assert.throws(() => changeOverride(entry, "hard", "lineFilter", "below_cp"));
     changeOverride(entry, "hard", "lineFilter", "below_good");
     assert.throws(() => changeOverride(entry, "hard", "lineFade", "both"));
+    assert.throws(() => changeOverride(entry, "hard", "sensorStyle", "bogus"));
     assert.throws(() => changeOverride(entry, "hard", "ringPrimary", "bogus"));
     assert.throws(() => changeOverride(entry, "hard", "ringSecondary", "bogus"));
     assert.throws(() => changeOverride(entry, "hard", "ringCenter", "bogus"));
     assert.throws(() => changeOverride(entry, "hard", "slideSpacing", "bogus"));
     assert.throws(() => changeOverride(entry, "hard", "lineIndicator", "bogus"));
     changeOverride(entry, "hard", "lineFade", "fade_out");
+    changeOverride(entry, "hard", "sensorStyle", "brightness");
     changeOverride(entry, "hard", "ringPrimary", "from_base");
     changeOverride(entry, "hard", "ringSecondary", "sss_border");
     changeOverride(entry, "hard", "ringCenter", "dx_loss");
@@ -86,6 +88,7 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     assert.equal(saved["lineFeedback.line_size"], 201);
     assert.equal(saved.lineFilter, "below_good");
     assert.equal(saved.lineFade, "fade_out");
+    assert.equal(saved.sensorStyle, "brightness");
     assert.equal(saved.ringPrimary, "from_base");
     assert.equal(saved.ringSecondary, "sss_border");
     assert.equal(saved.ringCenter, "dx_loss");

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use urg_library::local::Adjustment;
+use urg_library::local::{Adjustment, SensorStyle};
 use urg_playback::Finger;
 use urg_urc::geometry::{Point as RingPoint, touch_area_at, touch_outline, touch_position};
 use urg_urc::ring::TouchArea;
@@ -50,6 +50,9 @@ static PANEL: LazyLock<Panel> = LazyLock::new(|| {
 
 impl Stage {
     pub(super) fn touch_boundaries(&mut self, space: Space) {
+        if self.grade_style.sensor_style != SensorStyle::Outline {
+            return;
+        }
         let color = IDLE.fade(self.grade_style.feedback.factor(Adjustment::SensorOpacity));
         let width = (space.scale * 0.005).clamp(1.0, 3.0);
         for &[a, b] in &PANEL.edges {
@@ -65,24 +68,47 @@ impl Stage {
         let opacity = self.grade_style.feedback.factor(Adjustment::SensorOpacity);
         let mut lit = [false; TouchArea::COUNT];
         for finger in contacts {
-            let index = touch_area_at(finger.point).ordinal();
-            if std::mem::replace(&mut lit[index], true) {
+            lit[touch_area_at(finger.point).ordinal()] = true;
+        }
+        let style = self.grade_style.sensor_style;
+        if style != SensorStyle::Outline {
+            // Paint each area exactly once. Adding the pressed tint on top of the idle tint
+            // would change both the hue and the opacity, especially in Classic.
+            for (region, active) in PANEL.regions.iter().zip(lit) {
+                let fill = match style {
+                    SensorStyle::Brightness => Paint::hex(0).fade(opacity * if active { 2.0 } else { 0.5 }),
+                    SensorStyle::Classic => Paint::hex(if active { 0x5d0d06 } else { 0x000d69 }).fade(opacity),
+                    SensorStyle::Outline => continue,
+                };
+                let center = screen(space, region.center);
+                for pair in region.outline.windows(2) {
+                    self.batch
+                        .triangle(center, screen(space, pair[0]), screen(space, pair[1]), fill);
+                }
+            }
+        }
+        let pressed = match style {
+            SensorStyle::Outline => PRESSED,
+            SensorStyle::Brightness => Paint::hex(0xffffff),
+            SensorStyle::Classic => Paint::hex(0xff8d83),
+        };
+        for (region, active) in PANEL.regions.iter().zip(lit) {
+            if !active {
                 continue;
             }
-            let region = &PANEL.regions[index];
             let center = screen(space, region.center);
             let width = (space.scale * 0.011).clamp(1.5, 6.0);
-            let accent = PRESSED.fade(opacity * 3.0);
+            let accent = pressed.fade(opacity * 3.0);
             for pair in region.outline.windows(2) {
                 self.batch
                     .line(screen(space, pair[0]), screen(space, pair[1]), width, accent);
             }
             // Size and shape distinguish pressed sensors even without color.
             self.batch
-                .circle(center, space.scale * 0.13, PRESSED.fade(opacity * 2.4).glow());
+                .circle(center, space.scale * 0.13, pressed.fade(opacity * 2.4).glow());
             self.batch.circle(center, space.scale * 0.048, accent.stroke(width));
             self.batch
-                .circle(center, space.scale * 0.021, PRESSED.fade(opacity * 4.0));
+                .circle(center, space.scale * 0.021, pressed.fade(opacity * 4.0));
         }
     }
 }

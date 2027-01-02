@@ -296,6 +296,30 @@ def stage_glow(page: Page, chromium: bool):
                 ctx.fill = (...args) => { fills++; fill(...args); };
             }
             try {
+                // Half-transparent cells must not leave a seam or blend twice along a shared diagonal.
+                const triangles = new Float32Array([
+                    20, 20, 160, 0, 160, 160, -1, 0, 1, 0, 0, 0.5,
+                    20, 20, 160, 160, 0, 160, -1, 0, 1, 0, 0, 0.5,
+                ]);
+                for (const fixed of [0, 2, 2]) {
+                    painter.draw(triangles, size, size, fixed, true);
+                    let bytes;
+                    if (fallback) {
+                        bytes = ctx.getImageData(0, 0, size, size).data;
+                    } else {
+                        bytes = new Uint8Array(size * size * 4);
+                        ctx.readPixels(0, 0, size, size, ctx.RGBA, ctx.UNSIGNED_BYTE, bytes);
+                    }
+                    for (let y = 0; y < size; y++) {
+                        for (let x = 0; x < size; x++) {
+                            const pixel = ((fallback ? y : size - y - 1) * size + x) * 4;
+                            const expected = 20 <= x && x < 180 && 20 <= y && y < 180 ? 128 : 0;
+                            if (Math.abs(bytes[pixel + 3] - expected) > 1) {
+                                throw Error(`${painter.name} triangle alpha at ${x},${y} was ${bytes[pixel + 3]}`);
+                            }
+                        }
+                    }
+                }
                 for (const [label, w, h, r, a, c, s, paint = -1] of [
                     ["line", 80, 20, 8, 0.16, 1, 0],
                     ["hold", 80, 20, 14, 1, 0.6, 0.8],

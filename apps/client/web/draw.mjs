@@ -1,4 +1,4 @@
-import { BOX_MARGIN, fixedLayer } from "./fixed-layer.mjs";
+import { BOX_MARGIN, TRIANGLE, fixedLayer } from "./fixed-layer.mjs";
 import { gpuTimer } from "./gpu-timer.mjs";
 import { screenEffects } from "./screen-effects.mjs";
 
@@ -26,6 +26,10 @@ void main() {
     vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
     local = corner * (style.xy + float(${BOX_MARGIN}));
     vec2 point = pose.xy + mat2(pose.z, pose.w, -pose.w, pose.z) * local;
+    if (style.z == float(${TRIANGLE})) {
+        vec2 edge = gl_VertexID >= 2 ? style.xy : pose.zw;
+        point = pose.xy + (gl_VertexID == 0 ? vec2(0.0) : edge);
+    }
     gl_Position = vec4(point / viewport * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
     shape = style;
     color = tint;
@@ -55,6 +59,10 @@ float star(vec2 p, float r, float sharpness) {
 }
 
 void main() {
+    if (shape.z == float(${TRIANGLE})) {
+        outputColor = vec4(color.rgb * color.a, color.a);
+        return;
+    }
     if (shape.z <= -4.0) {
         bool flip = shape.w < 0.0;
         vec2 axes = vec2(-4.0 - shape.z, flip ? -1.0 - shape.w : shape.w);
@@ -471,6 +479,28 @@ function fallback(ctx) {
                     continue;
                 }
                 const rgb = [r, g, b].map((n) => Math.round(n * 255)).join(",");
+                if (radius === TRIANGLE) {
+                    // Keep shared radial edges inside one fill so antialiasing never leaves hairline gaps.
+                    ctx.setTransform(scaleX, 0, 0, scaleY, x * scaleX, y * scaleY);
+                    ctx.fillStyle = `rgba(${rgb},${a})`;
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(c, s);
+                    ctx.lineTo(w, h);
+                    while (i + STRIDE < data.length && i + STRIDE !== split) {
+                        const j = i + STRIDE;
+                        if (data[j + 6] !== TRIANGLE || data[j] !== x || data[j + 1] !== y
+                            || data[j + 2] !== data[i + 4] || data[j + 3] !== data[i + 5]
+                            || data[j + 8] !== r || data[j + 9] !== g || data[j + 10] !== b
+                            || data[j + 11] !== a) break;
+                        ctx.lineTo(data[j + 4], data[j + 5]);
+                        i = j;
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                    paths++;
+                    continue;
+                }
                 ctx.setTransform(c * scaleX, s * scaleY, -s * scaleX, c * scaleY, x * scaleX, y * scaleY);
                 if (stroke === -2) {
                     const gradient = ctx.createLinearGradient(0, -h, 0, h);

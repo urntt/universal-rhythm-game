@@ -63,7 +63,7 @@
 - **圆环音符出现速度**控制 Tap、Hold 和星形起点从中心长大的速度。默认 0.265，可从 0.001 调到 1.000，步长 0.001。调小会更早出现，达到正常尺寸后向外移动的速度和判定时刻不变。
 - **Slide 淡入偏移**控制圆环箭头何时开始出现。默认 0 毫秒，范围为 ±5000 毫秒，每次调 1 毫秒。负值提前，正值延后。延后过多可能让整段箭头都不可见，引导星和打击音照常。设回 0 即可恢复。
 
-“圆环触区图”默认关闭。“圆环触区不透明度”默认为 20%，可在 10% 到 90% 之间逐点调整。在“显示”中打开可查看 33 个触区。自动演示时，当前触区会亮起粗边和圆点，同一区域多指接触只亮一次。关闭手指轨迹或打击特效后仍可看触区，关闭自动演示只留底图。此图显示模拟接触，不读取外设。
+在“显示”中打开“圆环触区图”可查看 33 个触区，默认关闭。默认的红绿轮廓用绿色表示按下。“明暗”加深按下的区域，“经典”把蓝色区域切换成红色。触区不透明度默认为 20%，可在 10% 到 90% 之间逐点调整。自动演示时，当前触区会亮起粗边和圆点，同一区域多指接触只亮一次。关闭手指轨迹或打击特效后仍可看触区，关闭自动演示只留底图。此图显示模拟接触，不读取外设。
 
 “圆环星星头自转”默认打开。关闭后，星形起点向外移动时保持方向，沿路径移动的引导星不受影响。在下落式中选择保留原圆环 Slide 时，仍沿用圆环的自转、Tap 尺寸和 Slide 箭头尺寸。
 
@@ -1082,7 +1082,7 @@ Under Playback & speed, move the slider or click the number to type. Both settin
 - **Ring note growth** controls how quickly Taps, Holds and star heads grow at the center. It defaults to 0.265 and ranges from 0.001 to 1.000 in steps of 0.001. Lower values show the notes earlier. Travel speed after reaching full size and hit times stay the same.
 - **Slide fade offset** shifts when the ring arrows first appear. It defaults to 0 ms and ranges from −5000 to +5000 ms in steps of 1 ms. Negative values show arrows earlier. A large positive delay can hide a whole path. The guide stars and sounds still follow the song. Set the offset back to 0 to restore normal timing.
 
-The Ring touch areas switch is off by default. Ring touch area opacity starts at 20% and ranges from 10% to 90% in steps of one percentage point. Turn it on under Display to see all 33 regions. During auto play, a thicker outline and a dot mark each area currently touched, even if several fingers share it. Hiding trails or hit effects keeps the map visible. With auto play off, only the idle map remains. The map shows simulated contacts and does not read a hardware panel.
+Turn on Ring touch areas under Display to see all 33 regions. The map is off by default. Red/green outlines turn green on contact. Brightness darkens pressed areas, and Classic changes them from blue to red. Opacity starts at 20% and ranges from 10% to 90% in steps of one percentage point. During auto play, a thicker outline and a dot mark each area currently touched, even if several fingers share it. Hiding trails or hit effects keeps the map visible. With auto play off, only the idle map remains. The map shows simulated contacts and does not read a hardware panel.
 
 Ring star rotation is on by default. Turn it off to keep star heads at a fixed angle as they approach the rim. The guides still follow their paths. Slides kept on the original ring in a falling preview use the ring's star rotation, Tap size and Slide arrow size.
 

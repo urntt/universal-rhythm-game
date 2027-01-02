@@ -55,6 +55,7 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
+    sensorStyle: options.sensorStyle[0].id,
     ringPrimary: options.ringMeters[0].id,
     ringSecondary: options.ringMeters[1].id,
     ringCenter: options.ringMeters[2].id,
@@ -397,6 +398,10 @@ export function panels(player, library, refresh, offline, backups) {
             if (item?.help) line.dataset.help = t(...item.help);
         };
         explainStat();
+        if (key === "sensorStyle") line.dataset.help = t(
+            "选择红绿轮廓、黑色明暗或经典蓝红填色。需打开圆环触区图。",
+            "Choose outlines, light and dark shading or classic blue and red. Enable Ring touch areas to see them.",
+        );
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -539,7 +544,10 @@ export function panels(player, library, refresh, offline, backups) {
             const item = feedbackFields[key];
             const applicable = item.field === field && (!item.mappedLinesOnly || player.info?.mapping);
             return !statSwitches.includes(item.id) && item.section === section && (all || applicable);
-        }).map(key => adjustment(key, key === "lineFeedback.follow_ring" ? syncStats : undefined));
+        }).flatMap(key => {
+            const row = adjustment(key, key === "lineFeedback.follow_ring" ? syncStats : undefined);
+            return key === "ringFeedback.sensor_map" ? [row, mapping("sensorStyle")] : [row];
+        });
         const groups = {
             playback: [
                 ...(player.info && !$("player").hidden ? [zoom()] : []),
@@ -725,6 +733,7 @@ const previewChoices = {
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
     lineFade: ["下落音符淡化", "Falling note fade"],
+    sensorStyle: ["圆环触区样式", "Ring touch area style"],
     ringPrimary: ["圆环主项", "Primary ring stat"],
     ringSecondary: ["圆环副项", "Secondary ring stat"],
     ringCenter: ["圆环中央", "Center ring stat"],
@@ -734,7 +743,8 @@ const previewChoices = {
 };
 
 async function refreshMapping(player, key) {
-    if (gradeKeys.includes(key) || lineVisuals.includes(key) || ringMeters.includes(key) || key === "slideSpacing") {
+    if (gradeKeys.includes(key) || lineVisuals.includes(key) || ringMeters.includes(key)
+        || key === "slideSpacing" || key === "sensorStyle") {
         player.invalidate();
         return;
     }

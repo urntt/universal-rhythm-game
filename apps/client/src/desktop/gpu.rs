@@ -823,6 +823,36 @@ mod tests {
 
     #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn triangles_share_edges_without_seams_or_double_alpha_at_a_viewport_offset() -> Result<()> {
+        use crate::scene::Rect;
+        use urg_renderer::batch::{Paint, Point};
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let mut scene = Scene::default();
+        scene.begin([96.0, 80.0], 0);
+        let white = Paint::hex(0xffffff).fade(0.5);
+        let a = Point(0.0, 0.0);
+        let c = Point(64.0, 64.0);
+        scene.stage.batch.triangle(a, Point(64.0, 0.0), c, white);
+        scene.stage.batch.triangle(a, c, Point(0.0, 64.0), white);
+        scene.stage.fixed_instances = 2;
+        scene.game(Rect::new(16.0, 8.0, 64.0, 64.0), None);
+        let image = renderer.readback(&scene, 96, 80)?;
+        for (x, y, pixel) in image.enumerate_pixels() {
+            let expected = if (16..80).contains(&x) && (8..72).contains(&y) {
+                128
+            } else {
+                0
+            };
+            assert!(pixel.0[0].abs_diff(expected) <= 1, "at {x}, {y}: {pixel:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn lane_highlights_fade_quadratically_away_from_either_judgment_edge() -> Result<()> {
         use urg_renderer::batch::{Paint, Point};
 

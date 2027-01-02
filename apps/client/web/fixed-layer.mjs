@@ -2,11 +2,19 @@
 // draw the original list, with no reduction in resolution or effects.
 const MAX_SIDE = 2048;
 export const BOX_MARGIN = 1;
+export const TRIANGLE = -1;
 
 function bounds(data, stride, width, height) {
     let left = width, right = 0, top = height, bottom = 0;
     for (let i = 0; i < data.length; i += stride) {
         const x = data[i], y = data[i + 1];
+        if (data[i + 6] === TRIANGLE) {
+            left = Math.min(left, x, x + data[i + 2], x + data[i + 4]);
+            right = Math.max(right, x, x + data[i + 2], x + data[i + 4]);
+            top = Math.min(top, y, y + data[i + 3], y + data[i + 5]);
+            bottom = Math.max(bottom, y, y + data[i + 3], y + data[i + 5]);
+            continue;
+        }
         const c = Math.abs(data[i + 2]), s = Math.abs(data[i + 3]);
         // Include the vertex shader's antialias margin before rotating each box.
         const w = data[i + 4] + BOX_MARGIN, h = data[i + 5] + BOX_MARGIN;

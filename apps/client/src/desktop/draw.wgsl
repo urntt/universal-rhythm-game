@@ -12,6 +12,7 @@ struct Vertex {
 @group(2) @binding(0) var chart: texture_2d<f32>;
 
 override RING_SIDES: u32;
+const TRIANGLE = -1.0;
 
 @vertex
 fn vertex(
@@ -20,6 +21,13 @@ fn vertex(
     @location(1) style: vec4f,
     @location(2) tint: vec4f,
 ) -> Vertex {
+    if style.z == TRIANGLE {
+        // Reuse the quad strip. Repeating vertex 2 makes the second triangle degenerate.
+        let edge = select(pose.zw, style.xy, index >= 2u);
+        let p = pose.xy + select(vec2f(0.0), edge, index > 0u);
+        let clip = p / viewport.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+        return Vertex(vec4f(clip, 0.0, 1.0), vec2f(0.0), style, tint);
+    }
     let corner = vec2f(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
     var local = corner * (style.xy + 1.0);
     if index >= 4u {
@@ -84,6 +92,9 @@ fn output(rgb: vec3f, alpha: f32) -> vec4f {
 }
 
 fn draw_shape(v: Vertex) -> vec4f {
+    if v.style.z == TRIANGLE {
+        return output(v.tint.rgb, v.tint.a);
+    }
     var d = shape_distance(v.local, v.style);
     if v.style.w > 0.0 {
         d = max(d, -d - v.style.w);

@@ -292,6 +292,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             let [zh, en] = stat.help.as_ref()?;
             model.t(zh, en)
         }
+        Action::Adjust(Setting::SensorStyle) => t(
+            "选择红绿轮廓、黑色明暗或经典蓝红填色。需打开圆环触区图。",
+            "Choose outlines, light and dark shading or classic blue and red. Enable Ring touch areas to see them.",
+        ),
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",

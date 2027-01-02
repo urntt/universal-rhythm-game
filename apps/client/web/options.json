@@ -286,6 +286,11 @@
             ]
         }
     ],
+    "sensorStyle": [
+        { "id": "outline", "zh": "红绿轮廓", "en": "Red/green outlines" },
+        { "id": "brightness", "zh": "明暗", "en": "Brightness" },
+        { "id": "classic", "zh": "经典", "en": "Classic" }
+    ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },
         { "id": "fade_in", "zh": "渐显", "en": "Fade in" },

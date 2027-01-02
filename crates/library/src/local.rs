@@ -367,6 +367,19 @@ pub enum RingMeter {
     CriticalCombo,
 }
 
+/// How simulated contacts are distinguished from idle ring areas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SensorStyle {
+    /// Thin idle contours, stronger active contours.
+    #[default]
+    Outline,
+    /// A neutral shade that darkens under each finger.
+    Brightness,
+    /// Blue idle areas and red pressed areas.
+    Classic,
+}
+
 /// Song-time visibility of falling notes, independent of scroll speed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -525,6 +538,9 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Color scheme of the ring touch map.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensor_style: Option<SensorStyle>,
     /// Main ring reading in the score area.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring_primary: Option<RingMeter>,
@@ -606,6 +622,7 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.sensor_style = self.sensor_style.or(other.sensor_style);
         self.ring_primary = self.ring_primary.or(other.ring_primary);
         self.ring_secondary = self.ring_secondary.or(other.ring_secondary);
         self.ring_center = self.ring_center.or(other.ring_center);
