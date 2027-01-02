@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, expect
 
 
 def swatch(color, height=20):
@@ -48,6 +48,60 @@ def sounds():
         archive.writestr("click.ogg", clip.getvalue())
         archive.writestr("drag.ogg", b"not a recording")
     return {"name": "Kit.zip", "mimeType": "application/zip", "buffer": data.getvalue()}
+
+
+def choose_skin_folder(page: Page, folder: Path):
+    """Exercise the real folder button, then deliver the same relative files to every importer."""
+    with page.expect_file_chooser() as opened:
+        page.get_by_role("button", name="Install from folder", exact=True).tap()
+    chooser = opened.value
+    assert chooser.element.evaluate("input => input.id === 'skinFolder' && input.webkitdirectory")
+    if page.context.browser.browser_type.name != "webkit":
+        chooser.set_files(folder)
+        return
+    # Playwright waits for an input event for directories. In WebKit this can time out
+    # even on a blank page. Observe delivery independently before trying the native path.
+    probe = chooser.element.evaluate_handle("""input => {
+        const result = { input: false, change: false };
+        for (const name of Object.keys(result)) {
+            input.addEventListener(name, () => { result[name] = true; }, {capture: true, once: true});
+        }
+        return result;
+    }""")
+    try:
+        chooser.set_files(folder, timeout=5000)
+        return
+    except PlaywrightTimeoutError:
+        observed = probe.json_value()
+        if observed["change"]:
+            print("WebKit dispatched change before the directory driver timed out. Checking the import.")
+            return
+        if observed["input"] or not chooser.element.evaluate("i => i.isConnected && !i.files.length"):
+            raise
+    finally:
+        probe.dispose()
+    # Only an untouched chooser may receive this fallback. Keep the regular change handler,
+    # worker, filtering, persistence, reload and uninstall assertions on both paths.
+    files = [
+        (path.relative_to(folder.parent).as_posix(), list(path.read_bytes()))
+        for path in sorted(folder.rglob("*")) if path.is_file()
+    ]
+    chooser.element.evaluate("""(input, entries) => {
+        const picked = new DataTransfer();
+        for (const [path, bytes] of entries) {
+            const file = new File([new Uint8Array(bytes)], path.split("/").pop());
+            Object.defineProperty(file, "webkitRelativePath", { value: path });
+            picked.items.add(file);
+        }
+        input.files = picked.files;
+        const paths = Array.from(input.files, file => file.webkitRelativePath);
+        if (paths.length !== entries.length || paths.some((path, i) => path !== entries[i][0])) {
+            throw Error("The selected folder did not retain its relative paths");
+        }
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+    }""", files)
+    print("Verified the WebKit folder chooser with a supplied relative file list.")
 
 
 def check_skins(page: Page, url: str, preview, seek_music):
@@ -176,7 +230,7 @@ def check_skins(page: Page, url: str, preview, seek_music):
             (folder / "LICENSE").write_text("CC0", encoding="utf-8")
             (folder / "private.txt").write_text("ignored", encoding="utf-8")
             (folder / "other.png").write_bytes(swatch((10, 230, 20, 255)))
-            page.locator("#skinFolder").set_input_files(folder)
+            choose_skin_folder(page, folder)
             expect(content.get_by_role("button", name="Rose · 1")).to_be_visible()
             copy = page.evaluate("""async () => {
                 const db = await import("./database.mjs");
