@@ -323,8 +323,13 @@ export class Mixer extends EventTarget {
         return audio;
     }
 
+    // A chart can trim only the backing track. Calibration still uses the unmodified profile.
+    musicPercent(offset = this.#viewValue("musicOffset") ?? 0) {
+        return this.prefs.music ? Math.min(100, Math.max(0, this.prefs.music + offset)) : 0;
+    }
+
     volume() {
-        music.volume = this.prefs.music / 100;
+        music.volume = this.musicPercent() / 100;
         music.preservesPitch = keepPitch(this.prefs);
         this.#loop.volume = music.volume;
         if (!this.#hasMusic) {

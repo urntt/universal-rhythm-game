@@ -345,6 +345,44 @@ mod tests {
     }
 
     #[test]
+    fn chart_music_changes_only_the_track_and_respects_profile_mute_and_difficulty() -> Result<()> {
+        use crate::model::{Action, Setting};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        let music = Action::Adjust(Setting::Music);
+        let chart = Action::Adjust(Setting::ChartMusic);
+        model.apply(music, false, Some(0.75))?;
+        let original = model.playback_controls();
+        model.apply(chart, false, Some(0.25))?;
+        assert_eq!(model.chart_music(), -50);
+        let quieter = model.playback_controls();
+        assert_eq!(quieter.music, 0.25);
+        assert_eq!(quieter.hits, original.hits);
+        assert_eq!(quieter.guide, original.guide);
+        model.apply(music, false, Some(0.25))?;
+        assert_eq!(model.playback_controls().music, 0.0);
+        model.apply(chart, false, Some(1.0))?;
+        assert_eq!(model.playback_controls().music, 1.0);
+        model.apply(music, false, Some(0.0))?;
+        assert_eq!(model.playback_controls().music, 0.0);
+        model.apply(chart, true, None)?;
+        assert_eq!(model.chart_music(), 95);
+        model.apply(Action::Difficulty, false, None)?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.chart_music(), 0);
+        model.apply(music, false, Some(0.5))?;
+        assert_eq!(model.playback_controls().music, 0.5);
+        model.apply(Action::Difficulty, true, None)?;
+        model.wait_for_difficulty()?;
+        assert_eq!(model.chart_music(), 95);
+        model.apply(Action::ResetChartMusic, false, None)?;
+        assert_eq!(model.library.overrides().music_offset, None);
+        assert_eq!(model.playback_controls().music, 0.5);
+        Ok(())
+    }
+
+    #[test]
     fn chart_background_is_shared_across_fields_but_never_across_difficulties() -> Result<()> {
         use crate::model::{Action, Setting};
 

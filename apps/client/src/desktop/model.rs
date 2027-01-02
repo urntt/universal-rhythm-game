@@ -79,6 +79,7 @@ pub enum Setting {
     Pitch,
     Nightcore,
     Music,
+    ChartMusic,
     Hits,
     Guide,
     OutputDevice,
@@ -208,6 +209,7 @@ pub enum Action {
     /// Toggle an independent value for one setting of the selected difficulty.
     Scope(Setting),
     ResetChartOffset,
+    ResetChartMusic,
     ResetOutputOffset,
     RefreshOutputs,
     SelectOutput(Option<OutputKey>),
@@ -245,6 +247,19 @@ pub enum Popup {
 pub fn offset_at(fraction: f64) -> i32 {
     let limit = CHOICES.offset_limit_ms;
     (fraction.clamp(0.0, 1.0) * f64::from(2 * limit)).round() as i32 - limit
+}
+
+pub fn music_offset_at(fraction: f64) -> i8 {
+    ((fraction.clamp(0.0, 1.0) * 200.0).round() as i16 - 100) as i8
+}
+
+/// A chart may trim the music, but a muted profile must stay silent.
+pub fn adjusted_music(music: f32, offset: i8) -> f32 {
+    if music > 0.0 {
+        (music + f32::from(offset) / 100.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 pub const UNITS: [Unit; 4] = [
@@ -1661,11 +1676,22 @@ impl Model {
         }
     }
 
+    pub fn chart_music(&self) -> i8 {
+        self.library.overrides().music_offset.unwrap_or_default()
+    }
+
+    fn playback_controls(&self) -> Controls {
+        let mut controls = self.settings.playback_controls();
+        controls.music = adjusted_music(controls.music, self.chart_music());
+        controls
+    }
+
     fn sync(&mut self, at: f64, start: bool, mix_only: bool) -> Result<()> {
         let preferred = self.settings.preferred_output;
         if start && self.song.is_some() {
             self.prepare_output()?;
         }
+        let controls = self.playback_controls();
         let Some(song) = &mut self.song else { return Ok(()) };
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
@@ -1674,7 +1700,6 @@ impl Model {
             self.audio_reading = None;
             rebase(&mut song.player, at, now, NonZeroU32::new(output.rate()));
         }
-        let controls = self.settings.playback_controls();
         let plan = self.plan.get_or_insert_with(|| match self.skins.ready() {
             Some(skin) => Plan::with_hit_sounds(&song.player, controls, &skin.sounds),
             None => Plan::new(&song.player, controls),
@@ -1868,7 +1893,9 @@ impl Model {
     fn settings_changed(&mut self, before: Settings) {
         if !self.settings.monitor {
             self.clear_sync();
-        } else if (before.controls.music > 0.0) != (self.settings.controls.music > 0.0) {
+        } else if (adjusted_music(before.controls.music, self.chart_music()) > 0.0)
+            != (self.playback_controls().music > 0.0)
+        {
             self.sync_history.finish();
         }
         self.logs.record(Event::SettingsChanged);
@@ -2045,6 +2072,7 @@ impl Model {
             }
             Action::Scope(key) => return self.toggle_scope(key),
             Action::ResetChartOffset => return self.set_chart_offset(0),
+            Action::ResetChartMusic => return self.perform(Action::Adjust(Setting::ChartMusic), false, Some(0.5)),
             Action::ResetOutputOffset => {
                 self.settings.outputs.reset();
                 return Ok(());
@@ -2060,6 +2088,7 @@ impl Model {
                         | Setting::Nightcore
                         | Setting::Auto
                         | Setting::Music
+                        | Setting::ChartMusic
                         | Setting::Hits
                         | Setting::Guide
                 ) {
@@ -2377,6 +2406,18 @@ impl Model {
                 }
             }
             Setting::Music => s.controls.music = volume(s.controls.music),
+            Setting::ChartMusic => {
+                let old = self.chart_music();
+                let next = fraction.map_or_else(
+                    || (old + if reverse { -5 } else { 5 }).clamp(-100, 100),
+                    music_offset_at,
+                );
+                let was_muted = self.playback_controls().music == 0.0;
+                self.edit_view(|prefs| prefs.music_offset = (next != 0).then_some(next))?;
+                if was_muted != (self.playback_controls().music == 0.0) {
+                    self.sync_history.finish();
+                }
+            }
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
             Setting::OutputDevice => return self.perform(Action::Page(Page::Outputs), reverse, None),

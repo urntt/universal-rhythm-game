@@ -175,6 +175,27 @@ fn a_backup_fills_missing_ring_mappings_without_overwriting_the_local_choice() {
 }
 
 #[test]
+fn music_adjustments_round_trip_independently_and_reject_out_of_range_backups() {
+    let mut entry = opened();
+    for offset in [-100, -23, 0, 17, 100] {
+        entry.edit_overrides(|row| row.music_offset = Some(offset)).unwrap();
+        let saved: Entry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+        let mut copy = ViewOverrides::default();
+        copy.fill_missing(saved.overrides());
+        assert_eq!(copy.music_offset, Some(offset));
+        copy.fill_missing(ViewOverrides {
+            music_offset: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(copy.music_offset, Some(offset));
+    }
+    for bad in [-101, 101, i8::MIN] {
+        assert!(entry.edit_overrides(|row| row.music_offset = Some(bad)).is_err());
+        assert_eq!(entry.overrides().music_offset, Some(100));
+    }
+}
+
+#[test]
 fn chart_backgrounds_validate_percentages_and_keep_explicit_video_choices_when_merging() {
     let mut entry = opened();
     entry.edit_overrides(|row| row.skip_video = Some(false)).unwrap();

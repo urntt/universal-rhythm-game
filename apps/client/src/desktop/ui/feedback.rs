@@ -225,6 +225,7 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         Action::EditLayout => t("调整画面布局", "Arrange the HUD"),
         Action::ResetLayout => t("恢复默认布局", "Restore default layout"),
         Action::ResetChartOffset => t("移除本谱校正", "Reset chart offset"),
+        Action::ResetChartMusic => t("移除本谱音乐调整", "Reset chart music"),
         Action::ResetOutputOffset => t("恢复跟随全局偏移", "Use the global offset"),
         Action::Scope(setting) if model.local_scope(setting) == Some(true) => t(
             "仅此谱面。点击恢复跟随全局，其他设置保持不变",
@@ -505,6 +506,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Map Touch and Touch Hold to the line. Simultaneous keys take priority. Keep all fireworks.",
         ),
         Action::Adjust(Setting::ChartOffset) => t("只校正当前难度的画面", "Adjust visuals for this difficulty only"),
+        Action::Adjust(Setting::ChartMusic) => t(
+            "在音乐音量上加减，静音时保持静音。松开后应用",
+            "Add to Music for this difficulty. Muting Music takes priority. Release to apply.",
+        ),
         Action::Adjust(Setting::Offset) => t("画面偏晚时调大偏移", "Increase this offset if notes appear late"),
         Action::Adjust(Setting::Hide) => t(
             "播放中空闲 3 秒后隐藏，移动指针恢复",

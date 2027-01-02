@@ -28,6 +28,20 @@ test("feedback keeps per-field overrides isolated even at defaults and cleans up
     assert.equal(entry.view_overrides, undefined);
 });
 
+test("music offsets are signed whole percentage points and clearing one preserves other chart settings", () => {
+    const entry = freshEntry(record());
+    changeOverride(entry, "hard", "brightness", 40);
+    for (const n of [-100, -13, 0, 24, 100]) {
+        changeOverride(entry, "hard", "musicOffset", n);
+        assert.deepEqual(chartOverrides(entry, "hard"), { brightness: 40, musicOffset: n });
+    }
+    for (const n of [-101, 101, 0.5, "1", null, NaN]) {
+        assert.throws(() => changeOverride(entry, "hard", "musicOffset", n));
+    }
+    changeOverride(entry, "hard", "musicOffset", undefined);
+    assert.deepEqual(entry.view_overrides.hard, { brightness: 40 });
+});
+
 test("background choices stay on the selected chart and never turn the host video switch on", () => {
     const entry = freshEntry(record());
     changeOverride(entry, "hard", "brightness", 0);

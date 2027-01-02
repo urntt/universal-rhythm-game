@@ -986,8 +986,10 @@ impl App {
             return;
         }
         // Avoid one synchronous library transaction per pointer event. Cancelling drops the preview.
-        if action == Action::Adjust(Setting::ChartOffset) && fraction.is_some() {
-            self.ui.chart_drag = fraction;
+        if let Action::Adjust(key @ (Setting::ChartOffset | Setting::ChartMusic)) = action
+            && let Some(fraction) = fraction
+        {
+            self.ui.chart_drag = Some((key, fraction));
             self.redraw();
         } else {
             self.dispatch(action, reverse, fraction);
@@ -1006,8 +1008,8 @@ impl App {
             }
             self.redraw();
         }
-        if let Some(fraction) = self.ui.chart_drag.take() {
-            self.dispatch(Action::Adjust(Setting::ChartOffset), false, Some(fraction));
+        if let Some((key, fraction)) = self.ui.chart_drag.take() {
+            self.dispatch(Action::Adjust(key), false, Some(fraction));
         }
     }
 

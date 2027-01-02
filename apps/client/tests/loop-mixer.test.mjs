@@ -146,6 +146,28 @@ test("loop latency remains visible with cues off and belongs only to the running
     assert.equal(read().baseMs, undefined);
 });
 
+test("chart music trims the running loop and media equally without overriding mute", async test => {
+    const { mixer, sources, options } = await mixerTest(test, undefined, { musicOffset: -12 });
+    await prepare(mixer);
+    mixer.sync(section, true);
+    const [voice] = sources;
+    assert.equal(voice.gain.gain.value, 0.58);
+    assert.equal(music.volume, 0.58);
+    for (const [volume, offset, level] of [[80, -15, 0.65], [90, 25, 1], [0, 20, 0]]) {
+        options.music = volume;
+        options.musicOffset = offset;
+        mixer.volume();
+        assert.equal(music.volume, level);
+        if (level) {
+            assert.equal(voice.gain.gain.value, level);
+            assert.equal(sources.length, 1);
+        } else assert.ok(voice.stopped);
+    }
+    options.music = 20;
+    options.musicOffset = -50;
+    assert.equal(mixer.musicPercent(), 0);
+});
+
 test("the same source spans a late lap reply and both clocks stay on the rendered samples", async (test) => {
     const { mixer, audio, sources, events, tick, options } = await mixerTest(test);
     await prepare(mixer);

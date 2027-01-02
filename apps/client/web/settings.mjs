@@ -206,6 +206,48 @@ export function appearance(prefs) {
     $("unit").value = prefs.unit;
 }
 
+function musicLevels(player, set) {
+    const { chartSession, prefs } = player;
+    let refresh;
+    const music = slider(t("音乐", "Music"), prefs.music, value => {
+        set("music", value);
+        refresh?.();
+    });
+    if (!player.viewOverrides) return [music];
+    const saved = () => player.viewOverrides?.musicOffset ?? 0;
+    const readout = offset => {
+        const total = Number(player.mixer.musicPercent(offset).toFixed(2));
+        const delta = (offset > 0 ? "+" : "") + offset + "%";
+        return [delta + "\n" + t("合计 ", "Total ") + total + "%", delta + t("，合计 ", ", total ") + total + "%"];
+    };
+    let revision = 0;
+    const editor = sliderEditor(t("本谱音乐", "Chart music"), saved(), () => ++revision, -100, 100, readout);
+    const input = editor.root.control;
+    refresh = () => editor.update(input.valueAsNumber);
+    // Commit on release. A slow transaction cannot replace the preview of a subsequent drag.
+    const submit = async value => {
+        if (chartSession !== player.chartSession || player.openingChart) return;
+        const current = ++revision;
+        try {
+            await player.setOverride("musicOffset", value || undefined, chartSession);
+        } finally {
+            if (chartSession === player.chartSession && current === revision) editor.update(saved());
+        }
+    };
+    input.onchange = act(() => submit(input.valueAsNumber));
+    editor.root.classList.add("timed-adjustment");
+    editor.root.dataset.help = t("在音乐音量上加减，静音时保持静音。松开后应用",
+        "Add to Music for this difficulty. Muting Music takes priority. Release to apply.");
+    const reset = button("", () => {
+        editor.update(0);
+        return submit(0);
+    }, "reset", "square");
+    tip(reset, t("重置本谱音乐", "Reset chart music"));
+    const group = el("div", undefined, "scope-toggle");
+    group.append(editor.root, reset);
+    return [music, group];
+}
+
 // Each difficulty can still be saving while the mixer is closed or another one opens.
 // Share only the latest submitted value across openings. A drag stays local until release.
 function chartOffsets(player, library) {
@@ -514,7 +556,7 @@ export function panels(player, library, refresh, offline, backups) {
         ));
         const targets = options.calibrationTargets.map(({ id, zh, en }) => [id, t(zh, en)]);
         const controls = [
-            range(t("音乐", "Music"), "music"),
+            ...musicLevels(player, set),
             range(t("打击音", "Hit sounds"), "hits"),
             range(t("正解音", "Timing guide"), "guide"),
             nightcore, pitch,

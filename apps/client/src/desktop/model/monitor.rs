@@ -68,7 +68,7 @@ impl Model {
         let queued = output.queued_frames();
         let pair = image.and_then(|image| {
             let song = self.song.as_ref()?;
-            if queued.is_none() || self.settings.controls.music == 0.0 {
+            if queued.is_none() || self.playback_controls().music == 0.0 {
                 return None;
             }
             let audible = output.delivered_time((submitted - self.origin).as_secs_f64())?;

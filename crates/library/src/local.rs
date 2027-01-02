@@ -479,6 +479,9 @@ pub use feedback::{Adjustment, Feedback};
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ViewOverrides {
+    /// Signed percentage points added to the global music gain on this chart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music_offset: Option<i8>,
     /// Artwork and movie brightness, in percent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brightness: Option<f64>,
@@ -625,6 +628,7 @@ impl ViewOverrides {
             .into_iter()
             .flatten()
             .all(|speed| speed.is_finite() && speed > 0.0)
+            && self.music_offset.is_none_or(|value| (-100..=100).contains(&value))
             && self.brightness.is_none_or(|value| (0.0..=100.0).contains(&value))
             && self.outer_distance.is_none_or(|value| value <= 100)
             && self.inner_distance.is_none_or(|value| value <= 100)
@@ -634,6 +638,7 @@ impl ViewOverrides {
 
     /// Fill gaps from a backup without overriding a value chosen on this device.
     pub fn fill_missing(&mut self, other: Self) {
+        self.music_offset = self.music_offset.or(other.music_offset);
         self.brightness = self.brightness.or(other.brightness);
         self.skip_video = self.skip_video.or(other.skip_video);
         self.ring_speed = self.ring_speed.or(other.ring_speed);

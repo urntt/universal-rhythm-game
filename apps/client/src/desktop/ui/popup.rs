@@ -47,6 +47,7 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
                 Row(Offset, "画面偏移", "Visual offset"),
             ];
             if model.library.active().is_some() {
+                lines.insert(1, Row(ChartMusic, "本谱音乐", "Chart music"));
                 lines.push(Row(ChartOffset, "本谱画面", "This chart"));
             }
             lines.extend([

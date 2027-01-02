@@ -89,6 +89,7 @@ impl Hit {
                 | Action::Tune(Control::Audio | Control::Hits | Control::Voices)
                 | Action::Adjust(
                     Setting::Music
+                        | Setting::ChartMusic
                         | Setting::Hits
                         | Setting::Guide
                         | Setting::Offset
@@ -120,7 +121,7 @@ pub struct Ui {
     // Keep a briefly disabled keyboard selection visible without making it a pointer target.
     disabled_focus: Option<Hit>,
     pub scroll_limit: f32,
-    pub chart_drag: Option<f64>,
+    pub chart_drag: Option<(Setting, f64)>,
     // The waveform must keep the bounds used by the pointer until release.
     pub seeking: bool,
     pub feedback: feedback::Feedback,

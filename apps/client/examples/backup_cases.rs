@@ -93,6 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.appear_rate = Some(0.337);
         prefs.slide_fade_ms = Some(-149);
         prefs.brightness = Some(31.5);
+        prefs.music_offset = Some(-16);
         prefs.skip_video = Some(true);
     })?;
     entry.marks.insert(
@@ -157,6 +158,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.appear_rate = Some(0.001);
         prefs.slide_fade_ms = Some(5000);
         prefs.brightness = Some(0.0);
+        prefs.music_offset = Some(25);
         prefs.skip_video = Some(false);
         prefs.ring_feedback.hit_duration = Some(100);
         prefs.line_feedback.particles = Some(false);

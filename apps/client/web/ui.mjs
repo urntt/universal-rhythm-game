@@ -20,6 +20,7 @@ const icons = {
     // To the start, and a step either way, as on the desktop player (D823).
     start: "M5 5v14 M18 5l-8 7 8 7",
     back: "M15 5l-7 7 7 7",
+    reset: "M4 4v6h6 M4 10a8.5 8.5 0 1 1 1.1 7",
     next: "M9 5l7 7-7 7",
     play: "M7 4l13 8-13 8z",
     pause: "M6 5h4v14H6z M14 5h4v14h-4z",

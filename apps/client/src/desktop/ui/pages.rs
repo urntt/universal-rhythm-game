@@ -34,6 +34,7 @@ impl SettingsBlock {
                     },
                 ),
                 (Music, model.t("音乐", "Music")),
+                (ChartMusic, model.t("本谱音乐", "Chart music")),
                 (Hits, model.t("打击音", "Hit sounds")),
                 (Guide, model.t("正解音", "Timing guide")),
                 (OutputDevice, model.t("输出设备", "Output device")),
@@ -61,7 +62,7 @@ impl SettingsBlock {
             SettingsSection::Skins => Vec::new(),
         };
         if model.library.active().is_none() {
-            params.retain(|(setting, _)| *setting != ChartOffset);
+            params.retain(|(setting, _)| !matches!(setting, ChartOffset | ChartMusic));
         }
         Self {
             id,
@@ -300,6 +301,8 @@ impl Ui {
                     }
                     if setting == ChartOffset {
                         self.offscreen(Action::ResetChartOffset, r, top, area.bottom() - 6.0);
+                    } else if setting == ChartMusic {
+                        self.offscreen(Action::ResetChartMusic, r, top, area.bottom() - 6.0);
                     } else if setting == Offset && model.settings.outputs.current().is_some() {
                         self.offscreen(Action::ResetOutputOffset, r, top, area.bottom() - 6.0);
                     }
@@ -353,9 +356,9 @@ impl Ui {
                 toggle(enabled)
             }
         };
-        let chart_ms = self
-            .chart_drag
-            .map_or_else(|| model.library.chart_offset(), crate::model::offset_at);
+        let preview = |key| self.chart_drag.filter(|(setting, _)| *setting == key).map(|(_, f)| f);
+        let chart_ms = preview(ChartOffset).map_or_else(|| model.library.chart_offset(), crate::model::offset_at);
+        let chart_music = preview(ChartMusic).map_or_else(|| model.chart_music(), crate::model::music_offset_at);
         let mut duration_label = None;
         let (value, slider) = match key {
             Language => (
@@ -391,6 +394,10 @@ impl Ui {
             Nightcore => toggle(s.nightcore),
             Pitch => toggle(s.controls.pitch == PitchMode::Keep),
             Music => number(s.controls.music),
+            ChartMusic => (
+                format!("{chart_music:+}%"),
+                Some((f32::from(chart_music) + 100.0) / 200.0),
+            ),
             Hits => number(s.controls.hits),
             Guide => number(s.controls.guide),
             OutputDevice => (model.output_label().to_owned(), None),
@@ -527,6 +534,9 @@ impl Ui {
                 .as_ref()
                 .and_then(|song| song.audio.as_ref()?.decoded_bytes())
                 .map(|bytes| format!("{} ≈{}", model.t("整曲", "Full"), super::player::storage(bytes as u64)))
+        } else if key == ChartMusic {
+            let level = crate::model::adjusted_music(s.controls.music, chart_music);
+            Some(format!("{} {:.0}%", model.t("合计", "Total"), level * 100.0))
         } else if key == ChartOffset {
             Some(format!(
                 "{} {:+} ms",
@@ -627,12 +637,12 @@ impl Ui {
                 .line((rect.x, r.cy()), (x, r.cy()), 4.0, Paint::hex(c.accent));
             self.scene.disc(x, r.cy(), 6.0, Paint::hex(c.accent));
             self.bind(rect, action);
-            if key == ChartOffset || output && s.outputs.current().is_some() {
+            if matches!(key, ChartMusic | ChartOffset) || output && s.outputs.current().is_some() {
                 let reset = Rect::new(r.right() - 38.0, r.y, 36.0, r.h);
-                let action = if key == ChartOffset {
-                    Action::ResetChartOffset
-                } else {
-                    Action::ResetOutputOffset
+                let action = match key {
+                    ChartMusic => Action::ResetChartMusic,
+                    ChartOffset => Action::ResetChartOffset,
+                    _ => Action::ResetOutputOffset,
                 };
                 self.symbol(reset, Icon::Clear, c.muted, action);
             }

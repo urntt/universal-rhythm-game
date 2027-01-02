@@ -1100,6 +1100,39 @@ fn loading_controls_show_the_current_fallback_and_work_by_keyboard_and_touch() -
 }
 
 #[test]
+fn dragged_chart_music_commits_only_on_release_and_never_changes_visual_offset() -> Result<()> {
+    let action = Action::Adjust(Setting::ChartMusic);
+    let mut model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--temporary",
+    ])?)?;
+    model.apply(Action::Page(Page::Settings), false, None)?;
+    let mut app = App::new(model, [1280, 800]);
+    app.ui.render(&mut app.model, [1280.0, 800.0])?;
+    let rect = control(&app, action)?.area;
+    let origin = [rect.cx(), rect.cy()];
+    let left = [rect.x + rect.w * 0.25, rect.cy()];
+    for phase in [Cancelled, Ended] {
+        app.touch(1, Started, origin);
+        app.touch(1, Moved, left);
+        app.ui.render(&mut app.model, [1280.0, 800.0])?;
+        assert_eq!(app.model.chart_music(), 0);
+        assert_eq!(app.ui.chart_drag.map(|(key, _)| key), Some(Setting::ChartMusic));
+        app.touch(1, phase, left);
+        assert_eq!(app.model.chart_music(), if phase == Ended { -50 } else { 0 });
+        assert_eq!(app.model.library.chart_offset(), 0);
+        assert!(app.ui.chart_drag.is_none());
+    }
+    let clear = control(&app, Action::ResetChartMusic)?.area;
+    app.ui.mouse = Some([clear.cx(), clear.cy()]);
+    app.press(false);
+    assert_eq!(app.model.chart_music(), 0);
+    Ok(())
+}
+
+#[test]
 fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Result<()> {
     let action = Action::Adjust(Setting::ChartOffset);
     let mut blank = settings()?;
@@ -1117,7 +1150,10 @@ fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Res
         app.touch(1, Started, origin);
         app.touch(1, Moved, right);
         assert_eq!(app.model.library.chart_offset(), 0);
-        assert_eq!(app.ui.chart_drag.map(crate::model::offset_at), Some(250));
+        assert_eq!(
+            app.ui.chart_drag.map(|(key, f)| (key, crate::model::offset_at(f))),
+            Some((Setting::ChartOffset, 250))
+        );
         app.touch(1, phase, right);
         assert_eq!(app.model.library.chart_offset(), if phase == Ended { 250 } else { 0 });
         assert!(app.ui.chart_drag.is_none());

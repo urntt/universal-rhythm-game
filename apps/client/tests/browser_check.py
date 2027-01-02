@@ -1008,6 +1008,65 @@ def difficulties(page: Page):
     print("Verified independent paused selections with shared music and artwork across all five difficulties.")
 
 
+def chart_music_levels(page: Page):
+    chart = page.locator("#chart")
+    current = chart.input_value()
+    another = "basic" if current != "basic" else "advanced"
+    music = page.get_by_role("slider", name="Music", exact=True)
+    trim = page.get_by_role("slider", name="Chart music", exact=True)
+    reset = page.get_by_role("button", name="Reset chart music", exact=True)
+
+    def level(value):
+        page.wait_for_function("v => Math.abs(document.getElementById('music').volume * 100 - v) < 0.01", arg=value)
+
+    def set_value(slider, value):
+        slider.evaluate("""(node, value) => {
+            node.valueAsNumber = value;
+            node.dispatchEvent(new Event("input", { bubbles: true }));
+            node.dispatchEvent(new Event("change", { bubbles: true }));
+        }""", value)
+
+    def switch(value):
+        page.locator("#close").tap()
+        chart.select_option(value)
+        wait_for_player(page)
+        expect(chart).to_have_value(value)
+        page.locator("#audio").tap()
+
+    page.locator("#audio").tap()
+    original = int(music.input_value())
+    expect(trim).to_have_value("0")
+    set_value(music, 75)
+    set_value(trim, -35)
+    level(40)
+    expect(trim).to_have_attribute("aria-valuetext", "-35%, total 40%")
+    switch(another)
+    expect(trim).to_have_value("0")
+    level(75)
+    set_value(music, 60)
+    switch(current)
+    expect(trim).to_have_value("-35")
+    level(25)
+    set_value(trim, 100)
+    level(100)
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 400})
+    try:
+        expect(reset).to_be_visible()
+        assert page.locator("#panelContent").evaluate("p => p.scrollWidth <= p.clientWidth + 1")
+        assert trim.evaluate("n => n.getBoundingClientRect().width >= 130")
+    finally:
+        page.set_viewport_size(viewport)
+    set_value(music, 0)
+    level(0)
+    set_value(music, original)
+    reset.tap()
+    level(original)
+    expect(trim).to_have_value("0")
+    page.locator("#close").tap()
+    print("Verified per-chart music changes, global mute and a narrow mixer with shared media.")
+
+
 def chart_panels(page: Page):
     # Same time, different labels. A button rendered from one difficulty must never edit the other.
     result = page.evaluate("""async () => {
@@ -5398,6 +5457,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
             difficulties(page)
+            chart_music_levels(page)
             chart_panels(page)
             rapid_difficulties(page)
             nightcore_speed(page)

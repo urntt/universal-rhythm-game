@@ -71,7 +71,8 @@ export class Player {
         const before = this.#viewOverrides;
         this.#viewOverrides = values;
         // Apply pending edits immediately and roll back the media as well as the controls on a failed save.
-        if (!this.openingChart && (before?.brightness !== values?.brightness ||
+        if (!this.openingChart && (before?.musicOffset !== values?.musicOffset ||
+            before?.brightness !== values?.brightness ||
             before?.skipVideo !== values?.skipVideo)) this.appearance();
     }
 
@@ -144,7 +145,7 @@ export class Player {
 
     #configureMonitor(restart = false) {
         if (!this.prefs.monitor) this.syncReadings.clear();
-        else if (restart || !this.state.playing || !this.prefs.music) this.syncReadings.finish();
+        else if (restart || !this.state.playing || !this.mixer.musicPercent()) this.syncReadings.finish();
         if (!this.prefs.monitor || !this.state.playing) this.#painter.clearTiming();
         this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend, restart);
     }
@@ -921,7 +922,7 @@ export class Player {
             if (hud.playing) {
                 const readAudio = measure ? (submitted) => {
                     const audio = this.mixer.frameAudio(hud, sample);
-                    this.syncReadings.observe(submitted, hud, offset, this.prefs.music ? audio : undefined);
+                    this.syncReadings.observe(submitted, hud, offset, this.mixer.musicPercent() ? audio : undefined);
                     return audio;
                 } : undefined;
                 this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes, readAudio);
