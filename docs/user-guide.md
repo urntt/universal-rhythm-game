@@ -81,6 +81,8 @@
 
 在“圆环映射”分组里选择“连锁 Slide 箭头”。默认“分段留空”将每一段按独立滑条排布。选“圆弧补齐”，两段沿判定圈的圆弧相接时会补一枚箭头。选“整条均布”，箭头会沿整条路径等距排列。这三档只影响连锁箭头，保留圆环原样的下落预览也会使用。引导星、打击音和判定不变。
 
+按原谱预览 Phira 谱包时，画布宽高比以 `aspectRatio` 为上限（缺省 16∶9）。打开侧栏或换到竖屏时，画布随可用区域收窄。谱包设置 `forceAspectRatio: true` 时保持指定比例，居中显示。判定线移动、音符接近距离和随线移动的界面会一起调整，音符图案保持原有形状。裸谱和圆环谱切换得到的下落视图默认沿用原画布（D924）。
+
 下落式预览时，可以在“画面与控件”打开“判定线编号”。编号从 0 开始，跟随谱面中的线序和位置，透明线也会标出。重叠的原点共用一个标签，例如 `1-3` 表示第 1、2、3 号线。镜像后数字仍正向显示。此项默认关闭，可以只给当前难度打开。
 
 圆环谱切到下落式时，会生成八轨布局。“画面与控件”中的“八轨分道线”默认开启。开启“按列高亮”后，自动演示按下的列从判定线向上亮起，松开后用 100 毫秒淡出。此项默认关闭，独立于触摸轨迹和打击特效。关闭分道线会一起隐藏列高亮，保留开关值。原生下落谱保留作者编排，快捷面板不显示八轨专用项，仍可在完整设置中调整。
@@ -1111,6 +1113,8 @@ Falling mirror starts off. Choose Left / right, Up / down or Both axes to flip n
 Under Display & controls, resize ring Taps, Holds, Touches and Slide arrows separately. Each defaults to 100% and ranges from 0% to 200% in one-point steps. Tap includes star heads and Drags or Flicks kept on ring keys. Hold changes width and cap size. Touch includes Touch Holds and stacked borders. Slide scales arrows and fan bands without moving the path or changing the guide star. At 0% the art disappears. Sounds, judgments, scoring and fireworks continue. Each value can be overridden for this difficulty.
 
 Under Ring mapping, choose Chained Slide arrows. Separate segments, the default, gives each section the spacing of a standalone slide. Fill arc joints adds one arrow where two arcs along the judgment ring meet. Space continuously places arrows at equal intervals along the whole path. This also applies to Slides kept on the original ring in a falling preview. Guide stars, sounds and judgments stay unchanged.
+
+When you open a Phira package in its native falling view, `aspectRatio` sets the maximum width-to-height ratio (16:9 by default). The canvas adapts to narrower layouts, including portrait screens and open side panels. With `forceAspectRatio: true`, the canvas stays centered at the specified ratio. Line motion, note travel and attached HUD elements adjust together while note artwork keeps its shape. Standalone charts and falling previews of ring charts keep their own canvas by default (D924).
 
 In Falling, turn on Line numbers under Display & controls to track the origin of each judgment line, including transparent ones. Indices start at 0 in chart order. Lines with the same origin share a label such as `1-3` for lines 1, 2 and 3. Numbers stay upright when mirrored. This starts off and can be enabled for just one difficulty.
 

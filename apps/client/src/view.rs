@@ -216,6 +216,7 @@ impl crate::NoteMods {
 /// One native or derived layout for the selected difficulty.
 pub struct View {
     scene: Scene,
+    canvas: crate::canvas::Canvas,
     ring: crate::RingPreview,
     mods: crate::NoteMods,
     demo: Arc<Demo>,
@@ -452,6 +453,11 @@ impl View {
             HashMap::new()
         };
         let mut view = Self {
+            canvas: if native && field == PlayfieldKind::Lines {
+                crate::canvas::Canvas::new(source)
+            } else {
+                crate::canvas::Canvas::default()
+            },
             touch_counts: crate::skins::TouchCounts::default(),
             grade_counts: std::sync::OnceLock::new(),
             area_presses: std::sync::OnceLock::new(),
@@ -651,6 +657,16 @@ impl View {
         &self.scene
     }
 
+    /// Lines for the current stage size, with a Phira package's aspect ratio applied to its native layout.
+    /// Mapped views and raw charts keep their own dimensions. A ring has no line canvas.
+    #[must_use]
+    pub fn lines_for(&self, size: [f64; 2]) -> Option<std::borrow::Cow<'_, LineScene>> {
+        match self.scene() {
+            Scene::Lines(scene) => Some(self.canvas.project(scene, size)),
+            Scene::Ring { .. } => None,
+        }
+    }
+
     /// Whether the notes are drawn on the ring, where MajdataPlay's tap speed sets how fast they come (D813).
     pub fn is_ring(&self) -> bool {
         matches!(self.scene, Scene::Ring { .. })
@@ -807,6 +823,7 @@ impl View {
         preview: Preview,
         motion: urg_renderer::ring::RingMotion,
         clock: Option<&mut EffectClock>,
+        lines: Option<&LineScene>,
     ) -> Frame {
         let picture = match &self.scene {
             Scene::Ring { scene, fingers } => Picture::Ring {
@@ -818,16 +835,19 @@ impl View {
                     Vec::new()
                 },
             },
-            Scene::Lines(scene) => Picture::Lines {
-                field: scene.preview_frame(seconds, preview),
-                effects: if !preview.is_auto {
-                    Vec::new()
-                } else if let Some(clock) = clock {
-                    scene.auto_effects_with_clock(seconds, rate, clock)
-                } else {
-                    scene.auto_effects(seconds, rate)
-                },
-            },
+            Scene::Lines(scene) => {
+                let scene = lines.unwrap_or(scene);
+                Picture::Lines {
+                    field: scene.preview_frame(seconds, preview),
+                    effects: if !preview.is_auto {
+                        Vec::new()
+                    } else if let Some(clock) = clock {
+                        scene.auto_effects_with_clock(seconds, rate, clock)
+                    } else {
+                        scene.auto_effects(seconds, rate)
+                    },
+                }
+            }
         };
         Frame {
             seconds,

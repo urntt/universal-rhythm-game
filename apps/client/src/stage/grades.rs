@@ -24,7 +24,13 @@ fn draw_images(
 }
 
 impl Stage {
-    pub(super) fn grades(&mut self, player: &Player, at: f64, size: [f64; 2]) {
+    pub(super) fn grades(
+        &mut self,
+        player: &Player,
+        at: f64,
+        size: [f64; 2],
+        projected: Option<&urg_renderer::lines::LineScene>,
+    ) {
         let view = player.view();
         let style = self.grade_style;
         let placement = style.placement(view.is_ring());
@@ -112,6 +118,7 @@ impl Stage {
                 }
             }
             Scene::Lines(scene) => {
+                let scene = projected.unwrap_or(scene);
                 if !style.shows_line(urg_gameplay::falling::Grade::Perfect) {
                     return;
                 }

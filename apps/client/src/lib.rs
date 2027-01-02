@@ -10,6 +10,7 @@ pub mod attach;
 pub mod audio;
 pub mod backup;
 pub mod calibration;
+mod canvas;
 pub mod choices;
 pub mod diagnostics;
 pub mod exchange;
@@ -751,7 +752,13 @@ impl Player {
 
     /// Sample an explicit song time, for example the audible position of the host's output.
     pub fn frame_at(&self, seconds: f64) -> Frame {
-        self.view()
-            .frame(seconds, self.transport.rate(), self.preview, Default::default(), None)
+        self.view().frame(
+            seconds,
+            self.transport.rate(),
+            self.preview,
+            Default::default(),
+            None,
+            None,
+        )
     }
 }

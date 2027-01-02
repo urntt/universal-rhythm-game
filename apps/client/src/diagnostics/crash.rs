@@ -95,6 +95,7 @@ const NATIVE_SOURCES: &[&str] = &[
     "backup/preferences.rs",
     "backup/skins.rs",
     "calibration.rs",
+    "canvas.rs",
     "choices.rs",
     "desktop/backups.rs",
     "desktop/backups/io.rs",

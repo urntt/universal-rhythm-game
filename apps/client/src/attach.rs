@@ -9,7 +9,7 @@
 
 use urg_urc::line::UiElement;
 
-use crate::{Player, Scene};
+use crate::Player;
 
 /// How a part of the HUD is drawn while a line carries it, in the pixels of the stage, with `y` down.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,7 +56,7 @@ impl Carried {
 /// of its own.
 #[must_use]
 pub fn carried(player: &Player, seconds: f64, size: [f64; 2]) -> Vec<Carried> {
-    let Scene::Lines(scene) = player.view().scene() else {
+    let Some(scene) = player.view().lines_for(size) else {
         return Vec::new();
     };
     if player.view().report().is_some() || !seconds.is_finite() {

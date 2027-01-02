@@ -190,14 +190,8 @@ fn to_box(area: Rect) -> hud::Box {
 }
 
 /// The chart's own drawing area on `game`, for parts to snap to: the ring's square, or a falling chart's canvas.
-fn chart_canvas(player: &urg_client::Player, game: Rect) -> Rect {
-    let (width, height) = match player.view().scene() {
-        urg_client::Scene::Lines(scene) => {
-            let (w, h) = scene.canvas_size();
-            (w as f32, h as f32)
-        }
-        urg_client::Scene::Ring { .. } => (1.0, 1.0),
-    };
+fn chart_canvas((w, h): (f64, f64), game: Rect) -> Rect {
+    let (width, height) = (w as f32, h as f32);
     let scale = (game.w / width).min(game.h / height);
     let (w, h) = (width * scale, height * scale);
     Rect::new(game.cx() - w / 2.0, game.cy() - h / 2.0, w, h)
@@ -354,12 +348,13 @@ impl Ui {
         self.scene.stage.skin = model.skins.ready();
         self.scene.stage.grade_style = urg_client::grades::GradeStyle { feedback, ..style };
         // The package's videos go over the background and under the lines (D810), inside the stage.
-        if let (Some(videos), urg_client::Scene::Lines(scene)) = (player.view().videos(), player.view().scene()) {
+        let size = [f64::from(game.w), f64::from(game.h)];
+        let lines = player.view().lines_for(size);
+        if let (Some(videos), Some(scene)) = (player.view().videos(), lines.as_deref()) {
             let clips: Vec<_> = extras
                 .iter()
                 .map(|frame| frame.as_ref().map(|(_, clip)| *clip))
                 .collect();
-            let size = [f64::from(game.w), f64::from(game.h)];
             self.scene.clip(Some(r));
             let tint = self.scene.stage.line_tint(player.is_auto());
             for placed in videos.place_with_indicator(scene, sampled.visual, size, &clips, tint) {
@@ -376,12 +371,12 @@ impl Ui {
         let result = self.scene.stage.draw_with_notes(
             player,
             sampled.visual,
-            [f64::from(game.w), f64::from(game.h)],
+            size,
             settings.active_layers(),
             model.sample_draw.then_some(&mut self.scene.notes),
         );
         // Lines of a chart shown as written can carry parts of the HUD (D808).
-        let carried = urg_client::attach::carried(player, sampled.visual, [f64::from(game.w), f64::from(game.h)]);
+        let carried = urg_client::attach::carried(player, sampled.visual, size);
         let carry = |element| carried.iter().copied().find(|part: &Carried| part.element == element);
         // The ring's combo lies on its disc under the notes, and an approximated falling view's under the whole
         // stage, both faded; a chart shown as written draws it over its lines, as Phira does (D809).
@@ -416,7 +411,7 @@ impl Ui {
                     || self.scene.stage.combo_grade.is_some())
         });
         let parts = (carry(UiElement::ComboNumber), carry(UiElement::Combo));
-        let canvas = chart_canvas(player, game);
+        let canvas = chart_canvas(lines.map_or((1.0, 1.0), |scene| scene.canvas_size()), game);
         let movable = |ui: &mut Self, part, default| {
             if compact.is_some() {
                 (0.0, 0.0)

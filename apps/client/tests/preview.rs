@@ -1628,6 +1628,80 @@ fn package(files: &[(&str, &[u8])]) -> std::result::Result<Vec<u8>, Box<dyn std:
     Ok(writer.finish()?.into_inner())
 }
 
+fn aspect_player(info: &str) -> Result<Player> {
+    let layer = serde_json::json!({
+        "moveXEvents": [{"start": 100, "end": 100, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}],
+        "moveYEvents": [{"start": -225, "end": -225, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}],
+        "alphaEvents": [{"start": 255, "end": 255, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}],
+    });
+    let chart = serde_json::json!({
+        "BPMList": [{"bpm": 60, "startTime": [0, 0, 1]}], "META": {"RPEVersion": 150, "offset": 0},
+        "judgeLineList": [
+            {"attachUI": "score", "eventLayers": [layer], "notes": []},
+            {"eventLayers": [layer], "notes": [
+                {"type": 1, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 0, "above": 1}
+            ]}
+        ]
+    });
+    let info = format!("chart: chart.json\n{info}");
+    let bytes = package(&[
+        ("info.yml", info.as_bytes()),
+        ("chart.json", &serde_json::to_vec(&chart)?),
+    ])?;
+    Ok(Player::read(&bytes, Some(Format::Pez), None)?)
+}
+
+#[test]
+fn phira_resizes_the_notes_effects_grade_and_carried_score_together() -> Result {
+    let player = aspect_player("aspectRatio: 2\n")?;
+    let original = player.frame_at(2.0);
+    let mut stage = Stage::default();
+    stage.grade_style.line_grade = urg_library::local::GradePosition::Hit;
+    for (width, ratio) in [(1350.0, 2.0), (675.0, 1.0), (1800.0, 2.0), (675.0, 1.0)] {
+        let size = [width, 675.0];
+        let scene = player.view().lines_for(size).ok_or("native lines")?;
+        assert_eq!(scene.canvas_size(), (1350.0, 1350.0 / ratio));
+        let parts = urg_client::attach::carried(&player, 2.0, size);
+        assert_eq!(parts.len(), 1);
+        let dx = 50.0 * ratio;
+        assert_eq!(parts[0].offset, [dx, 168.75]);
+        let center = [width / 2.0 + dx, 506.25];
+        let state = stage.draw(&player, 2.13, size, Layers::default()).ok_or("auto")?;
+        assert_eq!(state.combo, 1);
+        let label = stage.labels.iter().find(|l| l.text == "PERFECT").ok_or("grade")?;
+        assert_eq!(label.center.0, center[0]);
+        assert!((label.center.1 - (center[1] - 675.0 * 0.055)).abs() < 1e-6);
+        assert!(
+            stage
+                .batch
+                .data()
+                .as_chunks::<{ urg_renderer::batch::STRIDE }>()
+                .0
+                .iter()
+                .any(|row| row[0] == center[0] as f32 && row[1] == center[1] as f32)
+        );
+    }
+    assert!(player.frame_at(2.0) == original);
+    Ok(())
+}
+
+#[test]
+fn phira_forced_ratio_and_package_defaults_survive_narrow_screens_and_bad_metadata() -> Result {
+    for (info, wide, narrow) in [
+        ("aspectRatio: 2\nforceAspectRatio: true\n", 2.0, 2.0),
+        ("aspectRatio: 0\n", 16.0 / 9.0, 0.5),
+        ("aspectRatio: 1e30\n", 16.0 / 9.0, 0.5),
+        ("", 16.0 / 9.0, 0.5),
+    ] {
+        let player = aspect_player(info)?;
+        for (width, ratio) in [(1800.0, wide), (400.0, narrow), (0.0, 1.5), (f64::NAN, 1.5)] {
+            let scene = player.view().lines_for([width, 800.0]).ok_or("lines")?;
+            assert_eq!(scene.canvas_size(), (1350.0, 1350.0 / ratio));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn a_phira_package_brings_its_screen_effects_and_background_dim() -> Result {
     use urg_client::screen::{Pass, Preset};

@@ -195,12 +195,14 @@ impl Stage {
         let mut fresh = EffectClock::default();
         let clock = self.live.as_mut().map_or(&mut fresh, |(_, clock)| clock);
         clock.set_duration(duration);
+        let projected = player.view().lines_for(size);
         let frame = player.view().frame(
             seconds,
             player.transport().rate(),
             player.preview,
             self.grade_style.ring_motion(),
             Some(clock),
+            projected.as_deref(),
         );
         let center = Point(size[0] * 0.5, size[1] * 0.5);
         let screen = size[0].min(size[1]);
@@ -304,6 +306,7 @@ impl Stage {
                 }
             }
             (Scene::Lines(scene), Picture::Lines { mut field, effects }) => {
+                let scene = projected.as_deref().unwrap_or(scene);
                 let (width, height) = scene.canvas_size();
                 let space = Space {
                     center,
@@ -433,7 +436,7 @@ impl Stage {
         }
         self.line_labels = self.labels.len();
         if frame.demo.is_some() {
-            self.grades(player, seconds, size);
+            self.grades(player, seconds, size, projected.as_deref());
         }
         if let Some(counter) = counter {
             counter.finish();

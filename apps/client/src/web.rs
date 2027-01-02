@@ -590,8 +590,10 @@ impl WebPlayer {
         hud["carried"] = Value::Array(carried);
         // Where each `extra.json` video is drawn, in the stage's pixels (D810).
         let view = self.player.view();
-        let videos: Vec<_> = match (view.videos(), view.scene()) {
-            (Some(videos), crate::Scene::Lines(scene)) => videos
+        let lines = view.lines_for([width, height]);
+        hud["canvas"] = json!(lines.as_deref().map(|scene| scene.canvas_size()));
+        let videos: Vec<_> = match (view.videos(), lines.as_deref()) {
+            (Some(videos), Some(scene)) => videos
                 .place_with_indicator(
                     scene,
                     sample.visual,
