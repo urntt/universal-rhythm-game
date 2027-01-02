@@ -4241,6 +4241,20 @@ def chart_selection(page: Page, url: str):
         expect(page.locator("#player")).to_be_visible()
         expect(page.locator("#song")).to_have_text("Preview")
         mark("ready")
+    # Dispatch the actual event. Assigning worker.onmessageerror can create an ordinary property
+    # instead of subscribing to it, and calling that property in a test would miss the failure.
+    page.evaluate("""() => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(data, ...args) {
+            if (data.type !== "open") return post.call(this, data, ...args);
+            Worker.prototype.postMessage = post;
+            queueMicrotask(() => this.dispatchEvent(new MessageEvent("messageerror")));
+        };
+    }""")
+    files.set_input_files(chart("Interrupted"))
+    expect(page.locator("#notice")).to_contain_text("Reopen the chart")
+    expect(page.locator("#open")).to_be_enabled()
+    expect(page.locator("#song")).to_have_text("Preview")
     page.evaluate("""() => {
         const read = File.prototype.arrayBuffer;
         window.restoreRead = () => { File.prototype.arrayBuffer = read; };

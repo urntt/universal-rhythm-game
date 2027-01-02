@@ -8,6 +8,7 @@ globalThis.fetch = async (source) => {
     if (source.href !== wasm.href) throw new Error("unexpected asset");
     return new Response(await readFile(wasm), { headers: { "Content-Type": "application/wasm" } });
 };
-globalThis.self = { postMessage: (answer, transfer) => parentPort.postMessage(answer, transfer) };
+globalThis.self = new EventTarget();
+self.postMessage = (answer, transfer) => parentPort.postMessage(answer, transfer);
 await import("../examples/worker/worker.mjs");
 parentPort.on("message", (data) => self.onmessage({ data }));

@@ -2,6 +2,7 @@
 
 import argparse
 from io import BytesIO
+import json
 from pathlib import Path
 import re
 from zipfile import ZipFile
@@ -60,6 +61,60 @@ def retry_inspection(page, download):
     retry(3)
 
 
+def interrupt_worker(page, operation):
+    # Unlike a synchronous postMessage failure, a broken channel loses the parsed chart.
+    page.evaluate("""op => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(data, ...args) {
+            if (data.op !== op) return post.call(this, data, ...args);
+            Worker.prototype.postMessage = post;
+            this.dispatchEvent(new MessageEvent("messageerror"));
+        };
+    }""", operation)
+
+
+def retry_after_worker_loss(page, download):
+    # Continue with the two difficulties from retry_inspection. Export only the three-note chart.
+    page.locator("#to").select_option("urc-archive")
+    page.locator("input[name=all]").uncheck()
+    selected = page.locator("#difficulty").input_value()
+    interrupt_worker(page, "convert")
+    page.locator("#convert").click()
+    expect(page.locator("#status")).to_contain_text("Worker stopped")
+    expect(download).to_be_hidden()
+    page.locator("#retry").click()
+    expect(download).to_have_attribute("download", "Retry.urc")
+    expect(page.locator("#difficulty")).to_have_value(selected)
+    expect(page.locator("input[name=all]")).not_to_be_checked()
+    with page.expect_download() as pending:
+        download.click()
+    with ZipFile(pending.value.path()) as archive:
+        charts = json.loads(archive.read("urc.json"))["charts"]
+        assert [chart["id"] for chart in charts] == [selected]
+
+    # A seek can fail while the form is idle. Keep the previous download until the user retries.
+    interrupt_worker(page, "frame")
+    page.locator("#seek").evaluate("""slider => {
+        slider.value = "0.25";
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+    }""")
+    expect(page.locator("#status")).to_contain_text("Worker stopped")
+    expect(download).to_be_visible()
+    page.locator("#retry").click()
+    expect(page.locator("#leftImage")).to_be_visible()
+    expect(page.locator("#seek")).to_have_value("0.25")
+    expect(page.locator("#message")).to_be_hidden()
+    expect(download).to_be_hidden()
+
+    interrupt_worker(page, "inspect")
+    page.locator("#difficulty").select_option(index=0)
+    expect(page.locator("#status")).to_contain_text("Worker stopped")
+    page.locator("#retry").click()
+    expect(page.locator("#meta")).to_contain_text("2 notes")
+    expect(page.locator("#message")).to_be_hidden()
+    expect(download).to_be_hidden()
+
+
 def recover_adx(page, download):
     data = BytesIO()
     with ZipFile(data, "w") as package:
@@ -85,11 +140,22 @@ def recover_adx(page, download):
         expect(download).to_be_hidden()
 
     failed("")
+    interrupt_worker(page, "open")
     folder.select_option("A/")
+    expect(page.locator("#status")).to_contain_text("Worker stopped")
+    expect(folder).to_have_value("A/")
+    page.locator("#language").click()
+    expect(page.locator("#status")).to_contain_text("重新读取原文件")
+    page.locator("#language").click()
+    page.locator("#retry").click()
     expect(page.locator("#title")).to_have_text("First")
     expect(convert).to_be_enabled()
     page.locator("#to").select_option("urc-archive")
+    interrupt_worker(page, "convert")
     convert.click()
+    expect(page.locator("#status")).to_contain_text("Worker stopped")
+    page.locator("#retry").click()
+    expect(page.locator("#title")).to_have_text("First")
     with page.expect_download() as pending:
         download.click()
     with ZipFile(pending.value.path()) as archive:
@@ -171,6 +237,7 @@ def check(browser, document, engine):
     assert pending.value.suggested_filename == "close.pec"
     assert b"64.000001" in pending.value.path().read_bytes()
     retry_inspection(page, download)
+    retry_after_worker_loss(page, download)
     recover_adx(page, download)
     context.close()
     assert not requests, requests

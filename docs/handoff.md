@@ -54,14 +54,14 @@
 ### 未查清的 WebKit 失败
 
 - `11d0f358` 在转换页已选文件后打开播放器，`f8f0bec7` 在连续打开两份 WebM 再选 MP4 时停在加载中。后一轮 Wasm 请求用时不足 0.4 秒，30 秒后标题仍未更新。Windows WebKit 同一配置连续 64 次本地选谱通过，只核对到控件可用。
-- D916 修复了两个可单独复现的故障。接收方无法读取消息时释放等待中的请求，启动时读取日志配置失败也会答复。还没有证据表明原超时也出在这里。现在两处浏览器测试都逐段记录耗时。若再现，先看 [分支检查记录](development/m3-review.md#分支检查记录)，再核对 CI 最后收到的阶段及下一步，勿扩大超时或用重跑遮盖。
+- D916 修复了两个可单独复现的故障。接收方无法读取消息时释放等待中的请求，启动时读取日志配置失败也会答复。D917 进一步验证用真实事件分发时 Chromium 的处理器注册和独立转换器的重试。还没有证据表明原超时也出在这里。现在两处浏览器测试都逐段记录耗时。若再现，先看 [分支检查记录](development/m3-review.md#分支检查记录)，再核对 CI 最后收到的阶段及下一步，勿扩大超时或用重跑遮盖。
 
 ### 没读完的代码审查
 
-第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 49/55，Python 测试文件已读 16/27，合计查出并修好 9 处。余下文件如下。
+第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 49/55，Python 测试文件已读 17/27，合计查出并修好 12 处。余下文件如下。
 
 - `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`、`browser_check.py`、`conversion_case.py`、`diagnostics_case.py`、`library_case.py`、`playback_case.py`、`playback_output.py`、`pwa_check.py`、`test_build_desktop.py`、`test_build_web.py`、`test_playback_output.py`。
-- `crates/wasm/tests/` 下的 `smoke.mjs`、`offline_converter.py`。
+- `crates/wasm/tests/` 下的 `smoke.mjs`。
 
 每完成一组，在逐文件表 `crates/renderer/src/svg/gif_frames.rs` 之前记录读过的范围、发现和处理结果，并同步更新 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页的进度。
 

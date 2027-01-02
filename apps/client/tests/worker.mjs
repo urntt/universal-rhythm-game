@@ -12,13 +12,12 @@ if (!isMainThread) {
         if (workerData.offline) throw Error("disconnected");
         return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
     };
-    globalThis.self = {
-        postMessage: (reply, transfer) => parentPort.postMessage(reply, transfer),
-    };
+    globalThis.self = new EventTarget();
+    self.postMessage = (reply, transfer) => parentPort.postMessage(reply, transfer);
     await import(pathToFileURL(resolve(workerData.site, "worker.mjs")));
     if (workerData.checkDelivery) {
         // A failed structured clone never delivers a serial number to the receiver.
-        self.onmessageerror();
+        self.dispatchEvent(new MessageEvent("messageerror"));
         const parse = JSON.parse;
         JSON.parse = (value, ...args) => {
             if (typeof value === "string" && value.includes('"maxAttached"')) throw Error("damaged log options");

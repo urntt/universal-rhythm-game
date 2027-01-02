@@ -342,7 +342,7 @@ MajdataPlay 皮肤可为 Break 各档分数、快慢组合文字和高光分别�
    - **成品核对**只检查所选难度的目标玩法，跳过随附原谱。排除假音符和未解析内容后，按起点和终点各排一次序，显示同一位次的最大时间偏差。正值表示成品较晚。位次不等于音符 ID。没有判定音符或数量不一致时不计算偏差。
    - 点击可定位的偏差，在较早的时间点前 80 毫秒暂停对照，最早定位到 0 秒。音乐取自原谱。原谱有两种玩法时，音符数和密度图跟随“原谱视图”。原样保留两种玩法导出 URC 时，切换视图也会更新成品画面和时序核对，无需再次转换。指定目标玩法时核对目标不变。成品诊断只在本页显示。请在目标播放器中复核。
 4. **核对报告。** 转换统计和严格模式只检查本次要转换的难度。导出全部难度时，任一难度出现无法精确转换的内容都可能让严格模式停止。停止时可查看具体诊断代码和原文。中文界面还会解释已知问题。切换语言不需要重新转换。已有目标玩法时直接沿用，映射选项不改变它。点“损失”等类别按来源检查诊断。准确转换统计原谱对象，其他三项统计报告条目。HTML 与 JSON 报告包含经过脱敏的读取和写出诊断，页面还显示本地校验结果。URC 选择保留原样时不生成玩法转换报告。
-5. **取消。** 读取或转换期间可以取消，页面会释放当前会话及未保存的导出。重试会重新读取文件。关闭或刷新页面后需要重新选择文件。
+5. **取消。** 读取或转换期间可以取消，页面会释放当前会话及未保存的导出。重试会重新读取文件。若转换模块意外停止，点“重试”可恢复所选曲目、难度和预览位置。重试导出会按当前设置重新转换。仅预览中断时，如需保留已生成的成品，请先下载再重试。关闭或刷新页面后需要重新选择文件。
 
 ## 用命令行处理谱面
 
@@ -1372,7 +1372,7 @@ To use conversion in your own web page, follow the [local package instructions](
    - **Export check** covers the target playfield of the selected difficulty and ignores embedded originals. It excludes fake notes and unparsed text, sorts starts and ends separately and shows the largest shift between matching ranks in each list. Positive values mean later times in the export. Ranks do not identify notes. Shifts are unavailable if judged counts differ or are zero.
    - Click a linked shift to pause 80 ms before the earlier time, clamped at zero. Music comes from the source. With two playfields, the note count and density follow **Source view**. When exporting URC with **Keep**, switching views also updates the export preview and timing check without another conversion. An explicit target stays fixed. Export check diagnostics stay on the page. Verify the file in the target player.
 4. **Read the report.** Conversion counts and strict mode cover only the difficulties being converted. When exporting all difficulties, a loss in any of them can stop strict conversion. Check the diagnostic code and original message. The Chinese interface adds explanations for known problems. Switching languages does not require another conversion. Mapping options leave existing target playfields unchanged. Select a category such as **Lost** to review diagnostics and source locations. **Exact** counts source objects. The other three totals count entries. HTML and JSON reports include redacted read and write diagnostics. The page also shows local validation results. **Keep** for URC skips playfield conversion and its report.
-5. **Cancel.** Cancel a read or conversion to release the session and unsaved exports. Retry reopens the file. Closing or reloading the page clears the selection.
+5. **Cancel.** Cancel a read or conversion to release the session and unsaved exports. Retry reopens the file. If the worker stops, retry to restore the song, difficulty and preview position. Retrying an export also runs the conversion with the current settings. If only the preview failed, download any previous result you want to keep before retrying. Closing or reloading the page clears the selection.
 
 ## Work with charts on the command line
 

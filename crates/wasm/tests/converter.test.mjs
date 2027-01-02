@@ -227,10 +227,10 @@ test("worker IDs survive reordered replies, cancellation, and a subsequent new w
     const workers = [];
     const sent = [];
     const bridge = client(() => {
-        const worker = {
+        const worker = Object.assign(new EventTarget(), {
             postMessage: (message) => sent.push(message),
             terminate() { this.dead = true; },
-        };
+        });
         workers.push(worker);
         return worker;
     });
@@ -257,4 +257,32 @@ test("worker IDs survive reordered replies, cancellation, and a subsequent new w
     workers[1].onerror({ message: "worker failed" });
     await assert.rejects(stopped, /worker failed/);
     assert.equal(workers[1].dead, true);
+});
+
+test("a receiver that cannot decode a request invalidates the chart until the next successful open", async () => {
+    const workers = [];
+    const bridge = client(() => {
+        const worker = Object.assign(new EventTarget(), {
+            postMessage({ id, op }) {
+                if (op === "open") queueMicrotask(() => this.onmessage({ data: { id, ok: true } }));
+            },
+            terminate() { this.dead = true; },
+        });
+        workers.push(worker);
+        return worker;
+    });
+    await bridge.run("open");
+    const first = assert.rejects(bridge.run("convert"), /Worker stopped/);
+    const second = assert.rejects(bridge.run("frame"), /Worker stopped/);
+    const failure = { data: { deliveryFailed: true } };
+    workers[0].onmessage(failure);
+    assert.equal(workers[0].dead, true);
+    assert.equal(bridge.hasChart, false);
+    await Promise.all([first, second]);
+    await bridge.run("open");
+    workers[0].onmessage(failure);
+    assert.equal(bridge.hasChart, true);
+    assert.equal(workers.length, 2);
+    bridge.close();
+    assert.equal(bridge.hasChart, false);
 });

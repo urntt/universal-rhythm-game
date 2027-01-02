@@ -12,6 +12,9 @@ function describeProblem({ action, message, strictCode }, t, explanation) {
     if (action === "cancel") return t("已取消，可以重新读取。", "Cancelled. Retry to reopen the file.");
     if (message === "lane_width") return t("键宽必须大于零。", "Lane width must be positive.");
     if (message === "samples") return t("缺少样谱，仍可选择自己的文件。", "Samples missing. Choose a file.");
+    if (message === "Worker stopped") {
+        return t("转换模块已停止。点重试可重新读取原文件。", "Worker stopped. Retry to reopen the original file.");
+    }
     if (message.startsWith("Cannot read packaged resource:")) {
         return t(explanation("wasm.unreadable_resource"), "") + message;
     }

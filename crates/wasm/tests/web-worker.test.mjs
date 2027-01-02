@@ -12,10 +12,10 @@ const samples = JSON.parse(readFileSync(new URL("../examples/worker/pkg/samples.
 
 function start() {
     const thread = new Worker(new URL("./web-thread.mjs", import.meta.url));
-    const worker = {
+    const worker = Object.assign(new EventTarget(), {
         postMessage: (request, transfer) => thread.postMessage(request, transfer),
         terminate: () => thread.terminate(),
-    };
+    });
     thread.on("message", (data) => worker.onmessage({ data }));
     thread.on("error", (error) => worker.onerror(error));
     return worker;

@@ -28,6 +28,9 @@ const ready = load().then(
     (error) => ({ error: String(error?.message ?? error).replace(/data:[^\s]+/g, "embedded module") }),
 );
 
+// Deserialization failure has no request ID. Tell the host to invalidate the entire session.
+self.addEventListener("messageerror", () => self.postMessage({ deliveryFailed: true }));
+
 self.onmessage = async ({ data }) => {
     const { session, error } = await ready;
     const answer = session ? session.run(data) : { ok: false, error };

@@ -9,7 +9,7 @@ const pattern = { beats: [], duration: 8, warmup: 0, required: 6, maxFrames: 4, 
 const stats = { count: 6, medianMs: 25, spreadMs: 6 };
 let calls;
 let closed;
-globalThis.Worker = class {
+globalThis.Worker = class extends EventTarget {
     postMessage({ serial, type, ...params }) {
         assert.equal(type, "calibrate");
         calls.push(params);

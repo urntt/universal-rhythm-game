@@ -13,7 +13,7 @@ const embedded = include("workerSource");
 const script = embedded ? URL.createObjectURL(new Blob([embedded], { type: "text/javascript" })) : "./worker.mjs";
 // A file: page has an opaque origin. Chromium can reject even an empty module worker
 // at a blob:null URL. The embedded script loads its data URL modules dynamically.
-const worker = client(() => embedded ? new Worker(script) : new Worker(script, { type: "module" }));
+const worker = client(() => embedded ? new Worker(script) : new Worker(script, { type: "module" }), lostPreview);
 const samples = document.querySelectorAll("[data-sample]");
 const urls = new Map();
 
@@ -95,7 +95,7 @@ function view() {
 }
 
 function draw(at) {
-    if (!selected()) return;
+    if (!selected() || !worker.hasChart) return;
     frames.seek({ at, from: $("from").value, chart: $("difficulty").value, view: view() });
 }
 
@@ -287,11 +287,20 @@ function finish(id, error, action = phase) {
     refresh();
 }
 
-async function inspect(id, start = 0) {
+function lostPreview(error) {
+    // Reads and exports have their own recovery actions. A frame or music request can fail
+    // while the form is idle, in which case the completed download is still usable.
+    if (phase || !opened) return;
+    player.pause();
+    frames.reset();
+    finish(generation, error, "preview");
+}
+
+async function inspect(id, start = 0, preferred) {
     const chart = selected();
     if (!chart) return;
     const fields = ["ring", "lines"].filter((field) => chart[field]);
-    $("from").value = fields[0] ?? "lines";
+    $("from").value = fields.includes(preferred) ? preferred : fields[0] ?? "lines";
     const results = await Promise.all((fields.length ? fields : [undefined]).map(async (field) => [
         field ?? "lines", await worker.run("inspect", { chart: chart.id, field }),
     ]));
@@ -320,7 +329,7 @@ function resetSettings() {
     if (sample === "simai") form.elements.strategy.value = "presentation";
 }
 
-async function read({ fresh = false, level, demo } = {}) {
+async function read({ fresh = false, level, demo, field, at = 0, retryExport = false } = {}) {
     const requested = fresh ? undefined : $("difficulty").value;
     const id = begin("read");
     clearChart();
@@ -363,18 +372,26 @@ async function read({ fresh = false, level, demo } = {}) {
         options($("difficulty"), rows, requested);
         report.set(opened);
         if (fresh) resetSettings();
-        await inspect(id, demo === "simai" ? 6.33 : demo ? 3.3 : 0);
+        await inspect(id, demo === "simai" ? 6.33 : demo ? 3.3 : at, field);
         if (generation !== id) return;
         finish(id);
-        if (demo) await convert();
+        if (demo || retryExport) await convert();
     } catch (error) {
         if (generation !== id) return;
-        if (!opened) showLevels(error.failedLevel?.levels, error.failedLevel?.root);
+        if (!opened && !error.disconnected) showLevels(error.failedLevel?.levels, error.failedLevel?.root);
         finish(id, error);
     }
 }
 
+function reopen(retryExport) {
+    // A replacement worker has neither the document nor its attachments. Re-read the retained
+    // File objects before retrying the requested action, keeping the current form and ADX folder.
+    const level = $("levelRow").hidden ? undefined : $("level").value;
+    return read({ level, field: $("from").value, at: player.position(), retryExport });
+}
+
 async function changeDifficulty() {
+    if (opened && !worker.hasChart) return reopen(false);
     const id = begin("read");
     sourceStats = {};
     player.load();
@@ -393,6 +410,7 @@ async function changeDifficulty() {
 
 async function convert() {
     if (!opened || phase) return;
+    if (!worker.hasChart) return reopen(true);
     const id = begin("write");
     clearResult();
     let settings;

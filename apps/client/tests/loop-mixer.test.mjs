@@ -680,7 +680,7 @@ test("a ready clip starts at the requested position after the cold worker finish
 test("if a worker cannot receive the compiled module it gets one ordinary load with intact samples", async (test) => {
     const compiled = {};
     const attempts = [];
-    globalThis.Worker = class {
+    globalThis.Worker = class extends EventTarget {
         postMessage({ serial, type, requestModule, compiled: code, left }, transfer) {
             if (code) {
                 assert.equal(code, compiled);

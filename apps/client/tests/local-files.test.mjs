@@ -6,8 +6,11 @@ globalThis.document = { documentElement: { lang: "en" } };
 
 test("failed delivery in either direction releases every pending chart request", async (t) => {
     let worker;
-    globalThis.Worker = class {
-        constructor() { worker = this; }
+    globalThis.Worker = class extends EventTarget {
+        constructor() {
+            super();
+            worker = this;
+        }
         postMessage() {}
         terminate() { this.terminated = true; }
     };
@@ -18,7 +21,7 @@ test("failed delivery in either direction releases every pending chart request",
         const open = assert.rejects(client.call("open"), stopped);
         const pending = assert.rejects(client.call("control"), stopped);
         if (direction === "input") worker.onmessage({ data: { deliveryFailed: true } });
-        else worker.onmessageerror();
+        else worker.dispatchEvent(new MessageEvent("messageerror"));
         assert.equal(worker.terminated, true);
         await Promise.all([open, pending, assert.rejects(client.call("draw"), stopped)]);
     }

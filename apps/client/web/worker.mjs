@@ -310,7 +310,7 @@ function run(request, memory) {
 }
 
 // A receiver-side clone failure has no serial. The host must release all callers on this channel.
-self.onmessageerror = () => self.postMessage({ deliveryFailed: true });
+self.addEventListener("messageerror", () => self.postMessage({ deliveryFailed: true }));
 
 self.onmessage = async ({ data }) => {
     const { serial } = data;

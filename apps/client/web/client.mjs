@@ -62,7 +62,8 @@ export class Client {
             journal.fault("worker", event);
             this.dispose(event.filename ? stopped() : unavailable());
         };
-        this.#worker.onmessageerror = () => this.dispose(stopped());
+        // Some Worker implementations dispatch this event without exposing the handler attribute.
+        this.#worker.addEventListener("messageerror", () => this.dispose(stopped()));
     }
 
     call(type, params = {}, transfer = []) {

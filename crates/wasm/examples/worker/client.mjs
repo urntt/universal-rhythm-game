@@ -1,20 +1,31 @@
 // Match worker replies by ID, and reject outstanding calls if a busy worker is terminated.
-export function client(start) {
+export function client(start, disconnected) {
     const waiting = new Map();
     let worker;
+    let hasChart = false;
     let sequence = 0;
     function close(error = new DOMException("Cancelled", "AbortError")) {
         worker?.terminate();
         worker = undefined;
+        hasChart = false;
         for (const promise of waiting.values()) promise.reject(error);
         waiting.clear();
     }
     function connect() {
         const current = start();
+        const stopped = (event) => {
+            if (worker !== current) return;
+            const error = Object.assign(new Error(event?.message || "Worker stopped"), { disconnected: true });
+            close(error);
+            disconnected?.(error);
+        };
         current.onmessage = ({ data }) => {
+            if (data.deliveryFailed) return stopped();
             const promise = waiting.get(data.id);
             if (!promise) return;
             waiting.delete(data.id);
+            if (promise.op === "open") hasChart = data.ok;
+            if (promise.op === "close") hasChart = false;
             if (data.ok) promise.resolve(data);
             else {
                 const error = new Error(data.error);
@@ -23,16 +34,15 @@ export function client(start) {
                 promise.reject(error);
             }
         };
-        current.onerror = current.onmessageerror = (event) => {
-            if (worker === current) close(new Error(event.message || "Worker stopped"));
-        };
+        current.onerror = stopped;
+        current.addEventListener("messageerror", stopped);
         return current;
     }
     function run(op, fields = {}, transfer = []) {
         return new Promise((resolve, reject) => {
             worker ??= connect();
             const id = ++sequence;
-            waiting.set(id, { resolve, reject });
+            waiting.set(id, { resolve, reject, op });
             try {
                 worker.postMessage({ ...fields, op, id }, transfer);
             } catch (error) {
@@ -41,7 +51,7 @@ export function client(start) {
             }
         });
     }
-    return { run, close };
+    return { run, close, get hasChart() { return hasChart; } };
 }
 
 // At most one request in flight and one pending seek. Playback still paints the completed frames if rendering
