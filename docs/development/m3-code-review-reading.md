@@ -22,9 +22,9 @@
 | 其余代码中的 Rust 测试文件 | 164 | 164 | 19 | 19 | 0 |
 | 其余代码中写在源文件里的测试模块 | 142 | 142 | 5 | 5 | 0 |
 | 其余代码中的 Python 构建和发布工具 | 16 | 16 | 0 | 0 | 0 |
-| 其余代码中的网页端和 Python 测试 | 82 | 47 | 2 | 2 | 0 |
+| 其余代码中的网页端和 Python 测试 | 82 | 61 | 8 | 8 | 0 |
 
-2026-12-31 按用户要求停在提交 `c462d821`，之后交给其他人接着读。全部 Rust 测试代码已读完；55 个网页端测试脚本读了 47 个，还没读的 8 个是 `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`，`crates/wasm/tests/smoke.mjs`，以及 `tests/player-checks/viewer/` 下的 `app.js` 和 `reviews.js`；27 个 Python 测试文件一个也没读，清单见[项目交接](../handoff.md#接手须知)。
+以 2026-12-31 的清单为准。网页端测试脚本已读 49/55，Python 测试文件已读 12/27，合计查出并修好 8 处。尚余 21 个文件，清单见[项目交接](../handoff.md#没读完的代码审查)。
 
 ## D828 到 D833
 
@@ -155,4 +155,9 @@
 | `apps/client/src/` 下其余 25 个测试文件：输出设备、预编辑、校准、编辑器、视频、转换与下载、同步读数、启动、音频格式、音轨、设备混音、曲库界面、曲库、诊断、歌曲、备份与恢复、档案、桌面诊断、桌面窗口外的界面测试和视频会话的系统与交互测试（测试代码） | 全文；查出两处：找出画面中谱面区域的代码在 `desktop/tests.rs` 和窗口测试里各写一遍，拆开示例谱包的代码在两个背景视频测试里各写一遍；等曲库后台工作结束的循环在 `library/tests.rs` 和 `convert/tests.rs` 各写一遍。另看过而保留：几处在画面文字里查找某句话的短写法，各处判断方式不同；`profile` 的错误类型不实现标准错误接口，所以测试里对它用 `unwrap` | 已修：改用 `Scene::stage_area`、`unpacked_demo` 和 `Model::wait_for_library`；桌面端测试连同默认忽略的视频测试全部重跑通过 |
 | `apps/client/src/desktop/backups/settings.rs` 的测试模块（重读，计入写在源文件里的测试模块） | 两端共用的偏好样例只检查桌面端备份恢复后每项还在，没有检查样例和恢复前的值不同；桌面端默认语言跟随系统，样例的语言正好等于起点时，即使桌面端丢掉这一项测试也能通过 | 已修：起点固定为中文，先断言样例每一项都和起点不同；样例的说明同步改写 |
 | 网页端测试脚本 47 个：`apps/client/tests/` 下除没读的 5 个以外的 39 个，`crates/wasm/tests/` 下除 `smoke.mjs` 以外的 6 个，`crates/wasm/release/test_consumer.mjs`，`tests/player-checks/reviews.test.cjs` | `preferences.test.mjs` 只核对共用偏好样例能经网页备份往返，没检查样例是否包含每一项偏好、是否与网页默认值不同，样例漏项或等于默认值时测试照样通过；`mp3.test.mjs` 有一处连续两个空行 | 已修：两端都补上“样例包含每一项偏好且每项不同于默认值”的检查（`1bf33a7e`），删掉多余空行（`c462d821`）。`wave.test.mjs` 和 `loop-audio.test.mjs` 各有一个 `decoder()`，读后确认两者模拟的解码结果不同，保留 |
+| `tests/player-checks/viewer/app.js`、`reviews.js` | 全文，核对 11 个入口、定格图和循环、文件指纹、草稿恢复、记录导入导出 | 读完，无问题。导入先校验整批记录，已有草稿不会被覆盖，链接只使用本地构建结果 |
+| `tests/player-checks/build.py`、`reference.py`、`verify.py`、`test_build.py` | 全文，独立时钟把负拍算成第 0 拍，PEC 只检查指令存在，PEZ 的声明与另一行冲突时仍会通过 | 已修，按首段 BPM 反向积分，检查两条线四组初值的时刻和字段数，四个固定资源字段各仅一次。复现原先漏掉的 13 个反例后重建全部样例 |
+| `tests/player-checks/autoplay.py`、`burst.py`、`grid.py`、`motion.py`、`pixels.py`、`probe.py` | 全文，核对判定时刻、烟花、校准图、父子线、像素与独立读回。两处 `zip(strict=True)` 需要 Python 3.10 | 已修，配对前已有等长检查，保留检查并恢复 Python 3.9 可用的调用 |
+| `tests/player-checks/unary.py` | 全文，C 区之外多一块透明度为 0.1 的 Drag，五种转换都漏报 | 已修，覆盖 C 和 B7 的重叠与收尾，在纵向 ±500 内逐个排除多余块。五条路径均核对了 URG 的 200 帧 |
+| `tests/player-checks/synthesize.py` | 全文，解码后少 1,200 个采样或中间有非有限值也能通过音轨检查 | 已修，独立核对实际采样数和有限性，补两个反例，复查两条音轨的 98 个起点 |
 | `crates/renderer/src/svg/gif_frames.rs`（不在 245 个之列，计入其余代码） | 判定线的 GIF 贴图拆成每帧 PNG 时不限帧数，长动图会让 `urg frame` 占满内存 | 已修：所有帧合计超过 2²⁵ 个像素时直接嵌入 GIF 本身，补了测试，D329 同步更新 |

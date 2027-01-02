@@ -20,8 +20,24 @@ import motion
 import pixels
 import probe
 import unary
-from reference import CASES, TRACKS, at
+from reference import CASES, SONG_SECONDS, TRACKS, at, markers
+from verify import check_audio
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
+
+
+class AudioTests(unittest.TestCase):
+    def test_truncated_or_nonfinite_pcm_cannot_pass_onset_checks(self):
+        rate = 1000
+        samples = [0.0] * (rate * SONG_SECONDS * 2)
+        for channel, t, _ in markers("simai"):
+            samples[round(t * rate) * 2 + channel] = 0.1
+        self.assertEqual(check_audio("simai", samples, rate), [32, 31])
+        with self.assertRaisesRegex(ValueError, "frame count"):
+            check_audio("simai", samples[:-2], rate)
+        for invalid in (float("nan"), float("inf"), -float("inf")):
+            samples[5] = invalid
+            with self.assertRaisesRegex(ValueError, "non-finite"):
+                check_audio("simai", samples, rate)
 
 
 class AutoplayTests(unittest.TestCase):
@@ -134,38 +150,58 @@ class PixelTests(unittest.TestCase):
         self.assertIn(1555, unary.INTRO)
         self.assertIn(1563, unary.INTRO)
 
-        def square(ms, radius):
-            offsets = [(0, radius), (0, -radius), (-radius, 0), (radius, 0)]
-            return {"ms": ms, "notes": [
-                {**self.tap, "kind": "drag", "x": x, "y": 37.5 + y} for x, y in offsets
-            ]}
+        def square(ms, radius, b7=None, *, plain=False):
+            notes = []
+            for cx, cy, r, onset in ((0, 37.5, radius, 2361), (337.5, -30, b7, 2655.118)):
+                if r is None:
+                    continue
+                offsets = [(0, r)] if plain or ms >= onset else [(0, r), (0, -r), (-r, 0), (r, 0)]
+                notes.extend({**self.tap, "kind": "drag", "x": cx + x, "y": cy + y} for x, y in offsets)
+            return {"ms": ms, "notes": notes}
 
         for name in ("rpe.pez", "pbc.pez", "pec.pez"):
             unary.check_opening(name, {"ms": 1555, "notes": []})
             unary.check_opening(name, square(1563, 52.65))
-            unary.check_opening(name, square(1961, 50.56))
-            unary.check_opening(name, square(2360, 36.51))
+            unary.check_opening(name, square(1961, 50.56, 52.61))
+            unary.check_opening(name, square(2360, 36.51, 48.58))
             with self.assertRaisesRegex(ValueError, "too early"):
                 unary.check_opening(name, square(1555, 52.65))
-            doubled = square(1961, 50.56)
+            doubled = square(1961, 50.56, 52.61)
             doubled["notes"] *= 2
             with self.assertRaisesRegex(ValueError, "extra"):
                 unary.check_opening(name, doubled)
         for name in ("rpe.pez", "pec.pez", "pbc.pez", "pgr.pez", "via-pgr.pez"):
             with self.assertRaisesRegex(ValueError, "wrong C touch"):
                 unary.check_opening(name, square(2360, 52.65))
-        one = square(1961, 50.56)
-        one["notes"] = one["notes"][:1]
+        one = square(1961, 50.56, 52.61, plain=True)
         for name in ("pgr.pez", "via-pgr.pez"):
             unary.check_opening(name, one)
             with self.assertRaisesRegex(ValueError, "extra"):
-                unary.check_opening(name, square(1961, 50.56))
+                unary.check_opening(name, square(1961, 50.56, 52.61))
             away = {**one["notes"][0], "x": 250, "y": 420}
             with self.assertRaisesRegex(ValueError, "too early"):
                 unary.check_opening(name, {"ms": 0, "notes": [away]})
             unary.check_opening(name, {"ms": 0, "notes": [{**away, "opacity": 0}]})
         with self.assertRaisesRegex(ValueError, "wrong C touch"):
             unary.check_opening("pec.pez", one)
+
+        for name in ("rpe.pez", "pbc.pez", "pec.pez", "pgr.pez", "via-pgr.pez"):
+            plain = "pgr" in name
+            with self.subTest(name=name):
+                for ms, c, b7 in ((1851, 51.88, None), (1859, 51.81, 52.65), (2362, 36.45, 48.53),
+                                   (2654, None, 36.52), (2657, None, 36.45)):
+                    self.assertIn(ms, unary.TIMES)
+                    frame = square(ms, c, b7, plain=plain)
+                    unary.check_opening(name, frame)
+                    frame["notes"].append({**self.tap, "kind": "drag", "x": 255, "y": 350, "opacity": 0.1})
+                    with self.assertRaisesRegex(ValueError, "extra"):
+                        unary.check_opening(name, frame)
+                with self.assertRaisesRegex(ValueError, "wrong B7 touch"):
+                    unary.check_opening(name, square(1961, 50.56, 10, plain=plain))
+                late = square(2362, 36.45, 48.53, plain=plain)
+                late["notes"].append({**self.tap, "kind": "drag", "x": -36.45, "y": 37.5})
+                with self.assertRaisesRegex(ValueError, "extra"):
+                    unary.check_opening(name, late)
 
     def test_the_stored_pbc_onset_does_not_excuse_a_wrong_frame_on_either_side(self):
         previous = {"ms": unary.LATE_ONSET, "notes": [self.tap]}
@@ -519,6 +555,24 @@ class KitTests(unittest.TestCase):
         self.assertEqual(cases["simai-adx"]["timing"]["count"], 31)
         self.assertEqual(cases["rpe-ring"]["timing"]["count"], 7)
 
+    def test_a_negative_beat_cannot_stand_in_for_the_first_onset(self):
+        chart = self.parsed("out/simai-again")
+        first = chart["ring"]["notes"][0]
+        self.assertEqual(first["beat"], "0")
+        first["beat"] = "-1"
+        self.assertEqual(probe.seconds(chart["timing"], Fraction("-1/2")), Fraction("1/4"))
+        with self.assertRaisesRegex(ValueError, "displaced note marker"):
+            check_timing("simai", "simai", chart)
+
+    def test_a_duplicate_manifest_key_cannot_hide_a_conflicting_media_name(self):
+        folder = self.site / "out/rpe.pez"
+        files = files_in(folder)
+        for field in ("chart", "format", "music", "illustration"):
+            damaged = {**files, "info.yml": files["info.yml"] + f"{field}: wrong\n".encode()}
+            with self.subTest(field=field), patch("verify.files_in", return_value=damaged):
+                with self.assertRaisesRegex(ValueError, f"incorrect {field}"):
+                    check_media(folder, self.site / "work/rpe", "rpe")
+
     def test_every_export_has_a_replayable_timing_check_and_a_clean_player_copy(self):
         saved = 0
         for item in self.data["cases"]:
@@ -638,9 +692,14 @@ class KitTests(unittest.TestCase):
         for index in (0, 1):
             for key in ("cp", "cd", "ca", "cv"):
                 prefix = f"{key} {index} ".encode()
-                files["chart.pec"] = b"".join(row for row in rows if not row.startswith(prefix))
-                with patch("verify.files_in", return_value=files), self.assertRaisesRegex(ValueError, f"PEC {key}"):
-                    check_media(folder, self.site / "work/rpe", "pec")
+                remaining = b"".join(row for row in rows if not row.startswith(prefix))
+                values = b"0 0" if key == "cp" else b"0"
+                partial = prefix + (b"0 1\n" if key == "cp" else b"0\n")
+                for broken in (b"", prefix + b"1 " + values + b"\n", partial):
+                    files["chart.pec"] = remaining + broken
+                    with self.subTest(index=index, key=key, row=broken), patch("verify.files_in", return_value=files):
+                        with self.assertRaisesRegex(ValueError, f"PEC {key}"):
+                            check_media(folder, self.site / "work/rpe", "pec")
 
     def test_changed_media_is_not_accepted_even_if_the_name_is_right(self):
         folder = self.site / "out/simai-again"

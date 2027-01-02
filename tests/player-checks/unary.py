@@ -18,7 +18,7 @@ FIRST = 2361
 LATE_ONSET = 152949
 ONSET = 160008
 RELEASE = 161773
-INTRO = (1555, 1563, 1961, 2161)
+INTRO = (1555, 1563, 1851, 1859, 1961, 2161, 2654, 2657)
 TIMES = tuple(sorted({
     0, *INTRO, FIRST - 1, FIRST, FIRST + 1, *range(612, 159961, 1000),
     LATE_ONSET - 1, LATE_ONSET, LATE_ONSET + 1,
@@ -63,32 +63,35 @@ def compare_onset(previous, current, exact, stored, delta):
 
 
 def check_opening(name, frame):
-    """Check the first C touch against the ring gesture, even if both readers agree on a bad conversion."""
+    """Anchor the two opening touches to the ring chart, including stray Drags away from their centers."""
     ms = frame["ms"]
-    if ms not in INTRO and ms not in (0, 1612, FIRST - 1):
+    if ms > INTRO[-1]:
+        return
+    # The first two gestures are C and B7 half a beat apart at 102 BPM. Keep the original
+    # vertical margin around the stage and check all columns, ignoring fully transparent helpers.
+    pieces = [note for note in frame["notes"] if note["kind"] == "drag" and note["opacity"] > 0
+              and abs(note["y"]) < 500]
+    if ms < FIRST - 800:
+        require(not pieces, f"{name}: Drag visible too early at {ms} ms")
         return
     four = name in ("rpe.pez", "pbc.pez", "pec.pez")
-    # The C touch is centered at (0, 37.5). An official JSON chart drops all three fake pieces.
-    pieces = [(note["x"], note["y"] - 37.5) for note in frame["notes"]
-              if note["kind"] == "drag" and note["opacity"] > 0.9
-              and abs(note["x"]) < 60 and abs(note["y"] - 37.5) < 60]
-    if ms < FIRST - 800:
-        early = any(note["kind"] == "drag" and abs(note["y"]) < 500 and note["opacity"] > 0
-                    for note in frame["notes"])
-        require(not early, f"{name}: Drag visible too early at {ms} ms")
-        return
-    # An 81-unit piece lands 45% of its width from the center and travels another 20%.
-    # Constant jerk gives cubic displacement. Allow the 1/192 beat grid, eight straight
-    # speed segments, and writer rounding. A frozen square cannot pass the late samples.
-    elapsed = (ms - (FIRST - 800)) / 800
-    radius = 81 * (0.45 + 0.2 * (1 - elapsed ** 3))
-    expected = [(0, radius)]
-    if four:
-        expected += [(0, -radius), (-radius, 0), (radius, 0)]
-    for x, y in expected:
-        require(any(abs(px - x) < 0.15 and abs(py - y) < 0.15 for px, py in pieces),
-                f"{name}: wrong C touch approach at {ms} ms")
-    require(len(pieces) == len(expected), f"{name}: extra C touch piece at {ms} ms")
+    # The unjudged renderer retains the real Drag just after contact. The three decorations
+    # must disappear at contact. By the next sample at 2612 ms the first touch has left entirely.
+    for label, hit, cx, cy in (("C", FIRST, 0, 37.5), ("B7", FIRST + 30000 / 102, 337.5, -30)):
+        if ms < hit - 800 or (label == "C" and ms >= 2612):
+            continue
+        # Constant jerk gives cubic displacement. Allow beat quantization and eight speed segments.
+        elapsed = min(1, (ms - (hit - 800)) / 800)
+        radius = 81 * (0.45 + 0.2 * (1 - elapsed ** 3))
+        expected = [(cx, cy + radius)]
+        if four and ms < hit:
+            expected += [(cx, cy - radius), (cx - radius, cy), (cx + radius, cy)]
+        for x, y in expected:
+            match = next((n for n in pieces if n["opacity"] > 0.9 and abs(n["x"] - x) < 0.15
+                          and abs(n["y"] - y) < 0.15), None)
+            require(match is not None, f"{name}: wrong {label} touch approach at {ms} ms")
+            pieces.remove(match)
+    require(not pieces, f"{name}: extra opening Drag at {ms} ms")
 
 
 def check_hold(ms, counts):

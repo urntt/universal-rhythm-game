@@ -7,14 +7,14 @@
 - `reference.py` 分别手记 Simai 与 RPE 谱面的偏移、速度变化、起点、长按和关键位置。修改样谱时从谱面文本重新核算这些数值，不要从待测导入器复制结果。
 - `audio/` 中两段音轨均为 16 秒、48 kHz 双声道 Ogg Vorbis。左声道 920 Hz 拍点在变速处升至 1840 Hz，右声道用 554 Hz 标出音符起点。对应的 SHA-256 固定在 `audio/SHA256SUMS`。
 - `grid.png` 是 `grid.py` 生成的 1350 × 900 校准图，以中央为原点，每 45 个单位一格。蓝色纵轴与橙色横轴用于观察缩放及画面裁切。
-- `verify.py` 用分数积分计算实际起点。PBC 的毫秒取整允许半毫秒误差，其他几种样例允许一微秒。脚本还核对指定键位、长按、假音符、自动判定和媒体字节。阈值仅用于当前样例。另直接检查包中 RPE 的偏移和音符透明度是否为整数、是否误写了空的动画数组，以及 PEC 两条线各自的 `cp`、`cd`、`ca` 和 `cv`，避免宽松导入掩盖播放器拒绝的写法。
+- `verify.py` 用分数积分计算实际起点，第 0 拍之前按初始 BPM 反推。`synthesize.py --check` 核对解码后的实际采样数、有限性、峰值和两声道起点。PBC 的毫秒取整允许半毫秒误差，其他几种样例允许一微秒。脚本还核对指定键位、长按、假音符、自动判定和媒体字节。阈值仅用于当前样例。另直接检查包中 RPE 的偏移和音符透明度是否为整数、是否误写了空的动画数组，以及 PEC 两条线在第 0 拍的 `cp`、`cd`、`ca` 和 `cv` 参数是否齐全，四个 PEZ 资源字段是否唯一，避免宽松导入掩盖播放器拒绝的写法。
 - `build.py` 调用本地 CLI，在新目录中生成谱面、诊断、定格图和离线核对页。每个项目的记录按项目 ID 与文件指纹关联。计算指纹时按相对文件名排序，依次取文件名的 UTF-8 字节、零字节和文件内容的 SHA-256 原始摘要，再对拼合结果取 SHA-256。ZIP 内的时间戳不影响关联。
 
 ## 外部解析器
 
 `probe.py` 和 `probes/` 提供外部解析器对照。`motion.py` 配合 [`line_samples`](../examples/line_samples.rs) 比较 URG 与 Phira 的判定线位置、旋转、透明度和滚动距离。参见[参考版本、实测结果和复测步骤](../../docs/compatibility/player-probes.md)。`pixels.py` 和 `probes/render_pez.rs` 可另用纯色测试皮肤在虚拟显示器上核对音符画面。`burst.py` 另行生成[跨 BPM 的烟花小谱](../../docs/compatibility/player-probes.md#单独核对烟花)，按手算的角度和透明度复查帧缓冲。还可用 `--phira-only` 单独构建 Phira 核对程序，供[《Unary》网页下载检查](../../docs/compatibility/player-probes.md#独立回读网页成品)使用。这套工具只处理本地生成的样例，不纳入离线核对包。`test_build.py` 对比对逻辑的测试不需要外部播放器或 .NET。
 
-`unary.py` 用内置 ADX 生成五份 PEZ，分别核对全曲抽帧和曲末长按。PBC 另核对单精度起点两侧的色块，见[整曲复测命令](../../docs/compatibility/player-probes.md#整曲和曲末长按)。
+`unary.py` 用内置 ADX 生成五份 PEZ，逐份检查 200 帧，核对开头 C 和 B7 两个 Touch 的进场、命中和多余 Drag，以及全曲抽帧和曲末长按。PBC 另核对单精度起点两侧的色块，见[整曲复测命令](../../docs/compatibility/player-probes.md#整曲和曲末长按)。
 
 ## 写出前后的时间
 

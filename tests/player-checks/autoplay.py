@@ -52,7 +52,7 @@ def compare_rate(expected, actual, hz, limit):
     require(abs(expected["offset"] - offset) <= limit, "wrong chart offset")
     peak = early = adjacent = adjacent_holds = 0
     settled = []
-    for hit, note in zip(hits, notes, strict=True):
+    for hit, note in zip(hits, notes):
         line, kind, start, end = hit
         other, gesture, local, release, first, tick = note
         require((line, kind) == (other, gesture), "different line or gesture")
@@ -93,7 +93,7 @@ def compare(expected, records, codec, rates=RATES):
     require([item["hz"] for item in records] == list(rates), "wrong Phira rates")
     require([item["hz"] for item in runs] == list(rates), "wrong URG rates")
     checks = []
-    for rate, sample, observed in zip(rates, runs, records, strict=True):
+    for rate, sample, observed in zip(rates, runs, records):
         checks.append(compare_rate(expected, observed, rate, limit))
         check_scores([scheduled(hit[3], rate) for hit in expected["hits"]], sample["scores"], "URG")
     return {"hits": Counter(h[1] for h in expected["hits"]), "fake": expected["fake"], "checks": checks}

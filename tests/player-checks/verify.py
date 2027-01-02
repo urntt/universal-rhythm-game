@@ -4,16 +4,36 @@ from collections import Counter
 from fractions import Fraction
 from hashlib import sha256
 import json
+import math
 from pathlib import PurePosixPath
 from zipfile import ZipFile
 
-from reference import HOLDS, RPE_NOTES, TRACKS, at
+from reference import HOLDS, RPE_NOTES, SONG_SECONDS, TRACKS, at, markers
 
 
 def require(condition, message):
     # These checks must run even with python -O.
     if not condition:
         raise ValueError(message)
+
+
+def check_audio(track, samples, rate):
+    """Check decoded stereo frames independently of the duration declared in the container."""
+    require(len(samples) == 2 * rate * SONG_SECONDS, f"{track}: wrong decoded frame count")
+    window = rate // 100
+    counts = []
+    for channel in range(2):
+        expected = [round(seconds * rate) for side, seconds, _ in markers(track) if side == channel]
+        signal = samples[channel::2]
+        require(all(math.isfinite(value) for value in signal), f"{track}: non-finite decoded audio")
+        require(max(map(abs, signal)) <= 0.35, f"{track} exceeds the reference peak level")
+        active = [index for index, value in enumerate(signal) if abs(value) >= 0.06]
+        beginnings = [index for i, index in enumerate(active) if i == 0 or index - active[i - 1] > window]
+        require(len(beginnings) == len(expected) and all(
+            abs(a - b) <= rate // 500 for a, b in zip(beginnings, expected)
+        ), f"{track} channel {channel} has unexpected onset times")
+        counts.append(len(expected))
+    return counts
 
 
 def files_in(path):
@@ -42,10 +62,13 @@ def check_phira_fields(codec, content):
     elif codec == "pec":
         # This two-line fixture must have initial values for all four tracks, even on its stationary line.
         rows = [row.split() for row in content.decode("utf-8").splitlines() if row.strip()]
-        commands = {(row[0], row[1]) for row in rows if len(row) >= 4}
         for index in ("0", "1"):
             for key in ("cp", "cd", "ca", "cv"):
-                require((key, index) in commands, f"missing PEC {key} for line {index}")
+                size = 5 if key == "cp" else 4
+                initialized = any(
+                    len(row) == size and row[:2] == [key, index] and Fraction(row[2]) == 0 for row in rows
+                )
+                require(initialized, f"missing initial PEC {key} for line {index}")
 
 
 def check_media(path, source, codec):
@@ -61,7 +84,8 @@ def check_media(path, source, codec):
         # Only the four fixed unquoted fields in this test fixture, not a general-purpose YAML reader.
         lines = files["info.yml"].decode("utf-8").splitlines()
         for key, value in (("format", codec), ("chart", chart), ("music", song), ("illustration", cover)):
-            require(lines.count(f"{key}: {value}") == 1, f"{path}: incorrect {key} in info.yml")
+            matches = [line for line in lines if line.partition(":")[0].strip() == key]
+            require(matches == [f"{key}: {value}"], f"{path}: incorrect {key} in info.yml")
     else:
         title = "URG Sample Lines" if source.name == "rpe" else "URG Sample Features"
         prefix = title + "/" if path.suffix == ".adx" else ""
@@ -87,6 +111,11 @@ def seconds(timing, beat):
     result = Fraction(timing["offset"])
     tempo = timing["tempo"]
     require(tempo and Fraction(tempo[0]["beat"]) == 0, "missing initial tempo")
+    if beat <= 0:
+        # The first interval extends backwards through pre-roll. Clamping it to zero hides early notes.
+        initial = Fraction(tempo[0]["bpm"])
+        require(initial > 0, "invalid initial tempo")
+        return result + beat * 60 / initial
     for index, item in enumerate(tempo):
         start = Fraction(item["beat"])
         if beat <= start:

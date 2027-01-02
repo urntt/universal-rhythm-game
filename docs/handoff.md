@@ -59,15 +59,15 @@
 
 ### 没读完的代码审查
 
-第三轮审查逐个文件从头读代码，记录在[第三轮通读](development/m3-code-review-reading.md)，进度表在页首。功能代码、Python 构建工具和全部 Rust 测试已读完；按维护者要求停在以下文件之前：
+第三轮审查以 2026-12-31 的[通读清单](development/m3-code-review-reading.md)为准，后续新增文件另按改动检查。网页端测试脚本已读 49/55，Python 测试文件已读 12/27，合计查出并修好 8 处。余下文件如下。
 
-- 网页端测试脚本 8 个：`apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`，`crates/wasm/tests/smoke.mjs`，`tests/player-checks/viewer/app.js` 和 `tests/player-checks/viewer/reviews.js`。
-- Python 测试 27 个：
-  - `apps/client/tests/` 下的 `browser_check.py`、`conversion_case.py`、`diagnostics_case.py`、`library_case.py`、`playback_case.py`、`playback_output.py`、`pwa_check.py`、`storage_server.py`、`test_build_desktop.py`、`test_build_web.py`、`test_playback_output.py`；
-  - `tests/player-checks/` 下的 `autoplay.py`、`build.py`、`burst.py`、`grid.py`、`motion.py`、`pixels.py`、`probe.py`、`reference.py`、`synthesize.py`、`test_build.py`、`unary.py`、`verify.py`；
-  - `apps/cli/release/test_package.py`、`crates/wasm/examples/worker/test_bundle.py`、`crates/wasm/release/test_npm_package.py`、`crates/wasm/tests/offline_converter.py`。
+- `apps/client/tests/` 下的 `loop-mixer.test.mjs`、`video-sync.test.mjs`、`storage.mjs`、`player.test.mjs`、`media.test.mjs`、`browser_check.py`、`conversion_case.py`、`diagnostics_case.py`、`library_case.py`、`playback_case.py`、`playback_output.py`、`pwa_check.py`、`storage_server.py`、`test_build_desktop.py`、`test_build_web.py`、`test_playback_output.py`。
+- `crates/wasm/tests/` 下的 `smoke.mjs`、`offline_converter.py`。
+- `apps/cli/release/` 下的 `test_package.py`。
+- `crates/wasm/examples/worker/` 下的 `test_bundle.py`。
+- `crates/wasm/release/` 下的 `test_npm_package.py`。
 
-接着记的方法：每读完一个文件（或一组同类小文件），在逐文件表格里加一行，三列分别是文件、发现的问题、处理结果，没问题也写“读完，无问题”和保留的理由。新行放在 `crates/renderer/src/svg/gif_frames.rs` 那一行之前。同时更新进度表“其余代码中的网页端和 Python 测试”一行的已读、查出和已修，以及 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页里的数字。确定的问题直接修并补测试；会改变用户看到的行为的，先列出来问维护者。
+每完成一组，在逐文件表 `crates/renderer/src/svg/gif_frames.rs` 之前记录读过的范围、发现和处理结果，并同步更新 [M3 代码审查](development/m3-code-review.md)、[M3 目标对照](development/m3-status.md#用户反馈的问题2026-12-30)和本页的进度。
 
 ### 维护者定过的事
 
@@ -325,7 +325,7 @@ git diff --cached --check
 - 按 [D829](decisions/801-900.md#d829) 把两端的音量和预览选项面板移到画面右边，宽 360 像素，遮罩调暗 20%；网页端手机竖屏时贴底。
 - 按 [D830](decisions/801-900.md#d830) 在圆环谱转判定线谱时可选给地雷盖噪域，默认关闭。官方 Phira 忽略噪域，Phira Pro 读 RPE 谱面包旁的噪域文件，带第 901 号合并请求的版本读官方谱面里的。还没在支持噪域的 Phira 里实际打开。
 - 按 [D831](decisions/801-900.md#d831) 让桌面播放器和网页端一样播放 3 秒后隐藏控件，面板、列表、布局编辑打开或正在操作时不隐藏，网页端在布局编辑时也不再隐藏。
-- 第三轮代码审查逐个文件通读全部代码，进度和发现记在 [第三轮通读](development/m3-code-review-reading.md)；功能代码和 Python 构建工具已读完，Rust 测试代码也已读完，网页端测试脚本读了 47 个；2026-12-31 按维护者要求停下，没读的文件见[接手须知](#没读完的代码审查)。
+- 第三轮代码审查逐个文件通读全部代码，进度和发现记在 [第三轮通读](development/m3-code-review-reading.md)；功能代码和 Python 构建工具已读完，Rust 测试代码也已读完，网页端和 Python 测试的通读进度见[接手须知](#没读完的代码审查)。
 - [M3 试玩说明](development/m3-tryout.md)讲怎样从 CI 产物拿到最新构建、要在真机上试什么、这一轮的改动在哪里看。
 - 按 [D833](decisions/801-900.md#d833) 让桌面视频在没有 FFmpeg 时改用系统解码器（Media Foundation、AVFoundation、GStreamer），FFmpeg 中途出错也换过去；都不行时提示缺什么、怎么装，`extra.json` 视频同样提示。Windows 和 macOS 只在 CI 上测过。
 - 按 [D832](decisions/801-900.md#d832) 新增试玩构建工作流，推送到 `feat/player` 后在 Actions 的产物里下载三个系统的桌面包和网页。网页端在纯 HTTP 的局域网地址下也能打开谱面了。

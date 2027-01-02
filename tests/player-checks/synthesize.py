@@ -11,6 +11,7 @@ import tempfile
 import soundfile
 
 from reference import SONG_SECONDS, TRACKS, markers
+from verify import check_audio
 
 
 RATE = 48000
@@ -44,18 +45,8 @@ def verify(track, path):
         samples = array("f")
         while chunk := audio.buffer_read(BLOCK, dtype="float32"):
             samples.frombytes(chunk)
-    # The first 10 ms of every marker must be audible. Reject missing, extra and displaced onsets.
-    window = RATE // 100
-    for channel in range(2):
-        expected = [round(seconds * RATE) for side, seconds, _ in markers(track) if side == channel]
-        signal = samples[channel::2]
-        if max(map(abs, signal)) > 0.35:
-            raise ValueError(f"{track} exceeds the reference peak level")
-        active = [index for index, value in enumerate(signal) if abs(value) >= 0.06]
-        beginnings = [index for i, index in enumerate(active) if i == 0 or index - active[i - 1] > window]
-        if len(beginnings) != len(expected) or any(abs(a - b) > RATE // 500 for a, b in zip(beginnings, expected)):
-            raise ValueError(f"{track} channel {channel} has unexpected onset times")
-        print(f"{track}, channel {channel + 1}: {len(expected)} markers within 2 ms")
+    for channel, count in enumerate(check_audio(track, samples, RATE), 1):
+        print(f"{track}, channel {channel}: {count} markers within 2 ms")
 
 
 def generate(output):
