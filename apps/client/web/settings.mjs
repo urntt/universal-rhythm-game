@@ -626,6 +626,12 @@ function adjustmentEditor(player, option, title, value, update) {
         const help = option.id === "particles" ? t(
             "只影响程序绘制的附加粒子，贴图中的粒子会保留",
             "Affects extra particles only. Particles in the image stay visible.",
+        ) : option.id === "slide_guide" ? t(
+            "只控制沿轨迹移动的星星，起点和判定不变",
+            "Show the moving star. The tap head and judgments stay unchanged.",
+        ) : option.id === "slide_track" ? t(
+            "控制轨迹和扇形箭头，不影响独立 Drag、Flick 或触摸轨迹",
+            "Show paths and fan arrows. Independent Drags, Flicks and touch trails stay unchanged.",
         ) : option.id === "multi_hint" ? t(
             "关闭后多押使用单押外观，保留单独指定的皮肤",
             "Use single-note art when off. Keeps your multi-note skin choices.",

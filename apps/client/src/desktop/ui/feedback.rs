@@ -258,6 +258,20 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Fade 440 to 220 ms before each note starts, including Holds.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::SlideGuide,
+            ..
+        }) => t(
+            "只控制沿轨迹移动的星星，起点和判定不变",
+            "Show the moving star. The tap head and judgments stay unchanged.",
+        ),
+        Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::SlideTrack,
+            ..
+        }) => t(
+            "控制轨迹和扇形箭头，不影响独立 Drag、Flick 或触摸轨迹",
+            "Show paths and fan arrows. Independent Drags, Flicks and touch trails stay unchanged.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::MultiHint,
             ..
         }) => t(

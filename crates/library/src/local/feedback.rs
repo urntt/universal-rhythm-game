@@ -24,6 +24,10 @@ pub enum Adjustment {
     ShowCombo,
     /// Highlight notes with simultaneous onsets without changing the notes themselves.
     MultiHint,
+    /// Show the star that travels along an active Slide, independently of its tap head.
+    SlideGuide,
+    /// Show Slide arrows, including each band of a fan.
+    SlideTrack,
 }
 
 impl Adjustment {
@@ -31,7 +35,7 @@ impl Adjustment {
     pub const fn is_switch(self) -> bool {
         matches!(
             self,
-            Self::Particles | Self::ShowScore | Self::ShowCombo | Self::MultiHint
+            Self::Particles | Self::ShowScore | Self::ShowCombo | Self::MultiHint | Self::SlideGuide | Self::SlideTrack
         )
     }
 
@@ -44,7 +48,9 @@ impl Adjustment {
             | Self::Particles
             | Self::ShowScore
             | Self::ShowCombo
-            | Self::MultiHint => (0, 100),
+            | Self::MultiHint
+            | Self::SlideGuide
+            | Self::SlideTrack => (0, 100),
         }
     }
 }
@@ -81,11 +87,17 @@ pub struct Feedback {
     /// Select multi-note sprites and draw simultaneous-note accents.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multi_hint: Option<bool>,
+    /// Show the moving guide star of a Slide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_guide: Option<bool>,
+    /// Show the path of a Slide, including a fan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_track: Option<bool>,
 }
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 9] = [
+    pub const ALL: [Adjustment; 11] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -95,6 +107,8 @@ impl Feedback {
         Adjustment::ShowScore,
         Adjustment::ShowCombo,
         Adjustment::MultiHint,
+        Adjustment::SlideGuide,
+        Adjustment::SlideTrack,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -105,6 +119,16 @@ impl Feedback {
     /// Existing profiles use the simultaneous-note appearance.
     pub fn highlights_multi(self) -> bool {
         self.multi_hint.unwrap_or(true)
+    }
+
+    /// Retain the moving guide by default, including on tracks with no tap head.
+    pub fn shows_guide(self) -> bool {
+        self.slide_guide.unwrap_or(true)
+    }
+
+    /// Retain path arrows by default, independently of the moving guide.
+    pub fn shows_track(self) -> bool {
+        self.slide_track.unwrap_or(true)
     }
 
     /// Reject out-of-range percentages in a library or backup before applying any changes.
@@ -127,6 +151,8 @@ impl Feedback {
             Adjustment::ShowScore => self.show_score.map(|on| if on { 100 } else { 0 }),
             Adjustment::ShowCombo => self.show_combo.map(|on| if on { 100 } else { 0 }),
             Adjustment::MultiHint => self.multi_hint.map(|on| if on { 100 } else { 0 }),
+            Adjustment::SlideGuide => self.slide_guide.map(|on| if on { 100 } else { 0 }),
+            Adjustment::SlideTrack => self.slide_track.map(|on| if on { 100 } else { 0 }),
         }
     }
 
@@ -142,6 +168,8 @@ impl Feedback {
             Adjustment::ShowScore => self.show_score = value.map(|v| v != 0),
             Adjustment::ShowCombo => self.show_combo = value.map(|v| v != 0),
             Adjustment::MultiHint => self.multi_hint = value.map(|v| v != 0),
+            Adjustment::SlideGuide => self.slide_guide = value.map(|v| v != 0),
+            Adjustment::SlideTrack => self.slide_track = value.map(|v| v != 0),
         }
     }
 

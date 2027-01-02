@@ -207,6 +207,13 @@ impl Stage {
 
     /// Draw one note of the ring. `shine` is how far through its flash a Break is, from 0 to 1 (D818).
     pub(super) fn ring_note(&mut self, space: Space, scene: &RingScene, note: &DrawnRingNote, shine: f64) {
+        // The moving guide is a different part from the pressable head and from a star-shaped Tap.
+        let visibility = self.grade_style.feedback;
+        if matches!(note.part, RingPart::SlidePath { .. }) && !visibility.shows_track()
+            || matches!(note.part, RingPart::SlideStar { .. }) && !visibility.shows_guide()
+        {
+            return;
+        }
         let turn = note.rotation;
         let point = space.place(note.x, note.y);
         let r = space.scale * 0.084 * note.scale;

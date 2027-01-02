@@ -62,6 +62,8 @@
             "show_combo": false,
             "show_score": true,
             "multi_hint": true,
+            "slide_guide": false,
+            "slide_track": true,
             "particles": false
         },
         "lineFeedback": {
@@ -73,6 +75,8 @@
             "show_combo": true,
             "show_score": false,
             "multi_hint": false,
+            "slide_guide": true,
+            "slide_track": false,
             "particles": false
         },
         "hudLayout": {

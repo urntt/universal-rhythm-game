@@ -2166,3 +2166,37 @@ fn turning_an_approximated_ring_preserves_time_and_score_and_keeps_the_native_vi
     assert!(player.frame_at(26.66) == native);
     Ok(())
 }
+
+#[test]
+fn falling_slide_visibility_keeps_the_demo_and_does_not_count_automatic_trails_as_notes() -> Result {
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1w5[4:2],,,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    let mut counter = NoteCounter::default();
+    let size = [1080.0, 720.0];
+    for mode in [
+        SlidePreview::Original,
+        SlidePreview::Track,
+        SlidePreview::Floating,
+        SlidePreview::Independent,
+    ] {
+        player.set_slide_preview(mode);
+        player.switch(Lines)?;
+        let at = 1.8;
+        stage.grade_style.feedback = Default::default();
+        let state = stage.draw(&player, at, size, Layers::default());
+        let all = stage.batch.instances();
+        for (path, star) in [(false, true), (true, false), (false, false)] {
+            stage.grade_style.feedback.slide_track = Some(path);
+            stage.grade_style.feedback.slide_guide = Some(star);
+            let got = stage.draw_with_notes(&player, at, size, Layers::default(), Some(&mut counter));
+            assert_eq!(got, state);
+            if mode == SlidePreview::Independent {
+                assert_eq!(stage.batch.instances(), all);
+                continue;
+            }
+            assert!(stage.batch.instances() < all, "{mode:?}, {path}, {star}");
+            assert_eq!(counter.count() > 0, path || star, "{mode:?}, {path}, {star}");
+        }
+    }
+    Ok(())
+}

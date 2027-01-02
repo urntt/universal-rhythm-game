@@ -47,6 +47,8 @@
 
 “圆环多押高亮”和“下落多押高亮”默认开启。关闭后，多押使用单押外观，圆环也隐藏同拍连接弧。Break、EX、地雷和共头双星仍有各自的标记。多押皮肤的单独指定会保留，重新开启后恢复使用。
 
+“Slide 引导星”控制沿路径移动的星星，“Slide 轨迹”控制路径箭头和扇形图层。两者默认打开，可按玩法和难度分别设置。关闭后仍保留起点、判定、音效和自动演示的触摸轨迹。下落式只在显示路径时使用这两项，转成独立 Drag 或 Flick 的音符照常显示。
+
 “圆环镜像”和“圆环旋转”默认关闭。可先左右或上下翻转，再顺时针（正数）或逆时针（负数）转 1 到 7 键，每键 45°。例如左右翻转后再转 +2 键，1 键会落到 2 键。键位、Touch、Slide 轨迹和判定落点同步变化。下落谱转到圆环也可用，保留在原判定线上的 Flick 和 Drag 不动。
 
 “下落镜像”默认关闭。选“左右”“上下”或“上下左右”，音符、判定线及其文字与打击位置会一起翻转。判定结果仍正向显示，背景、视频和控件不动。播放中也能切换，不会修改原谱。
@@ -1018,6 +1020,8 @@ Both players open a chart paused at its start. If you pause partway through a so
 - **Grades and hits.** Open View options for the active playfield or use Settings to adjust both separately. Set label size, label time and hit time to 25–200% of their original values. Label opacity and hit strength range from 0 to 100%. The time in milliseconds uses the actual component. At 80%, a 500 ms effect lasts 400 ms. Switching to a 300 ms effect makes it last 240 ms. Zero hit strength keeps authored screen effects and fireworks. Turn off extra particles to keep just the central burst and particles already in the image.
 
 Ring and Line multi-note highlights are on by default. Turn them off to use single-note appearances and hide the ring’s connecting arcs. Breaks, EX notes, mines and shared double stars keep their markings. Your multi-note skin choices return when you turn highlights back on.
+
+Slide guide shows the moving star. Slide path shows the arrows and fan bands. Both start on and can be set separately for each playfield and difficulty. Turning them off keeps the tap head, judgments, sounds and auto-play touch trails. In Falling, these settings affect visible paths. Independent Drags and Flicks stay visible.
 
 Ring mirror and Ring rotation start off. Reflect the chart left to right, top to bottom or both, then turn it by 1 to 7 keys clockwise (positive) or counterclockwise (negative). Each step is 45°. For example, reflecting left to right and turning +2 takes key 1 to key 2. Keys, Touches, Slide paths and hit positions move together. This also works on a ring converted from a falling chart. Flicks and Drags kept on their original judgment lines stay in place.
 

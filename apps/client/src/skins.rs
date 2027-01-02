@@ -85,7 +85,9 @@ impl View {
     /// Counts for the current grade configuration, before simultaneous labels coalesce
     /// at the same position. Each grade includes the base and optional shine only once.
     pub fn play_skin_counts(&self, style: GradeStyle) -> Counts {
-        let mut result = if style.feedback.highlights_multi() {
+        let multi = style.feedback.highlights_multi();
+        let tracks = style.feedback.shows_track();
+        let mut result = if multi && tracks {
             self.skin_counts().clone()
         } else {
             // Reclassify only the appearances. Preserve protected layers, shared stars,
@@ -93,6 +95,13 @@ impl View {
             let mut singles = Counts::default();
             let mut plain = Vec::new();
             for (group, count) in self.skin_counts().groups() {
+                if !tracks && group.iter().any(|slot| slot.part == Part::SlidePath) {
+                    continue;
+                }
+                if multi {
+                    singles.record(group, count);
+                    continue;
+                }
                 plain.clear();
                 plain.extend(group.iter().map(|&slot| {
                     let variant = match slot.variant {

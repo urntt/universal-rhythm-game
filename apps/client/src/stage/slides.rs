@@ -89,7 +89,6 @@ impl Stage {
             if at > path.end + trail {
                 continue;
             }
-            let first = self.batch.instances();
             let mut paint = if path.track.modifiers.is_break {
                 ORANGE.shine(shine)
             } else {
@@ -102,8 +101,9 @@ impl Stage {
                 if arm.first().is_none_or(|point| (point.distance - now) * scroll > reach) {
                     continue;
                 }
-                let before = arm.partition_point(|point| point.time < at);
-                if at < path.end {
+                let first = self.batch.instances();
+                if at < path.end && self.grade_style.feedback.shows_track() {
+                    let before = arm.partition_point(|point| point.time < at);
                     for pair in arm[before.saturating_sub(1)..].windows(2) {
                         let (a, b) = (pair[0], pair[1]);
                         let from = (a.distance - now) * scroll;
@@ -117,12 +117,16 @@ impl Stage {
                             return;
                         }
                     }
-                    if at >= path.start {
-                        let point = space.place(position(arm, at), y);
-                        self.batch.star(point, 28.0 * space.scale, 0.0, DARK);
-                        self.batch.star(point, 24.0 * space.scale, 0.0, paint);
-                        self.batch.star(point, 13.0 * space.scale, 0.0, WHITE);
-                    }
+                }
+                if (path.start..path.end).contains(&at) && self.grade_style.feedback.shows_guide() {
+                    let point = space.place(position(arm, at), y);
+                    self.batch.star(point, 28.0 * space.scale, 0.0, DARK);
+                    self.batch.star(point, 24.0 * space.scale, 0.0, paint);
+                    self.batch.star(point, 13.0 * space.scale, 0.0, WHITE);
+                }
+                // A contact trail is an independent aid. It does not make a hidden Slide visible.
+                if let Some(counter) = &mut counter {
+                    counter.observe(path.track.target, &self.batch, first, size);
                 }
                 if contacts && at >= path.start {
                     for i in 1..=TRACE_SAMPLES {
@@ -133,9 +137,6 @@ impl Stage {
                         }
                     }
                 }
-            }
-            if let Some(counter) = &mut counter {
-                counter.observe(path.track.target, &self.batch, first, size);
             }
             if self.batch.is_truncated() {
                 return;

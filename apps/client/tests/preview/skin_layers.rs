@@ -825,3 +825,45 @@ fn falling_mirror_moves_the_playfield_and_hits_but_keeps_grades_upright() -> Res
     assert_eq!(normal, images(&mut stage, &player, 0.92));
     Ok(())
 }
+
+#[test]
+fn slide_guide_and_track_switches_keep_the_head_and_fan_judgments_independent() -> Result {
+    let mut stage = stage(&[
+        ("StarSkins/star.png", 1),
+        ("SlideSkins/slide.png", 2),
+        ("WifiSkins/wifi_5.png", 3),
+    ])?;
+    for notes in ["1-5[4:2]", "1w5[4:2]"] {
+        let player = chart(notes)?;
+        let target = player.view().demo().at(2.6);
+        for track in [true, false] {
+            for guide in [true, false] {
+                stage.grade_style.feedback.slide_track = Some(track);
+                stage.grade_style.feedback.slide_guide = Some(guide);
+                let starting = images(&mut stage, &player, 0.97);
+                assert!(
+                    starting.iter().any(|art| art.id == 1),
+                    "the playable head is still drawn"
+                );
+                let travel = images(&mut stage, &player, 1.78);
+                assert_eq!(travel.iter().any(|art| art.id == 1), guide);
+                assert_eq!(travel.iter().any(|art| art.id == 2), track);
+                assert_eq!(travel.iter().any(|art| art.id == 3), track && notes.contains('w'));
+                let counts = player.view().play_skin_counts(stage.grade_style);
+                assert_eq!(counts.uses(Scope::Part(Part::SlidePath)), usize::from(track));
+                for band in Part::FAN_BANDS {
+                    assert_eq!(
+                        counts.uses(Scope::Part(band)),
+                        usize::from(track && notes.contains('w'))
+                    );
+                }
+                assert_eq!(counts.uses(Scope::Part(Part::Slide)), 1);
+                assert_eq!(
+                    stage.draw(&player, 2.6, [900.0, 600.0], Layers::default()),
+                    Some(target)
+                );
+            }
+        }
+    }
+    Ok(())
+}
