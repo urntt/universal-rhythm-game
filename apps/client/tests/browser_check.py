@@ -4321,6 +4321,56 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
         expect(page.locator("#backup-originals")).to_be_checked()
         expect(page.locator("#backup-library")).to_be_checked()
         expect(page.locator("#backup-settings")).not_to_be_checked()
+        for key in ("presets", "packs"):
+            expect(page.locator("#backup-" + key)).to_be_disabled()
+            expect(page.locator("#backup-" + key)).not_to_be_checked()
+
+    def restore_skins(page):
+        content = page.locator("#panelContent")
+        for key, stale in (("presets", True), ("packs", False), ("presets", False)):
+            page.locator("#settings").tap()
+            button(page, "Offline backups").tap()
+            for option in ("presets", "packs"):
+                expect(page.locator("#backup-" + option)).not_to_be_checked()
+            inspect(page, native.with_name("skin-native.zip"))
+            expect(button(page, "Restore")).to_be_disabled()
+            item = page.locator("#backup-" + key)
+            item.press("Space")
+            expect(button(page, "Restore")).to_be_enabled()
+            button(page, "Restore").tap()
+            if stale:
+                page.evaluate("""async () => {
+                    const db = await import("./database.mjs");
+                    await db.saveSkins(0, { presets: { Local: {} } });
+                }""")
+            button(page, "Confirm restore").tap()
+            expect(content).to_contain_text("Data changed" if stale else "Restore complete")
+            page.locator("#close").tap()
+            state = page.evaluate("async () => (await import('./database.mjs')).skinState()")
+            assert len(state["ids"]) == (0 if stale else 1)
+            assert list(state["book"]["presets"]) == (["Local"] if stale or key == "packs" else ["Ice"])
+        page.locator("#display").tap()
+        button(page, "Play skins").tap()
+        expect(content).to_contain_text("Base · Ice")
+        expect(content.get_by_role("slider", name="Note size")).to_have_value("115")
+        expect(button(page, "Ice · 1")).to_be_visible()
+        page.locator("#close").tap()
+        page.locator("#settings").tap()
+        button(page, "Offline backups").tap()
+        for key in ("settings", "originals", "library", "presets", "packs"):
+            page.locator("#backup-" + key).press("Space")
+        button(page, "Save backup").tap()
+        with page.expect_download() as download:
+            page.get_by_role("link", name="Download ZIP").tap()
+        exported = root / "play-skins.zip"
+        download.value.save_as(exported)
+        with ZipFile(exported) as archive, ZipFile(native.with_name("skin-native.zip")) as source_zip:
+            assert sorted(archive.namelist()) == sorted(source_zip.namelist())
+            for name in archive.namelist():
+                if name != "manifest.json":
+                    assert archive.read(name) == source_zip.read(name)
+        page.locator("#close").tap()
+        print("Verified stale skin previews, independent restores, the active preset and an offline skins-only ZIP.")
 
     def open_song(page, count):
         page.locator("#library .song-banner").filter(has_text="ADX").tap()
@@ -4461,6 +4511,7 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
     with launch("backup") as context:
         page = offline_page(context, url, webkit)
         open_song(page, 2)
+        restore_skins(page)
         # Give this installation its own decoder choice and wired calibration before importing preferences.
         content = page.locator("#panelContent")
         page.locator("#display").tap()

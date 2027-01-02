@@ -1,5 +1,7 @@
 // Run in a separate worker. Never read an entire multi-volume chain into WebAssembly memory.
-import { WebArchive, WebBackupFiles, WebBackupWriter, backupCompanions, mergeLibrary } from "./pkg/urg_client.js";
+import {
+    WebArchive, WebBackupFiles, WebBackupWriter, WebSkins, backupCompanions, mergeLibrary,
+} from "./pkg/urg_client.js";
 import options from "./options.mjs";
 
 const pageSize = 1024 * 1024;
@@ -121,13 +123,22 @@ function merge(snapshot, selected, local, retained, companions) {
     const { entries, ...summary } = JSON.parse(mergeLibrary(JSON.stringify(request)));
     summary.originals = originals.length;
     summary.bytes = originals.reduce((total, file) => total + file.bytes, 0);
-    return { entries, summary, originals, preferences: selected.settings ? snapshot.preferences : null };
+    const presets = selected.presets ? snapshot.skins.presets : undefined;
+    const packs = selected.packs ? snapshot.skins.packs : undefined;
+    if (presets) summary.presets = Object.keys(presets.presets).length;
+    if (packs) {
+        summary.packs = packs.length;
+        summary.packBytes = packs.reduce((total, file) => total + file.bytes, 0);
+    }
+    const preferences = selected.settings ? snapshot.preferences : null;
+    return { entries, summary, originals, presets, packs, preferences };
 }
 
 export class Archives {
     #files;
     #review;
     #source;
+    #skins;
     #writer;
     #pages;
     #local;
@@ -151,6 +162,8 @@ export class Archives {
     async #inspect(files, local = []) {
         this.#source?.free();
         this.#source = null;
+        this.#skins?.free();
+        this.#skins = null;
         this.#review = null;
         const { chain, ids, available, snapshot } = await this.#open(files);
         chain.free();
@@ -185,14 +198,16 @@ export class Archives {
         if (!Object.values(selected).some(Boolean)) throw Error("Select at least one category");
         const { chain, snapshot } = await this.#open(this.#files);
         this.#source?.free();
-        this.#source = selected.originals ? chain : null;
+        this.#source = selected.originals || selected.packs ? chain : null;
+        this.#skins?.free();
+        this.#skins = selected.packs ? new WebSkins() : null;
         if (!this.#source) chain.free();
         const result = merge(snapshot, selected, this.#local, this.#retained, this.#companions);
         return [{ ...result, entries: selected.library || selected.originals ? result.entries : null }];
     }
 
-    async #save({ incremental, selected, preferences, entries }) {
-        const request = JSON.stringify({ now: Date.now(), selected, preferences, entries });
+    async #save({ incremental, selected, preferences, entries, skins }) {
+        const request = JSON.stringify({ now: Date.now(), selected, preferences, entries, skins });
         this.#writer?.free();
         this.#writer = null;
         this.#pages = new Pages();
@@ -228,6 +243,13 @@ export class Archives {
             case "original": {
                 const data = this.#source.original(request.hash);
                 return [data, [data.buffer]];
+            }
+            case "checkPack":
+            case "pack": {
+                const data = request.action === "pack" ? this.#source.pack(request.hash) : request.bytes;
+                const installed = JSON.parse(this.#skins.install(data));
+                if (installed.id !== request.hash) throw Error("Skin archive changed");
+                return request.action === "pack" ? [data, [data.buffer]] : [true];
             }
             case "save": return this.#save(request);
             case "append":

@@ -54,7 +54,9 @@ impl Ui {
             .into_iter()
             .flat_map(|(line, highlight)| wrap(&line, width - 6.0).into_iter().map(move |line| (line, highlight)))
             .collect();
-        let height = row_height * 3.0 + 7.0 + summary.len() as f32 * 25.0;
+        let items = choices(model);
+        let choices_height = row_height * items.len() as f32;
+        let height = choices_height + 7.0 + summary.len() as f32 * 25.0;
         let viewport = Rect::new(
             left - 4.0,
             start,
@@ -66,18 +68,13 @@ impl Ui {
         let offset = model.backups.scroll;
         self.scene.clip(Some(viewport));
         let y = start - offset + 4.0;
-        for (index, item) in choices(model).into_iter().enumerate() {
+        for (index, item) in items.into_iter().enumerate() {
             let r = Rect::new(left, y + index as f32 * row_height, width, row_height - 7.0);
             self.backup_choice(model, r, viewport, item);
         }
         for (index, (line, highlight)) in summary.into_iter().enumerate() {
             self.scene.label(
-                Rect::new(
-                    left + 3.0,
-                    y + 3.0 * row_height + index as f32 * 25.0,
-                    width - 6.0,
-                    24.0,
-                ),
+                Rect::new(left + 3.0, y + choices_height + index as f32 * 25.0, width - 6.0, 24.0),
                 line,
                 13.0,
                 if highlight { c.accent } else { c.muted },
@@ -200,7 +197,7 @@ struct Choice {
     available: bool,
 }
 
-fn choices(model: &Model) -> [Choice; 3] {
+fn choices(model: &Model) -> [Choice; 5] {
     let available = model.backups.available();
     let selection = model.backups.selected;
     let choice = |command, title, hint, selected, available| Choice {
@@ -208,10 +205,12 @@ fn choices(model: &Model) -> [Choice; 3] {
         title,
         selected,
         available,
-        hint: if available {
-            hint
-        } else {
+        hint: if !available {
             model.t("备份未包含", "Not in this backup")
+        } else if matches!(command, Command::Packs | Command::Presets) && model.skins.disabled() {
+            model.t("皮肤存储不可用", "Skin storage unavailable")
+        } else {
+            hint
         },
     };
     [
@@ -242,6 +241,23 @@ fn choices(model: &Model) -> [Choice; 3] {
             },
             selection.settings,
             available.settings,
+        ),
+        choice(
+            Command::Presets,
+            model.t("皮肤预设", "Skin presets"),
+            model.t("恢复时替换本机预设和使用范围", "Replaces local presets and assignments"),
+            selection.presets,
+            available.presets,
+        ),
+        choice(
+            Command::Packs,
+            model.t("皮肤包", "Skin packs"),
+            model.t(
+                "合并已安装的皮肤包，保留其他包",
+                "Merges packs and keeps other installations",
+            ),
+            selection.packs,
+            available.packs,
         ),
     ]
 }
@@ -365,6 +381,26 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
                 "{}   ·   {:.2} MiB",
                 model.count(s.originals, "个文件", "file", "files"),
                 s.bytes as f64 / 1048576.0
+            ),
+            false,
+        ));
+    }
+    if state.selected.presets {
+        lines.push((
+            format!(
+                "{}   ·   {}",
+                model.count(s.presets, "项预设", "preset", "presets"),
+                model.t("替换预设和使用范围", "Replace presets and assignments")
+            ),
+            true,
+        ));
+    }
+    if state.selected.packs {
+        lines.push((
+            format!(
+                "{}   ·   {:.2} MiB",
+                model.count(s.packs, "个皮肤包", "skin pack", "skin packs"),
+                s.pack_bytes as f64 / 1048576.0
             ),
             false,
         ));

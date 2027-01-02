@@ -442,6 +442,27 @@ async function exchange(call, directory, original) {
         await writeFile(resolve(directory, name), new Uint8Array(await blob.arrayBuffer()), { flag: "wx" });
     }
     console.log("Verified native ZIP in the deployed browser worker");
+    const skinSelection = { library: false, originals: false, settings: false, presets: true, packs: true };
+    const skinFile = new Blob([await readFile(resolve(directory, "skin-native.zip"))]);
+    assert.deepEqual((await op("inspect", { files: [skinFile] })).available, skinSelection);
+    const skinPreview = await op("preview", { selected: skinSelection, local: [] });
+    assert.equal(skinPreview.presets, 1);
+    assert.equal(skinPreview.packs, 1);
+    const { presets, packs } = await op("restore", { selected: skinSelection });
+    const bytes = await op("pack", { hash: packs[0].hash });
+    assert.equal(bytes.length, skinPreview.packBytes);
+    assert.equal(presets.presets.Ice.note_size, 115);
+    presets.presets.Ice.note_size = 135;
+    const skinDelta = await op("save", {
+        selected: { ...skinSelection, packs: false }, incremental: true, skins: { presets }, entries: [],
+    });
+    const full = await op("save", { selected: skinSelection, skins: { presets, packs }, entries: [] });
+    assert.deepEqual(full.next, { ...packs[0], skin: true });
+    const skinWeb = await op("append", { bytes });
+    for (const [name, { blob }] of [["skin-delta.zip", skinDelta], ["skin-web.zip", skinWeb]]) {
+        await writeFile(resolve(directory, name), new Uint8Array(await blob.arrayBuffer()), { flag: "wx" });
+    }
+    console.log("Verified independent presets and play-skin files in native and web ZIPs");
 }
 
 if (isMainThread) {

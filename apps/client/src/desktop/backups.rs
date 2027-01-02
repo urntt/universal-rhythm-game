@@ -19,6 +19,8 @@ pub enum Command {
     Settings,
     Library,
     Originals,
+    Presets,
+    Packs,
     Export,
     Inspect,
     Increment,
@@ -62,7 +64,7 @@ pub struct Backups {
 impl Default for Backups {
     fn default() -> Self {
         Self {
-            selected: Selection::ALL,
+            selected: Selection::STANDARD,
             summary: Summary::default(),
             confirming: false,
             scroll: 0.0,
@@ -101,6 +103,8 @@ impl Backups {
             Command::Settings => selected.settings = !selected.settings,
             Command::Library => selected.library = !selected.library,
             Command::Originals => selected.originals = !selected.originals,
+            Command::Presets => selected.presets = !selected.presets,
+            Command::Packs => selected.packs = !selected.packs,
             Command::Close => {
                 *self = Self::default();
                 return Ok(());
@@ -120,7 +124,14 @@ impl Backups {
         Ok(())
     }
 
-    pub fn start(&mut self, task: Task, store: Store, settings: Settings, mut paths: Vec<PathBuf>) -> Result<()> {
+    pub fn start(
+        &mut self,
+        task: Task,
+        store: Store,
+        settings: Settings,
+        mut paths: Vec<PathBuf>,
+        skins: Option<crate::skins::Backup>,
+    ) -> Result<()> {
         ensure!(self.job.is_none(), "backup busy");
         let selection = self.selected;
         if task != Task::Inspect {
@@ -144,10 +155,12 @@ impl Backups {
         let worker = Builder::new().name("urg-backup".into()).spawn(move || match task {
             Task::Export | Task::Increment => {
                 let path = paths.pop().context("no destination")?;
-                let size = io::export(&path, &store, settings, selection, review.as_deref())?;
+                let size = io::export(&path, &store, settings, selection, review.as_deref(), skins.as_ref())?;
                 Ok(Outcome::Saved(size))
             }
-            Task::Inspect => Ok(Outcome::Review(Arc::new(Review::inspect(paths, &store, settings)?))),
+            Task::Inspect => Ok(Outcome::Review(Arc::new(Review::inspect(
+                paths, &store, settings, skins,
+            )?))),
             Task::Restore => {
                 let preview = review.context("missing preview")?;
                 Ok(Outcome::Restored(Box::new(preview.restore(&store, selection)?)))
@@ -171,6 +184,8 @@ impl Backups {
                     // Calibration and display settings are device-specific. Require explicit opt-in.
                     let selected = Selection {
                         settings: false,
+                        presets: false,
+                        packs: false,
                         ..review.available
                     };
                     self.summary = review.summary(selected)?;
@@ -183,7 +198,7 @@ impl Backups {
             });
         if task == Task::Restore || (task == Task::Increment && result.is_ok()) {
             self.review = None;
-            self.selected = Selection::ALL;
+            self.selected = Selection::STANDARD;
             self.summary = Summary::default();
         }
         Some((task, result))
@@ -201,7 +216,8 @@ impl crate::model::Model {
     }
 
     pub fn restore_protected(&self) -> bool {
-        self.profile.safe_mode() && self.backups.selected.settings
+        let selected = self.backups.selected;
+        self.profile.safe_mode() && (selected.settings || selected.presets || selected.packs)
     }
 
     // File pickers, shortcuts and delayed clicks must obey the same rules as the displayed form.
@@ -210,7 +226,7 @@ impl crate::model::Model {
         if self.page != crate::model::Page::Backups || state.task().is_some() {
             return false;
         }
-        if command != Command::Cancel && (self.library.busy() || self.library.temporary()) {
+        if command != Command::Cancel && (self.library.busy() || self.library.temporary() || self.skins.busy()) {
             return false;
         }
         let review = state.depth() != 0;
@@ -220,6 +236,8 @@ impl crate::model::Model {
             Command::Library => state.available().library,
             Command::Originals => state.available().originals,
             Command::Settings => state.available().settings,
+            Command::Presets => state.available().presets && !self.skins.disabled(),
+            Command::Packs => state.available().packs && !self.skins.disabled(),
             Command::Inspect => !review,
             Command::Export => !review && selected,
             Command::Close => review && !state.confirming,
@@ -239,7 +257,7 @@ impl crate::model::Model {
             )
         );
         ensure!(
-            !self.library.busy() && self.backups.task().is_none(),
+            !self.library.busy() && !self.skins.busy() && self.backups.task().is_none(),
             self.t("请等待上一次曲库操作完成", "Wait for the library operation to finish.")
         );
         let store = self
@@ -256,7 +274,7 @@ impl crate::model::Model {
             self.pause();
         }
         self.backups
-            .start(task, store, self.profile.settings(), paths)
+            .start(task, store, self.profile.settings(), paths, self.skins.backup())
             .map_err(|_| {
                 anyhow::anyhow!(self.t("无法开始，请检查选择并重新预览", "Check selection and preview again."))
             })
@@ -289,10 +307,16 @@ impl crate::model::Model {
             Err(error) => {
                 let message = if let Some(issue) = error.downcast_ref::<PartialRestore>() {
                     let reason = issue.settings.message(self.settings.language);
-                    if issue.library {
-                        format!("{} · {reason}", self.t("曲库已合并", "Library merged"))
-                    } else {
+                    let completed = match (issue.library, issue.skins) {
+                        (true, true) => self.t("曲库已合并，皮肤已恢复", "Library merged and skins restored"),
+                        (true, false) => self.t("曲库已合并", "Library merged"),
+                        (false, true) => self.t("皮肤已恢复", "Skins restored"),
+                        (false, false) => "",
+                    };
+                    if completed.is_empty() {
                         reason.to_owned()
+                    } else {
+                        format!("{completed} · {reason}")
                     }
                 } else {
                     match task {
@@ -329,6 +353,9 @@ impl crate::model::Model {
     fn finish_restore(&mut self, restored: Restored) -> Result<String> {
         let previous = self.view_settings();
         let library = restored.entries.is_some();
+        if restored.skins {
+            self.reload_skins();
+        }
         if let Some(entries) = restored.entries {
             self.library.restored(entries, self.song.as_mut())?;
             self.apply_view_speeds()?;
@@ -340,7 +367,11 @@ impl crate::model::Model {
             let previous = self.view_settings();
             self.profile
                 .restore(expected, next)
-                .map_err(|settings| PartialRestore { settings, library })?;
+                .map_err(|settings| PartialRestore {
+                    settings,
+                    library,
+                    skins: restored.skins,
+                })?;
             let now = self.clock();
             if let Some(song) = &mut self.song {
                 song.player.set_rate(now, next.rate)?;
@@ -377,6 +408,7 @@ impl crate::model::Model {
 struct PartialRestore {
     settings: crate::profile::Issue,
     library: bool,
+    skins: bool,
 }
 
 #[cfg(test)]

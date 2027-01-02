@@ -772,3 +772,129 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
     }
     Ok(())
 }
+
+fn skin_backup(root: &Path) -> Result<(PathBuf, String, Vec<u8>)> {
+    use crate::skins::tests::{finish, open, pack};
+
+    let (model, _) = full(root)?;
+    drop(model);
+    let folder = root.join("from");
+    let mut player = open(&folder)?;
+    let path = root.join("user.zip");
+    let bytes = pack(&path, [30, 70, 120, 255])?;
+    player.skins.install(path);
+    finish(&mut player)?;
+    let id = player.skins.last_install().context("installed")?.to_owned();
+    player.skin_action(crate::skins::Command::Apply, None);
+    finish(&mut player)?;
+    assert!(player.skins.ready().is_some());
+    drop(player);
+
+    let mut source = load(&folder)?;
+    assert_eq!(source.backups.selected, Selection::STANDARD);
+    command(&mut source, Command::Presets)?;
+    command(&mut source, Command::Packs)?;
+    let backup = root.join("with-skins.zip");
+    run(&mut source, Task::Export, &[&backup])?;
+    Ok((backup, id, bytes))
+}
+
+#[test]
+fn skin_restore_keeps_unselected_presets_packs_and_other_local_files() -> Result<()> {
+    use crate::skins::tests::{finish, open, pack};
+
+    let dir = tempdir()?;
+    let (backup, id, bytes) = skin_backup(dir.path())?;
+    let folder = dir.path().join("to");
+    let mut active = open(&folder)?;
+    let other = dir.path().join("other.zip");
+    let unrelated = pack(&other, [200, 120, 70, 255])?;
+    active.skins.install(other);
+    finish(&mut active)?;
+    let saved = active.skins.last_install().context("local")?.to_owned();
+    active.apply(Action::Page(Page::Backups), false, None)?;
+    let skins = folder.join("play-skins");
+    let copy = skins.join(format!("{id}.pack"));
+    let verified = skins.join(format!("{saved}.pack"));
+    for pick in [Command::Presets, Command::Packs] {
+        run(&mut active, Task::Inspect, &[&backup])?;
+        assert!(!active.backups.selected.presets && !active.backups.selected.packs);
+        command(&mut active, Command::Library)?;
+        command(&mut active, Command::Originals)?;
+        command(&mut active, pick)?;
+        let summary = active.backups.summary;
+        assert_eq!(summary.presets, usize::from(pick == Command::Presets));
+        assert_eq!(summary.packs, usize::from(pick == Command::Packs));
+        restore(&mut active)?;
+        finish(&mut active)?;
+        assert_eq!(std::fs::read(&verified)?, unrelated);
+        assert_eq!(copy.exists(), pick == Command::Packs);
+    }
+    assert_eq!(std::fs::read(&copy)?, bytes);
+    let expected = active.skins.ready().context("active skin")?;
+    assert!(expected.pixels().is_some());
+    drop(active);
+    let player = open(&folder)?;
+    assert_eq!(
+        player.skins.ready().context("reopened skin")?.pixels(),
+        expected.pixels()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_late_library_conflict_rolls_back_the_new_skin_index_and_new_archives() -> Result<()> {
+    let dir = tempdir()?;
+    let (backup, id, _) = skin_backup(dir.path())?;
+    let folder = dir.path().join("to");
+    let mut target = load(&folder)?;
+    run(&mut target, Task::Inspect, &[&backup])?;
+    command(&mut target, Command::Presets)?;
+    command(&mut target, Command::Packs)?;
+    let mut other = load(&folder)?;
+    let loose = dir.path().join("later.maidata.txt");
+    std::fs::write(&loose, b"&title=Later\n&inote_5=(120){4}2,3,E\n")?;
+    other.open_and_wait(&[loose])?;
+    drain(&mut other);
+    let store = other.library.backend().context("library")?;
+    let before = store.load()?;
+    assert_eq!(before.len(), 1);
+    command(&mut target, Command::Arm)?;
+    command(&mut target, Command::Apply)?;
+    drain(&mut target);
+    assert!(target.backups.error.is_some());
+    let skins = folder.join("play-skins");
+    assert!(skins.join("index.lock").is_file());
+    assert!(!skins.join("index.json").exists());
+    assert!(!skins.join(format!("{id}.pack")).exists());
+    assert_eq!(store.load()?, before);
+    Ok(())
+}
+
+#[test]
+fn concurrent_skin_changes_block_restore_before_any_library_write() -> Result<()> {
+    use crate::skins::tests::{finish, open, pack};
+
+    let dir = tempdir()?;
+    let (backup, _, _) = skin_backup(dir.path())?;
+    let folder = dir.path().join("to");
+    let mut target = load(&folder)?;
+    run(&mut target, Task::Inspect, &[&backup])?;
+    command(&mut target, Command::Presets)?;
+    let other_file = dir.path().join("other.zip");
+    pack(&other_file, [200, 120, 70, 255])?;
+    let mut other = open(&folder)?;
+    other.skins.install(other_file);
+    finish(&mut other)?;
+    let path = folder.join("play-skins/index.json");
+    let before = std::fs::read(&path)?;
+    let store = target.library.backend().context("library")?;
+    let existing = store.load()?;
+    command(&mut target, Command::Arm)?;
+    command(&mut target, Command::Apply)?;
+    drain(&mut target);
+    assert!(target.backups.error.is_some());
+    assert_eq!(std::fs::read(&path)?, before);
+    assert_eq!(store.load()?, existing);
+    Ok(())
+}

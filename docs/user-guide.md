@@ -104,7 +104,7 @@
 
 选择“安装本地皮肤包”并打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。安装后选择替换范围、资源包，再点“应用所选素材”。列表较长时可用滚轮、上下键、Home、End 或翻页按钮。用“管理预设”选择应用范围，输入新名称后按 Enter 就能复制当前预设并应用。分层选择、恢复继承和《Unary》对照步骤与[网页游玩皮肤](#网页游玩皮肤)相同。
 
-“本地资源包”列出包内可识别的素材和署名。移除本地副本前需确认，原文件和预设会保留。日常使用的副本与预设在数据目录的 `play-skins/` 中。临时会话只在内存中使用，安全模式跳过皮肤。离线备份暂不包含皮肤和预设。
+“本地资源包”列出包内可识别的素材和署名。移除本地副本前需确认，原文件和预设会保留。日常使用的副本与预设在数据目录的 `play-skins/` 中。临时会话只在内存中使用，安全模式跳过皮肤。如需迁移，可在[桌面离线备份](#桌面离线备份)里单独选择预设和皮肤包。
 
 在“替换范围”选整组打击音，或单独选 Tap、Drag、Flick 音。打开“素材来源”，选择默认的谱面优先或玩家优先。打击音可以跟随默认，也可以单独指定。每个音符先用首选方的录音，缺少或无法解码时换另一方，两者都不可用时用内置音。`tap.mp3`、`drag.mp3` 和 `flick.mp3` 是 Phira 的保留名称，用于选择音色。它们不指定同名文件。
 
@@ -137,11 +137,12 @@
 
 ### 桌面离线备份
 
-1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。选择曲库、谱包原件和偏好设置中的一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
+1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。从曲库、谱包原件、偏好设置、皮肤预设和皮肤包中选择一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
 2. 点“读取备份”，一次选中完整包和该次恢复所需的所有后续增量包，顺序不限。缺包或出现分支时请重新选择同一条链。要继续备份，选择这次有变动的类别，点“保存增量”。增量依赖以前的包，不能单独恢复。需要增加完整包中没有的类别时，请新建完整备份。
 3. 恢复前核对新增和已有谱包数、新增书签和本谱校正数。待补原件按谱包计数，一个谱包可能缺少多个文件。选中原件后还会显示备份中的文件数和总大小。重复谱包会合并收藏和书签，保留本机的访问记录、已选难度和已有标签，同位置的空白标签用备份补齐。本谱校正随曲库恢复，只补入本机尚未设值的难度。设置默认不勾选，勾选后会替换通用偏好和全局偏移，保留本机校正方案及各输出的独立值。点“恢复”后再点“确认恢复”。用键盘时，焦点先落在“取消”。按 `Shift+Tab` 移到“确认恢复”后按 `Enter` 执行。按 `Esc` 或选“取消”可回到“恢复”。切到其他窗口也会取消这次确认。
 4. 曲库与原件可以分两次恢复。若只补回谱面，播放器会核对本机已有的音乐和曲绘。原件齐全后就能从原来的曲库条目直接打开。若备份里记录为已保存的谱包仍缺文件，确认后该条目会显示“需重选文件”，即使它原先已在本机曲库中。可重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
-5. 本机保存的原件已损坏时，读取含这些原件的备份，勾选“谱包原件”并核对可修复的文件数。确认后，播放器将损坏的副本移到数据目录中 `originals/damaged-` 开头的子目录，再放入核验过的文件。只恢复曲库或取消确认都会保留原处的损坏文件。若本机文件不可读、超出大小限制或为链接，请先检查数据目录和权限。
+5. 新建和恢复备份时，皮肤两项都默认关闭。选择“皮肤预设”会替换全部预设和使用范围，包括全局、玩法与单谱的选择。选择“皮肤包”会合并文件，相同的包只保留一份，其他已安装的包保持原样。只恢复预设时，缺少的素材沿用内置外观或声音，重新安装对应的包即可。只恢复包不会改动预设。安全模式下不能导入或导出皮肤数据。
+6. 本机保存的原件已损坏时，读取含这些原件的备份，勾选“谱包原件”并核对可修复的文件数。确认后，播放器将损坏的副本移到数据目录中 `originals/damaged-` 开头的子目录，再放入核验过的文件。只恢复曲库或取消确认都会保留原处的损坏文件。若本机文件不可读、超出大小限制或为链接，请先检查数据目录和权限。
 
 ### 桌面转换页
 
@@ -227,7 +228,7 @@
 1. 打开谱面，在“预览选项 → 游玩皮肤”边播边试，也可进入“设置 → 游玩皮肤”暂停调整。选择“安装本地皮肤包”，打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。安装后再选择应用范围，不会自动替换整套。
 2. 以《Unary》PEZ 为例，在“替换范围”选“Flick · 多押 · 46”，选择提供该图的包，再点“应用所选素材”。在 0:26.66 左右对照同拍的 Tap 和 Flick。整套、分组、部件和变体分别保存。改上级时如有冲突，可取消、保留单独选择或一起替换。选“恢复跟随上级”只清除当前一级的选择。
 3. 调整音符和特效尺寸时，100% 表示包内原始比例。更换素材保留相对比例。点“管理预设”可复制当前预设，命名后应用到全局、当前玩法或当前难度。当前难度优先，其次是玩法、全局。修改共享预设会影响所有使用它的谱面。
-4. 展开“使用内置素材”查看当前音符缺件或解码失败的原因。点本地资源包查看署名和可识别的素材。移除本地副本会保留选择，重装同一文件即可恢复。只在当前浏览器的本站数据中保存，请另存原包。网页离线备份暂不包含皮肤和预设。
+4. 展开“使用内置素材”查看当前音符缺件或解码失败的原因。点本地资源包查看署名和可识别的素材。移除本地副本会保留选择，重装同一文件即可恢复。只在当前浏览器的本站数据中保存，请另存原包。如需迁移，可在[网页离线备份](#网页离线备份)里单独选择预设和皮肤包。
 
 当前能替换部分音符、轨迹、判定和特效图像。也可替换 Tap、Drag、Flick 打击音。在“素材来源”设置优先级、核对实际来源或试听。判定区也能单独设置优先级。展开“判定线明细”可以逐条核对，规则和[桌面游玩皮肤](#桌面游玩皮肤)相同。声音能否播放取决于浏览器的解码能力。各格式的[素材对应关系和限制](development/m3-player-plan.md#已验证的资源读取)仍在完善。
 
@@ -248,7 +249,9 @@
 
 切换难度时，正在保存的书签和校正仍归原来的谱面。若只有最近访问记录写入失败，腾出空间后可直接重试添加书签。若提示“请重新打开谱面”，请先重开再编辑。无法建立索引的谱面仍能预览，标有“仅本次预览”的书签不会进入备份。
 
-1. 打开“设置 → 离线备份”。选择曲库、谱包原件、偏好设置中的一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。如果打不开备份选项，请检查站点的存储空间和权限，再点“重试”。重试也会保存之前没能写入的设置。打开备份页失败不会把曲库切换到临时模式。
+新建和恢复备份时，皮肤两项默认关闭。“皮肤预设和使用范围”会替换本机预设以及全局、玩法和单谱的选择。“已安装的皮肤包”只合并包，保留其他已安装的包。换设备时可两项都选。若只恢复预设，缺失的素材会暂用内置外观或声音。若其他标签页更改了皮肤，请重新打开备份页再操作。
+
+1. 打开“设置 → 离线备份”。从曲库、谱包原件、偏好设置、皮肤预设和皮肤包中选择一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。如果打不开备份选项，请检查站点的存储空间和权限，再点“重试”。重试也会保存之前没能写入的设置。打开备份页失败不会把曲库切换到临时模式。
 2. 点“读取备份”，一次选中可信的完整 ZIP 和截至目标时刻的全部增量，顺序不限。读取失败可直接重选。预览后要换一组文件，先点“返回新建备份”。要继续备份，勾选这次要更新的类别，点“保存增量”，下载并保留所有旧包。增量无法单独恢复。需要加入未包含的类别时，请新建完整备份。
 3. 恢复前核对新谱包、匹配项、新书签、本谱校正和原件数量。相同谱包合并收藏和书签，补齐空白标签，保留本机已有的标签、已选难度和访问记录。本谱校正随曲库恢复，只补入本机尚未设值的难度。偏好设置默认不勾选，勾选后会替换通用偏好和全局偏移，保留本机校正方案及各输出的独立值。选包后可用方向键滚动查看摘要，用 `Tab` 切换类别和操作。点“恢复”后，焦点先落在“取消”。按 `Shift+Tab` 移到“确认恢复”，按 `Enter` 执行。按 `Esc` 或选“取消”回到“恢复”。
 4. 即使已有同名同内容的曲库记录，也会核对备份里标为已保存的谱包是否缺件。缺件时，恢复曲库后可重新选择相同文件，或另行恢复原件。若只补回谱面，核对本机已有的配套文件后即可重新打开完整的谱包。若浏览器提示本机数据已变动，关闭备份页再打开，重新核对后恢复。如果提示“数据已恢复，请刷新页面载入”，刷新页面即可，无需再次恢复。空间不足或保存失败时，请保留所有 ZIP，检查站点存储和下载位置。“离线使用”缓存的应用和样例需要另行下载。
@@ -1058,7 +1061,7 @@ Open a chart and use View options → Play skins to try changes during playback.
 
 Select Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. Choose what to replace and a pack, then press Apply selection. Use the wheel, arrow keys, Home, End or the paging buttons to navigate long lists. Open Presets, choose a scope, type a new name and press Enter to apply an independent copy. For inheritance, conflicts and the Unary comparison, see [browser play skins](#browser-play-skins).
 
-Local packs lists the recognized assets and credits. Removing a local copy requires confirmation and keeps the original file and preset selections. Copies and presets live in `play-skins/` in the data directory. Temporary sessions keep them in memory. Safe mode skips them. Offline backups do not yet include play skins or presets.
+Local packs lists the recognized assets and credits. Removing a local copy requires confirmation and keeps the original file and preset selections. Copies and presets live in `play-skins/` in the data directory. Temporary sessions keep them in memory. Safe mode skips them. To move them, select presets and skin packs separately in [Desktop offline backups](#desktop-offline-backups).
 
 In Replace, choose the Hit sounds group or just Tap, Drag or Flick sound. Open Asset sources to set the default order to Chart first or Player first. Hit sounds can follow that order or override it. Each cue tries the preferred recording, then the other source, then the built-in tone. Phira reserves `tap.mp3`, `drag.mp3` and `flick.mp3` to select a sound role, even when files with those names exist.
 
@@ -1091,11 +1094,12 @@ If the main thread panics or a window or rendering failure stops the player, the
 
 ### Desktop offline backups
 
-1. In Settings, choose Backups or press `B`. You can also start with `--backups`. Use a writable data folder. Select one or more of Library, Originals and Preferences, then choose Save backup and a new ZIP filename. Keep your own copies of files you only previewed. Store backups securely. They are unencrypted.
+1. In Settings, choose Backups or press `B`. You can also start with `--backups`. Use a writable data folder. Select one or more of Library, Originals, Preferences, Skin presets and Skin packs, then choose Save backup and a new ZIP filename. Keep your own copies of files you only previewed. Store backups securely. They are unencrypted.
 2. Choose Inspect backup and select the full archive and all increments up to the desired point together, in any order. If a link is missing or the history forks, select one complete chain. To continue backing up, select the categories changed on this device and choose Increment. Keep the earlier files. Each increment depends on them. To add a category missing from the full archive, start a new full backup.
 3. Review the new and existing packages, new bookmarks and chart offsets. The missing originals count is per package. One package may need several files. Select Originals to see the number and total size of the files in the backup. For matches, the player combines favorites and bookmarks and keeps local names, visits and difficulty choices. A matching bookmark with a blank label takes the name from the backup. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Restoring them replaces general preferences and the global offset. The local profile selection and individual output overrides are preserved. Choose Restore, then Confirm restore. Keyboard focus starts on Cancel. Press `Shift+Tab` to reach Confirm restore, then `Enter` to proceed. Press `Esc` or choose Cancel to return to Restore. Switching away from the window also cancels confirmation.
 4. You can restore the index and originals separately. If you restore just the chart, the player checks any local music and artwork. Once all the files are available, you can open the original library entry again. If a package recorded as saved in the backup still lacks files, confirming the restore marks it as Reselect, even if the package was already in your library. Select the same files again or restore them from a backup. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
-5. To repair damaged local originals, inspect a backup containing those files, select Originals and check the damaged file count. On confirmation the player moves each damaged copy into a folder named `damaged-…` under `originals` in your data folder and installs a verified file. Restoring only the library or cancelling leaves damaged files in place. If a local file is unreadable, over the size limit or a link, check your data folder and permissions first.
+5. Both skin options start off for export and restore. Restoring **Skin presets** replaces the whole preset collection and its global, playfield and chart assignments. Restoring **Skin packs** merges files, keeping one copy of each pack and leaving other installations in place. Restoring only presets uses built-in graphics or sounds for missing assets until you reinstall the corresponding packs. Restoring only packs leaves presets intact. Safe mode disables skin transfers.
+6. To repair damaged local originals, inspect a backup containing those files, select Originals and check the damaged file count. On confirmation the player moves each damaged copy into a folder named `damaged-…` under `originals` in your data folder and installs a verified file. Restoring only the library or cancelling leaves damaged files in place. If a local file is unreadable, over the size limit or a link, check your data folder and permissions first.
 
 ### Desktop conversion page
 
@@ -1181,7 +1185,7 @@ The number next to Library shows how many packages match your filters. Large lib
 1. Open a chart. Use View options → Play skins while playing, or Settings → Play skins to pause first. Choose Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. Installing a pack leaves the current selection intact.
 2. For Unary PEZ, set Replace to Flick · Multi · 46. Choose a pack with that image and press Apply selection. Compare the simultaneous Tap and Flick around 0:26.66. The base skin, group, part and variant are independent choices. If changing a parent would displace custom choices, cancel, keep them or replace them together. Follow parent clears only the selected level.
 3. Note size and Effect size are relative to the original at 100%. Changing packs preserves these percentages. Open Presets to copy, name and assign the current preset globally, to this playfield or to this chart difficulty. The chart takes precedence over the playfield, then the global choice. Editing a shared preset changes it everywhere it is used.
-4. Expand Using built-in assets to check missing or damaged note graphics. Select a local pack to see credits and recognized assets. Removing a local copy preserves your choices. Reinstall the same file to restore them. Keep the original archives. This browser stores its copies and presets in site data, outside the current offline backup.
+4. Expand Using built-in assets to check missing or damaged note graphics. Select a local pack to see credits and recognized assets. Removing a local copy preserves your choices. Reinstall the same file to restore them. Keep the original archives. This browser stores its copies and presets in site data. To move them, select them separately in [Browser offline backups](#browser-offline-backups).
 
 The player currently replaces selected note, track, judgment and effect graphics. You can also replace Tap, Drag and Flick sounds. Open Asset sources to set priorities, check the actual sources and audition skin recordings, as in [desktop play skins](#desktop-play-skins). You can set a separate priority for Judgment areas and expand Line details to check the result. Sound support depends on the browser’s decoders. Check the [asset mappings and limitations](development/m3-player-plan.md#已验证的资源读取) for each format.
 
@@ -1202,7 +1206,9 @@ If the app cannot read your library at startup, it shows Temporary library. Visi
 
 When you switch difficulties, pending bookmarks and offsets still save to their original chart. If only the recent visit failed to save, free up space and try adding the bookmark again. If prompted, reopen the chart before editing. You can still preview a chart that could not be indexed. Bookmarks marked “this preview only” are excluded from backups.
 
-1. Open Settings → Offline backups. Choose the library, original files, preferences or any combination. Choose Save backup and then Download ZIP. Desktop and browser players can use each other's unencrypted backups. Only retained originals are included. The panel counts skipped older records. They stay in this browser. If the backup options don’t appear, check site storage and permissions, then choose Retry. This also retries any unsaved preferences. A failed read in Backups leaves the library’s storage mode unchanged.
+Both skin options start off for export and restore. Restoring Skin presets and assignments replaces local presets and global, playfield and chart choices. Restoring Installed skin packs merges files and keeps other installations. Select both when moving devices. If you restore only presets, missing assets use built-in graphics or sounds until you install the packs. Reopen Backups if another tab changed your skins.
+
+1. Open Settings → Offline backups. Select any combination of library records, original files, preferences, skin presets and installed skin packs. Choose Save backup and then Download ZIP. Desktop and browser players can use each other's unencrypted backups. Only retained originals are included. The panel counts skipped older records. They stay in this browser. If the backup options don’t appear, check site storage and permissions, then choose Retry. This also retries any unsaved preferences. A failed read in Backups leaves the library’s storage mode unchanged.
 2. Choose Inspect backup. Select a trusted full ZIP and all increments up to the desired point together, in any order. If inspection fails, select the files again. To change files after a preview, choose Back to new backup. To continue backing up, select the categories to update, choose Increment and download the result. Keep all earlier archives. An increment cannot restore on its own. Start a new full backup to add a category absent from the chain.
 3. Check new and matching packages, new bookmarks, chart offsets and file counts. Matching packages combine favorites and bookmarks and fill blank labels. Existing names, difficulty choices and visits stay local. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Restoring them replaces general preferences and the global offset. The local profile selection and individual output overrides are preserved. After opening the backup, scroll through the summary with the arrow keys. Use `Tab` to move through categories and actions. Choose Restore. Focus starts on Cancel. Press `Shift+Tab` to reach Confirm restore, then `Enter` to proceed. Press `Esc` or choose Cancel to return to Restore.
 4. The player checks for missing files even when a saved package in the backup already has a matching library entry. If any are missing after restoring the library, reselect the same files or restore the originals separately. Restoring just the chart can complete an entry if the other files are already on this device and pass verification. If data changed, close and reopen Backups to review the current data. If the player says your data was restored and asks you to reload, refresh the page. You do not need to restore again. If storage fills up or saving fails, keep every ZIP and check site storage and the download destination. Download the app and sample caches separately under Offline use.

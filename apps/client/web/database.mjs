@@ -264,24 +264,43 @@ export class Conflict extends Error {
     }
 }
 
-function checkVersions(expected, library, preferences, revision, settings) {
+function backupMeta(s, skins) {
+    const reads = readMeta(s);
+    if (skins) reads.push(s.meta.get("skin-state"));
+    return reads;
+}
+
+function checkVersions(expected, library, preferences, revision, settings, skins, previous) {
     if ((library && revision !== expected.revision) ||
-        (preferences && settings?.revision !== expected.prefs?.revision)) {
+        (preferences && settings?.revision !== expected.prefs?.revision) ||
+        (skins && (previous?.revision ?? 0) !== (expected.skins?.revision ?? 0))) {
         throw new Conflict();
     }
 }
 
 // The reviewed inventory is already in memory. Check only the selected versions in one transaction.
 export function checkExport(expected, selected) {
-    return atomic(["meta"], "readonly", readMeta, (_, revision = 0, settings) => {
-        checkVersions(expected, selected.library || selected.originals, selected.settings, revision, settings);
+    const skins = selected.presets || selected.packs;
+    return atomic(["meta"], "readonly", s => backupMeta(s, skins), (_, revision = 0, settings, previous) => {
+        checkVersions(expected, selected.library || selected.originals, selected.settings, revision, settings,
+            skins, previous);
     });
 }
 
-export function restore(expected, entries, preferences) {
+export function restore(expected, entries, preferences, skins) {
     return transaction(["records", "meta"], "readwrite", (s, after) => {
-        after(readMeta(s), (revision = 0, settings) => {
-            checkVersions(expected, entries, preferences, revision, settings);
+        after(backupMeta(s, skins), (revision = 0, settings, previous) => {
+            checkVersions(expected, entries, preferences, revision, settings, skins, previous);
+            if (skins) {
+                const ids = new Set(previous?.ids);
+                for (const [id, file] of skins.files) {
+                    s.meta.put(file, "skin:" + id);
+                    ids.add(id);
+                }
+                s.meta.put({
+                    book: skins.book ?? previous?.book ?? {}, ids: [...ids], revision: (previous?.revision ?? 0) + 1,
+                }, "skin-state");
+            }
             if (preferences) {
                 s.meta.put({ data: preferences, revision: (settings?.revision ?? 0) + 1 }, "settings");
             }

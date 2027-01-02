@@ -5,8 +5,8 @@ import { Conflict } from "./database.mjs";
 import { applySettings } from "./settings.mjs";
 import { $, button as makeButton, el, formatSize, onPanelClose, panel, t, toggle } from "./ui.mjs";
 
-const all = { settings: true, library: true, originals: true };
-const libraryOnly = { settings: false, library: true, originals: false };
+const defaults = { settings: true, library: true, originals: true, presets: false, packs: false };
+const libraryOnly = { ...defaults, settings: false, originals: false };
 
 function stats(pairs) {
     const list = el("dl", undefined, "backup-stats");
@@ -37,7 +37,7 @@ export async function backups(player, library, refresh) {
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     const title = () => t("离线备份", "Offline backups");
-    const selected = { ...all };
+    const selected = { ...defaults };
     let info;
     let chain;
     let summary;
@@ -86,7 +86,7 @@ export async function backups(player, library, refresh) {
     }, { signal: session.signal });
 
     const progress = (n, total) => {
-        status.textContent = t("正在校验原件 ", "Verifying originals ") + n + (total ? " / " + total : "");
+        status.textContent = t("正在校验文件 ", "Verifying files ") + n + (total ? " / " + total : "");
     };
 
     async function run(label, work, failure, refocus) {
@@ -140,6 +140,8 @@ export async function backups(player, library, refresh) {
             ["library", t("曲库、收藏、进度、书签和单谱设置", "Library, favorites, progress, bookmarks and chart settings")],
             ["originals", t("谱包原件和配套文件", "Original charts and media")],
             ["settings", t("偏好设置", "Preferences")],
+            ["presets", t("皮肤预设和使用范围", "Skin presets and assignments")],
+            ["packs", t("已安装的皮肤包", "Installed skin packs")],
         ];
         return labels.map(([key, label]) => {
             const enabled = !chain || chain.categories[key];
@@ -163,6 +165,8 @@ export async function backups(player, library, refresh) {
                 [t("曲库", "Packages"), info.packages],
                 [t("原件", "Files"), info.files],
                 [t("原件大小", "Originals"), formatSize(info.bytes)],
+                [t("皮肤预设", "Skin presets"), info.presets],
+                [t("皮肤包", "Skin packs"), info.packs],
             ])];
             if (info.legacy) {
                 const pending = info.legacy - info.failed;
@@ -207,6 +211,14 @@ export async function backups(player, library, refresh) {
         if (selected.settings) rows.push(text(t(
             "恢复时将替换本机偏好设置。", "Restoring replaces local preferences.",
         ), true));
+        if (selected.presets) rows.push(text(t(
+            `将替换本机皮肤预设和使用范围（备份中有 ${summary.presets} 项预设）。`,
+            `Replace local skin presets and assignments with this backup (${summary.presets} presets).`,
+        ), true));
+        if (selected.packs) rows.push(text(t(
+            `合并 ${summary.packs} 个皮肤包，保留其他已安装的包。 `,
+            `Merge ${summary.packs} skin packs and keep other installations. `,
+        ) + formatSize(summary.packBytes)));
         return rows;
     }
 
@@ -232,10 +244,11 @@ export async function backups(player, library, refresh) {
             confirming = false;
             chain = null;
             summary = undefined;
-            Object.assign(selected, all);
+            Object.assign(selected, defaults);
             try {
                 const before = JSON.stringify(player.mappingSettings());
                 info = await flow.load(library, player);
+                if (restored.skins) await player.skins?.reload();
                 if (restored.prefs) await applySettings(player, restored.prefs);
                 else if (player.info) {
                     await player.control("scroll", player.viewValue("scroll"));
@@ -261,7 +274,7 @@ export async function backups(player, library, refresh) {
         chain = null;
         summary = undefined;
         confirming = false;
-        Object.assign(selected, all);
+        Object.assign(selected, defaults);
         status.textContent = "";
         render();
     }
@@ -346,7 +359,7 @@ export async function backups(player, library, refresh) {
         await run(t("正在检查备份链…", "Inspecting backup chain…"), async () => {
             chain = await flow.inspect(files);
             logEvent("inspected");
-            Object.assign(selected, chain.categories, { settings: false });
+            Object.assign(selected, chain.categories, { settings: false, presets: false, packs: false });
             await preview();
         }, t("无法读取。请选择同一份完整备份和全部后续增量。", "Check the full backup and all increments."));
         if (summary && !closed()) {

@@ -2,17 +2,72 @@
 
 use std::error::Error;
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use urg_client::backup::{Chain, Export, Preferences, Selection, VerticalSync};
+use urg_client::backup::{Chain, Export, Original, PlaySkins, Preferences, Selection, VerticalSync};
+use urg_client::skins::{Book, Profile};
 use urg_library::local::Entry;
 use urg_platform::graphics::VSync;
 use urg_playback::Bookmark;
+use urg_resources::mix::Mix;
 
 #[derive(Deserialize)]
 struct Vector {
     preferences: Preferences,
+}
+
+fn skin_exchange(dir: &Path, write: bool) -> Result<(), Box<dyn Error>> {
+    let mut image = Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(16, 8, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut image, image::ImageFormat::Png)?;
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("info.yml", zip::write::SimpleFileOptions::default())?;
+    zip.write_all(b"name: Ice\nhitFx: [1, 1]\nholdAtlas: [1, 1]\nholdAtlasMH: [1, 1]\n")?;
+    zip.start_file("flick.png", zip::write::SimpleFileOptions::default())?;
+    zip.write_all(image.get_ref())?;
+    let data = zip.finish()?.into_inner();
+    let file = urg_library::local::File::describe("ice.zip", &data);
+    let mut book = Book::default();
+    book.presets.insert(
+        "Ice".into(),
+        Profile {
+            mix: Mix::whole(&file.hash),
+            note_size: if write { 115 } else { 135 },
+            ..Profile::default()
+        },
+    );
+    book.assignments.global = Some("Ice".into());
+    let selected = Selection {
+        presets: true,
+        packs: true,
+        ..Selection::default()
+    };
+    let skins = PlaySkins {
+        presets: Some(book),
+        packs: Some(vec![Original {
+            hash: file.hash.clone(),
+            bytes: file.bytes,
+        }]),
+    };
+    let full = dir.join("skin-native.zip");
+    if write {
+        let plan = Export::plan_with_skins(1_700_000_000_000, selected, None, &[], &[], &skins)?;
+        let mut writer = plan.begin(File::create_new(full)?)?;
+        writer.append(&data)?;
+        writer.finish()?.sync_all()?;
+    } else {
+        for input in [
+            vec![File::open(dir.join("skin-web.zip"))?],
+            vec![File::open(dir.join("skin-delta.zip"))?, File::open(full)?],
+        ] {
+            let mut chain = Chain::open(input)?;
+            assert_eq!(chain.snapshot(selected)?.skins, skins);
+            assert_eq!(chain.pack(&file.hash)?, data);
+        }
+    }
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -48,8 +103,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     preferences.vsync = Some(VerticalSync(VSync::Off));
     let native = dir.join("native.zip");
     if mode == "write" {
-        let plan = Export::plan(1_700_000_000_000, Selection::ALL, Some(&preferences), &[entry], &[])?;
+        let plan = Export::plan(
+            1_700_000_000_000,
+            Selection::STANDARD,
+            Some(&preferences),
+            &[entry],
+            &[],
+        )?;
         fs::create_dir(&dir)?;
+        skin_exchange(&dir, true)?;
         let mut writer = plan.begin(File::create_new(native)?)?;
         writer.append(&original)?;
         writer.finish()?.sync_all()?;
@@ -58,6 +120,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if mode != "check" {
         return Err("expected write or check".into());
     }
+    skin_exchange(&dir, false)?;
     preferences.offset = 22;
     entry.set_visual_offset_ms(33)?;
     entry.edit_overrides(|prefs| {
@@ -91,7 +154,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let depth = inputs.len();
         let mut chain = Chain::open(inputs)?;
         assert_eq!(chain.manifests().len(), depth);
-        let snapshot = chain.snapshot(Selection::ALL)?;
+        let snapshot = chain.snapshot(Selection::STANDARD)?;
         assert_eq!(snapshot.preferences.as_ref(), Some(&preferences));
         assert_eq!(snapshot.entries.as_deref(), Some(expected.as_slice()));
         assert_eq!(snapshot.originals.len(), 1);

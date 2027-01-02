@@ -8,6 +8,7 @@ mod export;
 mod import;
 mod merge;
 mod preferences;
+mod skins;
 
 use std::collections::BTreeSet;
 
@@ -23,6 +24,7 @@ pub use export::{Export, Writer};
 pub use import::{Chain, Snapshot};
 pub use merge::{Merge, companion_files, merge, merge_with_companions};
 pub use preferences::{Preferences, VerticalSync};
+pub use skins::PlaySkins;
 
 const FORMAT: &str = "urg-player-backup";
 const VERSION: u32 = 1;
@@ -30,6 +32,9 @@ const HEADER: &str = "manifest.json";
 const SETTINGS: &str = "settings.json";
 const LIBRARY: &str = "library.json";
 const ORIGINALS: &str = "originals/";
+const PRESETS: &str = "play-skins/presets.json";
+const PACKS: &str = "play-skins/files.json";
+const PACK_FILES: &str = "play-skins/files/";
 const MAX_HEADER: u64 = 8 * 1024 * 1024;
 const MAX_INDEX: u64 = 32 * 1024 * 1024;
 const MAX_SETTINGS: u64 = 64 * 1024;
@@ -49,19 +54,34 @@ pub struct Selection {
     pub library: bool,
     /// Managed original files and their explicitly selected attachments.
     pub originals: bool,
+    /// Personal play-skin presets, including references to unavailable packs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub presets: bool,
+    /// Local play-skin archives, independent of their assignments.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub packs: bool,
 }
 
 impl Selection {
-    /// Include every category currently persisted by the player.
-    pub const ALL: Self = Self {
+    /// The original three choices. Skin data is opt-in on both hosts.
+    pub const STANDARD: Self = Self {
         settings: true,
         library: true,
         originals: true,
+        presets: false,
+        packs: false,
+    };
+
+    /// Include every category currently persisted by the player.
+    pub const ALL: Self = Self {
+        presets: true,
+        packs: true,
+        ..Self::STANDARD
     };
 
     /// Whether at least one category was selected.
     pub fn any(self) -> bool {
-        self.settings || self.library || self.originals
+        self.settings || self.library || self.originals || self.presets || self.packs
     }
 
     /// Restrict the selection to categories offered by a given archive.
@@ -70,6 +90,8 @@ impl Selection {
             settings: self.settings && available.settings,
             library: self.library && available.library,
             originals: self.originals && available.originals,
+            presets: self.presets && available.presets,
+            packs: self.packs && available.packs,
         }
     }
 
@@ -78,6 +100,7 @@ impl Selection {
             (self.settings, Category::Settings),
             (self.library, Category::Library),
             (self.originals, Category::Charts),
+            (self.presets || self.packs, Category::Skins),
         ]
         .into_iter()
         .filter_map(|(yes, category)| yes.then_some(category))
@@ -89,6 +112,8 @@ impl Selection {
             settings: categories.contains(&Category::Settings),
             library: categories.contains(&Category::Library),
             originals: categories.contains(&Category::Charts),
+            presets: categories.contains(&Category::Skins),
+            packs: categories.contains(&Category::Skins),
         };
         if !result.any() || result.categories() != categories {
             return Err(Error::Categories);
@@ -162,6 +187,9 @@ pub enum Error {
     /// A preference falls outside the supported choices.
     #[error("invalid player preferences")]
     Settings,
+    /// Invalid or excessive play-skin inventory or preset metadata.
+    #[error("invalid play-skin backup")]
+    Skins,
     /// The writer was given an omitted, repeated or out-of-order original.
     #[error("missing or unexpected backup original")]
     Original,
@@ -198,6 +226,8 @@ fn category(path: &str) -> Result<Category, Error> {
     match path {
         SETTINGS => Ok(Category::Settings),
         LIBRARY => Ok(Category::Library),
+        PRESETS | PACKS => Ok(Category::Skins),
+        _ if path.strip_prefix(PACK_FILES).is_some_and(digest) => Ok(Category::Skins),
         _ if path.strip_prefix(ORIGINALS).is_some_and(digest) => Ok(Category::Charts),
         _ => Err(Error::Integrity),
     }
@@ -215,6 +245,8 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), Error> {
         let max = match file.category {
             Category::Settings => MAX_SETTINGS,
             Category::Library => MAX_INDEX,
+            Category::Skins if matches!(file.path.as_str(), PRESETS | PACKS) => MAX_SETTINGS,
+            Category::Skins if file.path.strip_prefix(PACK_FILES) == Some(&file.hash) => skins::MAX_PACK_SIZE,
             Category::Charts if file.path.strip_prefix(ORIGINALS) == Some(&file.hash) => CHOICES.max_open_bytes(),
             _ => return Err(Error::Integrity),
         };
@@ -224,7 +256,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), Error> {
     }
     for path in &manifest.removed {
         // Settings and the index are singletons, even when reset or empty.
-        if category(path)? != Category::Charts {
+        if category(path)? != Category::Charts && !path.starts_with(PACK_FILES) {
             return Err(Error::Integrity);
         }
     }

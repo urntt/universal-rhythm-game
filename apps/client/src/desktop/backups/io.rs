@@ -14,6 +14,7 @@ use urg_storage::backup::Manifest;
 
 use crate::library::Store;
 use crate::model::Settings;
+use crate::skins::Backup;
 
 #[derive(Debug, thiserror::Error)]
 #[error("could not inspect a local original")]
@@ -29,10 +30,14 @@ pub struct Summary {
     pub originals: usize,
     pub repairs: usize,
     pub bytes: u64,
+    pub presets: usize,
+    pub packs: usize,
+    pub pack_bytes: u64,
 }
 
 pub(super) struct Review {
     paths: Vec<PathBuf>,
+    skins: Option<Backup>,
     pub manifests: Vec<Manifest>,
     pub available: Selection,
     pub current: Settings,
@@ -45,6 +50,7 @@ pub(super) struct Review {
 
 pub struct Restored {
     pub entries: Option<Vec<Entry>>,
+    pub skins: bool,
     pub settings: Option<(Settings, Settings)>,
     pub summary: Summary,
 }
@@ -116,7 +122,7 @@ fn inventory(snapshot: &Snapshot, companions: &[Original], store: &Store) -> Res
 }
 
 impl Review {
-    pub fn inspect(paths: Vec<PathBuf>, store: &Store, current: Settings) -> Result<Self> {
+    pub fn inspect(paths: Vec<PathBuf>, store: &Store, current: Settings, skins: Option<Backup>) -> Result<Self> {
         let mut chain = open(&paths)?;
         let available = chain.available();
         let snapshot = chain.snapshot(available)?;
@@ -129,6 +135,7 @@ impl Review {
         let copies = inventory(&snapshot, &companions, store)?;
         let mut review = Self {
             paths,
+            skins,
             manifests: chain.manifests().to_vec(),
             available,
             current,
@@ -145,6 +152,7 @@ impl Review {
                 settings: false,
                 library: i & 1 != 0,
                 originals: i & 2 != 0,
+                ..Selection::default()
             };
             if pick.intersect(available) == pick {
                 review.summaries[i] = review.describe(pick, &review.candidate(pick)?)?;
@@ -202,12 +210,23 @@ impl Review {
             originals: files.len(),
             repairs: files.iter().filter(|file| self.damaged(file).is_some()).count(),
             bytes: bytes(files)?,
+            ..Summary::default()
         })
     }
 
     pub fn summary(&self, selected: Selection) -> Result<Summary> {
         ensure!(selected.intersect(self.available) == selected, "category not present");
-        Ok(self.summaries[usize::from(selected.library) | (usize::from(selected.originals) << 1)])
+        let mut summary = self.summaries[usize::from(selected.library) | (usize::from(selected.originals) << 1)];
+        if selected.presets {
+            let book = self.snapshot.skins.presets.as_ref().context("missing presets")?;
+            summary.presets = book.presets.len();
+        }
+        if selected.packs {
+            let files = self.snapshot.skins.packs.as_deref().context("missing skin files")?;
+            summary.packs = files.len();
+            summary.pack_bytes = bytes(files)?;
+        }
+        Ok(summary)
     }
 
     /// Check the files again after confirmation. Swapping a file in the meantime invalidates the preview.
@@ -230,9 +249,9 @@ impl Review {
             })
             .transpose()?;
         let summary = self.summary(selected)?;
+        let mut staged = Vec::new();
         let entries = if selected.library || selected.originals {
             let candidate = self.candidate(selected)?;
-            let mut staged = Vec::new();
             let companions = if selected.originals {
                 self.companions.as_slice()
             } else {
@@ -248,13 +267,29 @@ impl Review {
                     staged.push(item);
                 }
             }
-            store.restore(&self.local, &candidate.entries, staged)?;
             Some(candidate.entries)
         } else {
             None
         };
+        let apply = || {
+            if let Some(entries) = &entries {
+                store.restore(&self.local, entries, staged)?;
+            }
+            Ok(())
+        };
+        let skins = selected.presets || selected.packs;
+        if skins {
+            self.skins.as_ref().context("skins unavailable")?.restore(
+                snapshot.skins,
+                |hash| Ok(chain.pack(hash)?),
+                apply,
+            )?;
+        } else {
+            apply()?;
+        }
         Ok(Restored {
             entries,
+            skins,
             settings,
             summary,
         })
@@ -267,6 +302,7 @@ pub(super) fn export(
     current: Settings,
     selected: Selection,
     base: Option<&Review>,
+    skins: Option<&Backup>,
 ) -> Result<u64> {
     ensure!(!destination.try_exists()?, "select a new destination");
     let parent = destination
@@ -284,12 +320,28 @@ pub(super) fn export(
         review.reopen()?.verify()?;
     }
     let manifests = base.map_or(&[][..], |review| review.manifests.as_slice());
-    let plan = Export::plan(now, selected, Some(&settings), &index, manifests)?;
+    let media = if selected.presets || selected.packs {
+        Some(skins.context("skins unavailable")?)
+    } else {
+        None
+    };
+    let inventory = media
+        .map(|source| source.inventory(selected))
+        .transpose()?
+        .unwrap_or_default();
+    let plan = Export::plan_with_skins(now, selected, Some(&settings), &index, manifests, &inventory)?;
     let mut file = NamedTempFile::new_in(parent)?;
     let mut writer = plan.begin(file.as_file_mut())?;
     while let Some(original) = writer.next_original() {
         let bytes = store.export(original)?;
         writer.append(&bytes)?;
+    }
+    if let Some(source) = media {
+        while let Some(pack) = writer.next_pack() {
+            let bytes = source.read(&pack.hash)?;
+            writer.append(&bytes)?;
+        }
+        source.check()?;
     }
     writer.finish()?.sync_all()?;
     let len = file.as_file().metadata()?.len();

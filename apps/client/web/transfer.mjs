@@ -44,8 +44,13 @@ export class Transfer {
         const { snapshot, failed } = await library.prepareBackup(player, flushSettings);
         this.#local = snapshot;
         this.#session = snapshot.temporary ? library : undefined;
+        if (!this.#session) snapshot.skins = await db.skinState();
         this.#latest = undefined;
-        return { ...inventory(snapshot.entries), legacy: snapshot.legacy.length, failed, temporary: !!this.#session };
+        return {
+            ...inventory(snapshot.entries), legacy: snapshot.legacy.length, failed, temporary: !!this.#session,
+            presets: Object.keys(snapshot.skins?.book?.presets ?? {}).length,
+            packs: snapshot.skins?.ids?.length ?? 0,
+        };
     }
 
     async inspect(files) {
@@ -73,24 +78,40 @@ export class Transfer {
 
     async save(selected, incremental, progress) {
         if (this.#session) {
-            if (incremental || !selected.library || selected.settings || selected.originals) {
+            if (incremental || !selected.library || selected.settings || selected.originals ||
+                selected.presets || selected.packs) {
                 throw Error(t("请单独导出临时曲库", "Export the temporary library on its own."));
             }
             if (this.#session.sessionRevision !== this.#local.revision) throw new db.Conflict();
         } else {
             await db.checkExport(this.#local, selected);
         }
+        const skins = {};
+        const files = new Map();
+        if (selected.presets) skins.presets = this.#local.skins?.book ?? {};
+        if (selected.packs) {
+            skins.packs = [];
+            for (const hash of [...this.#local.skins?.ids ?? []].sort()) {
+                const file = await db.skinFile(hash);
+                if (!file) throw Error(t("请先重新安装缺失的皮肤包", "Reinstall missing skins first."));
+                files.set(hash, file);
+                skins.packs.push({ hash, bytes: file.size });
+            }
+        }
         const input = {
+            skins,
             selected, incremental, entries: selected.library || selected.originals ? this.#local.entries : [],
             preferences: selected.settings ? portablePreferences(this.#local.prefs?.data ?? {}) : null,
         };
         let result = await this.#run("save", input);
         let completed = 0;
         while (result.next) {
-            const bytes = await original(result.next);
+            const bytes = result.next.skin ?
+                new Uint8Array(await files.get(result.next.hash).arrayBuffer()) : await original(result.next);
             result = await this.#run("append", { bytes }, [bytes.buffer]);
             progress(++completed);
         }
+        if (selected.presets || selected.packs) await db.checkExport(this.#local, selected);
         return result.blob;
     }
 
@@ -110,14 +131,32 @@ export class Transfer {
             }
         }
         let completed = 0;
+        const total = data.originals.length + (data.packs?.length ?? 0);
+        const skins = data.presets || data.packs ? { book: data.presets, files: [] } : undefined;
+        if (data.packs) {
+            // Check the combined installation against the player's limits before committing anything.
+            const incoming = new Set(data.packs.map(file => file.hash));
+            for (const hash of this.#local.skins?.ids ?? []) {
+                if (incoming.has(hash)) continue;
+                const file = await db.skinFile(hash);
+                if (!file) continue;
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                await this.#run("checkPack", { hash, bytes }, [bytes.buffer]);
+            }
+            for (const { hash } of data.packs) {
+                const bytes = await this.#run("pack", { hash });
+                skins.files.push([hash, new Blob([bytes])]);
+                progress(++completed, total);
+            }
+        }
         for (const file of data.originals) {
             const bytes = await this.#run("original", { hash: file.hash });
             await retain(file, bytes);
-            progress(++completed, data.originals.length);
+            progress(++completed, total);
         }
         const prefs = data.preferences && preferences({ ...this.#local.prefs?.data, ...data.preferences });
         if (this.#closed) throw Error("Closed");
-        await db.restore(this.#local, data.entries, prefs);
-        return { prefs, missing: data.summary.missing };
+        await db.restore(this.#local, data.entries, prefs, skins);
+        return { prefs, missing: data.summary.missing, skins: !!skins };
     }
 }

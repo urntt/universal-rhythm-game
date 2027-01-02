@@ -17,6 +17,8 @@ pub struct Snapshot {
     pub entries: Option<Vec<Entry>>,
     /// The latest version of each retained object when selected.
     pub originals: Vec<Original>,
+    /// Selected play-skin metadata and digest inventory, without the archive bytes.
+    pub skins: PlaySkins,
 }
 
 /// A full backup and optional subsequent increments. Lookups resolve only to files declared in their manifest.
@@ -69,12 +71,17 @@ impl<R: Read + Seek> Chain<R> {
             return Err(Error::Chain);
         }
         let full = manifests.first().ok_or(Error::Chain)?;
-        let available = Selection::from_categories(&full.categories)?;
+        let available = skins::available(full)?;
         let mut sources = BTreeMap::new();
         for step in restore(&manifests, &full.categories, &[])? {
             sources.insert(step.entry.path.clone(), (step.entry, step.backup));
         }
-        if available.settings != sources.contains_key(SETTINGS) || available.library != sources.contains_key(LIBRARY) {
+        if available.settings != sources.contains_key(SETTINGS)
+            || available.library != sources.contains_key(LIBRARY)
+            || available.presets != sources.contains_key(PRESETS)
+            || available.packs != sources.contains_key(PACKS)
+            || (!available.packs && sources.keys().any(|path| path.starts_with(PACK_FILES)))
+        {
             return Err(Error::Integrity);
         }
         Ok(Self {
@@ -132,7 +139,29 @@ impl<R: Read + Seek> Chain<R> {
         } else {
             Vec::new()
         };
+        let presets = if selected.presets {
+            Some(serde_json::from_slice(&self.read(PRESETS)?)?)
+        } else {
+            None
+        };
+        let packs = if selected.packs {
+            let files: Vec<Original> = serde_json::from_slice(&self.read(PACKS)?)?;
+            let actual = self
+                .sources
+                .values()
+                .filter(|(file, _)| file.path.starts_with(PACK_FILES))
+                .map(|(file, _)| (&file.hash, file.bytes));
+            if !actual.eq(files.iter().map(|file| (&file.hash, file.bytes))) {
+                return Err(Error::Integrity);
+            }
+            Some(files)
+        } else {
+            None
+        };
+        let skins = PlaySkins { presets, packs };
+        skins.validate()?;
         Ok(Snapshot {
+            skins,
             preferences,
             entries,
             originals,
@@ -146,8 +175,12 @@ impl<R: Read + Seek> Chain<R> {
     ///
     /// Reports an unreadable, corrupt or incomplete backup before another link can be added.
     pub fn verify(&mut self) -> Result<(), Error> {
-        for file in self.snapshot(self.available)?.originals {
+        let snapshot = self.snapshot(self.available)?;
+        for file in snapshot.originals {
             self.original(&file.hash)?;
+        }
+        for file in snapshot.skins.packs.unwrap_or_default() {
+            self.pack(&file.hash)?;
         }
         Ok(())
     }
@@ -162,6 +195,18 @@ impl<R: Read + Seek> Chain<R> {
             return Err(Error::Original);
         }
         self.read(&format!("{ORIGINALS}{hash}"))
+    }
+
+    /// Read a skin archive by its verified digest without resolving any installation path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the identity is invalid, absent or the bytes do not match the manifest.
+    pub fn pack(&mut self, hash: &str) -> Result<Vec<u8>, Error> {
+        if !digest(hash) {
+            return Err(Error::Skins);
+        }
+        self.read(&format!("{PACK_FILES}{hash}"))
     }
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Error> {

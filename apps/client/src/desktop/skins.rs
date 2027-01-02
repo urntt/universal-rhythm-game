@@ -13,6 +13,7 @@ use urg_client::skins::{Assignment, Context, Edit, EditError, Selection};
 use urg_resources::mix::{Conflicts, Decision, Scope};
 use urg_resources::skin::{Component, Prefer, Source};
 
+pub(crate) use self::store::backup::Backup;
 use self::store::{Change, Failure, Store};
 use crate::editor::Editor;
 use crate::model::{Model, Page, Popup};
@@ -90,6 +91,13 @@ pub struct Skins {
 }
 
 impl Skins {
+    pub(crate) fn backup(&self) -> Option<Backup> {
+        if self.busy() || self.disabled {
+            return None;
+        }
+        self.store.backup()
+    }
+
     pub fn open(profile: &Profile) -> Self {
         match Store::open(profile) {
             Ok(store) => Self {
@@ -199,6 +207,14 @@ impl Skins {
 }
 
 impl Model {
+    pub(super) fn reload_skins(&mut self) {
+        let mut restored = Skins::open(&self.profile);
+        restored.wake = self.skins.wake.clone();
+        self.skins = restored;
+        self.forget_hit_sounds();
+        self.refresh_skin();
+    }
+
     fn update_skin_rows(&mut self) {
         let skins = &mut self.skins;
         let Some(song) = &self.song else { return };

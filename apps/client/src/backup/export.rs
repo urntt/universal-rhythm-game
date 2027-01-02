@@ -14,6 +14,7 @@ pub struct Export {
     header: Vec<u8>,
     metadata: BTreeMap<String, Vec<u8>>,
     originals: Vec<Original>,
+    packs: Vec<Original>,
     bytes: u64,
 }
 
@@ -30,6 +31,22 @@ impl Export {
         preferences: Option<&Preferences>,
         entries: &[Entry],
         base: &[Manifest],
+    ) -> Result<Self, Error> {
+        Self::plan_with_skins(now, selected, preferences, entries, base, &PlaySkins::default())
+    }
+
+    /// Plan an archive with optional presets and installed skin files, independently of the chart library.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::plan`] or rejects inconsistent preset and pack data.
+    pub fn plan_with_skins(
+        now: i64,
+        selected: Selection,
+        preferences: Option<&Preferences>,
+        entries: &[Entry],
+        base: &[Manifest],
+        skins: &PlaySkins,
     ) -> Result<Self, Error> {
         if !selected.any() {
             return Err(Error::Categories);
@@ -58,6 +75,7 @@ impl Export {
             }
             metadata.insert(LIBRARY.to_owned(), json);
         }
+        skins.record(selected, base, &mut records, &mut metadata)?;
         for (path, data) in &metadata {
             records.push(Item {
                 path: path.clone(),
@@ -101,6 +119,15 @@ impl Export {
                 bytes: item.bytes,
             })
             .collect();
+        let packs: Vec<_> = manifest
+            .files
+            .iter()
+            .filter(|item| item.path.starts_with(PACK_FILES))
+            .map(|item| Original {
+                hash: item.hash.clone(),
+                bytes: item.bytes,
+            })
+            .collect();
         metadata.retain(|path, _| manifest.files.iter().any(|file| &file.path == path));
         let header = serde_json::to_vec(&Header {
             format: FORMAT.into(),
@@ -111,13 +138,14 @@ impl Export {
         let limits = limits();
         if total > limits.max_total_size
             || header.len() as u64 > MAX_HEADER
-            || metadata.len() + originals.len() + 1 > limits.max_entries
+            || metadata.len() + originals.len() + packs.len() + 1 > limits.max_entries
         {
             return Err(Error::Limit);
         }
         Ok(Self {
             header,
             originals,
+            packs,
             metadata,
             bytes: total,
         })
@@ -150,6 +178,7 @@ impl Export {
         Ok(Writer {
             zip: writer,
             remaining: self.originals.into(),
+            packs: self.packs.into(),
         })
     }
 }
@@ -158,6 +187,7 @@ impl Export {
 pub struct Writer<W: Write + Seek> {
     zip: ZipWriter<W>,
     remaining: VecDeque<Original>,
+    packs: VecDeque<Original>,
 }
 
 impl<W: Write + Seek> Writer<W> {
@@ -166,20 +196,34 @@ impl<W: Write + Seek> Writer<W> {
         self.remaining.front()
     }
 
+    /// The next skin archive to supply after all chart originals, or `None` while there are none pending.
+    pub fn next_pack(&self) -> Option<&Original> {
+        if self.remaining.is_empty() {
+            self.packs.front()
+        } else {
+            None
+        }
+    }
+
     /// Check a complete original against the planned size and digest, then store it without recompression.
     ///
     /// # Errors
     ///
     /// Rejects a missing, extra or changed file. On I/O error discard the incomplete destination.
     pub fn append(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        let file = self.remaining.front().ok_or(Error::Original)?;
+        let (queue, prefix) = if self.remaining.is_empty() {
+            (&mut self.packs, PACK_FILES)
+        } else {
+            (&mut self.remaining, ORIGINALS)
+        };
+        let file = queue.front().ok_or(Error::Original)?;
         if file.bytes != bytes.len() as u64 || file.hash != sha256_hex(bytes) {
             return Err(Error::Integrity);
         }
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        self.zip.start_file(format!("{ORIGINALS}{}", file.hash), options)?;
+        self.zip.start_file(format!("{prefix}{}", file.hash), options)?;
         self.zip.write_all(bytes)?;
-        self.remaining.pop_front();
+        queue.pop_front();
         Ok(())
     }
 
@@ -189,7 +233,7 @@ impl<W: Write + Seek> Writer<W> {
     ///
     /// Returns an error if any original is missing or finalizing the ZIP failed.
     pub fn finish(self) -> Result<W, Error> {
-        if !self.remaining.is_empty() {
+        if !self.remaining.is_empty() || !self.packs.is_empty() {
             return Err(Error::Original);
         }
         Ok(self.zip.finish()?)

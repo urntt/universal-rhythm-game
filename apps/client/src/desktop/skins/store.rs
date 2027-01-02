@@ -1,5 +1,7 @@
 //! Local play skins. The index is published last and never contains user-selected paths.
 
+pub(crate) mod backup;
+
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -18,7 +20,8 @@ const VERSION: u32 = 1;
 const INDEX: &str = "index.json";
 const LOCK: &str = "index.lock";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("play skin operation failed: {self:?}")]
 pub(super) enum Failure {
     Storage(Issue),
     TooLarge,
@@ -234,21 +237,8 @@ impl Store {
         let mut created = None;
         if let Some((id, data, existing)) = add {
             let path = original(root, &id)?;
-            match path.symlink_metadata() {
-                Ok(metadata) if metadata.is_file() => {
-                    // A damaged cached copy may be repaired only with the exact original.
-                    if verified(&path, &id).is_err() {
-                        if !existing {
-                            return Err(Issue::Conflict.into());
-                        }
-                        save_copy(root, &path, &data, true)?;
-                    }
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    save_copy(root, &path, &data, false)?;
-                    created = Some(path);
-                }
-                _ => return Err(Issue::Write.into()),
+            if let Some(staged) = stage_copy(root, &path, &id, &data, existing)? {
+                created = staged.publish()?;
             }
         }
         if let Err(error) = profile::replace(root, INDEX, self.previous.as_deref(), &next) {
@@ -269,18 +259,48 @@ impl Store {
     }
 }
 
-fn save_copy(root: &Path, path: &Path, data: &[u8], repair: bool) -> Result<()> {
+struct StagedCopy {
+    file: NamedTempFile,
+    path: PathBuf,
+    repair: bool,
+}
+
+impl StagedCopy {
+    fn publish(self) -> Result<Option<PathBuf>> {
+        if self.repair {
+            self.file.persist(&self.path).map_err(|_| Issue::Write)?;
+            Ok(None)
+        } else {
+            self.file.persist_noclobber(&self.path).map_err(|_| Issue::Write)?;
+            Ok(Some(self.path))
+        }
+    }
+}
+
+fn stage_copy(root: &Path, path: &Path, id: &str, data: &[u8], existing: bool) -> Result<Option<StagedCopy>> {
+    let repair = match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_file() => {
+            // A damaged cached copy may be repaired only with the exact original.
+            if verified(path, id).is_ok() {
+                return Ok(None);
+            }
+            if !existing {
+                return Err(Issue::Conflict.into());
+            }
+            true
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        _ => return Err(Issue::Write.into()),
+    };
     let mut file = NamedTempFile::new_in(root).map_err(|_| Issue::Write)?;
     file.write_all(data)
         .and_then(|_| file.as_file().sync_all())
         .map_err(|_| Issue::Write)?;
-    if repair {
-        file.persist(path)
-    } else {
-        file.persist_noclobber(path)
-    }
-    .map_err(|_| Issue::Write)?;
-    Ok(())
+    Ok(Some(StagedCopy {
+        file,
+        path: path.to_owned(),
+        repair,
+    }))
 }
 
 fn remove_copy(path: &Path, id: &str) -> Result<()> {

@@ -43,17 +43,22 @@ export class LocalSkins {
         return this.#client.call("skinInstall", { bytes }, [bytes.buffer]);
     }
 
-    async restore(signal) {
+    async restore(signal, reload = false) {
         let saved;
         try {
             saved = await db.skinState();
-        } catch {
+        } catch (error) {
+            if (reload) throw error;
             // Reading the chart must still work with site storage disabled.
             return;
         }
         if (!saved) return;
         // Until the saved book has been applied, do not let an edit replace unreadable preferences.
         this.#revision = null;
+        this.missing = [];
+        if (reload) {
+            for (const { id } of this.status?.packs ?? []) await this.#client.call("skinRemove", { id });
+        }
         for (const id of saved.ids) {
             signal?.throwIfAborted();
             try {
@@ -70,6 +75,13 @@ export class LocalSkins {
         signal?.throwIfAborted();
         await this.accept(await this.#client.call("skin", { book: saved.book }));
         this.#revision = saved.revision;
+    }
+
+    async reload() {
+        return this.#run(async () => {
+            await this.restore(undefined, true);
+            this.#change(this);
+        });
     }
 
     async #apply(params) {

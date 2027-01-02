@@ -78,6 +78,11 @@ impl WebBackup {
         self.chain.original(hash).map_err(error)
     }
 
+    /// Read one retained play-skin archive and verify its digest before installation.
+    pub fn pack(&mut self, hash: &str) -> Result<Vec<u8>, JsError> {
+        self.chain.pack(hash).map_err(error)
+    }
+
     /// Verify all files that could be inherited, then start the next increment.
     pub fn increment(&mut self, sink: FileSink, request: &str) -> Result<WebBackupWriter, JsError> {
         self.chain.verify().map_err(error)?;
@@ -92,16 +97,19 @@ struct Request {
     selected: Selection,
     preferences: Option<Preferences>,
     entries: Vec<Entry>,
+    #[serde(default)]
+    skins: crate::backup::PlaySkins,
 }
 
 fn start(sink: FileSink, request: &str, base: &[Manifest]) -> Result<WebBackupWriter, JsError> {
     let input: Request = serde_json::from_str(request).map_err(error)?;
-    let plan = Export::plan(
+    let plan = Export::plan_with_skins(
         timestamp(input.now)?,
         input.selected,
         input.preferences.as_ref(),
         &input.entries,
         base,
+        &input.skins,
     )
     .map_err(error)?;
     let output = Stream::new(sink, 0);
@@ -126,6 +134,11 @@ impl WebBackupWriter {
 
     /// Return the next required hash and size, or undefined when the archive can be closed.
     pub fn next_file(&self) -> Result<Option<String>, JsError> {
+        if let Some(file) = self.writer.next_pack() {
+            return Ok(Some(
+                json!({ "hash": file.hash, "bytes": file.bytes, "skin": true }).to_string(),
+            ));
+        }
         self.writer
             .next_original()
             .map(serde_json::to_string)

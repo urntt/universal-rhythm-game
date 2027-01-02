@@ -15,7 +15,7 @@ use crate::Options;
 use crate::model::Action;
 use crate::profile::Issue;
 
-fn open(path: &Path) -> Result<Model> {
+pub(crate) fn open(path: &Path) -> Result<Model> {
     let args = ["urg-player", "--demo", "pez", "--language", "en", "--data-dir"];
     let options = Options::try_parse_from(args.map(std::ffi::OsString::from).into_iter().chain([path.into()]))?;
     let mut model = Model::load(&options)?;

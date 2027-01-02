@@ -15,11 +15,13 @@ const INDEX_ONLY: Selection = Selection {
     settings: false,
     library: true,
     originals: false,
+    ..Selection::STANDARD
 };
 const FILES_ONLY: Selection = Selection {
     settings: false,
     library: false,
     originals: true,
+    ..Selection::STANDARD
 };
 
 fn entry(name: &str) -> Entry {
@@ -57,7 +59,7 @@ fn write(plan: Export) -> Vec<u8> {
 }
 
 fn full(entries: &[Entry]) -> Vec<u8> {
-    write(Export::plan(12, Selection::ALL, Some(&preferences()), entries, &[]).unwrap())
+    write(Export::plan(12, Selection::STANDARD, Some(&preferences()), entries, &[]).unwrap())
 }
 
 fn open(data: &[u8]) -> Chain<Cursor<&[u8]>> {
@@ -87,9 +89,9 @@ fn a_full_backup_round_trips_and_deduplicates_files_across_cards() {
     let data = full(&[first.clone(), second.clone()]);
     assert_eq!(full(&[second.clone(), first.clone()]), data);
     let mut chain = open(&data);
-    assert_eq!(chain.available(), Selection::ALL);
+    assert_eq!(chain.available(), Selection::STANDARD);
     assert_eq!(chain.manifests()[0].files.len(), 4);
-    let snapshot = chain.snapshot(Selection::ALL).unwrap();
+    let snapshot = chain.snapshot(Selection::STANDARD).unwrap();
     assert_eq!(snapshot.preferences, Some(preferences()));
     assert_eq!(snapshot.originals.len(), 2);
     assert_eq!(chain.original(&sha256_hex(CHART)).unwrap(), CHART);
@@ -141,7 +143,7 @@ fn index_only_archive_excludes_originals_and_files_only_reconnects_them() {
     let names = ArchiveFiles::open(Cursor::new(&data), limits()).unwrap().names();
     assert_eq!(names, [HEADER, LIBRARY]);
     assert!(index.original(&sha256_hex(MUSIC)).is_err());
-    assert!(index.snapshot(Selection::ALL).is_err());
+    assert!(index.snapshot(Selection::STANDARD).is_err());
     let snapshot = index.snapshot(INDEX_ONLY).unwrap();
     assert!(snapshot.preferences.is_none() && snapshot.originals.is_empty());
     let partial = merge(&[], &snapshot.entries.unwrap(), &[]).unwrap();
@@ -214,14 +216,14 @@ fn increment_chain_is_order_independent_and_carries_unselected_categories_forwar
     assert!(delta.originals().is_empty());
     let delta = write(delta);
     let mut chain = Chain::open([Cursor::new(&delta), Cursor::new(&base)]).unwrap();
-    let snapshot = chain.snapshot(Selection::ALL).unwrap();
+    let snapshot = chain.snapshot(Selection::STANDARD).unwrap();
     assert_eq!(snapshot.entries.unwrap(), records);
     assert_eq!(snapshot.preferences, Some(preferences()));
     assert_eq!(chain.original(&sha256_hex(CHART)).unwrap(), CHART);
 
     let tail = write(Export::plan(15, FILES_ONLY, None, &[], chain.manifests()).unwrap());
     let mut latest = Chain::open([Cursor::new(&tail), Cursor::new(&base), Cursor::new(&delta)]).unwrap();
-    let snapshot = latest.snapshot(Selection::ALL).unwrap();
+    let snapshot = latest.snapshot(Selection::STANDARD).unwrap();
     assert!(snapshot.originals.is_empty());
     assert!(latest.original(&sha256_hex(CHART)).is_err());
     assert_eq!(latest.manifests()[2].removed.len(), 2);
@@ -426,7 +428,7 @@ fn invalid_preferences_and_unusable_indexes_are_rejected_before_writing() {
     let mut bad = preferences();
     bad.offset = CHOICES.offset_limit_ms + 1;
     assert!(matches!(
-        Export::plan(1, Selection::ALL, Some(&bad), &[], &[]),
+        Export::plan(1, Selection::STANDARD, Some(&bad), &[], &[]),
         Err(Error::Settings)
     ));
     assert!(Export::plan(1, Selection::default(), None, &[], &[]).is_err());
@@ -600,6 +602,155 @@ fn the_shared_preferences_sample_sets_every_portable_preference() {
     assert_eq!(outer_distance, Some(70));
     assert_eq!(inner_distance, Some(0));
     assert!(hud_layout.is_some_and(|layout| !layout.is_default()));
-    let data = write(Export::plan(12, Selection::ALL, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
-    assert_eq!(open(&data).snapshot(Selection::ALL).unwrap().preferences, Some(sample));
+    let data = write(Export::plan(12, Selection::STANDARD, Some(&sample), &[entry("maidata.txt")], &[]).unwrap());
+    assert_eq!(
+        open(&data).snapshot(Selection::STANDARD).unwrap().preferences,
+        Some(sample)
+    );
+}
+
+#[test]
+fn skin_increments_keep_unselected_presets_or_media_without_repeating_them() {
+    use crate::skins::{Book, Profile};
+    use urg_resources::mix::Mix;
+
+    let hash = sha256_hex(MUSIC);
+    let file = Original {
+        hash: hash.clone(),
+        bytes: MUSIC.len() as u64,
+    };
+    let mut book = Book::default();
+    book.presets.insert(
+        "Night".into(),
+        Profile {
+            mix: Mix::whole(&hash),
+            ..Profile::default()
+        },
+    );
+    book.assignments.global = Some("Night".into());
+    let presets = Selection {
+        presets: true,
+        ..Selection::default()
+    };
+    let packs = Selection {
+        packs: true,
+        ..Selection::default()
+    };
+    let both = Selection { presets: true, ..packs };
+    let source = PlaySkins {
+        presets: Some(book.clone()),
+        packs: Some(vec![file.clone()]),
+    };
+    let full = Export::plan_with_skins(100, both, None, &[], &[], &source).unwrap();
+    let mut writer = full.begin(Cursor::new(vec![])).unwrap();
+    assert!(writer.next_original().is_none());
+    assert_eq!(writer.next_pack(), Some(&file));
+    assert!(writer.append(b"not the pack").is_err());
+    writer.append(MUSIC).unwrap();
+    assert!(writer.next_pack().is_none());
+    let data = writer.finish().unwrap().into_inner();
+    let mut base = open(&data);
+    base.verify().unwrap();
+    assert_eq!(base.available(), both);
+    assert_eq!(base.snapshot(both).unwrap().skins, source);
+    assert_eq!(base.pack(&hash).unwrap(), MUSIC);
+    assert!(base.original(&hash).is_err());
+    assert!(base.pack("../file").is_err());
+    assert!(base.snapshot(presets).unwrap().skins.packs.is_none());
+    assert!(base.snapshot(packs).unwrap().skins.presets.is_none());
+
+    book.presets.get_mut("Night").unwrap().note_size = 137;
+    let update = PlaySkins {
+        presets: Some(book.clone()),
+        packs: None,
+    };
+    let delta = write(Export::plan_with_skins(101, presets, None, &[], base.manifests(), &update).unwrap());
+    let mut next = Chain::open([Cursor::new(&delta), Cursor::new(&data)]).unwrap();
+    assert_eq!(next.manifests()[1].files.len(), 1);
+    assert_eq!(next.manifests()[1].files[0].path, PRESETS);
+    assert!(next.manifests()[1].removed.is_empty());
+    assert_eq!(next.pack(&hash).unwrap(), MUSIC);
+    assert_eq!(next.snapshot(both).unwrap().skins.presets, Some(book.clone()));
+    let empty = PlaySkins {
+        presets: None,
+        packs: Some(vec![]),
+    };
+    let tail = write(Export::plan_with_skins(102, packs, None, &[], next.manifests(), &empty).unwrap());
+    let mut end = Chain::open([Cursor::new(&data), Cursor::new(&delta), Cursor::new(&tail)]).unwrap();
+    end.verify().unwrap();
+    let snapshot = end.snapshot(both).unwrap();
+    assert_eq!(snapshot.skins.presets, Some(book));
+    assert_eq!(snapshot.skins.packs, Some(vec![]));
+    assert!(end.pack(&hash).is_err());
+    assert!(end.manifests()[2].removed.contains(&format!("{PACK_FILES}{hash}")));
+
+    let changed = rewrite(&data, |files| {
+        files.get_mut(&format!("{PACK_FILES}{hash}")).unwrap()[0] ^= 1;
+    });
+    let mut damaged = open(&changed);
+    assert!(damaged.verify().is_err());
+    assert_eq!(damaged.snapshot(presets).unwrap().skins.presets, source.presets);
+}
+
+#[test]
+fn independent_skin_backups_reject_inconsistent_references_inventory_and_category_expansion() {
+    use crate::skins::{Book, Profile};
+    use urg_resources::mix::Mix;
+
+    let p = Selection {
+        presets: true,
+        ..Selection::default()
+    };
+    let f = Selection {
+        packs: true,
+        ..Selection::default()
+    };
+    let mut book = Book::default();
+    book.assignments.global = Some("Removed".into());
+    let invalid = PlaySkins {
+        presets: Some(book),
+        packs: None,
+    };
+    assert!(Export::plan_with_skins(1, p, None, &[], &[], &invalid).is_err());
+    let mut book = Book::default();
+    book.presets.insert(
+        "bad".into(),
+        Profile {
+            mix: Mix::whole("../x"),
+            ..Profile::default()
+        },
+    );
+    assert!(
+        PlaySkins {
+            presets: Some(book),
+            packs: None
+        }
+        .validate()
+        .is_err()
+    );
+    let bytes = Original {
+        hash: sha256_hex(CHART),
+        bytes: CHART.len() as u64,
+    };
+    let invalid = PlaySkins {
+        presets: None,
+        packs: Some(vec![bytes.clone(), bytes]),
+    };
+    assert!(Export::plan_with_skins(1, f, None, &[], &[], &invalid).is_err());
+    let empty = PlaySkins {
+        presets: Some(Book::default()),
+        packs: None,
+    };
+    let plain = write(Export::plan_with_skins(1, p, None, &[], &[], &empty).unwrap());
+    let mut base = open(&plain);
+    assert_eq!(base.available(), p);
+    assert_eq!(base.snapshot(p).unwrap().skins, empty);
+    let other = PlaySkins {
+        presets: None,
+        packs: Some(vec![]),
+    };
+    assert!(Export::plan_with_skins(2, f, None, &[], base.manifests(), &other).is_err());
+    let old = full(&[]);
+    assert!(open(&old).snapshot(p).is_err());
+    assert!(!open(&old).available().packs);
 }

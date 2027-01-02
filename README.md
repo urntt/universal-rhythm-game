@@ -53,7 +53,7 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 - **桌面。** 启动 `urg-player`，按 `Ctrl+F` 搜索[曲库](docs/user-guide.md#桌面曲库)。在播放器里点爱心保留原件。在设置的[输出设备](docs/user-guide.md#播放控制与设置)中按设备调整采样率和缓冲帧数，点齿轮页的“试音”听两声。设置中按 `K` 打开[音画校准](docs/user-guide.md#桌面音画校准)，可查看性能监视器的播放同步估计。按 `L` 查看[日志](docs/user-guide.md#桌面日志和诊断)。
 - **网页。** “音量和同步 → 音画校准”可导出同步自检摘要。“设置 → 离线使用”可安装应用和下载样例。“站点存储”显示估计用量。安装后从新入口核对下载状态。可单独移除可选模块和样例，保留个人曲库。
-- **迁移与修复。** [桌面备份](docs/user-guide.md#桌面离线备份)和[网页备份](docs/user-guide.md#网页离线备份)共用 ZIP 格式。可以将曲库迁到另一台设备，也可用备份原件修复损坏的副本。若浏览器显示“临时曲库”，请在关闭标签页前导出本页记录。
+- **迁移与修复。** [桌面备份](docs/user-guide.md#桌面离线备份)和[网页备份](docs/user-guide.md#网页离线备份)共用 ZIP 格式。可以将曲库迁到另一台设备，也可用备份原件修复损坏的副本。皮肤预设和皮肤包可分开选择，两项默认关闭。若浏览器显示“临时曲库”，请在关闭标签页前导出本页记录。
 
 要在本机制作含《Unary》和许可文件的独立测试包，见[桌面离线包](docs/development/README.md#桌面离线包)。
 
@@ -140,7 +140,7 @@ You can also build the [desktop player](docs/development/README.md#m3-桌面播�
 
 - **Desktop.** Start `urg-player`, search the [library](docs/user-guide.md#desktop-library) with `Ctrl+F` and use the heart in the player to keep the originals. In Settings, adjust sample rate and buffer frames per [output device](docs/user-guide.md#playback-controls-and-settings). Select Test sound on the device page to hear two clicks. In Settings, press `K` for [AV calibration](docs/user-guide.md#desktop-av-calibration) and sync estimates from the performance monitor. Press `L` for [logs](docs/user-guide.md#desktop-logs-and-diagnostics).
 - **Web.** Export a sync summary from Mixer & sync → Timing calibration. In Settings, use Offline use to install the app and download samples, or Site storage to see estimated usage. Check downloads after opening the installed app. You can remove modules and samples separately and keep your library.
-- **Move or repair a library.** [Desktop backups](docs/user-guide.md#desktop-offline-backups) and [browser backups](docs/user-guide.md#browser-offline-backups) share a ZIP format. Transfer a library to another device or repair damaged copies from the original files in a backup. If you see Temporary library, export your edits before closing the tab.
+- **Move or repair a library.** [Desktop backups](docs/user-guide.md#desktop-offline-backups) and [browser backups](docs/user-guide.md#browser-offline-backups) share a ZIP format. Transfer a library to another device or repair damaged copies from the original files in a backup. Skin presets and skin packs are separate opt-in choices. If you see Temporary library, export your edits before closing the tab.
 
 To make a local test build with Unary and the license files, see [offline desktop archives](docs/development/README.md#桌面离线包).
 
