@@ -58,7 +58,13 @@ test("grade filters restrict each family to the bands of its playfield", () => {
     }
     changeOverride(entry, "hard", "ringMirror", "horizontal");
     changeOverride(entry, "hard", "ringRotation", -7);
+    for (const invalid of [159, 241, 200.5, true, "201"]) {
+        assert.throws(() => changeOverride(entry, "hard", "lineFeedback.line_size", invalid));
+    }
+    assert.throws(() => changeOverride(entry, "hard", "ringFeedback.line_size", 201));
+    changeOverride(entry, "hard", "lineFeedback.line_size", 201);
     const saved = chartOverrides(entry, "hard");
+    assert.equal(saved["lineFeedback.line_size"], 201);
     assert.equal(saved.lineFilter, "below_good");
     assert.equal(saved.lineFade, "fade_out");
     assert.equal(saved.lineIndicator, "judgment");

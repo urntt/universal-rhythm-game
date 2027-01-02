@@ -707,6 +707,56 @@ fn multi_hint_switch_changes_the_converging_corners_in_both_views() -> Result {
 }
 
 #[test]
+fn half_percent_falling_sizes_scale_sprites_and_impacts_without_moving_the_hold_or_scoring() -> Result {
+    let mut view = stage(&[("TapSkins/tap.png", 1), ("HoldSkins/hold.png", 2)])?;
+    let mut tap = chart("1")?;
+    let mut hold = chart("1h[4:3]")?;
+    tap.switch(super::Lines)?;
+    hold.switch(super::Lines)?;
+    let body = |s: &mut Stage| {
+        images(s, &hold, 0.95)
+            .into_iter()
+            .filter(|i| i.id == 2)
+            .max_by(|a, b| a.placement[5].total_cmp(&b.placement[5]))
+            .unwrap()
+            .placement
+    };
+    let hit = |s: &mut Stage| {
+        let score = s.draw(&tap, 1.02, [1080.0, 720.0], Layers::default());
+        let glow = s
+            .batch
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .find(|v| v[7] < 0.0 && v[4] == v[5])
+            .unwrap();
+        (score, glow[4])
+    };
+    let initial = images(&mut view, &tap, 0.95)[0].placement;
+    let middle = body(&mut view);
+    let (score, radius) = hit(&mut view);
+    assert_eq!(score.unwrap().combo, 1);
+    for raw in [160, 201, 240, 200] {
+        let factor = f32::from(raw) / 200.0;
+        view.grade_style.feedback.line_size = Some(raw);
+        let current = images(&mut view, &tap, 0.95)[0].placement;
+        assert_eq!(current[..4], initial[..4]);
+        for axis in [4, 5] {
+            assert!((current[axis] - initial[axis] * factor).abs() < 1e-4);
+        }
+        let held = body(&mut view);
+        assert_eq!(held[..4], middle[..4]);
+        assert_eq!(held[5], middle[5]);
+        assert!((held[4] - middle[4] * factor).abs() < 1e-4);
+        let (after, resized) = hit(&mut view);
+        assert_eq!(score, after);
+        assert!((resized - radius * factor).abs() < 1e-4);
+    }
+    Ok(())
+}
+
+#[test]
 fn falling_fades_use_the_same_song_time_for_skin_heads_and_bodies_at_every_scroll_speed() -> Result {
     use urg_library::local::LineFade;
 

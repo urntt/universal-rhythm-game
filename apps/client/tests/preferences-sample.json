@@ -87,6 +87,7 @@
             "slide_guide": true,
             "slide_track": false,
             "rainbow": true,
+            "line_size": 201,
             "particles": false
         },
         "hudLayout": {

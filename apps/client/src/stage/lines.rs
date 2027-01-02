@@ -152,12 +152,18 @@ impl Stage {
     ) {
         let is_each = is_each && self.grade_style.feedback.highlights_multi();
         let point = space.place(note.x, note.y);
-        let w = note.width.abs() * space.scale;
-        let h = space.scale * 22.0 * note.height_scale.abs();
+        // Scale artwork, never distances in the chart. In particular the Hold tail stays at its original time.
+        let unit = space.scale
+            * self
+                .grade_style
+                .feedback
+                .factor(urg_library::local::Adjustment::LineSize);
+        let w = note.width.abs() * unit;
+        let h = unit * 22.0 * note.height_scale.abs();
         let turn = note.rotation;
         let face = turn + if note.is_mirrored { 180.0 } else { 0.0 };
         if let Some(sprite) = self.stamp(crate::skins::line_slot(note.kind, is_each)) {
-            let height = canvas_width * urg_urc::line::NOTE_WIDTH * space.scale * note.height_scale.abs();
+            let height = canvas_width * urg_urc::line::NOTE_WIDTH * unit * note.height_scale.abs();
             let sprite = sprite.tinted(note.tint);
             if let Some(hold) = note.hold {
                 let end = space.place(hold.top_x, hold.top_y);

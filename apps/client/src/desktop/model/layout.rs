@@ -230,6 +230,8 @@ mod tests {
         for (control, expected) in CHOICES.feedback.iter().zip(Feedback::ALL) {
             assert_eq!(control.id, expected);
             assert_eq!(control.initial, expected.initial_switch());
+            assert_eq!(control.units.unwrap_or(1), expected.units_per_percent());
+            assert!(control.ring.is_some() || control.line.is_some());
             let (min, max) = expected.range();
             assert_eq!(control.range, [min, max]);
         }
@@ -256,6 +258,19 @@ mod tests {
         assert_eq!(model.view_settings().ring_feedback.hit_duration, Some(80));
         assert_eq!(model.local_scope(duration), Some(false));
         assert_eq!(model.local_scope(particles), Some(true));
+        let size = Setting::Feedback {
+            ring: false,
+            key: Adjustment::LineSize,
+        };
+        model.apply(Action::Scope(size), false, None)?;
+        assert_eq!(model.view_settings().line_feedback.line_size, Some(200));
+        model.apply(Action::Adjust(size), false, None)?;
+        assert_eq!(model.view_settings().line_feedback.factor(Adjustment::LineSize), 1.005);
+        assert_eq!(model.settings.line_feedback.line_size, None);
+        model.apply(Action::Adjust(size), false, Some(1.0))?;
+        assert_eq!(model.view_settings().line_feedback.line_size, Some(240));
+        model.apply(Action::Scope(size), false, None)?;
+        assert_eq!(model.view_settings().line_feedback.line_size, None);
         let rainbow = Setting::Feedback {
             ring: false,
             key: Adjustment::Rainbow,

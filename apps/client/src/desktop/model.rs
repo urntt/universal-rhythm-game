@@ -2390,7 +2390,13 @@ impl Model {
                 } else if let Some(at) = fraction {
                     min + (at.clamp(0.0, 1.0) * f64::from(max - min)).round() as u8
                 } else {
-                    old.saturating_add_signed(if reverse { -5 } else { 5 }).clamp(min, max)
+                    let step = if key == urg_library::local::Adjustment::LineSize {
+                        1
+                    } else {
+                        5
+                    };
+                    old.saturating_add_signed(if reverse { -step } else { step })
+                        .clamp(min, max)
                 };
                 if local.get(key).is_some() {
                     self.edit_view(|prefs| {

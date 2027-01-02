@@ -274,6 +274,10 @@
             "id": "rainbow", "range": [0, 100], "initial": false, "section": "display",
             "ring": ["圆环彩虹", "Ring rainbow"],
             "line": ["下落彩虹", "Falling rainbow"]
+        },
+        {
+            "id": "line_size", "range": [160, 240], "units": 2, "section": "display",
+            "line": ["下落音符尺寸", "Falling note size"]
         }
     ],
     "syncSamples": 7200,

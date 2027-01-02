@@ -1262,6 +1262,7 @@ def view_sections(page: Page):
     scope = panel.locator(".view-scope[data-key='ringFeedback.rainbow']")
     expect(rainbow).not_to_be_checked()
     expect(panel.get_by_role("switch", name="Falling rainbow")).to_have_count(0)
+    expect(panel.get_by_role("slider", name="Falling note size")).to_have_count(0)
     scope.tap()
     rainbow.check()
     expect(scope).to_have_text("This chart")

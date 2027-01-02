@@ -271,6 +271,12 @@ async function offsetChecks(record, bookmarkTolerance) {
     await view.setOverride(a, "touchSpeed", undefined);
     await other.setOverride(b, "touchLine", undefined);
     check(!(await lookup()).view_overrides, "The last reset drops the sparse table");
+    await view.setOverride(a, "lineFeedback.line_size", 201);
+    const half = (await lookup()).view_overrides;
+    check(half[a.info.id].line_feedback.line_size === 201 && !half[b.info.id],
+        "A half-percent note size stays on its own difficulty");
+    await view.setOverride(a, "lineFeedback.line_size", undefined);
+    check(!(await lookup()).view_overrides, "Dropping the size restores the shared preference");
     const scope = view.setOverride(a, "lineMirror", "off");
     check(a.viewOverrides.lineMirror === "off", "A quick selection after pinning must target this chart");
     const first = view.setOverride(a, "lineMirror", "horizontal");

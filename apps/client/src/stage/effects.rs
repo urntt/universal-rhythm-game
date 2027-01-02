@@ -101,7 +101,7 @@ impl Stage {
         if strength == 0.0 {
             return;
         }
-        let radius = radius * self.impact_scale();
+        let radius = radius * self.impact_scale() * self.grade_style.feedback.factor(Adjustment::LineSize);
         if self.custom_burst(point, radius * 2.0, effect.progress, Some(effect), strength) {
             return;
         }

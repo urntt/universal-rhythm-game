@@ -168,8 +168,9 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             if option.section.unwrap_or(ViewSection::Feedback) != section {
                 continue;
             }
-            let [zh, en] = if ring { &option.ring } else { &option.line };
-            rows.push(Row(Feedback { ring, key: option.id }, zh, en));
+            if let Some([zh, en]) = if ring { &option.ring } else { &option.line } {
+                rows.push(Row(Feedback { ring, key: option.id }, zh, en));
+            }
         }
     }
     if section == ViewSection::Feedback {

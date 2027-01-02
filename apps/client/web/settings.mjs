@@ -724,8 +724,12 @@ function adjustmentEditor(player, option, title, value, update) {
     const reading = ms ? percent => {
         const duration = Math.round(ms * percent / 100);
         return [percent + "%\n" + duration + " ms", percent + "% · " + duration + t(" 毫秒", " milliseconds")];
-    } : "%";
+    } : option?.units > 1 ? n => [n / option.units + "%", n / option.units + "%"] : "%";
     const editor = sliderEditor(title, value, n => update(n).catch(report), min, max, reading);
+    if (option?.id === "line_size") editor.root.dataset.help = t(
+        "按半个百分点调整下落音符和打击效果，保留长按的起止位置",
+        "Scale falling notes and impacts in 0.5% steps. Hold endpoints stay fixed.",
+    );
     if (ms) editor.root.classList.add("timed-adjustment");
     return editor;
 }

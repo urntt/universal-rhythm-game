@@ -450,7 +450,7 @@ impl Ui {
                         format!("{millis} ms")
                     });
                     (
-                        format!("{percent}%"),
+                        format!("{}%", f32::from(percent) / f32::from(key.units_per_percent())),
                         Some(f32::from(percent - min) / f32::from(max - min)),
                     )
                 }

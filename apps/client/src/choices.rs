@@ -75,12 +75,14 @@ pub struct FeedbackControl {
     pub initial: Option<bool>,
     /// Section for this control. Omitted when the control belongs to Hit feedback.
     pub section: Option<ViewSection>,
-    /// Inclusive percentage limits for HTML input controls.
+    /// Slider units per percent. Defaults to whole percentages.
+    pub units: Option<u8>,
+    /// Inclusive slider limits for HTML input controls.
     pub range: [u8; 2],
     /// Ring setting label, in Simplified Chinese and English.
-    pub ring: [String; 2],
+    pub ring: Option<[String; 2]>,
     /// Falling setting label, in Simplified Chinese and English.
-    pub line: [String; 2],
+    pub line: Option<[String; 2]>,
 }
 
 /// Application limits, independent of platform storage and user preferences.

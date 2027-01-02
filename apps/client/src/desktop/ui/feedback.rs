@@ -297,6 +297,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             }
         }
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::LineSize,
+            ..
+        }) => t(
+            "按半个百分点调整下落音符和打击效果，保留长按的起止位置",
+            "Scale falling notes and impacts in 0.5% steps. Hold endpoints stay fixed.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::Rainbow,
             ..
         }) => t(

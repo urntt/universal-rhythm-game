@@ -209,10 +209,13 @@ export const gradeDistances = ["outerDistance", "innerDistance"];
 // IndexedDB saves deltas per setting, so two tabs editing different sliders must never write
 // a whole playfield over each other. Group them only in portable backups and library entries.
 export const feedbackFields = Object.fromEntries(["ring", "line"].flatMap(field =>
-    options.feedback.map(({ id, range, initial = 100, section = "feedback", ...names }) => [field + "Feedback." + id, {
-        field, id, range, section, names: names[field], group: field + "_feedback", portable: field + "Feedback",
-        initial,
-    }]),
+    options.feedback.filter(option => option[field]).map(option => {
+        const { id, range, units = 1, initial = 100 * units, section = "feedback" } = option;
+        return [field + "Feedback." + id, {
+            field, id, range, units, section, names: option[field], group: field + "_feedback",
+            portable: field + "Feedback", initial,
+        }];
+    }),
 ));
 
 export function validFeedback(option, value) {
@@ -221,8 +224,10 @@ export function validFeedback(option, value) {
 }
 
 export function activeFeedback(player) {
-    const group = player.info?.field === "ring" ? "ringFeedback." : "lineFeedback.";
-    return Object.fromEntries(options.feedback.map(({ id }) => [id, player.viewValue(group + id)]));
+    const field = player.info?.field === "ring" ? "ring" : "line";
+    const group = field + "Feedback.";
+    return Object.fromEntries(options.feedback.filter(option => option[field])
+        .map(({ id }) => [id, player.viewValue(group + id)]));
 }
 
 export const mappingSwitches = ["touchLine", "breakFlick", "allBreak", "allEx", "allTouch"];

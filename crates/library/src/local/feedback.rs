@@ -32,6 +32,8 @@ pub enum Adjustment {
     SlideTrack,
     /// Rotate the hue of the playfield once every two chart seconds.
     Rainbow,
+    /// Falling notes and their impacts, in half-percent steps (D888).
+    LineSize,
 }
 
 impl Adjustment {
@@ -54,19 +56,28 @@ impl Adjustment {
         self.initial_switch().is_some()
     }
 
-    /// The original percentage before any preferences or local overrides.
+    /// Resolution of a percentage control. Phira uses a 0.005 step for its note multiplier.
+    pub const fn units_per_percent(self) -> u8 {
+        match self {
+            Self::LineSize => 2,
+            _ => 1,
+        }
+    }
+
+    /// Initial raw value before any preferences or local overrides.
     pub const fn initial(self) -> u8 {
         if matches!(self.initial_switch(), Some(false)) {
             0
         } else {
-            100
+            100 * self.units_per_percent()
         }
     }
 
-    /// Limits in percent. Switches have only two states, off and on.
+    /// Limits in slider units. Switches have only two states, off and on.
     pub const fn range(self) -> (u8, u8) {
         match self {
             Self::GradeSize | Self::GradeDuration | Self::HitDuration => (25, 200),
+            Self::LineSize => (160, 240),
             Self::GradeOpacity
             | Self::HitStrength
             | Self::Particles
@@ -125,11 +136,14 @@ pub struct Feedback {
     /// Player-controlled hue cycling independent of authored chart shaders.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rainbow: Option<bool>,
+    /// Size of falling notes in half-percent units. 200 leaves the selected skin at its current size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_size: Option<u8>,
 }
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 13] = [
+    pub const ALL: [Adjustment; 14] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -143,6 +157,7 @@ impl Feedback {
         Adjustment::SlideGuide,
         Adjustment::SlideTrack,
         Adjustment::Rainbow,
+        Adjustment::LineSize,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -178,7 +193,7 @@ impl Feedback {
         })
     }
 
-    /// Raw percentage if explicitly set. Switches are exposed to controls as 0 or 100.
+    /// Raw slider units if explicitly set. Switches are exposed to controls as 0 or 100.
     pub fn get(self, key: Adjustment) -> Option<u8> {
         match key {
             Adjustment::GradeSize => self.grade_size,
@@ -194,6 +209,7 @@ impl Feedback {
             Adjustment::SlideGuide => self.slide_guide.map(|on| if on { 100 } else { 0 }),
             Adjustment::SlideTrack => self.slide_track.map(|on| if on { 100 } else { 0 }),
             Adjustment::Rainbow => self.rainbow.map(|on| if on { 100 } else { 0 }),
+            Adjustment::LineSize => self.line_size,
         }
     }
 
@@ -213,6 +229,7 @@ impl Feedback {
             Adjustment::SlideGuide => self.slide_guide = value.map(|v| v != 0),
             Adjustment::SlideTrack => self.slide_track = value.map(|v| v != 0),
             Adjustment::Rainbow => self.rainbow = value.map(|v| v != 0),
+            Adjustment::LineSize => self.line_size = value,
         }
     }
 
@@ -229,7 +246,7 @@ impl Feedback {
     /// The resolved multiplier. A missing global setting leaves the original value intact.
     pub fn factor(self, key: Adjustment) -> f64 {
         let (min, max) = key.range();
-        f64::from(self.get(key).unwrap_or(key.initial()).clamp(min, max)) / 100.0
+        f64::from(self.get(key).unwrap_or(key.initial()).clamp(min, max)) / f64::from(100 * key.units_per_percent())
     }
 }
 
@@ -269,7 +286,10 @@ mod tests {
             if !key.is_switch() {
                 feedback.set(key, Some(max + 1));
                 assert!(!feedback.valid());
-                assert_eq!(feedback.factor(key), f64::from(max) / 100.0);
+                assert_eq!(
+                    feedback.factor(key),
+                    f64::from(max) / f64::from(100 * key.units_per_percent())
+                );
             }
             feedback.set(key, None);
             assert!(feedback.is_empty());
