@@ -147,8 +147,15 @@ impl Ui {
         let feedback = self.scene.stage.grade_style.feedback;
         let hud = result.filter(|_| model.settings.hud);
         if let Some(state) = hud.filter(|_| feedback.shows_result()) {
-            let (heading, value, secondary) = score_text(model, state, self.scene.stage.grade_style);
+            let ScoreText {
+                heading,
+                value,
+                secondary,
+                ink,
+                detail_ink,
+            } = score_text(model, state, self.scene.stage.grade_style);
             // Reserve the same two rows even beside a compact ring or a carried score.
+            let caption_ink = if secondary.is_some() { detail_ink } else { MUTED };
             let heading = secondary.as_deref().unwrap_or(&heading);
             let caption = Rect { h: 13.0, ..score };
             let points = Rect::new(score.x, score.y + 13.0, score.w, score.h - 13.0);
@@ -162,7 +169,7 @@ impl Ui {
                     1.0,
                     pivot,
                     heading,
-                    (10.0, MUTED, 700, 1.0),
+                    (10.0, caption_ink, 700, 1.0),
                 );
                 self.carried_text(
                     part,
@@ -170,11 +177,11 @@ impl Ui {
                     1.0,
                     pivot,
                     &value,
-                    (size, WHITE, 800, 1.0),
+                    (size, ink, 800, 1.0),
                 );
             } else {
-                self.scene.label(caption, heading, 10.0, MUTED, 700, Align::Right);
-                self.scene.label(points, value, size, WHITE, 800, Align::Right);
+                self.scene.label(caption, heading, 10.0, caption_ink, 700, Align::Right);
+                self.scene.label(points, value, size, ink, 800, Align::Right);
             }
         }
         if let Some(state) = hud {

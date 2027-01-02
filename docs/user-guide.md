@@ -72,6 +72,8 @@
 
 在“画面与控件”中分别设置“圆环难度配色”和“下落难度配色”。默认优先使用谱面指定的颜色，其次识别难度名称，最后按谱包中的顺序配色。深色难度保留原色边框，文字提亮。关闭后文字为白色。可以为单个难度覆盖。
 
+“圆环分数配色”和“下落分数配色”默认关闭，可单独为每个难度打开。主项和副项分别着色，达成率、准确率或分数占满分的比例达到 80%、97%、100% 时依次变为铜色、银色和金色，判定点取舍入前的数值。目标余量按剩余达成率着色。DX 失分与一至二星使用青色，三星起使用金色。中央读数和打击判定保留各自的颜色。
+
 在“画面与控件”调节“下落音符尺寸”。默认 100%，可在 80% 至 120% 之间按 0.5 个百分点调整。音符、长按宽度和打击效果随之变化，落点和长按起止位置不变。如果皮肤预设还调过尺寸，就在预设结果上再乘一次此倍率。单谱覆盖只影响当前难度。
 
 在“打击反馈”里打开“下落实时准确率”，可以在下落谱分数旁查看已结算音符的准确率。完美演示从 100% 开始。主分数关闭时也能单独显示。
@@ -1079,6 +1081,8 @@ Switch a ring chart to Falling for an eight-lane preview. Under Display & contro
 Turn on Use ring stats in the same section to count achievement, DX and combo from the original ring chart with the active note modifiers. Splitting a Slide into Drags adds no extra hits to these readings. Hit feedback in the quick panel now edits the three ring stats and their visibility switches. Turn this off to restore your falling score, accuracy and combo settings. It starts off and can be enabled for just one difficulty.
 
 Set Ring difficulty color and Falling difficulty color separately under Display & controls. By default the badge uses the chart’s own color, then its difficulty name, then its position in the song. A dark color stays on the border with lighter text for readability. Turn this off for white text. Each difficulty can override these settings.
+
+Ring score color and Falling score color start off and can be enabled per difficulty. Each of the two score slots changes independently. Achievement, accuracy or points as a percentage of the maximum turn bronze at 80%, silver at 97% and gold at 100%, before rounding. Margins use Max achievement. DX loss and one or two stars use teal. Three stars and above use gold. The center stat and judgments keep their own colors.
 
 Adjust Falling note size under Display & controls, from 80% to 120% in steps of 0.5 percentage points. The default is 100%. This scales notes, Hold width and impacts relative to the selected skin preset. Landings and Hold endpoints stay fixed. A chart override applies only to this difficulty.
 

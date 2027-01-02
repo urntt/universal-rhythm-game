@@ -1119,6 +1119,8 @@ export class Player {
             updateText($("combo"), center.number + center.unit);
             $("combo").classList.toggle("long-reading", center.number.length + center.unit.length > 6);
             updateText($("comboLabel"), t(center.zh, center.en).toUpperCase());
+            tintStat($("score"), hud.readings.colors?.[0]);
+            tintStat(secondary, hud.readings.colors?.[1]);
             updateText($("scoreLabel"), t(primary.zh, primary.en));
             updateText($("scoreValue"), primary.number);
             updateText($("scoreUnit"), primary.unit);
@@ -1236,6 +1238,11 @@ export function carriedStyle(part, origin, own, opacity, css) {
 
 /** The style a part takes back when no line carries it. It leaves the HUD layout's `translate` alone. */
 export const releasedStyle = Object.freeze({ transform: "", transformOrigin: "", filter: "" });
+
+function tintStat(element, rgb) {
+    const ink = rgb == null ? "" : cssColor(rgb);
+    if (element.style.getPropertyValue("--stat-ink") !== ink) element.style.setProperty("--stat-ink", ink);
+}
 
 // The CSS color `color` multiplied by `rgb`.
 function tinted(color, rgb) {

@@ -51,18 +51,40 @@ const FIELD_ICON_WIDTH: f32 = 38.0;
 const FIELD_HEIGHT: f32 = 32.0;
 const FIELD_PADDING: f32 = 3.0;
 
-fn score_text(model: &Model, state: State, style: urg_client::grades::GradeStyle) -> (String, String, Option<String>) {
+struct ScoreText {
+    heading: String,
+    value: String,
+    secondary: Option<String>,
+    ink: u32,
+    detail_ink: u32,
+}
+
+fn score_text(model: &Model, state: State, style: urg_client::grades::GradeStyle) -> ScoreText {
     let [primary, secondary] = style.scores(state);
+    let colors = style.score_colors(state);
     let caption = |item: &urg_client::hud::Reading| model.t(item.zh, item.en).to_ascii_uppercase();
     if !style.feedback.show_score.unwrap_or(true) {
-        return (caption(&secondary), secondary.text(), None);
+        return ScoreText {
+            heading: caption(&secondary),
+            value: secondary.text(),
+            secondary: None,
+            ink: colors.map_or(WHITE, |pair| pair[1]),
+            detail_ink: MUTED,
+        };
     }
+    let [ink, detail_ink] = colors.unwrap_or([WHITE, MUTED]);
     let detail = style
         .feedback
         .show_progress
         .unwrap_or(false)
         .then(|| format!("{} {}", caption(&secondary), secondary.text()));
-    (caption(&primary), primary.text(), detail)
+    ScoreText {
+        heading: caption(&primary),
+        value: primary.text(),
+        secondary: detail,
+        ink,
+        detail_ink,
+    }
 }
 
 fn center_text(model: &Model, state: State, style: urg_client::grades::GradeStyle) -> (String, String) {
@@ -474,7 +496,13 @@ impl Ui {
             let (dx, dy) = movable(self, Part::Score, score_box);
             let side = score_box.x + dx;
             let top = top_edge + dy;
-            let (heading, score, secondary) = score_text(model, state, self.scene.stage.grade_style);
+            let ScoreText {
+                heading,
+                value: score,
+                secondary,
+                ink,
+                detail_ink,
+            } = score_text(model, state, self.scene.stage.grade_style);
             // Drawn from the part's right edge, with room for a value wider than its part.
             let room = (r.w * 0.45).min(265.0);
             let start = side + score_width - room;
@@ -503,7 +531,7 @@ impl Ui {
                     1.0,
                     pivot,
                     &score,
-                    (font, WHITE, 800, 1.0),
+                    (font, ink, 800, 1.0),
                 );
                 if let Some(value) = secondary {
                     self.carried_text(
@@ -512,14 +540,14 @@ impl Ui {
                         1.0,
                         pivot,
                         &value,
-                        (12.0, MUTED, 700, 1.0),
+                        (12.0, detail_ink, 700, 1.0),
                     );
                 }
             } else {
                 self.scene.label(caption, heading, 11.0, MUTED, 700, Align::Right);
-                self.scene.label(points, score, font, WHITE, 800, Align::Right);
+                self.scene.label(points, score, font, ink, 800, Align::Right);
                 if let Some(value) = secondary {
-                    self.scene.label(extra, value, 12.0, MUTED, 700, Align::Right);
+                    self.scene.label(extra, value, 12.0, detail_ink, 700, Align::Right);
                 }
             }
         }

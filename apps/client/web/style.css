@@ -264,6 +264,7 @@ option { color: CanvasText; background: Canvas; }
 #result { right: var(--pad); top: var(--pad); text-align: right; text-shadow: 0 2px 20px #18153399; }
 #result small { font-size: 13px; font-weight: 600; color: #ffffffab; letter-spacing: 1px; }
 #score {
+    color: var(--stat-ink, inherit);
     display: block;
     font-size: clamp(22px, 2.8vw, 40px);
     font-weight: 700;
@@ -272,8 +273,13 @@ option { color: CanvasText; background: Canvas; }
 }
 /* The same size as the number, as on the desktop (D817). */
 #scoreUnit:not(:empty) { margin-left: 1px; }
-#result #scoreProgress { display: block; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
-#result #score[hidden] + #scoreProgress { font-size: 1em; color: #fff; }
+#result #scoreProgress {
+    color: var(--stat-ink, #ffffffab);
+    display: block;
+    letter-spacing: .02em;
+    font-variant-numeric: tabular-nums;
+}
+#result #score[hidden] + #scoreProgress { font-size: 1em; color: var(--stat-ink, #fff); }
 @media (max-width: 600px), (max-height: 480px), (orientation: portrait) {
     /* Reuse the caption row so the extra reading never pushes the grade onto the notes. */
     #result:has(#scoreProgress:not([hidden])) { display: flex; flex-direction: column; }

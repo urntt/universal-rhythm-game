@@ -532,6 +532,7 @@ impl WebPlayer {
             let style = self.stage.grade_style;
             hud["readings"] = json!({
                 "scores": style.scores(state),
+                "colors": style.score_colors(state),
                 "center": style.center(state),
                 "ready": style.center_ready(state),
             });

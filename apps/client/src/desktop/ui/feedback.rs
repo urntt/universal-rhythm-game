@@ -364,6 +364,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Use the chart color, then its difficulty name or position in the song.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::ScoreColor,
+            ..
+        }) => t(
+            "分数按达成率或满分占比着色，副项单独计算",
+            "Color the two stats separately by achievement or share of the maximum score.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LaneHighlight,
             ..
         }) => t(

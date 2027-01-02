@@ -747,6 +747,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "difficulty_color" ? t(
             "优先用谱面指定颜色，再按难度名称或排列顺序选色",
             "Use the chart color, then its difficulty name or position in the song.",
+        ) : option.id === "score_color" ? t(
+            "分数按达成率或满分占比着色，副项单独计算",
+            "Color the two stats separately by achievement or share of the maximum score.",
         ) : option.id === "lane_highlight" ? t(
             "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
             "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",

@@ -98,7 +98,64 @@ impl Reading {
     }
 }
 
+// URG's own high-contrast palette. Keep thresholds on unrounded scores.
+const INITIAL: u32 = 0xe2dcff;
+const BRONZE: u32 = 0xffb685;
+const SILVER: u32 = 0xc2e7ff;
+const GOLD: u32 = 0xffdd84;
+const DX: u32 = 0x87f3df;
+
+fn achievement_color(percent: f64) -> u32 {
+    if percent >= 100.0 {
+        GOLD
+    } else if percent >= 97.0 {
+        SILVER
+    } else if percent >= 80.0 {
+        BRONZE
+    } else {
+        INITIAL
+    }
+}
+
+fn ring_color(meter: RingMeter, state: State, earned: f64) -> u32 {
+    use RingMeter::*;
+
+    let details = state.ring;
+    match meter {
+        Achievement => achievement_color(earned),
+        FromBase => details.map_or(INITIAL, |d| achievement_color(d.from_base)),
+        Classic => details.map_or(INITIAL, |d| achievement_color(d.classic)),
+        ClassicBase => details.map_or(INITIAL, |d| achievement_color(d.classic_from_base)),
+        Maximum | SBorder | SsBorder | SssBorder => achievement_color(state.progress),
+        DxRank => match details.and_then(|d| d.dx_rank) {
+            Some(rank) if rank.stars >= 3 => GOLD,
+            Some(_) => DX,
+            None => INITIAL,
+        },
+        DxLoss => DX,
+        Combo | PerfectCombo | CriticalCombo if state.combo > 0 => GOLD,
+        _ => INITIAL,
+    }
+}
+
 impl GradeStyle {
+    /// Individual primary and secondary foreground colors in 0xRRGGBB before any chart tint.
+    /// The default leaves both slots in the host's normal text colors.
+    pub fn score_colors(&self, state: State) -> Option<[u32; 2]> {
+        if self.feedback.score_color != Some(true) {
+            return None;
+        }
+        Some(match state.score {
+            Value::Achievement(earned) => {
+                [self.ring_primary, self.ring_secondary].map(|meter| ring_color(meter, state, earned))
+            }
+            Value::Points(points) => [
+                achievement_color(f64::from(points) / 10_000.0),
+                achievement_color(state.progress),
+            ],
+        })
+    }
+
     /// Readings in the primary and secondary slots. Falling points and accuracy keep their native precision.
     pub fn scores(&self, state: State) -> [Reading; 2] {
         match state.score {
@@ -189,6 +246,40 @@ mod tests {
                 assert!(!reading.zh.is_empty() && !reading.en.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn the_two_stats_change_color_independently_at_unrounded_boundaries() {
+        let mut style = GradeStyle::default();
+        let mut state = State {
+            score: Value::Points(0),
+            progress: 100.0,
+            combo: 0,
+            last: None,
+            ring: None,
+        };
+        assert_eq!(style.score_colors(state), None);
+        style.feedback.score_color = Some(true);
+        for (points, ink) in [
+            (0, INITIAL),
+            (799_999, INITIAL),
+            (800_000, BRONZE),
+            (969_999, BRONZE),
+            (970_000, SILVER),
+            (999_999, SILVER),
+            (1_000_000, GOLD),
+        ] {
+            state.score = Value::Points(points);
+            assert_eq!(style.score_colors(state), Some([ink, GOLD]));
+            state.score = Value::Achievement(f64::from(points) / 10_000.0);
+            assert_eq!(style.score_colors(state), Some([ink, GOLD]));
+        }
+        state.score = Value::Achievement(96.99999);
+        assert_eq!(style.scores(state)[0].text(), "97.0000%");
+        assert_eq!(style.score_colors(state), Some([BRONZE, GOLD]));
+        state.score = Value::Achievement(101.0);
+        state.progress = 99.0;
+        assert_eq!(style.score_colors(state), Some([GOLD, SILVER]));
     }
 
     #[test]

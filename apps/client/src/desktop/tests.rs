@@ -343,6 +343,7 @@ fn progress_uses_the_score_group_even_when_the_score_itself_is_hidden() -> Resul
     let mut model = model()?;
     for size in [[320.0, 589.0], [1280.0, 720.0]] {
         for (score, progress) in [(true, false), (true, true), (false, true), (false, false)] {
+            model.settings.ring_feedback.score_color = Some(true);
             model.settings.ring_feedback.show_score = Some(score);
             model.settings.ring_feedback.show_progress = Some(progress);
             ui.render(&mut model, size)?;
@@ -350,6 +351,13 @@ fn progress_uses_the_score_group_even_when_the_score_itself_is_hidden() -> Resul
             assert_eq!(shown("38.5466%"), score);
             assert_eq!(shown("MAX 101.0000%"), progress && score, "{size:?}");
             assert_eq!(shown("101.0000%"), progress && !score);
+            for word in &ui.scene.words {
+                match word.value.as_str() {
+                    "101.0000%" | "MAX 101.0000%" => assert_eq!(word.color, 0xffdd84),
+                    "38.5466%" => assert_eq!(word.color, 0xe2dcff),
+                    _ => {}
+                }
+            }
         }
     }
     let mut lines = Model::new(&Options::try_parse_from([
@@ -1000,6 +1008,13 @@ fn a_line_carries_the_score_and_hides_the_combo_in_the_regular_and_compact_layou
             _ => None,
         });
         assert_eq!(score, Some(30.0), "the score turns with its line at {size:?}");
+        model.settings.line_feedback.score_color = Some(true);
+        ui.render(&mut model, size)?;
+        assert!(ui.scene.layers.iter().any(|layer| matches!(layer,
+            Layer::Caption(label, _, _) if label.text == "1000000" && label.angle == 30.0
+                && label.color == [255, 221, 132]
+        )));
+        model.settings.line_feedback.score_color = Some(false);
         let combo = ui
             .scene
             .layers

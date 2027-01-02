@@ -409,6 +409,11 @@
             "id": "difficulty_color", "range": [0, 100], "initial": true, "section": "display",
             "ring": ["圆环难度配色", "Ring difficulty color"],
             "line": ["下落难度配色", "Falling difficulty color"]
+        },
+        {
+            "id": "score_color", "range": [0, 100], "initial": false, "section": "display",
+            "ring": ["圆环分数配色", "Ring score color"],
+            "line": ["下落分数配色", "Falling score color"]
         }
     ],
     "syncSamples": 7200,
