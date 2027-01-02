@@ -51,11 +51,28 @@ const FIELD_ICON_WIDTH: f32 = 38.0;
 const FIELD_HEIGHT: f32 = 32.0;
 const FIELD_PADDING: f32 = 3.0;
 
-fn score_text(model: &Model, score: Value) -> (&'static str, String) {
-    match score {
+fn score_text(
+    model: &Model,
+    state: State,
+    feedback: urg_library::local::Feedback,
+) -> (&'static str, String, Option<String>) {
+    let detail = || match state.score {
+        Value::Achievement(_) => (model.t("上限", "MAX"), format!("{:.4}%", state.progress)),
+        Value::Points(_) => (model.t("准确率", "ACC"), format!("{:.2}%", state.progress)),
+    };
+    if !feedback.show_score.unwrap_or(true) {
+        let (heading, value) = detail();
+        return (heading, value, None);
+    }
+    let (heading, value) = match state.score {
         Value::Achievement(value) => (model.t("达成率", "ACHIEVEMENT"), format!("{value:.4}%")),
         Value::Points(value) => (model.t("分数", "SCORE"), format!("{value:07}")),
-    }
+    };
+    let secondary = feedback.show_progress.unwrap_or(false).then(|| {
+        let (caption, value) = detail();
+        format!("{caption} {value}")
+    });
+    (heading, value, secondary)
 }
 
 /// A frame's screen effects: chart time, the passes and the desktop text of each package shader (D796, D802).
@@ -245,7 +262,7 @@ impl Ui {
             feedback.show_score = Some(true);
             feedback.show_combo = Some(true);
         }
-        let show_score = settings.hud && feedback.show_score.unwrap_or(true);
+        let show_score = settings.hud && feedback.shows_result();
         let boxes = hud_defaults(model, song, r, ring);
         let game = match &compact {
             Some(compact) => compact.game,
@@ -326,6 +343,7 @@ impl Ui {
         // While the layout editor is open the combo shows a sample count, so the user sees how large it is (D819).
         let sample = State {
             combo: 123,
+            progress: 100.0,
             score: if ring {
                 Value::Achievement(0.0)
             } else {
@@ -454,12 +472,18 @@ impl Ui {
             let (dx, dy) = movable(self, Part::Score, score_box);
             let side = score_box.x + dx;
             let top = top_edge + dy;
-            let (heading, score) = score_text(model, state.score);
+            let (heading, score, secondary) = score_text(model, state, feedback);
             // Drawn from the part's right edge, with room for a value wider than its part.
             let room = (r.w * 0.45).min(265.0);
             let start = side + score_width - room;
             let caption = Rect::new(start, top - 2.0, room, 16.0);
-            let points = Rect::new(start, top + 12.0, room, 46.0);
+            let (font, height) = if secondary.is_some() {
+                (26.0, 31.0)
+            } else {
+                (34.0, 46.0)
+            };
+            let points = Rect::new(start, top + 12.0, room, height);
+            let extra = Rect::new(start, top + 43.0, room, 15.0);
             if let Some(part) = carry(UiElement::Score) {
                 // Phira turns and scales the score about its top right corner.
                 let pivot = (points.right(), caption.y);
@@ -477,11 +501,24 @@ impl Ui {
                     1.0,
                     pivot,
                     &score,
-                    (34.0, WHITE, 800, 1.0),
+                    (font, WHITE, 800, 1.0),
                 );
+                if let Some(value) = secondary {
+                    self.carried_text(
+                        part,
+                        (extra.right(), extra.cy()),
+                        1.0,
+                        pivot,
+                        &value,
+                        (12.0, MUTED, 700, 1.0),
+                    );
+                }
             } else {
                 self.scene.label(caption, heading, 11.0, MUTED, 700, Align::Right);
-                self.scene.label(points, score, 34.0, WHITE, 800, Align::Right);
+                self.scene.label(points, score, font, WHITE, 800, Align::Right);
+                if let Some(value) = secondary {
+                    self.scene.label(extra, value, 12.0, MUTED, 700, Align::Right);
+                }
             }
         }
 

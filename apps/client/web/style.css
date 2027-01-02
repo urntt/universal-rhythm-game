@@ -262,6 +262,14 @@ option { color: CanvasText; background: Canvas; }
 }
 /* The same size as the number, as on the desktop (D817). */
 #scoreUnit:not(:empty) { margin-left: 1px; }
+#result #scoreProgress { display: block; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+#result #score[hidden] + #scoreProgress { font-size: 1em; color: #fff; }
+@media (max-width: 600px), (max-height: 480px), (orientation: portrait) {
+    /* Reuse the caption row so the extra reading never pushes the grade onto the notes. */
+    #result:has(#scoreProgress:not([hidden])) { display: flex; flex-direction: column; }
+    #result:has(#scoreProgress:not([hidden])) #scoreLabel { display: none; }
+    #result #scoreProgress { order: -1; }
+}
 /* Anchor the combo to the same region as the note canvas, even when controls move. */
 #streak {
     --position: .5;

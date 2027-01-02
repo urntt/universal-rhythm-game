@@ -895,7 +895,9 @@ export class Player {
         const streak = shown(["combo", "comboLabel", "grade"]).filter((element) => element.closest("#streak"));
         const beneath = place === "floor" || (place === "under" && effects) ? streak : [];
         const global = effects && hud.screen?.global;
-        const above = global ? shown(["cover", "song", "artist", "scoreLabel", "scoreValue", "scoreUnit"]) : [];
+        const above = global
+            ? shown(["cover", "song", "artist", "scoreLabel", "scoreValue", "scoreUnit", "scoreProgress"])
+            : [];
         if (global && place === "over") above.push(...streak);
         const labels = effects ? hud.labels : [];
         this.#words ??= [document.createElement("canvas"), document.createElement("canvas")];
@@ -1079,6 +1081,7 @@ export class Player {
         const stage = $("stage");
         const editing = stage.classList.contains("editing-layout");
         const score = editing || feedback.show_score !== false;
+        const progress = feedback.show_progress && hud.progress != null;
         const combo = editing || feedback.show_combo !== false;
         const grade = $("grade");
         // A compact ring layout can host the grade in either group. Keep its anchor even when
@@ -1088,6 +1091,8 @@ export class Player {
         for (const id of ["scoreLabel", "score"]) {
             if ($(id).hidden === score) $(id).hidden = !score;
         }
+        const secondary = $("scoreProgress");
+        if (secondary.hidden === progress) secondary.hidden = !progress;
         const count = combo && (editing || Boolean(hud.combo));
         for (const id of ["combo", "comboLabel"]) {
             if ($(id).hidden === count) $(id).hidden = !count;
@@ -1097,6 +1102,11 @@ export class Player {
             updateText($("combo"), hud.combo);
             updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
             updateText($("scoreUnit"), ring ? "%" : "");
+            if (progress) {
+                const value = hud.progress.toFixed(ring ? 4 : 2) + "%";
+                updateText(secondary, (ring ? t("上限 ", "MAX ") : t("准确率 ", "ACC ")) + value);
+                tip(secondary, (ring ? t("剩余达成率 ", "Max achievement ") : t("实时准确率 ", "Live accuracy ")) + value);
+            }
             this.#gradePainter.update(grade, hud.grade, this.skins?.sheet);
             const opacity = hud.grade?.opacity ?? 0;
             // Opacity alone leaves a faded judgment in the accessibility tree.
@@ -1112,6 +1122,7 @@ export class Player {
         const describe = !hud.playing && this.prefs.hud && hud.score != null;
         const description = describe && [
             score && "scoreLabel scoreValue scoreUnit",
+            progress && "scoreProgress",
             combo && hud.combo && "combo comboLabel",
         ].filter(Boolean).join(" ") || null;
         if (stage.getAttribute("aria-describedby") !== description) {

@@ -20,6 +20,8 @@ pub enum Adjustment {
     Particles,
     /// Current score or achievement.
     ShowScore,
+    /// Remaining achievement on the ring or accuracy so far on lines.
+    ShowProgress,
     /// The combo number and its caption, independent of the grade attached to it.
     ShowCombo,
     /// Highlight notes with simultaneous onsets without changing the notes themselves.
@@ -42,7 +44,7 @@ impl Adjustment {
             | Self::MultiHint
             | Self::SlideGuide
             | Self::SlideTrack => Some(true),
-            Self::Rainbow => Some(false),
+            Self::Rainbow | Self::ShowProgress => Some(false),
             _ => None,
         }
     }
@@ -73,6 +75,7 @@ impl Adjustment {
             | Self::MultiHint
             | Self::SlideGuide
             | Self::Rainbow
+            | Self::ShowProgress
             | Self::SlideTrack => (0, 100),
         }
     }
@@ -104,6 +107,9 @@ pub struct Feedback {
     /// Show score or achievement without affecting grades or combo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_score: Option<bool>,
+    /// Secondary percentage, independent of the primary score.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_progress: Option<bool>,
     /// Show the combo independently from the grade that can accompany it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_combo: Option<bool>,
@@ -123,7 +129,7 @@ pub struct Feedback {
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 12] = [
+    pub const ALL: [Adjustment; 13] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -131,6 +137,7 @@ impl Feedback {
         Adjustment::HitStrength,
         Adjustment::Particles,
         Adjustment::ShowScore,
+        Adjustment::ShowProgress,
         Adjustment::ShowCombo,
         Adjustment::MultiHint,
         Adjustment::SlideGuide,
@@ -141,6 +148,11 @@ impl Feedback {
     /// No local preferences. Omit the group from older settings and library entries.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Keep the score group available when only the progress percentage is visible.
+    pub fn shows_result(self) -> bool {
+        self.show_score.unwrap_or(true) || self.show_progress.unwrap_or(false)
     }
 
     /// Existing profiles use the simultaneous-note appearance.
@@ -176,6 +188,7 @@ impl Feedback {
             Adjustment::HitStrength => self.hit_strength,
             Adjustment::Particles => self.particles.map(|on| if on { 100 } else { 0 }),
             Adjustment::ShowScore => self.show_score.map(|on| if on { 100 } else { 0 }),
+            Adjustment::ShowProgress => self.show_progress.map(|on| if on { 100 } else { 0 }),
             Adjustment::ShowCombo => self.show_combo.map(|on| if on { 100 } else { 0 }),
             Adjustment::MultiHint => self.multi_hint.map(|on| if on { 100 } else { 0 }),
             Adjustment::SlideGuide => self.slide_guide.map(|on| if on { 100 } else { 0 }),
@@ -194,6 +207,7 @@ impl Feedback {
             Adjustment::HitStrength => self.hit_strength = value,
             Adjustment::Particles => self.particles = value.map(|v| v != 0),
             Adjustment::ShowScore => self.show_score = value.map(|v| v != 0),
+            Adjustment::ShowProgress => self.show_progress = value.map(|v| v != 0),
             Adjustment::ShowCombo => self.show_combo = value.map(|v| v != 0),
             Adjustment::MultiHint => self.multi_hint = value.map(|v| v != 0),
             Adjustment::SlideGuide => self.slide_guide = value.map(|v| v != 0),
@@ -259,7 +273,7 @@ mod tests {
             }
             feedback.set(key, None);
             assert!(feedback.is_empty());
-            let original = if key == Adjustment::Rainbow { 0.0 } else { 1.0 };
+            let original = if key.initial_switch() == Some(false) { 0.0 } else { 1.0 };
             assert_eq!(feedback.factor(key), original);
         }
     }

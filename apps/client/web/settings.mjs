@@ -703,6 +703,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "slide_track" ? t(
             "控制轨迹和扇形箭头，不影响独立 Drag、Flick 或触摸轨迹",
             "Show paths and fan arrows. Independent Drags, Flicks and touch trails stay unchanged.",
+        ) : option.id === "show_progress" ? (option.field === "ring"
+            ? t("显示目前还能达到的最高达成率", "Show the highest achievement still possible.")
+            : t("只计算已经结算的音符。尚未结算时为 100%", "Accuracy counts settled notes only and starts at 100%.")
         ) : option.id === "rainbow" ? t(
             "按谱面时间每两秒循环变色。兼容绘制近似显示。",
             "Cycle colors every two chart seconds. Canvas 2D approximates the colors.",

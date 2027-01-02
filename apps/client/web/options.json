@@ -246,6 +246,11 @@
             "line": ["下落分数", "Line score"]
         },
         {
+            "id": "show_progress", "range": [0, 100], "initial": false,
+            "ring": ["圆环剩余达成率", "Max achievement"],
+            "line": ["下落实时准确率", "Live accuracy"]
+        },
+        {
             "id": "show_combo", "range": [0, 100], "initial": true,
             "ring": ["圆环连击", "Ring combo"],
             "line": ["下落连击", "Line combo"]

@@ -146,8 +146,10 @@ impl Ui {
         }
         let feedback = self.scene.stage.grade_style.feedback;
         let hud = result.filter(|_| model.settings.hud);
-        if let Some(state) = hud.filter(|_| feedback.show_score.unwrap_or(true)) {
-            let (heading, value) = score_text(model, state.score);
+        if let Some(state) = hud.filter(|_| feedback.shows_result()) {
+            let (heading, value, secondary) = score_text(model, state, feedback);
+            // Reserve the same two rows even beside a compact ring or a carried score.
+            let heading = secondary.as_deref().unwrap_or(heading);
             let caption = Rect { h: 13.0, ..score };
             let points = Rect::new(score.x, score.y + 13.0, score.w, score.h - 13.0);
             let size = (score.w / 6.0).min(18.0);

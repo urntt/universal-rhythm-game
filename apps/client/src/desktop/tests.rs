@@ -338,6 +338,36 @@ fn the_frame_summary_preserves_the_ring_diameter_in_a_short_window() -> Result<(
 }
 
 #[test]
+fn progress_uses_the_score_group_even_when_the_score_itself_is_hidden() -> Result<()> {
+    let mut ui = Ui::default();
+    let mut model = model()?;
+    for size in [[320.0, 589.0], [1280.0, 720.0]] {
+        for (score, progress) in [(true, false), (true, true), (false, true), (false, false)] {
+            model.settings.ring_feedback.show_score = Some(score);
+            model.settings.ring_feedback.show_progress = Some(progress);
+            ui.render(&mut model, size)?;
+            let shown = |label: &str| ui.scene.words.iter().any(|w| w.value == label);
+            assert_eq!(shown("38.5466%"), score);
+            assert_eq!(shown("MAX 101.0000%"), progress && score, "{size:?}");
+            assert_eq!(shown("101.0000%"), progress && !score);
+        }
+    }
+    let mut lines = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "pez",
+        "--language",
+        "en",
+    ])?)?;
+    lines.settings.line_feedback.show_progress = Some(true);
+    for size in [[320.0, 589.0], [1280.0, 720.0]] {
+        ui.render(&mut lines, size)?;
+        assert!(ui.scene.words.iter().any(|w| w.value == "ACC 100.00%"), "{size:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn hidden_readouts_keep_the_grade_in_its_own_slot_on_compact_and_full_players() -> Result<()> {
     use urg_library::local::{Adjustment, GradePosition};
     let mut model = model()?;

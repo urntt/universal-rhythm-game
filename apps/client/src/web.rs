@@ -525,6 +525,7 @@ impl WebPlayer {
         hud["measure"] = json!(location.measure);
         hud["beat"] = json!(location.beat_in_measure);
         hud["combo"] = json!(demo.map(|d| d.combo));
+        hud["progress"] = json!(demo.map(|d| d.progress));
         hud["last"] = json!(demo.and_then(|d| d.last.map(|hit| hit.at)));
         hud["score"] = json!(demo.map(|d| match d.score {
             Score::Achievement(value) => value,

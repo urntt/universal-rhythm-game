@@ -1136,10 +1136,19 @@ impl Score {
 
     /// Accuracy over every note of the chart, from 0 to 1. A chart without notes has 1.
     pub fn accuracy(&self) -> f64 {
-        if self.notes == 0 {
+        self.accuracy_over(self.notes)
+    }
+
+    /// Accuracy over settled notes, as in Phira's live display. Before the first judgment this is 1.
+    pub fn live_accuracy(&self) -> f64 {
+        self.accuracy_over(self.counts.iter().sum())
+    }
+
+    fn accuracy_over(&self, count: usize) -> f64 {
+        if count == 0 {
             return 1.0;
         }
-        (self.counts[0] as f64 + self.counts[1] as f64 * 0.65) / self.notes as f64
+        (self.counts[0] as f64 + self.counts[1] as f64 * 0.65) / count as f64
     }
 
     /// The score, from 0 to 1 000 000.
@@ -1594,6 +1603,7 @@ mod tests {
         };
         let mut score = Score::new(4);
         assert_eq!(score.accuracy(), 0.0);
+        assert_eq!(score.live_accuracy(), 1.0);
         assert_eq!(score.status(), Status::AllPerfect);
         score.add(&perfect);
         assert_eq!(score.status().line_color(), [0xfe, 0xff, 0xa9]);
@@ -1603,6 +1613,7 @@ mod tests {
             ..perfect
         });
         assert_eq!(score.status(), Status::FullCombo);
+        assert!(close(score.live_accuracy(), 0.825));
         score.add(&Judgment {
             grade: Grade::Miss,
             offset: None,
@@ -1618,6 +1629,7 @@ mod tests {
         assert_eq!(score.count(Grade::Good), 2);
         assert_eq!(score.early_late(), (1, 1));
         assert!(close(score.accuracy(), 2.3 / 4.0));
+        assert_eq!(score.live_accuracy(), score.accuracy());
         // 0.9 × 0.575 + 0.1 × 2 / 4 = 0.5675.
         assert_eq!(score.score(), 567_500);
         let mut all = Score::new(1);

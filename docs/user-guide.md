@@ -62,6 +62,8 @@
 
 “下落镜像”默认关闭。选“左右”“上下”或“上下左右”，音符、判定线及其文字与打击位置会一起翻转。判定结果仍正向显示，背景、视频和控件不动。播放中也能切换，不会修改原谱。
 
+在“打击反馈”里打开“下落实时准确率”或“圆环剩余达成率”，可以在分数旁查看已结算音符的准确率或当前还能达到的最高达成率。默认关闭，可为单个难度开启。主分数关闭时也能单独显示。完美演示里，准确率从开始就是 100%，圆环可达上限通常为 101%，没有 Break 的非空谱面为 100%。
+
 在“下落映射”中用“判定线颜色”选择 AP / FC（默认）、白色、跟随达成率或跟随判定。自动演示全程按 Perfect 处理。AP / FC 使用皮肤的 Perfect 色，后两种跟随选项都显示金色。关闭自动演示后普通线为白色。谱面指定的颜色、图片、文字和绘画保留各自的样式。悬浮 Slide 的副线使用状态色，透明度为主线的 45%。可单独给某个难度设置线色。
 
 Phira 包的 `colorPerfect` 和 `colorGood` 可以在“游玩皮肤”里按“判定线颜色”混搭，选包时无需它提供打击动画。Perfect 色用于全 Perfect，Good 色留给出现 Good 后仍保持全连的情况，当前自动演示不会产生 Good。
@@ -1049,6 +1051,8 @@ Slide guide shows the moving star. Slide path shows the arrows and fan bands. Bo
 Ring mirror and Ring rotation start off. Reflect the chart left to right, top to bottom or both, then turn it by 1 to 7 keys clockwise (positive) or counterclockwise (negative). Each step is 45°. For example, reflecting left to right and turning +2 takes key 1 to key 2. Keys, Touches, Slide paths and hit positions move together. This also works on a ring converted from a falling chart. Flicks and Drags kept on their original judgment lines stay in place.
 
 Falling mirror starts off. Choose Left / right, Up / down or Both axes to flip notes, lines, line text and hit positions together. Grade labels stay readable. Backgrounds, videos and controls stay in place. You can change this during playback without editing the source chart.
+
+Enable Live accuracy or Max achievement under Hit feedback to see the accuracy of settled notes or the highest ring achievement still possible. Both default to off, can be enabled per difficulty, and work even with the main score hidden. In a perfect demonstration, accuracy starts at 100%. The ring maximum is normally 101%, or 100% on a nonempty chart without Breaks.
 
 Use Line color under Falling mapping to choose AP / FC (default), White, Achievement or Judgment. Auto plays every note perfectly. AP / FC uses your skin’s Perfect color, and both Achievement and Judgment show gold. With Auto off, plain lines are white. Chart colors, images, text and paint retain their own appearance. Floating Slides use the status color at 45% of the main line’s opacity. Each difficulty can override this setting.
 

@@ -57,6 +57,8 @@ pub struct State {
     pub combo: usize,
     /// Score from those parts. Zero before the first judgment, including on an empty field.
     pub score: Value,
+    /// Remaining achievable percentage on the ring, live accuracy percentage on lines.
+    pub progress: f64,
     /// The last judgment so far, for timing the grade display.
     pub last: Option<Hit>,
 }
@@ -67,6 +69,8 @@ pub struct Demo {
     hits: Vec<Hit>,
     // prefix[0] is the initial value, prefix[i] includes exactly the first i hits.
     prefix: Vec<Value>,
+    // Both additional readings stay constant throughout a perfect demonstration. Avoid a copy per note.
+    progress: f64,
 }
 
 impl Demo {
@@ -104,7 +108,7 @@ impl Demo {
         }
         hits.sort_by(|a, b| a.at.total_cmp(&b.at));
         let mut prefix = Vec::with_capacity(hits.len() + 1);
-        match field {
+        let progress = match field {
             PlayfieldKind::Ring => {
                 let mut kinds = ring::Kind::of_chart(chart);
                 kinds.extend(std::iter::repeat_n(ring::Kind::Tap, hits.len() - ring_count));
@@ -118,6 +122,7 @@ impl Demo {
                     score.add(kind, ring::Grade::CriticalPerfect, None);
                     prefix.push(Value::Achievement(score.achievement()));
                 }
+                score.achievement_left()
             }
             PlayfieldKind::Lines => {
                 let mut score = falling::Score::new(hits.len());
@@ -126,9 +131,10 @@ impl Demo {
                     score.add_grade(falling::Grade::Perfect, None);
                     prefix.push(Value::Points(score.score()));
                 }
+                score.live_accuracy() * 100.0
             }
-        }
-        Some(Self { hits, prefix })
+        };
+        Some(Self { hits, prefix, progress })
     }
 
     /// Account for gestures that begin before the note that represents their settlement.
@@ -154,6 +160,7 @@ impl Demo {
         State {
             combo,
             score: self.prefix[combo],
+            progress: self.progress,
             last: self.hits[..combo].last().copied(),
         }
     }
