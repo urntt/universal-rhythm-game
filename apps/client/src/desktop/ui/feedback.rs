@@ -350,6 +350,13 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "Show boundaries in the eight-lane preview of a ring chart. Hiding them also hides lane highlights.",
         ),
         Action::Adjust(Setting::Feedback {
+            key: urg_library::local::Adjustment::FollowRing,
+            ..
+        }) => t(
+            "同时沿用圆环的读数内容和开关。达成率与连击按原谱计算",
+            "Use ring stats and visibility. Achievement and combo follow the original ring chart.",
+        ),
+        Action::Adjust(Setting::Feedback {
             key: urg_library::local::Adjustment::LaneHighlight,
             ..
         }) => t(

@@ -231,10 +231,20 @@ const feedbackKeys = Object.entries(feedbackFields);
 const ringKeys = feedbackKeys.filter(([, option]) => option.field === "ring");
 const lineKeys = feedbackKeys.filter(([, option]) => option.field === "line");
 
+export const statSwitches = ["show_score", "show_progress", "show_combo"];
+
+export function followsRing(player) {
+    return player.info?.field === "lines" && Boolean(player.info.mapping)
+        && player.viewValue("lineFeedback.follow_ring");
+}
+
 export function activeFeedback(player) {
     const keys = player.info?.field === "ring" ? ringKeys : lineKeys;
     const values = {};
-    for (const [key, { id }] of keys) values[id] = player.viewValue(key);
+    const follow = followsRing(player);
+    for (const [key, { id }] of keys) {
+        values[id] = player.viewValue(follow && statSwitches.includes(id) ? "ringFeedback." + id : key);
+    }
     return values;
 }
 

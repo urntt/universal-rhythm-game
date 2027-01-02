@@ -400,6 +400,10 @@
         {
             "id": "lane_highlight", "mappedLinesOnly": true, "range": [0, 100], "initial": false, "section": "display",
             "line": ["按列高亮", "Lane highlights"]
+        },
+        {
+            "id": "follow_ring", "mappedLinesOnly": true, "range": [0, 100], "initial": false,
+            "section": "display", "line": ["沿用圆环读数", "Use ring stats"]
         }
     ],
     "syncSamples": 7200,

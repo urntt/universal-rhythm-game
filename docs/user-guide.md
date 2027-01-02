@@ -68,6 +68,8 @@
 
 圆环谱切到下落式时，会生成八轨布局。“画面与控件”中的“八轨分道线”默认开启。开启“按列高亮”后，自动演示按下的列从判定线向上亮起，松开后用 100 毫秒淡出。此项默认关闭，独立于触摸轨迹和打击特效。关闭分道线会一起隐藏列高亮，保留开关值。原生下落谱保留作者编排，快捷面板不显示八轨专用项，仍可在完整设置中调整。
 
+在同一组下打开“沿用圆环读数”，八轨预览会按圆环原谱计算达成率、DX 和连击，计入当前音符修改。Slide 转成多少个 Drag 都不会多算。快捷面板“打击反馈”中的三项读数及其开关也改为调整圆环的设置。关闭后恢复下落分数、准确率和连击的原设置。此项默认关闭，可单独为某个难度打开。
+
 在“画面与控件”调节“下落音符尺寸”。默认 100%，可在 80% 至 120% 之间按 0.5 个百分点调整。音符、长按宽度和打击效果随之变化，落点和长按起止位置不变。如果皮肤预设还调过尺寸，就在预设结果上再乘一次此倍率。单谱覆盖只影响当前难度。
 
 在“打击反馈”里打开“下落实时准确率”，可以在下落谱分数旁查看已结算音符的准确率。完美演示从 100% 开始。主分数关闭时也能单独显示。
@@ -1071,6 +1073,8 @@ Under Display & controls, resize ring Taps, Holds, Touches and Slide arrows sepa
 Under Ring mapping, choose Chained Slide arrows. Separate segments, the default, gives each section the spacing of a standalone slide. Fill arc joints adds one arrow where two arcs along the judgment ring meet. Space continuously places arrows at equal intervals along the whole path. This also applies to Slides kept on the original ring in a falling preview. Guide stars, sounds and judgments stay unchanged.
 
 Switch a ring chart to Falling for an eight-lane preview. Under Display & controls, Eight-lane dividers starts on. Turn on Lane highlights to light up each column from the judgment line as auto play presses it. The light fades out in 100 ms on release. It starts off and works independently of touch trails and hit effects. Hiding the dividers also hides the lights without changing their setting. Authored falling layouts keep their original lines. Lane controls are hidden in their quick panel and remain available in full settings.
+
+Turn on Use ring stats in the same section to count achievement, DX and combo from the original ring chart with the active note modifiers. Splitting a Slide into Drags adds no extra hits to these readings. Hit feedback in the quick panel now edits the three ring stats and their visibility switches. Turn this off to restore your falling score, accuracy and combo settings. It starts off and can be enabled for just one difficulty.
 
 Adjust Falling note size under Display & controls, from 80% to 120% in steps of 0.5 percentage points. The default is 100%. This scales notes, Hold width and impacts relative to the selected skin preset. Landings and Hold endpoints stay fixed. A chart override applies only to this difficulty.
 

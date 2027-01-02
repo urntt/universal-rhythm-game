@@ -414,6 +414,9 @@ impl Stage {
         if let Some(counter) = counter {
             counter.finish();
         }
+        if frame.demo.is_some() && self.grade_style.feedback.follow_ring == Some(true) {
+            return player.view().source_readings(seconds).or(frame.demo);
+        }
         frame.demo
     }
 

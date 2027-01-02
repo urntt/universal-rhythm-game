@@ -630,6 +630,7 @@ dialog h2 { font-size: 18px; }
 }
 #panelContent:focus-visible { outline-offset: -3px; }
 #panelContent > * { min-width: 0; }
+#panelContent .stat-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; }
 #panelContent .row { gap: 12px; min-height: 40px; justify-content: space-between; flex-wrap: wrap; }
 #panelContent .hint { font-size: 13px; margin-block: 5px; }
 .skin-heading {

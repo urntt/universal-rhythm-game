@@ -46,13 +46,15 @@ pub enum Adjustment {
     LaneDividers,
     /// Light up active columns in a generated eight-lane preview.
     LaneHighlight,
+    /// Use source achievement and ring HUD choices on generated lanes.
+    FollowRing,
 }
 
 impl Adjustment {
     /// Whether a profile may store this setting for the selected playfield.
     pub const fn available(self, ring: bool) -> bool {
         match self {
-            Self::LineSize | Self::LaneDividers | Self::LaneHighlight => !ring,
+            Self::LineSize | Self::LaneDividers | Self::FollowRing | Self::LaneHighlight => !ring,
             Self::TapSize | Self::HoldSize | Self::TouchSize | Self::SlideSize => ring,
             _ => true,
         }
@@ -76,7 +78,7 @@ impl Adjustment {
             | Self::SlideGuide
             | Self::SlideTrack
             | Self::LaneDividers => Some(true),
-            Self::Rainbow | Self::ShowProgress | Self::LaneHighlight => Some(false),
+            Self::Rainbow | Self::ShowProgress | Self::FollowRing | Self::LaneHighlight => Some(false),
             _ => None,
         }
     }
@@ -120,6 +122,7 @@ impl Adjustment {
             | Self::ShowProgress
             | Self::SlideTrack
             | Self::LaneDividers
+            | Self::FollowRing
             | Self::LaneHighlight => (0, 100),
         }
     }
@@ -190,11 +193,14 @@ pub struct Feedback {
     /// Light up active columns in a generated eight-lane preview.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane_highlight: Option<bool>,
+    /// Use source achievement and ring HUD choices on generated lanes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow_ring: Option<bool>,
 }
 
 impl Feedback {
     /// All attributes in this group, including switches.
-    pub const ALL: [Adjustment; 20] = [
+    pub const ALL: [Adjustment; 21] = [
         Adjustment::GradeSize,
         Adjustment::GradeOpacity,
         Adjustment::GradeDuration,
@@ -215,6 +221,7 @@ impl Feedback {
         Adjustment::SlideSize,
         Adjustment::LaneDividers,
         Adjustment::LaneHighlight,
+        Adjustment::FollowRing,
     ];
 
     /// No local preferences. Omit the group from older settings and library entries.
@@ -281,6 +288,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size,
             Adjustment::LaneDividers => self.lane_dividers.map(|on| if on { 100 } else { 0 }),
             Adjustment::LaneHighlight => self.lane_highlight.map(|on| if on { 100 } else { 0 }),
+            Adjustment::FollowRing => self.follow_ring.map(|on| if on { 100 } else { 0 }),
         }
     }
 
@@ -307,6 +315,7 @@ impl Feedback {
             Adjustment::SlideSize => self.slide_size = value,
             Adjustment::LaneDividers => self.lane_dividers = value.map(|v| v != 0),
             Adjustment::LaneHighlight => self.lane_highlight = value.map(|v| v != 0),
+            Adjustment::FollowRing => self.follow_ring = value.map(|v| v != 0),
         }
     }
 

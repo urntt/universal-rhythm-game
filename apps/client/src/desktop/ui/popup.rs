@@ -162,11 +162,9 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
     }
     let active = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
     let mapped = model.song.as_ref().is_some_and(|s| s.player.view().report().is_some());
+    let ring_stats = active || (mapped && model.view_settings().line_feedback.follow_ring == Some(true));
     for ring in [true, false] {
-        if model.page == Page::Player && active != ring {
-            continue;
-        }
-        if ring && section == ViewSection::Feedback {
+        if ring && section == ViewSection::Feedback && (model.page != Page::Player || ring_stats) {
             rows.extend([
                 Row(RingPrimary, "圆环主项", "Primary ring stat"),
                 Row(RingSecondary, "圆环副项", "Secondary ring stat"),
@@ -177,8 +175,15 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             if option.section.unwrap_or(ViewSection::Feedback) != section {
                 continue;
             }
-            if model.page == Page::Player && !ring && option.mapped_lines_only && !mapped {
-                continue;
+            if model.page == Page::Player {
+                use urg_library::local::Adjustment::{ShowCombo, ShowProgress, ShowScore};
+                let field = match option.id {
+                    ShowScore | ShowCombo | ShowProgress => ring_stats,
+                    _ => active,
+                };
+                if ring != field || (!ring && option.mapped_lines_only && !mapped) {
+                    continue;
+                }
             }
             if let Some([zh, en]) = if ring { &option.ring } else { &option.line } {
                 rows.push(Row(Feedback { ring, key: option.id }, zh, en));
@@ -406,7 +411,7 @@ mod tests {
                 .filter_map(|(item, _)| match item {
                     Setting::Feedback {
                         ring: false,
-                        key: key @ (Adjustment::LaneDividers | Adjustment::LaneHighlight),
+                        key: key @ (Adjustment::LaneDividers | Adjustment::LaneHighlight | Adjustment::FollowRing),
                     } => Some(key),
                     _ => None,
                 })
@@ -418,9 +423,32 @@ mod tests {
             assert!(controls(&model).is_empty());
             model.apply(Action::Switch(Field::Lines), false, None)?;
             model.wait_for_layout();
-            assert_eq!(controls(&model).len(), if demo == "adx" { 2 } else { 0 });
+            assert_eq!(controls(&model).len(), if demo == "adx" { 3 } else { 0 });
+            let stats = |model: &Model| {
+                view_settings(model, ViewSection::Feedback)
+                    .into_iter()
+                    .filter_map(|(item, _)| match item {
+                        Setting::Feedback {
+                            ring,
+                            key: Adjustment::ShowScore,
+                        } => Some(ring),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(stats(&model), [false]);
+            model.settings.line_feedback.follow_ring = Some(true);
+            assert_eq!(stats(&model), [demo == "adx"]);
             model.page = Page::Settings;
-            assert_eq!(controls(&model), [Adjustment::LaneDividers, Adjustment::LaneHighlight]);
+            assert_eq!(stats(&model), [true, false]);
+            assert_eq!(
+                controls(&model),
+                [
+                    Adjustment::LaneDividers,
+                    Adjustment::LaneHighlight,
+                    Adjustment::FollowRing
+                ]
+            );
         }
         Ok(())
     }

@@ -2,7 +2,7 @@ import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createGradePainter, createPainter } from "./draw.mjs";
 import { LocalSkins } from "./skins.mjs";
-import { activeFeedback } from "./catalog.mjs";
+import { activeFeedback, followsRing } from "./catalog.mjs";
 import { screenFilter } from "./screen-effects.mjs";
 import { playbackRate } from "./speed.mjs";
 import { Mixer } from "./media.mjs";
@@ -1113,7 +1113,8 @@ export class Player {
                 const value = detail.number + detail.unit;
                 const label = t(detail.zh, detail.en);
                 updateText(secondary, label.toUpperCase() + " " + value);
-                const accessible = this.info.field !== "ring" ? t("实时准确率", "Live accuracy")
+                const accessible = this.info.field === "lines" && !followsRing(this)
+                    ? t("实时准确率", "Live accuracy")
                     : this.viewValue("ringSecondary") === "maximum" ? t("剩余达成率", "Max achievement") : label;
                 tip(secondary, accessible + " " + value);
             }

@@ -4,7 +4,9 @@ import {
     tip, translate,
 } from "./ui.mjs";
 import options from "./options.mjs";
-import { feedbackFields, gradeDistances, mappingSwitches, ringMeters, validFeedback, viewChoices } from "./catalog.mjs";
+import {
+    feedbackFields, followsRing, gradeDistances, mappingSwitches, ringMeters, statSwitches, validFeedback, viewChoices,
+} from "./catalog.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
@@ -312,10 +314,13 @@ export function panels(player, library, refresh, offline, backups) {
         line.append(label, editor.root);
         return line;
     };
-    const adjustment = (key) => {
+    const adjustment = (key, afterSync) => {
         const session = player.chartSession;
         let revision = 0;
-        const sync = () => editor.update(player.viewValue(key));
+        const sync = () => {
+            editor.update(player.viewValue(key));
+            afterSync?.();
+        };
         const update = async value => {
             if (session !== player.chartSession || player.openingChart) return;
             const current = ++revision;
@@ -501,11 +506,25 @@ export function panels(player, library, refresh, offline, backups) {
     const display = () => chartPanel(player, t("预览选项", "View options"), showDisplay, true);
     const showDisplay = (title, all = false) => {
         const field = player.info?.field === "ring" ? "ring" : "line";
+        // Only swap the stat editors. The selector that triggered the change keeps focus and scope.
+        const stats = el("div", undefined, "stat-controls");
+        const syncStats = () => {
+            const selected = followsRing(player) ? "ring" : field;
+            const keys = Object.keys(feedbackFields).filter(key => {
+                const { field, id } = feedbackFields[key];
+                return statSwitches.includes(id) && (all || field === selected);
+            });
+            stats.replaceChildren(
+                ...(all || selected === "ring" ? ringMeters.map(key => mapping(key)) : []),
+                ...keys.map(key => adjustment(key)),
+            );
+        };
+        syncStats();
         const adjustments = section => Object.keys(feedbackFields).filter(key => {
             const item = feedbackFields[key];
             const applicable = item.field === field && (!item.mappedLinesOnly || player.info?.mapping);
-            return item.section === section && (all || applicable);
-        }).map(adjustment);
+            return !statSwitches.includes(item.id) && item.section === section && (all || applicable);
+        }).map(key => adjustment(key, key === "lineFeedback.follow_ring" ? syncStats : undefined));
         const groups = {
             playback: [
                 ...(player.info && !$("player").hidden ? [zoom()] : []),
@@ -542,10 +561,10 @@ export function panels(player, library, refresh, offline, backups) {
             ],
             grades: [
                 ...gradeKeys.map(key => mapping(key)),
-                ...gradeDistances.map(adjustment),
+                ...gradeDistances.map(key => adjustment(key)),
             ],
             feedback: [
-                ...(all || field === "ring" ? ringMeters.map(key => mapping(key)) : []),
+                stats,
                 ...adjustments("feedback"),
                 el("p", t("贴图内的粒子无法单独关闭。", "Particles painted into an image stay visible."), "hint"),
             ],
@@ -722,6 +741,9 @@ function adjustmentEditor(player, option, title, value, update) {
         ) : option.id === "lane_dividers" ? t(
             "仅在圆环转下落的八轨布局中显示边界。关闭后也会隐藏按列高亮",
             "Show boundaries in the eight-lane preview of a ring chart. Hiding them also hides lane highlights.",
+        ) : option.id === "follow_ring" ? t(
+            "同时沿用圆环的读数内容和开关。达成率与连击按原谱计算",
+            "Use ring stats and visibility. Achievement and combo follow the original ring chart.",
         ) : option.id === "lane_highlight" ? t(
             "开启分道线后，自动演示按下的列会亮起。松开后用 100 毫秒淡出",
             "With dividers on, light up columns as auto play presses them. Fade out in 100 ms.",

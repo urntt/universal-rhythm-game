@@ -1,6 +1,7 @@
 //! Prepared layouts and deterministic frames for the two hosts.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use urg_converter::{Options, Report, TouchSide};
 use urg_gameplay::demo::{Demo, State, Target};
@@ -214,7 +215,8 @@ pub struct View {
     scene: Scene,
     ring: crate::RingPreview,
     mods: crate::NoteMods,
-    demo: Demo,
+    demo: Arc<Demo>,
+    source_ring: Option<Arc<Demo>>,
     marks: crate::grades::RingMarks,
     pub(crate) skin_counts: crate::skins::Counts,
     pub(crate) touch_counts: crate::skins::TouchCounts,
@@ -242,6 +244,7 @@ impl View {
         id: &str,
         field: PlayfieldKind,
         layout: &crate::PreviewLayout,
+        ring_score: Option<Arc<Demo>>,
     ) -> Result<Self, PlayerError> {
         let options = &layout.mapping;
         let slides = layout.slides;
@@ -442,7 +445,15 @@ impl View {
             } else {
                 crate::grades::RingMarks::default()
             },
-            demo,
+            demo: Arc::new(demo),
+            source_ring: if !native && field == PlayfieldKind::Lines {
+                Some(match ring_score {
+                    Some(score) => score,
+                    None => Arc::new(Demo::new(ring_input.chart(Some(id))?, PlayfieldKind::Ring).ok_or_else(missing)?),
+                })
+            } else {
+                None
+            },
             notes,
             mapping,
             slides,
@@ -618,6 +629,23 @@ impl View {
     /// The preview's perfect judgments. Never a player's score.
     pub fn demo(&self) -> &Demo {
         &self.demo
+    }
+
+    pub(super) fn ring_score(&self, mods: crate::NoteMods) -> Option<Arc<Demo>> {
+        if self.mods != mods {
+            return None;
+        }
+        if self.is_ring() && self.mapping.is_none() {
+            Some(self.demo.clone())
+        } else {
+            self.source_ring.clone()
+        }
+    }
+
+    /// Keep converted Drags and Touch pieces out of source achievement. Only the HUD reads
+    /// this timeline. The active layout still owns its sound cues, judgments and contacts.
+    pub(crate) fn source_readings(&self, seconds: f64) -> Option<State> {
+        self.source_ring.as_ref().map(|demo| demo.at(seconds))
     }
 
     /// Ring feedback for the current mapping, independent of the running score.

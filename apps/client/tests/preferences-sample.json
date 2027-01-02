@@ -98,6 +98,7 @@
             "line_size": 201,
             "lane_dividers": false,
             "lane_highlight": true,
+            "follow_ring": true,
             "particles": false
         },
         "hudLayout": {

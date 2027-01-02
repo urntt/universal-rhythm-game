@@ -253,6 +253,11 @@ impl Ui {
         let editing = model.editing_layout && compact.is_none();
         let view = model.view_settings();
         let mut feedback = if ring { view.ring_feedback } else { view.line_feedback };
+        if !ring && player.view().report().is_some() && feedback.follow_ring == Some(true) {
+            feedback.show_score = view.ring_feedback.show_score;
+            feedback.show_progress = view.ring_feedback.show_progress;
+            feedback.show_combo = view.ring_feedback.show_combo;
+        }
         if editing {
             feedback.show_score = Some(true);
             feedback.show_combo = Some(true);

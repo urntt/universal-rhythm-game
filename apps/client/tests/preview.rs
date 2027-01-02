@@ -2578,3 +2578,55 @@ fn lane_lights_rebuild_fan_contacts_and_ignore_original_ring_overlays() -> Resul
     assert_eq!(lit(&remaster, 68.25), start);
     Ok(())
 }
+
+#[test]
+fn generated_lanes_can_count_the_source_ring_without_changing_active_notes_or_cues() -> Result {
+    use urg_client::{NoteMods, PreviewLayout};
+
+    let sample = b"&first=1\n&inote_5=(120){4}1,2h[8:1],B3,4-8[4:2],,,,6,E\n";
+    let mut player = Player::read(sample, None, None)?;
+    let mut stage = Stage::default();
+    let size = [900.0, 600.0];
+    let times = [0.0, 2.1, 3.25, 7.0, 2.1];
+    let ring = times.map(|at| player.frame_at(at).demo);
+    let request = player.begin_switch(Lines).ok_or("uncached lines")?;
+    assert!(player.finish_switch(request.prepare()?));
+    let cues = player.view().cues();
+    for (at, source) in times.into_iter().zip(ring) {
+        stage.grade_style.feedback.follow_ring = Some(false);
+        let converted = stage.draw(&player, at, size, Layers::default());
+        assert!(matches!(converted.ok_or("demo")?.score, Value::Points(_)));
+        let shapes = stage.batch.data().to_vec();
+        let labels = stage.labels.clone();
+        stage.grade_style.feedback.follow_ring = Some(true);
+        assert_eq!(stage.draw(&player, at, size, Layers::default()), source);
+        assert_eq!(stage.batch.data(), shapes);
+        assert_eq!(stage.labels, labels);
+        assert_eq!(player.frame_at(at).demo, converted);
+        assert_eq!(player.view().cues(), cues);
+    }
+    // The inactive ring still has the original modifiers. Rebuild its score from the same
+    // transformed input as the new lane conversion, then compare with a fresh ring switch.
+    player.set_layout(PreviewLayout {
+        mods: NoteMods {
+            all_break: true,
+            all_touch: true,
+            ..NoteMods::default()
+        },
+        ..PreviewLayout::default()
+    });
+    player.switch(Lines)?;
+    let modified = times.map(|at| stage.draw(&player, at, size, Layers::default()));
+    assert_ne!(modified, ring);
+    player.switch(Ring)?;
+    assert_eq!(modified, times.map(|at| player.frame_at(at).demo));
+    player.switch(Lines)?;
+    player.set_auto(false);
+    assert!(stage.draw(&player, 2.1, size, Layers::default()).is_none());
+    let native = Player::read(&unary("Unary.pez")?, None, None)?;
+    assert_eq!(
+        stage.draw(&native, 15.2, size, Layers::default()),
+        native.frame_at(15.2).demo
+    );
+    Ok(())
+}

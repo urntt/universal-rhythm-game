@@ -552,7 +552,9 @@ def check_line_sources(page: Page, url: str, wait_for_player):
     expect(page.locator("#song")).to_have_text("Mixed lines")
     wait_for_player(page)
     page.locator("#display").tap()
-    for name in ["Eight-lane dividers", "Lane highlights", "Falling Slide guide", "Falling Slide path"]:
+    for name in [
+        "Eight-lane dividers", "Lane highlights", "Use ring stats", "Falling Slide guide", "Falling Slide path",
+    ]:
         expect(content.get_by_role("switch", name=name, exact=True)).to_have_count(0)
     size = content.get_by_role("slider", name="Falling note size", exact=True)
     size_scope = content.locator(".view-scope[data-key='lineFeedback.line_size']")

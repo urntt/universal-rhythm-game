@@ -170,6 +170,7 @@ impl DifficultyRequest {
 /// Work for a host that wants to prepare a new layout while the current one keeps playing.
 pub struct ViewRequest {
     source: Arc<Chart>,
+    ring_score: Option<Arc<urg_gameplay::demo::Demo>>,
     id: String,
     field: PlayfieldKind,
     layout: PreviewLayout,
@@ -182,7 +183,7 @@ impl ViewRequest {
     ///
     /// Reports the same mapping and scene errors as [`Player::switch`].
     pub fn prepare(self) -> Result<PreparedView, PlayerError> {
-        let view = View::prepare(&self.source, &self.id, self.field, &self.layout)?;
+        let view = View::prepare(&self.source, &self.id, self.field, &self.layout, self.ring_score)?;
         Ok(PreparedView {
             source: Arc::downgrade(&self.source),
             id: self.id,
@@ -215,6 +216,14 @@ struct Selection {
 }
 
 impl Selection {
+    // A conversion can reuse the existing ring timeline, even on a background preparation thread.
+    // Changing note modifiers while viewing generated lanes invalidates that specific timeline.
+    fn ring_score(&self, mods: NoteMods) -> Option<Arc<urg_gameplay::demo::Demo>> {
+        std::iter::once(&self.active)
+            .chain(self.other.as_ref())
+            .find_map(|view| view.ring_score(mods))
+    }
+
     fn new(source: &Chart, id: Option<&str>) -> Result<Self, PlayerError> {
         let chart = source.chart(id)?;
         let field = if chart.has_playfield(PlayfieldKind::Ring) {
@@ -224,7 +233,7 @@ impl Selection {
         } else {
             return Err(PlayerError::NoPlayfield(chart.id.clone()));
         };
-        let active = View::prepare(source, &chart.id, field, &PreviewLayout::default())?;
+        let active = View::prepare(source, &chart.id, field, &PreviewLayout::default(), None)?;
         // The initial view already indexed one native field. Include the other only if it exists,
         // so a later switch never moves either endpoint, even with an empty or all-fake field.
         let other = match field {
@@ -417,7 +426,13 @@ impl Player {
             ..self.layout
         };
         if !self.switch_cached(field, &layout) {
-            let view = View::prepare(&self.source, &self.selection.id, field, &layout)?;
+            let view = View::prepare(
+                &self.source,
+                &self.selection.id,
+                field,
+                &layout,
+                self.selection.ring_score(layout.mods),
+            )?;
             self.install_view(view);
         }
         Ok(())
@@ -433,6 +448,7 @@ impl Player {
         }
         Some(ViewRequest {
             source: self.source.clone(),
+            ring_score: self.selection.ring_score(layout.mods),
             id: self.selection.id.clone(),
             field,
             layout: self.layout,
