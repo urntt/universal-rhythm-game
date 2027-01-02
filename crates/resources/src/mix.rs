@@ -7,11 +7,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::conversion::Part;
 use crate::skin::{Choice, Component, Prefer, Preset, Priority, Source};
 
+mod part;
 #[cfg(test)]
 mod tests;
+
+pub use part::Part;
 
 /// One independently supplied appearance of a part. Frames of a single animation are kept together.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

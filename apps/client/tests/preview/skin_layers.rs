@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use urg_client::skins::Skin;
 use urg_renderer::batch::{ATLAS_EDGE, STRIDE};
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Decision, Mix, Scope, Slot, Variant};
+use urg_resources::mix::{Decision, Mix, Part, Scope, Slot, Variant};
 use urg_resources::pack::Pack;
 
 use super::{Layers, Player, Result, Stage};
@@ -321,5 +320,73 @@ fn touch_center_and_corners_keep_the_original_break_or_each_on_falling_helper_li
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn fan_bands_rotate_with_the_start_key_follow_progress_and_come_back_on_rewind() -> Result {
+    let paths: Vec<_> = (0..11).map(|i| format!("WifiSkins/wifi_{i}.png")).collect();
+    let images_by_path: Vec<_> = paths
+        .iter()
+        .enumerate()
+        .map(|(i, path)| (path.as_str(), i as u8 + 1))
+        .collect();
+    let mut fan = stage(&images_by_path)?;
+    for (notes, cos, sin) in [("1w5[4:1]", -1.0, 0.0), ("3w7[4:1]", 0.0, -1.0)] {
+        let player = chart(notes)?;
+        let initial = images(&mut fan, &player, 1.26);
+        assert_eq!(
+            initial.iter().map(|s| s.id).collect::<Vec<_>>(),
+            (1..=11).collect::<Vec<_>>()
+        );
+        let [x, y, c, s, ..] = initial[0].placement;
+        assert!((c - cos).abs() < 1e-5 && (s - sin).abs() < 1e-5, "{notes} {c} {s}");
+        let [last_x, last_y, ..] = initial.last().unwrap().placement;
+        assert!(last_x < x && ((last_y > y) == (cos < 0.0)));
+        let mid = images(&mut fan, &player, 1.75);
+        assert!(!mid.is_empty() && mid.len() < initial.len(), "{notes} {mid:?}");
+        assert_eq!(&initial[11 - mid.len()..], mid.as_slice());
+        assert!(images(&mut fan, &player, 2.2).is_empty());
+        assert_eq!(images(&mut fan, &player, 1.26), initial);
+        for part in Part::FAN_BANDS {
+            assert_eq!(player.view().skin_uses(Scope::Part(part)), 1);
+        }
+        assert_eq!(
+            player
+                .view()
+                .skin_uses(Scope::Component(urg_resources::skin::Component::Tracks)),
+            1
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_partial_fan_keeps_ordinary_arrows_only_in_unfilled_bands() -> Result {
+    let mut fan = stage(&[
+        ("WifiSkins/wifi_0.png", 1),
+        ("WifiSkins/wifi_10.png", 11),
+        ("WifiSkins/wifi_break_10.png", 12),
+        ("SlideSkins/slide.png", 20),
+    ])?;
+    let mut plain = stage(&[("SlideSkins/slide.png", 20)])?;
+    let player = chart("1w5[4:1]")?;
+    let layers = images(&mut fan, &player, 1.26);
+    assert_eq!(layers.iter().filter(|row| row.id == 20).count(), 9 * 3);
+    assert_eq!(layers.first().unwrap().id, 1);
+    assert_eq!(layers.last().unwrap().id, 11);
+    let ordinary = chart("1-5[4:1]")?;
+    assert_eq!(ordinary.view().skin_uses(Scope::Part(Part::Fan01)), 0);
+    let ordinary_layers = images(&mut fan, &ordinary, 1.26);
+    assert!(!ordinary_layers.is_empty());
+    assert_eq!(ordinary_layers, images(&mut plain, &ordinary, 1.26));
+    let high = chart("1w5b[4:1]")?;
+    assert_eq!(
+        images(&mut fan, &high, 1.26)
+            .iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>(),
+        [12]
+    );
     Ok(())
 }

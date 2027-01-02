@@ -127,6 +127,9 @@ fn what_the_readers_reject_the_schemas_reject() {
     for (pointer, value) in [
         ("/parts/tap/tint", json!("orange")),
         ("/parts/unknown_part", json!({"image": "a.png"})),
+        // Mixer layers have stable names in presets, but must not expand the URS 1 vocabulary.
+        ("/parts/touch_hold_top", json!({"image": "a.png"})),
+        ("/parts/fan01", json!({"image": "a.png"})),
         ("/hud/combo/anchor", json!("somewhere")),
         ("/theme/accent", json!({"from": "nowhere"})),
         ("/id", json!(3)),

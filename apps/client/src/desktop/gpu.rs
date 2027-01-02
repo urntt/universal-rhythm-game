@@ -504,8 +504,7 @@ mod tests {
         use crate::model::Popup;
         use crate::skins::Command;
         use crate::skins::tests::{choose, finish, pack};
-        use urg_resources::conversion::Part;
-        use urg_resources::mix::{Scope, Slot};
+        use urg_resources::mix::{Part, Scope, Slot};
 
         let instance = Instance::default();
         let adapter = pollster::block_on(adapter(&instance, None, true))?;

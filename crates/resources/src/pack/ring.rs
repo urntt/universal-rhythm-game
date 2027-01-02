@@ -145,6 +145,15 @@ fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
             .chain(extra)
             .map(move |slot| (slot, format!("{stem}{suffix}.png")))
     });
+    let fans = VARIANTS
+        .iter()
+        .filter(|(variant, _)| *variant != Variant::Ex)
+        .flat_map(|&(variant, suffix)| {
+            Part::FAN_BANDS
+                .into_iter()
+                .enumerate()
+                .map(move |(index, part)| (Slot { part, variant }, format!("WifiSkins/wifi{suffix}_{index}.png")))
+        });
     let grades = GRADES.iter().map(|&(variant, name)| {
         let slot = Slot {
             part: Part::JudgementText,
@@ -155,6 +164,7 @@ fn majdata_names() -> impl Iterator<Item = (Slot, String)> {
     notes
         .chain(states(MAJDATA_STATES))
         .chain(touch_holds(false))
+        .chain(fans)
         .chain(grades)
         .chain([(Slot::normal(Part::Ring), String::from("outline.png"))])
 }

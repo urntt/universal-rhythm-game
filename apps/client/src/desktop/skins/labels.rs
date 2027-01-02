@@ -1,8 +1,7 @@
 //! Translate play-skin slots without interpreting metadata as UI commands.
 
 use urg_client::skins::Installed;
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Problem, Slot};
+use urg_resources::mix::{Part, Problem, Slot};
 
 use super::*;
 

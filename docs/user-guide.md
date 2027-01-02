@@ -233,7 +233,7 @@
 
 圆环式里，MajdataPlay 的 Tap、星形头和 Hold 先画普通、多押或 Break 底图，再按需叠上 EX 层。只想改发光效果时，在“替换范围”中选该部件的 EX 或 Break EX。这两项可以分别选包，默认共用包内同一张 EX 图。缺少一层时，另一层仍会保留。同时替换同一音符的多层时，冲突提示只算一个音符。
 
-同一拍从同一键出发的多条非地雷轨迹可使用双星头。可以单换 Touch 中心、Touch Hold 的上右下左四角和外圈。皮肤原图从右上起顺时针排列，在 URG 中从正上方开始。缺少某一角时依次使用相应的 Touch 图片和内置折角。长按开始后才显示外圈和进度。切到下落式并保留四角汇聚时也沿用这些选择。单条扇形仍使用普通星形头。圆环 Hold 开启自动演示后，到判定时刻切到对应的“按住”图，缺图继续使用原底图。关闭自动演示后会保留原底图。地雷可单独换图，自动演示不会按住地雷。
+同一拍从同一键出发的多条非地雷轨迹可使用双星头。可以单换 Touch 中心、Touch Hold 的上右下左四角和外圈。皮肤原图从右上起顺时针排列，在 URG 中从正上方开始。缺少某一角时依次使用相应的 Touch 图片和内置折角。长按开始后才显示外圈和进度。切到下落式并保留四角汇聚时也沿用这些选择。圆环扇形 Slide 从窄端起分成 11 段，各段可单换。缺图时相应位置显示三路箭头。单条扇形仍使用普通星形头。圆环 Hold 开启自动演示后，到判定时刻切到对应的“按住”图，缺图继续使用原底图。关闭自动演示后会保留原底图。地雷可单独换图，自动演示不会按住地雷。
 
 当前能替换部分音符、轨迹、判定和特效图像。也可替换 Tap、Drag、Flick 打击音。在“素材来源”设置优先级、核对实际来源或试听。判定区也能单独设置优先级。展开“判定线明细”可以逐条核对，规则和[桌面游玩皮肤](#桌面游玩皮肤)相同。声音能否播放取决于浏览器的解码能力。各格式的[素材对应关系和限制](development/m3-player-plan.md#已验证的资源读取)仍在完善。
 
@@ -1195,7 +1195,7 @@ The number next to Library shows how many packages match your filters. Large lib
 
 In Ring, MajdataPlay Taps, stars and Holds display an EX layer over the normal, simultaneous or Break image. To change just the glow, choose EX or Break EX for that part under Replace. They share the pack’s EX image by default but can use separate packs. If one layer is absent, the other stays visible. The conflict prompt counts a note once even if both layers change.
 
-Several non-mine paths starting from the same key on one beat can use a double star. You can replace the Touch center, each of the four Touch Hold corners and the border separately. Source quadrants run clockwise from the upper right. URG starts them at the top. A missing corner uses the matching Touch image, then a built-in corner. The border and progress arc appear when the hold starts. Converging Touch notes in the falling view use the same choices. A single fan still uses a regular star. In Ring, Auto switches a Hold to its matching held image on contact. It keeps the resting image when that state is missing or Auto is off. Mines can have separate graphics. Auto never presses a mine.
+Several non-mine paths starting from the same key on one beat can use a double star. You can replace the Touch center, each of the four Touch Hold corners and the border separately. Source quadrants run clockwise from the upper right. URG starts them at the top. A missing corner uses the matching Touch image, then a built-in corner. The border and progress arc appear when the hold starts. Converging Touch notes in the falling view use the same choices. A ring fan Slide has eleven replaceable bands, starting at the narrow end. Missing bands use three rows of arrows. A single fan still uses a regular star. In Ring, Auto switches a Hold to its matching held image on contact. It keeps the resting image when that state is missing or Auto is off. Mines can have separate graphics. Auto never presses a mine.
 
 The player currently replaces selected note, track, judgment and effect graphics. You can also replace Tap, Drag and Flick sounds. Open Asset sources to set priorities, check the actual sources and audition skin recordings, as in [desktop play skins](#desktop-play-skins). You can set a separate priority for Judgment areas and expand Line details to check the result. Sound support depends on the browser’s decoders. Check the [asset mappings and limitations](development/m3-player-plan.md#已验证的资源读取) for each format.
 

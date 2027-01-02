@@ -10,9 +10,9 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::bundle::{self, Index};
-use crate::mix::{Problem, Slot};
+use crate::mix::{Part, Problem, Slot};
+use crate::phira;
 use crate::urs::{self, Limits, Look, MAX_DESCRIPTION_SIZE, PackError};
-use crate::{conversion::Part, phira};
 
 mod folder;
 mod ring;
@@ -276,13 +276,13 @@ impl Pack {
         let d = contents.description;
         let mut pack = Self::new(Format::Urs, d.name, d.author, d.license);
         for (part, look) in d.parts {
-            pack.entries.insert(Slot::normal(part), Ok(look.into()));
+            pack.entries.insert(Slot::normal(part.into()), Ok(look.into()));
         }
         for issue in problems {
             match issue {
                 urs::Problem::Format { .. } | urs::Problem::Name => return Err(Error::Description),
                 urs::Problem::WrongKind { part } | urs::Problem::Look { part } => {
-                    pack.entries.insert(Slot::normal(part), Err(Problem::Invalid));
+                    pack.entries.insert(Slot::normal(part.into()), Err(Problem::Invalid));
                 }
                 // File presence is checked per slot below. Menu and HUD are not play sprites.
                 _ => {}

@@ -1,7 +1,7 @@
 use urg_gameplay::ring::Part;
 use urg_playback::AutoFingers;
 use urg_renderer::ring::{DrawnEachLine, DrawnRingNote, DrawnTouchStack, RingPart, RingScene};
-use urg_resources::conversion::Part as Asset;
+use urg_resources::mix::Part as Asset;
 use urg_resources::mix::Slot;
 use urg_urc::geometry::{Path, Point as ChartPoint};
 use urg_urc::ring::TapStyle;
@@ -309,15 +309,29 @@ impl Stage {
         }
         match (&note.part, sprite) {
             (&RingPart::SlidePath { track, passed, .. }, sprite) => {
-                for path in scene.slide_paths(note.id, track) {
-                    rail(
-                        batch,
-                        space,
-                        path,
-                        passed,
-                        color,
-                        sprite.map(|image| (image, note.opacity)),
-                    );
+                let mut paths = scene.slide_paths(note.id, track);
+                let Some(main) = paths.next() else { return };
+                let arrow = sprite.map(|image| (image, note.opacity));
+                if let (Some(left), Some(right)) = (paths.next(), paths.next()) {
+                    let paths = [main, left, right];
+                    if self.skin.is_some() {
+                        let bands = Asset::FAN_BANDS.map(|part| self.stamp(Slot { part, ..art.base }));
+                        if bands.iter().any(Option::is_some) {
+                            let fan = Fan {
+                                bands,
+                                arrow,
+                                color,
+                                opacity: note.opacity,
+                            };
+                            fan.draw(&mut self.batch, space, paths, passed);
+                            return;
+                        }
+                    }
+                    for path in paths {
+                        rail(&mut self.batch, space, path, passed, color, arrow);
+                    }
+                } else {
+                    rail(&mut self.batch, space, main, passed, color, arrow);
                 }
                 return;
             }
@@ -459,6 +473,61 @@ impl Stage {
     }
 }
 
+struct Fan {
+    bands: [Option<sprites::Stamp>; Asset::FAN_BANDS.len()],
+    arrow: Option<(sprites::Stamp, f64)>,
+    color: Paint,
+    opacity: f64,
+}
+
+impl Fan {
+    // Approximate projections of MajdataPlay's Wifi strip centers along the diameter,
+    // normalized to URG's key positions. Spacing increases as the fan widens.
+    const CENTERS: [f64; Asset::FAN_BANDS.len()] = [
+        0.062, 0.118, 0.181, 0.252, 0.320, 0.406, 0.488, 0.570, 0.650, 0.732, 0.825,
+    ];
+
+    fn draw(self, batch: &mut Batch, space: Space, paths: [&Path; 3], passed: f64) {
+        let ends = paths.map(|path| {
+            let a = path.point_at(0.0);
+            let b = path.point_at(1.0);
+            let delta = (b.x - a.x, b.y - a.y);
+            let turn = (-delta.1).atan2(delta.0).to_degrees();
+            (a, delta, turn)
+        });
+        for (fraction, band) in Self::CENTERS.into_iter().zip(self.bands) {
+            if fraction < passed {
+                continue;
+            }
+            let place =
+                |(a, (dx, dy), _): (ChartPoint, (f64, f64), f64)| space.place(a.x + dx * fraction, a.y + dy * fraction);
+            if let Some(band) = band {
+                let main = ends[0];
+                band.fan_band(batch, place(main), space.scale, main.2, fraction, self.opacity);
+            } else {
+                // Replace only this missing band. The three arrows stay aligned with the
+                // moving stars and disappear together as the player passes this row.
+                for end in ends {
+                    arrow(batch, place(end), end.2, space.scale * 0.055, self.color, self.arrow);
+                }
+            }
+        }
+    }
+}
+
+fn arrow(batch: &mut Batch, point: Point, turn: f64, r: f64, color: Paint, sprite: Option<(sprites::Stamp, f64)>) {
+    if let Some((sprite, opacity)) = sprite {
+        sprite.draw(batch, point, [r * 2.0; 2], turn, opacity);
+        return;
+    }
+    let tip = point.turned(turn, r * 0.5, 0.0);
+    for side in [-1.0, 1.0] {
+        let tail = point.turned(turn, -r * 0.44, side * r);
+        batch.line(tail, tip, r * 0.51, color);
+        batch.line(tail, tip, r * 0.16, WHITE.fade(0.68));
+    }
+}
+
 // Space the chevrons by arc length, independent of the number of vertices per curve. Walk each
 // polyline once for all arrows, including the two additional paths of a fan.
 fn rail(
@@ -510,17 +579,7 @@ fn rail(
                 space.place(x + dx * f, y + dy * f)
             };
             let turn = (-direction.1).atan2(direction.0).to_degrees();
-            if let Some((sprite, opacity)) = sprite {
-                sprite.draw(batch, point, [r * 2.0; 2], turn, opacity);
-                index += 1.0;
-                continue;
-            }
-            let tip = point.turned(turn, r * 0.5, 0.0);
-            for side in [-1.0, 1.0] {
-                let tail = point.turned(turn, -r * 0.44, side * r);
-                batch.line(tail, tip, r * 0.51, color);
-                batch.line(tail, tip, r * 0.16, WHITE.fade(0.68));
-            }
+            arrow(batch, point, turn, r, color, sprite);
             index += 1.0;
         }
         walked += segment;

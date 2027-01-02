@@ -2,7 +2,7 @@
 
 use urg_library::local::Adjustment;
 use urg_renderer::lines::DrawnEffect;
-use urg_resources::conversion::Part;
+use urg_resources::mix::Part;
 use urg_resources::mix::Slot;
 
 use super::*;

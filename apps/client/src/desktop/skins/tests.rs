@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use clap::Parser;
 use tempfile::tempdir;
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Problem, Slot};
+use urg_resources::mix::{Part, Problem, Slot};
 use urg_urc::PlayfieldKind;
 
 use super::*;

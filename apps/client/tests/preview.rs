@@ -235,8 +235,7 @@ fn a_break_touch_hold_and_slide_use_their_own_landing_and_filter() -> Result {
 
 #[test]
 fn unary_skin_choices_count_exact_cross_line_variants_before_replacing_them() -> Result {
-    use urg_resources::conversion::Part;
-    use urg_resources::mix::{Decision, Mix, Scope, Slot};
+    use urg_resources::mix::{Decision, Mix, Part, Scope, Slot};
     use urg_resources::skin::Component;
 
     let player = Player::read(&unary("Unary.pez")?, None, None)?;
@@ -1752,8 +1751,7 @@ fn hit_duration_always_uses_the_current_sprite_or_the_actual_fallback() -> Resul
 #[test]
 fn unary_replacing_multi_flick_changes_only_its_images_at_the_cross_line_pair() -> Result {
     use urg_renderer::batch::STRIDE;
-    use urg_resources::conversion::Part;
-    use urg_resources::mix::{Scope, Slot};
+    use urg_resources::mix::{Part, Scope, Slot};
     use urg_urc::line::LineNoteKind;
 
     let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
@@ -1947,8 +1945,7 @@ fn a_chart_gif_and_skin_line_share_the_stage_and_seek_independently_of_host_time
 #[test]
 fn unary_retained_actions_have_one_visual_sound_and_judgment_and_keep_cross_line_doubles() -> Result {
     use urg_converter::{GesturePlacement, RingGestures};
-    use urg_resources::conversion::Part;
-    use urg_resources::mix::{Scope, Slot};
+    use urg_resources::mix::{Part, Scope, Slot};
     use urg_urc::line::LineNoteKind;
 
     let mut player = Player::read(&unary("Unary.pez")?, None, None)?;

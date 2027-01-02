@@ -8,8 +8,7 @@ use serde::Serialize;
 use urg_renderer::batch::{ATLAS_EDGE, Region};
 use urg_renderer::line_texture::{MAX_FRAMES, decode_gif, wrapped_millis};
 use urg_renderer::lines::GifClock;
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Problem, Slot};
+use urg_resources::mix::{Part, Problem, Slot};
 use urg_resources::skin::{Prefer, Source};
 use urg_urc::line::JudgeLine;
 

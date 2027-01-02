@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use image::{ImageReader, Limits, RgbaImage};
 use urg_renderer::batch::{ATLAS_EDGE, Region};
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Mix, Problem, Scope, Slot, Variant};
+use urg_resources::mix::{Mix, Part, Problem, Scope, Slot, Variant};
 use urg_resources::pack::{Asset, Pack};
 use urg_resources::phira::Info;
 

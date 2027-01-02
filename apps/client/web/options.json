@@ -26,7 +26,18 @@
         "hit_effect": ["打击动画", "Hit animation"],
         "tap_sound": ["Tap 音", "Tap sound"],
         "drag_sound": ["Drag 音", "Drag sound"],
-        "flick_sound": ["Flick 音", "Flick sound"]
+        "flick_sound": ["Flick 音", "Flick sound"],
+        "fan01": ["扇形 1", "Fan 1"],
+        "fan02": ["扇形 2", "Fan 2"],
+        "fan03": ["扇形 3", "Fan 3"],
+        "fan04": ["扇形 4", "Fan 4"],
+        "fan05": ["扇形 5", "Fan 5"],
+        "fan06": ["扇形 6", "Fan 6"],
+        "fan07": ["扇形 7", "Fan 7"],
+        "fan08": ["扇形 8", "Fan 8"],
+        "fan09": ["扇形 9", "Fan 9"],
+        "fan10": ["扇形 10", "Fan 10"],
+        "fan11": ["扇形 11", "Fan 11"]
     },
     "skinVariants": {
         "normal": ["普通", "Normal"],

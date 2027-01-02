@@ -3,8 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Mix, Problem, Scope, Slot};
+use urg_resources::mix::{Mix, Part, Problem, Scope, Slot};
 use urg_resources::pack::Pack;
 use urg_resources::skin::{Prefer, Source};
 

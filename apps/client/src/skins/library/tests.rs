@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use urg_resources::conversion::Part;
+use urg_resources::mix::Part;
 use urg_resources::mix::Problem;
 
 use super::*;

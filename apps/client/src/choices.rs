@@ -77,7 +77,7 @@ pub struct Choices {
     /// The judgment-line view's note speed multiplier (D813).
     pub scroll: Stepper,
     /// Bilingual names of individual replaceable parts, including optional layers.
-    pub skin_parts: std::collections::BTreeMap<urg_resources::conversion::Part, [String; 2]>,
+    pub skin_parts: std::collections::BTreeMap<urg_resources::mix::Part, [String; 2]>,
     /// Bilingual names of the exact play-skin variants shared by both hosts.
     pub skin_variants: std::collections::BTreeMap<urg_resources::mix::Variant, [String; 2]>,
     /// Which tap replaces each falling Flick in the ring preview.

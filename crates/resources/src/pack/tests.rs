@@ -58,11 +58,11 @@ fn urs_keeps_valid_images_when_another_part_is_invalid_or_missing() {
     let mut look = Look::image("notes/tap.png");
     look.anchor = [0.25, 0.875];
     look.frames = 5;
-    d.parts.insert(Part::Tap, look.clone());
-    d.parts.insert(Part::Drag, look.clone());
-    d.parts.insert(Part::Slide, Look::image("lost.png"));
-    d.parts.insert(Part::FlickSound, look.clone());
-    d.parts.insert(Part::Ring, Look::image("../bad.png"));
+    d.parts.insert(crate::conversion::Part::Tap, look.clone());
+    d.parts.insert(crate::conversion::Part::Drag, look.clone());
+    d.parts.insert(crate::conversion::Part::Slide, Look::image("lost.png"));
+    d.parts.insert(crate::conversion::Part::FlickSound, look.clone());
+    d.parts.insert(crate::conversion::Part::Ring, Look::image("../bad.png"));
     let mut bytes = Cursor::new(Vec::new());
     urs::write_archive(&d, [("notes/tap.png", b"content")], &mut bytes).unwrap();
     let pack = Pack::read(Cursor::new(bytes.into_inner())).unwrap();
@@ -247,9 +247,12 @@ fn manifestless_folders_keep_only_the_skin_name_and_match_their_wrapped_form() {
 #[test]
 fn a_manifest_cannot_request_unrelated_documents_or_parent_paths_from_a_folder() {
     let mut desc = urs::Description::new("iris", "Iris");
-    desc.parts.insert(Part::Tap, Look::image("files/icon.png"));
-    desc.parts.insert(Part::Hold, Look::image("notes.txt"));
-    desc.parts.insert(Part::Drag, Look::image("../photo.png"));
+    desc.parts
+        .insert(crate::conversion::Part::Tap, Look::image("files/icon.png"));
+    desc.parts
+        .insert(crate::conversion::Part::Hold, Look::image("notes.txt"));
+    desc.parts
+        .insert(crate::conversion::Part::Drag, Look::image("../photo.png"));
     let text = serde_json::to_string(&desc).unwrap();
     let (requests, data) = collect(
         "Iris",
@@ -435,4 +438,31 @@ fn touch_corners_points_and_borders_keep_their_source_and_orientation() {
     };
     assert_eq!(mine(Part::TouchPoint), b"point");
     assert_eq!(mine(Part::TouchHoldBottom), b"bottom");
+}
+
+#[test]
+fn all_eleven_fan_bands_use_zero_based_paths_and_independent_modifiers() {
+    let variants = [
+        ("", Variant::Normal),
+        ("_each", Variant::Simultaneous),
+        ("_break", Variant::Break),
+        ("_mine", Variant::Mine),
+        ("_break_mine", Variant::BreakMine),
+    ];
+    let mut input = Vec::new();
+    for (suffix, _) in variants {
+        for index in 0..11 {
+            let path = format!("case/WifiSkins/wifi{suffix}_{index}.png");
+            input.push((path.clone(), path.into_bytes()));
+        }
+    }
+    input.push(("case/WifiSkins/wifi_11.png".into(), vec![0]));
+    let pack = Pack::from_files(input).unwrap();
+    assert_eq!(pack.slots().count(), 55);
+    for (suffix, variant) in variants {
+        for (index, part) in Part::FAN_BANDS.into_iter().enumerate() {
+            let (_, data) = pack.asset(Slot { part, variant }).unwrap();
+            assert_eq!(data, format!("case/WifiSkins/wifi{suffix}_{index}.png").as_bytes());
+        }
+    }
 }

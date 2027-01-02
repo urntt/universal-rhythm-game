@@ -397,7 +397,7 @@ pub fn assets<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeMap<Slot, &'
     {
         for (index, &file) in pair.iter().enumerate() {
             if present.contains(file) {
-                assets.insert(Slot::note(part, index == 1), file);
+                assets.insert(Slot::note(part.into(), index == 1), file);
             }
         }
     }
@@ -406,7 +406,7 @@ pub fn assets<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeMap<Slot, &'
         .zip(HIT_SOUNDS.into_iter().chain([HIT_FX_IMAGE]))
     {
         if present.contains(file) {
-            assets.insert(Slot::normal(part), file);
+            assets.insert(Slot::normal(part.into()), file);
         }
     }
     assets
@@ -416,9 +416,9 @@ pub fn assets<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeMap<Slot, &'
 pub fn parts<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<Part> {
     assets(files)
         .into_keys()
-        .map(|slot| match slot.variant {
-            Variant::Simultaneous => Part::Simultaneous,
-            _ => slot.part,
+        .filter_map(|slot| match slot.variant {
+            Variant::Simultaneous => Some(Part::Simultaneous),
+            _ => slot.part.standard(),
         })
         .collect()
 }

@@ -1,8 +1,7 @@
 //! Atlas sprites use the same coordinates and draw order as their procedural counterparts.
 
 use urg_renderer::batch::{Batch, Paint, Point, Region};
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Slot, Variant};
+use urg_resources::mix::{Part, Slot, Variant};
 
 use super::Stage;
 use crate::skins::Sprite;
@@ -171,6 +170,26 @@ impl Stamp {
         let [u, v] = self.source.anchor;
         let center = at.turned(turn, width * (0.5 - u), height * (0.5 - v));
         batch.sprite(center, [width, height], turn, self.frame, self.paint(opacity));
+    }
+
+    pub(super) fn fan_band(
+        self,
+        batch: &mut Batch,
+        center: Point,
+        radius: f64,
+        turn: f64,
+        fraction: f64,
+        opacity: f64,
+    ) {
+        if self.is_majdata() {
+            // Wifi strips use 100 pixels per unit at a radius of 4.8. They are mirrored
+            // horizontally and drawn for key 1 (22.5 degrees clockwise from the top).
+            let width = radius * f64::from(self.frame.width) / 480.0;
+            self.draw(batch, center, [-width, width], turn - 112.5, opacity);
+        } else {
+            let width = radius * (0.15 + fraction * std::f64::consts::SQRT_2);
+            self.draw(batch, center, [width; 2], turn - 90.0, opacity);
+        }
     }
 
     pub(super) fn hold(self, batch: &mut Batch, hold: Hold) {

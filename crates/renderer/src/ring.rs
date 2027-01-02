@@ -602,8 +602,18 @@ impl RingScene {
     /// Slide paths have their own simultaneous groups, independent of the heads sharing their IDs.
     /// Report one entry per track, including tracks with no visible head.
     pub fn path_appearances(&self) -> impl Iterator<Item = (NoteModifiers, bool)> + '_ {
+        self.track_appearances().map(|(modifiers, each, _)| (modifiers, each))
+    }
+
+    /// As [`Self::path_appearances`], with a final flag for a track drawn as a three-way fan.
+    pub fn track_appearances(&self) -> impl Iterator<Item = (NoteModifiers, bool, bool)> + '_ {
         self.notes.iter().filter_map(|note| match &note.shape {
-            SceneShape::Path { modifiers, is_each, .. } => Some((*modifiers, *is_each)),
+            SceneShape::Path {
+                modifiers,
+                is_each,
+                fan,
+                ..
+            } => Some((*modifiers, *is_each, fan.is_some())),
             _ => None,
         })
     }

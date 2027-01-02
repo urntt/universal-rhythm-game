@@ -2,8 +2,7 @@
 
 use std::collections::HashMap;
 
-use urg_resources::conversion::Part;
-use urg_resources::mix::{Scope, Slot, Variant};
+use urg_resources::mix::{Part, Scope, Slot, Variant};
 use urg_urc::line::LineNoteKind;
 use urg_urc::ring::{NoteModifiers, RingNoteKind, SlideHead, TapStyle};
 use urg_urc::{Chart, ObjectId};
@@ -188,8 +187,18 @@ pub(crate) fn counts(
                 );
             }
             let eaches = scene.eaches();
-            for (modifiers, each) in scene.path_appearances() {
-                RingArt::new(Part::SlidePath, modifiers, each, false).record(&mut counts);
+            for (modifiers, each, fan) in scene.track_appearances() {
+                let art = RingArt::new(Part::SlidePath, modifiers, each, false);
+                if fan {
+                    // All eleven bands and the ordinary arrow fallback refer to one track.
+                    let mut slots = [art.base; Part::FAN_BANDS.len() + 1];
+                    for (slot, part) in slots[1..].iter_mut().zip(Part::FAN_BANDS) {
+                        slot.part = part;
+                    }
+                    counts.record(&slots, 1);
+                } else {
+                    art.record(&mut counts);
+                }
             }
             for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
                 if gestures.entries.contains_key(&note.id) {

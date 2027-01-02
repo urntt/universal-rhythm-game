@@ -12,7 +12,7 @@ fn partial_multi_hit_packs_never_claim_all_notes() {
         assert!(!candidates.contains_key(&Slot::normal(part)));
         assert_eq!(candidates.contains_key(&Slot::note(part, true)), part == Part::Flick);
     }
-    assert!(phira::parts(files).contains(&Part::Simultaneous));
+    assert!(phira::parts(files).contains(&crate::conversion::Part::Simultaneous));
     let all = phira::assets(phira::NOTE_IMAGES);
     assert_eq!(all.len(), 8);
     assert_eq!(all[&Slot::note(Part::Hold, true)], "hold_mh.png");
@@ -168,4 +168,50 @@ fn conflict_uses_distinct_notes_when_multiple_art_layers_change() {
     assert_eq!(mix, before);
     mix.assign(Scope::Variant(ex), "C", Decision::Keep, &uses).unwrap();
     assert_eq!(mix.conflicts(target, "C", &uses).affected, 5);
+}
+
+#[test]
+fn legacy_part_names_round_trip_without_adding_layers_to_the_conversion_api() {
+    use crate::conversion::Playfield;
+    for field in [Playfield::Falling, Playfield::Ring] {
+        for &standard in field.needs() {
+            let part = Part::from(standard);
+            assert_eq!(part.standard(), Some(standard));
+            assert_eq!(part.component(), standard.component());
+            assert_eq!(part.is_sound(), standard.is_sound());
+            assert_eq!(
+                serde_json::to_value(part).unwrap(),
+                serde_json::to_value(standard).unwrap()
+            );
+        }
+    }
+    for part in Part::FAN_BANDS
+        .into_iter()
+        .chain(Part::TOUCH_HOLD_CORNERS)
+        .chain([Part::TouchPoint, Part::TouchHoldBorder])
+    {
+        let value = serde_json::to_value(part).unwrap();
+        assert!(serde_json::from_value::<crate::conversion::Part>(value.clone()).is_err());
+        assert_eq!(serde_json::from_value::<Part>(value).unwrap(), part);
+        assert_eq!(part.standard(), None);
+    }
+}
+
+#[test]
+fn saved_mixes_keep_standard_and_player_only_names_in_the_same_profile() {
+    let saved = serde_json::json!({
+        "parts": { "touch": "legacy", "touch_hold_top": "corner" },
+        "variants": { "fan11": { "simultaneous": "stripe" } }
+    });
+    let decoded: Mix = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(
+        decoded.selected(Scope::Variant(Slot::normal(Part::Touch))),
+        Some("legacy")
+    );
+    assert_eq!(decoded.explicit(Scope::Part(Part::TouchHoldTop)), Some("corner"));
+    assert_eq!(
+        decoded.selected(Scope::Variant(Slot::note(Part::Fan11, true))),
+        Some("stripe")
+    );
+    assert_eq!(serde_json::to_value(decoded).unwrap(), saved);
 }
