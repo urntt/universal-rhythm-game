@@ -1,0 +1,293 @@
+//! Local play skins. The index is published last and never contains user-selected paths.
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use tempfile::NamedTempFile;
+use urg_client::skins::{Book, Catalog, Context, ImportError, Skin};
+use urg_library::local::File as Original;
+use urg_resources::pack::PLAY_LIMITS;
+
+use crate::profile::{self, Issue, Profile};
+
+const VERSION: u32 = 1;
+const INDEX: &str = "index.json";
+const LOCK: &str = "index.lock";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Failure {
+    Storage(Issue),
+    TooLarge,
+    Empty,
+    Invalid,
+    Interrupted,
+}
+
+impl From<Issue> for Failure {
+    fn from(value: Issue) -> Self {
+        Self::Storage(value)
+    }
+}
+
+impl From<ImportError> for Failure {
+    fn from(value: ImportError) -> Self {
+        match value {
+            ImportError::Pack(_) => Self::Invalid,
+            ImportError::Empty => Self::Empty,
+            ImportError::TooLarge | ImportError::Atlas(_) => Self::TooLarge,
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Failure>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Index {
+    version: u32,
+    ids: BTreeSet<String>,
+    book: Book,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            ids: BTreeSet::new(),
+            book: Book::default(),
+        }
+    }
+}
+
+fn is_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn checked_directory(path: &Path) -> Result<()> {
+    match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        _ => Err(Issue::Read.into()),
+    }
+}
+
+fn read_archive(path: &Path) -> Result<Vec<u8>> {
+    let metadata = path.symlink_metadata().map_err(|_| Issue::Read)?;
+    if !metadata.is_file() {
+        return Err(Issue::Read.into());
+    }
+    let limit = PLAY_LIMITS.max_total_size;
+    if metadata.len() > limit {
+        return Err(Failure::TooLarge);
+    }
+    let mut data = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(limit + 1).read_to_end(&mut data))
+        .map_err(|_| Issue::Read)?;
+    if data.len() as u64 > limit {
+        return Err(Failure::TooLarge);
+    }
+    Ok(data)
+}
+
+// Never build a path from a display name or from an unvalidated preset reference.
+fn original(root: &Path, id: &str) -> Result<PathBuf> {
+    if !is_id(id) {
+        return Err(Issue::Invalid.into());
+    }
+    Ok(root.join(format!("{id}.pack")))
+}
+
+fn verified(path: &Path, id: &str) -> Result<Vec<u8>> {
+    let data = read_archive(path)?;
+    if Original::describe("skin", &data).hash != id {
+        return Err(Issue::Invalid.into());
+    }
+    Ok(data)
+}
+
+#[derive(Debug, Default, Clone)]
+pub(super) struct Store {
+    root: Option<PathBuf>,
+    previous: Option<Vec<u8>>,
+    index: Index,
+    loaded: bool,
+    pub catalog: Catalog,
+    pub ready: Option<Arc<Skin>>,
+    pub missing: BTreeSet<String>,
+    pub warning: Option<Failure>,
+    pub installed: Option<String>,
+}
+
+pub(super) enum Change {
+    Refresh,
+    Install(PathBuf),
+    Remove(String),
+    Edit(Book),
+}
+
+impl Store {
+    pub fn open(profile: &Profile) -> Result<Self> {
+        if profile.safe_mode() {
+            return Ok(Self::default());
+        }
+        let Some(root) = profile.root() else {
+            return Ok(Self::default());
+        };
+        let root = root.join("play-skins");
+        checked_directory(&root)?;
+        let previous = profile::read(&root.join(INDEX))?;
+        let index = match &previous {
+            None => Index::default(),
+            Some(bytes) => serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?,
+        };
+        if index.version != VERSION || !index.ids.iter().all(|id| is_id(id)) {
+            return Err(Issue::Invalid.into());
+        }
+        Ok(Self {
+            root: Some(root),
+            previous,
+            index,
+            ..Self::default()
+        })
+    }
+
+    pub fn book(&self) -> &Book {
+        &self.index.book
+    }
+
+    pub fn empty(&self) -> bool {
+        self.index.ids.is_empty() && self.book().presets.is_empty()
+    }
+
+    fn restore(&mut self) -> Result<()> {
+        if let Some(root) = &self.root {
+            checked_directory(root)?;
+            for id in &self.index.ids {
+                let data = verified(&original(root, id)?, id);
+                if data.and_then(|bytes| Ok(self.catalog.install(&bytes)?)).is_err() {
+                    self.missing.insert(id.clone());
+                }
+            }
+        }
+        self.loaded = true;
+        Ok(())
+    }
+
+    /// Create a complete candidate on a worker. Only a successful save replaces the live composition.
+    pub fn changed(mut self, context: &Context, change: Change) -> Result<Self> {
+        if !self.loaded {
+            self.restore()?;
+        }
+        self.installed = None;
+        self.warning = None;
+        let mut add = None;
+        let mut remove = None;
+        let save = !matches!(change, Change::Refresh);
+        match change {
+            Change::Refresh => {}
+            Change::Install(path) => {
+                let data = read_archive(&path)?;
+                let id = self.catalog.install(&data)?.id;
+                self.missing.remove(&id);
+                let existing = !self.index.ids.insert(id.clone());
+                self.installed = Some(id.clone());
+                add = Some((id, data, existing));
+            }
+            Change::Remove(id) => {
+                if !self.index.ids.remove(&id) {
+                    return Err(Failure::Invalid);
+                }
+                self.catalog.remove(&id);
+                self.missing.remove(&id);
+                remove = Some(id);
+            }
+            Change::Edit(book) => self.index.book = book,
+        }
+        let profile = self.book().profile(context);
+        self.ready = if profile.mix == Default::default() {
+            None
+        } else {
+            Some(self.catalog.prepare(&profile).map_err(|_| Failure::TooLarge)?)
+        };
+        if save && self.root.is_some() {
+            self.commit(add, remove)?;
+        }
+        Ok(self)
+    }
+
+    fn commit(&mut self, add: Option<(String, Vec<u8>, bool)>, remove: Option<String>) -> Result<()> {
+        let Some(root) = &self.root else { return Ok(()) };
+        let next = serde_json::to_vec(&self.index).map_err(|_| Issue::Invalid)?;
+        if next.len() as u64 > profile::LIMIT {
+            return Err(Failure::TooLarge);
+        }
+        checked_directory(root)?;
+        let _lock = profile::claim(root, LOCK)?;
+        if profile::read(&root.join(INDEX))? != self.previous {
+            return Err(Issue::Conflict.into());
+        }
+        let mut created = None;
+        if let Some((id, data, existing)) = add {
+            let path = original(root, &id)?;
+            match path.symlink_metadata() {
+                Ok(metadata) if metadata.is_file() => {
+                    // A damaged cached copy may be repaired only with the exact original.
+                    if verified(&path, &id).is_err() {
+                        if !existing {
+                            return Err(Issue::Conflict.into());
+                        }
+                        save_copy(root, &path, &data, true)?;
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    save_copy(root, &path, &data, false)?;
+                    created = Some(path);
+                }
+                _ => return Err(Issue::Write.into()),
+            }
+        }
+        if let Err(error) = profile::replace(root, INDEX, self.previous.as_deref(), &next) {
+            if let Some(path) = created {
+                fs::remove_file(path).map_err(|_| Issue::Write)?;
+            }
+            return Err(error.into());
+        }
+        self.previous = Some(next);
+        if let Some(id) = remove {
+            let path = original(root, &id)?;
+            // The new index is already durable. A locked or substituted file cannot roll it back.
+            if let Err(error) = remove_copy(&path, &id) {
+                self.warning = Some(error);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn save_copy(root: &Path, path: &Path, data: &[u8], repair: bool) -> Result<()> {
+    let mut file = NamedTempFile::new_in(root).map_err(|_| Issue::Write)?;
+    file.write_all(data)
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|_| Issue::Write)?;
+    if repair {
+        file.persist(path)
+    } else {
+        file.persist_noclobber(path)
+    }
+    .map_err(|_| Issue::Write)?;
+    Ok(())
+}
+
+fn remove_copy(path: &Path, id: &str) -> Result<()> {
+    if !path.try_exists().map_err(|_| Issue::Read)? {
+        return Ok(());
+    }
+    verified(path, id)?;
+    fs::remove_file(path).map_err(|_| Issue::Write)?;
+    Ok(())
+}

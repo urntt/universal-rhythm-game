@@ -296,7 +296,7 @@ pub struct Installed {
 }
 
 /// Validated local packs, shared across chart selections. They never grant access to external files.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Catalog {
     packs: BTreeMap<String, Pack>,
     installed: BTreeMap<String, Installed>,

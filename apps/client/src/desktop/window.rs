@@ -75,6 +75,7 @@ fn is_field(action: Action) -> bool {
             | Action::Log(Log::Edit(_))
             | Action::Convert(Command::EditWidth)
             | Action::EditSpeed(_)
+            | Action::Skin(crate::skins::Command::EditName)
     )
 }
 
@@ -490,6 +491,20 @@ impl App {
             Action::Backup(command @ (Backup::Inspect | Backup::Export | Backup::Increment)) => {
                 self.backup_dialog(command);
             }
+            Action::Skin(crate::skins::Command::Install) => {
+                if self.model.popup == Some(crate::model::Popup::Skins)
+                    && !self.model.skins.busy()
+                    && !self.model.skins.disabled()
+                {
+                    let title = self.model.t("安装本地皮肤包", "Install local skin");
+                    let picker = rfd::FileDialog::new()
+                        .set_title(title)
+                        .add_filter(title, &["urs", "zip", "adx"]);
+                    if let Some(path) = picker.pick_file() {
+                        self.model.skins.install(path);
+                    }
+                }
+            }
             Action::Open | Action::OpenPreview => {
                 self.model.pause();
                 // With Shift or the other mouse button it picks a folder, such as an unpacked Phira package (D820).
@@ -742,6 +757,13 @@ impl App {
         if self.ui.hits.is_empty() {
             return;
         }
+        if self.model.menu.is_some() {
+            if delta != 0.0 {
+                self.model.move_menu(if delta > 0.0 { 1 } else { -1 });
+                self.redraw();
+            }
+            return;
+        }
         if self.model.scroll_by(delta, self.ui.scroll_limit) {
             self.ui.focus = None;
             self.redraw();
@@ -784,6 +806,7 @@ impl App {
         }
         self.model.logs.fields.blur();
         self.model.studio.width_editor = None;
+        self.model.skins.editor = None;
         self.model.clear_width_error();
         // Leaving a note speed keeps what was typed, within its limits (D813).
         if let Err(error) = self.model.commit_speed() {
@@ -1220,7 +1243,10 @@ impl ApplicationHandler for App {
         };
         match event {
             WindowEvent::CloseRequested
-                if self.model.studio.writing() || self.model.library.writing() || self.model.backups.writing() =>
+                if self.model.studio.writing()
+                    || self.model.library.writing()
+                    || self.model.backups.writing()
+                    || self.model.skins.writing() =>
             {
                 self.model
                     .tell(self.model.t("写入完成后再关闭", "Finish saving before closing."));
@@ -1330,6 +1356,7 @@ impl ApplicationHandler for App {
             || self.model.calibration.checking()
             || self.model.artwork.busy()
             || self.model.layout_busy()
+            || self.model.skins.busy()
             || self.model.library.busy()
             || self.model.logs.busy()
             || self.model.song.as_ref().is_some_and(|s| s.scanning())

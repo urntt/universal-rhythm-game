@@ -1,0 +1,363 @@
+//! Desktop host for the shared play-skin catalog and preset editor.
+
+mod labels;
+mod store;
+
+#[cfg(test)]
+pub(crate) mod tests;
+
+use std::path::PathBuf;
+
+use urg_client::skins::{Assignment, Context, Edit, EditError, Selection};
+use urg_resources::mix::{Conflicts, Decision, Scope};
+use urg_resources::skin::Component;
+
+use self::store::{Change, Failure, Store};
+use crate::editor::Editor;
+use crate::model::{Model, Page, Popup};
+use crate::profile::Profile;
+use crate::worker::{Wake, Worker};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Mix,
+    Presets,
+    Packs,
+    Confirm,
+    Fallback,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Show(Tab),
+    Install,
+    Scope,
+    Source,
+    Apply,
+    Follow,
+    Scale(Component),
+    Target,
+    Preset,
+    EditName,
+    Copy,
+    Pack,
+    Remove,
+    Resolve(Decision),
+}
+
+pub struct Pending {
+    pub conflict: Conflicts,
+    scope: Scope,
+    id: String,
+}
+
+#[derive(Default)]
+pub struct Skins {
+    store: Store,
+    pub wake: Wake,
+    context: Context,
+    task: Option<Worker<std::result::Result<Store, Failure>>>,
+    preparing: Context,
+    writing: bool,
+    error: Option<Failure>,
+    disabled: bool,
+    pub editor: Option<Editor>,
+    pub name: String,
+    copying: bool,
+    pub tab: Tab,
+    pub settings_return: Option<f32>,
+    pub pending: Option<Pending>,
+    pub selections: Vec<Selection>,
+    selected: Option<Scope>,
+    source: Option<String>,
+    pack: Option<String>,
+    target: Option<Assignment>,
+}
+
+impl Skins {
+    pub fn open(profile: &Profile) -> Self {
+        match Store::open(profile) {
+            Ok(store) => Self {
+                store,
+                disabled: profile.safe_mode() || profile.read_only(),
+                ..Self::default()
+            },
+            Err(error) => Self {
+                error: Some(error),
+                disabled: true,
+                ..Self::default()
+            },
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.task.is_some()
+    }
+
+    pub fn writing(&self) -> bool {
+        self.writing
+    }
+
+    pub fn disabled(&self) -> bool {
+        self.disabled
+    }
+
+    pub fn ready(&self) -> Option<std::sync::Arc<urg_client::skins::Skin>> {
+        self.store.ready.clone()
+    }
+
+    pub fn row(&self) -> Option<&Selection> {
+        self.selections
+            .iter()
+            .find(|row| Some(row.scope) == self.selected)
+            .or_else(|| self.selections.first())
+    }
+
+    pub fn selected_source(&self) -> Option<&str> {
+        let row = self.row()?;
+        self.source
+            .as_ref()
+            .filter(|id| row.available.contains(id))
+            .or_else(|| row.selected.as_ref().filter(|id| row.available.contains(id)))
+            .or_else(|| row.available.first())
+            .map(String::as_str)
+    }
+
+    pub fn target(&self) -> Assignment {
+        self.target
+            .unwrap_or_else(|| self.store.book().current(&self.context).1)
+    }
+
+    fn begin(&mut self, change: Change) {
+        if self.busy() || (self.disabled && !matches!(change, Change::Refresh)) {
+            return;
+        }
+        // The original encoded media and the live texture are shared with this cheap candidate.
+        let store = self.store.clone();
+        let context = self.context.clone();
+        self.preparing = context.clone();
+        let writing = !matches!(change, Change::Refresh);
+        match self
+            .wake
+            .spawn("play-skins", move || Ok(store.changed(&context, change)))
+        {
+            Ok(task) => {
+                self.task = Some(task);
+                self.writing = writing;
+                self.error = None;
+            }
+            Err(_) => self.error = Some(Failure::Interrupted),
+        }
+    }
+
+    pub fn install(&mut self, path: PathBuf) {
+        self.begin(Change::Install(path));
+    }
+}
+
+impl Model {
+    fn update_skin_rows(&mut self) {
+        let skins = &mut self.skins;
+        let Some(song) = &self.song else { return };
+        let profile = skins.store.book().profile(&skins.context);
+        skins.selections = skins
+            .store
+            .catalog
+            .selections(&profile, song.player.view().skin_counts());
+        if !skins.selections.iter().any(|row| Some(row.scope) == skins.selected) {
+            skins.selected = None;
+        }
+    }
+
+    /// A remap can change counts without changing the playfield or song.
+    pub(super) fn refresh_skin(&mut self) {
+        let Some(song) = &self.song else { return };
+        let key = self.library.active().map(|entry| entry.card.id.as_str());
+        let context = Context::new(song.player.view().field(), key, song.player.id());
+        let skins = &mut self.skins;
+        let switched = context != skins.context;
+        let recompose = switched
+            && (skins.context.field.is_empty()
+                || skins.store.book().profile(&context) != skins.store.book().profile(&skins.context));
+        skins.context = context;
+        skins.pending = None;
+        if switched {
+            skins.target = None;
+            skins.tab = Tab::Mix;
+            skins.editor = None;
+            skins.name.clear();
+        }
+        if self.popup == Some(Popup::Skins) {
+            self.menu = None;
+        }
+        if recompose && !skins.store.empty() {
+            skins.store.ready = None;
+            skins.begin(Change::Refresh);
+        }
+        self.update_skin_rows();
+    }
+
+    pub(super) fn poll_skins(&mut self) -> bool {
+        let skins = &mut self.skins;
+        let Some(done) = skins.task.as_ref().and_then(Worker::poll) else {
+            return false;
+        };
+        skins.task = None;
+        skins.writing = false;
+        let different_context = skins.preparing != skins.context;
+        match done.unwrap_or(Err(Failure::Interrupted)) {
+            Ok(mut store) => {
+                if !different_context && let Some(id) = &store.installed {
+                    skins.source = Some(id.clone());
+                    skins.pack = Some(id.clone());
+                    skins.selected = None;
+                }
+                if different_context {
+                    // Keep a completed explicit save. Never display its pixels on a later chart.
+                    store.ready = None;
+                }
+                if skins.copying {
+                    skins.name.clear();
+                }
+                skins.error = store.warning;
+                skins.store = store;
+            }
+            Err(error) => skins.error = Some(error),
+        }
+        skins.copying = false;
+        if different_context && !skins.store.empty() {
+            skins.begin(Change::Refresh);
+        }
+        self.update_skin_rows();
+        true
+    }
+
+    fn skin_tab(&mut self, tab: Tab) {
+        self.skins.tab = tab;
+        self.skins.editor = None;
+        self.skins.pending = None;
+        self.popup_scroll = 0.0;
+        self.menu = None;
+    }
+
+    fn change_skin(&mut self, edit: Edit) {
+        let Some(song) = &self.song else { return };
+        let skins = &mut self.skins;
+        match skins
+            .store
+            .book()
+            .edited(&skins.context, song.player.view().skin_counts(), edit.clone())
+        {
+            Ok(book) => {
+                skins.pending = None;
+                skins.begin(Change::Edit(book));
+                if matches!(edit, Edit::Copy { .. }) {
+                    skins.copying = skins.writing;
+                    skins.editor = None;
+                }
+            }
+            Err(EditError::Conflicts(conflict)) => {
+                if let Edit::Pick { scope, id, .. } = edit {
+                    skins.pending = Some(Pending { conflict, scope, id });
+                    self.popup_scroll = 0.0;
+                }
+            }
+            Err(EditError::Name) => self.tell(self.t(
+                "请输入不同的预设名，最多 48 个字符",
+                "Use a unique name up to 48 characters.",
+            )),
+            Err(_) => self.tell(self.t("无法应用皮肤设置", "Could not apply this skin setting.")),
+        }
+    }
+
+    pub(super) fn skin_action(&mut self, cmd: Command, picked: Option<usize>) {
+        if self.page != Page::Player || self.popup != Some(Popup::Skins) || self.skins.busy() || self.skins.disabled() {
+            return;
+        }
+        let skins = &mut self.skins;
+        let edit = match cmd {
+            Command::Show(tab) => return self.skin_tab(tab),
+            Command::Install => return,
+            Command::Scope => {
+                if let Some(row) = picked.and_then(|i| skins.selections.get(i)) {
+                    skins.selected = Some(row.scope);
+                    skins.source = None;
+                }
+                return;
+            }
+            Command::Source => {
+                skins.source = picked.and_then(|i| skins.row()?.available.get(i)).cloned();
+                return;
+            }
+            Command::Apply => {
+                let (Some(row), Some(id)) = (skins.row(), skins.selected_source()) else {
+                    return;
+                };
+                Edit::Pick {
+                    scope: row.scope,
+                    id: id.into(),
+                    decision: Decision::Ask,
+                }
+            }
+            Command::Follow => {
+                let Some(row) = skins.row() else { return };
+                Edit::Inherit { scope: row.scope }
+            }
+            Command::Resolve(decision) => {
+                let Some(pending) = skins.pending.take() else { return };
+                if decision == Decision::Ask {
+                    return;
+                }
+                Edit::Pick {
+                    scope: pending.scope,
+                    id: pending.id,
+                    decision,
+                }
+            }
+            Command::Scale(component) => {
+                let Some(percent) = picked
+                    .and_then(|i| u16::try_from(i).ok())
+                    .and_then(|i| i.checked_add(25))
+                else {
+                    return;
+                };
+                Edit::Scale { component, percent }
+            }
+            Command::Target => {
+                skins.target = picked.and_then(|i| skins.targets().get(i).copied());
+                return;
+            }
+            Command::Preset => {
+                let names = skins.preset_choices();
+                let Some(name) = picked.and_then(|i| names.get(i)) else {
+                    return;
+                };
+                Edit::Use {
+                    target: skins.target(),
+                    name: name.map(str::to_owned),
+                }
+            }
+            Command::EditName => {
+                skins.editor = Some(Editor::at_end(&skins.name));
+                return;
+            }
+            Command::Copy => Edit::Copy {
+                target: skins.target(),
+                name: skins.name.clone(),
+            },
+            Command::Pack => {
+                skins.pack = picked.and_then(|i| skins.pack_ids().get(i).map(|id| (*id).to_owned()));
+                return;
+            }
+            Command::Remove => {
+                let Some(id) = skins.pack_id().map(str::to_owned) else {
+                    return;
+                };
+                skins.begin(Change::Remove(id));
+                return self.skin_tab(Tab::Packs);
+            }
+        };
+        self.change_skin(edit);
+    }
+}

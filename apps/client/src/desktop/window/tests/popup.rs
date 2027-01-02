@@ -172,7 +172,7 @@ fn a_short_window_scrolls_the_panel_and_keeps_hidden_rows_from_taking_clicks() -
         Ok(song.player.transport().position(app.model.audible()).position)
     };
     let before = position(&app)?;
-    app.scroll(1000.0);
+    app.scroll(app.ui.scroll_limit + 1.0);
     app.ui.render(&mut app.model, size)?;
     assert_eq!(app.model.popup_scroll, app.ui.scroll_limit);
     control(&app, Action::Adjust(Setting::TouchLine))?;
@@ -255,5 +255,100 @@ fn the_chart_moves_beside_an_open_panel_and_back_and_the_hud_stays() -> Result<(
     tap(&mut app, 2, Action::Popup(Popup::View))?;
     assert_eq!(stage(&app)?, beside);
     assert!(!app.ui.feedback.animating());
+    Ok(())
+}
+
+#[test]
+fn play_skins_preserve_quick_playback_and_route_back_to_paused_settings() -> Result<()> {
+    use crate::skins::{Command as Skin, Tab};
+
+    let mut app = player()?;
+    app.key(KeyCode::Space, false);
+    tap(&mut app, 1, Action::Popup(Popup::View))?;
+    tap(&mut app, 2, Action::Popup(Popup::Skins))?;
+    assert!(app.model.is_playing());
+    assert!(shows(&app, "Play skins"));
+    tap(&mut app, 3, Action::Skin(Skin::Show(Tab::Presets)))?;
+    tap(&mut app, 4, Action::Skin(Skin::EditName))?;
+    assert_eq!(app.input_action(), Some(Action::Skin(Skin::EditName)));
+    app.ime(Ime::Preedit("ye".into(), Some((2, 2))));
+    app.ui.render(&mut app.model, SIZE)?;
+    assert!(app.ui.ime_target().is_some());
+    app.ime(Ime::Commit("夜".into()));
+    type_in(&mut app, " 2");
+    assert_eq!(app.model.skins.name, "夜 2");
+    app.keyboard(KeyCode::Enter, None, false);
+    assert!(app.model.skins.busy());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.model.skins.busy() {
+        app.poll_model();
+        anyhow::ensure!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(app.input_action().is_none());
+    assert_eq!(app.model.skin_current(), "Global · 夜 2");
+    assert!(app.model.is_playing());
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.popup, None);
+    app.dispatch(Action::Page(Page::Settings), false, None);
+    app.ui.render(&mut app.model, SIZE)?;
+    app.scroll(app.ui.scroll_limit);
+    app.ui.render(&mut app.model, SIZE)?;
+    let scroll = app.model.settings_scroll;
+    tap(&mut app, 5, Action::Popup(Popup::Skins))?;
+    assert_eq!(app.model.page, Page::Player);
+    assert!(!app.model.is_playing());
+    assert_eq!(app.model.popup, Some(Popup::Skins));
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SIZE)?;
+    assert_eq!(app.model.page, Page::Settings);
+    assert_eq!(app.model.settings_scroll, scroll);
+    assert!(!app.model.is_playing());
+    Ok(())
+}
+
+#[test]
+fn a_long_skin_list_exposes_every_choice_in_a_small_window_without_moving_the_chart() -> Result<()> {
+    use crate::skins::Command as Skin;
+    use urg_resources::skin::Component;
+
+    let mut app = player()?;
+    app.dispatch(Action::Popup(Popup::Skins), false, None);
+    let owner = Action::Skin(Skin::Scale(Component::Effects));
+    app.ui.focus = Some(owner);
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, owner)?;
+    app.key(KeyCode::Enter, false);
+    let mut found = std::collections::BTreeSet::new();
+    let scroll = app.model.popup_scroll;
+    app.key(KeyCode::Home, false);
+    for id in 1..=180 {
+        app.ui.render(&mut app.model, SMALL)?;
+        let mut forward = None;
+        for hit in &app.ui.hits {
+            match hit.action {
+                Action::Pick(i) => {
+                    assert!(hit.area.y >= 0.0 && hit.area.bottom() <= SMALL[1], "{hit:?}");
+                    found.insert(i);
+                }
+                Action::MenuPage(amount) if amount > 0 => forward = Some(hit.area),
+                _ => {}
+            }
+        }
+        let Some(area) = forward else { break };
+        let point = [area.cx(), area.cy()];
+        app.touch(id, Started, point);
+        app.touch(id, Ended, point);
+    }
+    assert_eq!(found, (0..=175).collect());
+    app.key(KeyCode::End, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, Action::Pick(175))?;
+    app.scroll(-20.0);
+    assert_eq!(app.model.menu.context("menu")?.selected, 174);
+    assert_eq!(app.model.popup_scroll, scroll);
+    app.key(KeyCode::Escape, false);
+    assert!(app.model.menu.is_none());
+    assert_eq!(app.model.popup, Some(Popup::Skins));
     Ok(())
 }

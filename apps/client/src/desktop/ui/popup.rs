@@ -1,6 +1,8 @@
 //! The panels of settings over the player (D826): Mixer & sync and View options, with the rows of the web player's
 //! panels in the same order. Each row is the settings page's own row, so the two places always agree.
 
+mod skins;
+
 use super::*;
 
 const EDGE: f32 = 18.0;
@@ -19,6 +21,7 @@ const MIN_SCALE: f32 = 0.8;
 enum Line {
     Row(Setting, &'static str, &'static str),
     Latency,
+    Skin(skins::Item),
     Hint(&'static str, &'static str),
     Button(Icon, &'static str, &'static str, Action),
 }
@@ -54,8 +57,10 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
             ]);
             lines
         }
+        Popup::Skins => skins::rows(model),
         Popup::View => {
             let mut rows = vec![
+                Button(Icon::Pulse, "游玩皮肤", "Play skins", Action::Popup(Popup::Skins)),
                 Row(Zoom, "缩放时间轴", "Zoom timeline"),
                 Row(Auto, "自动演示", "Auto play"),
                 Row(RingSpeed, "圆环流速", "Ring speed"),
@@ -104,6 +109,7 @@ fn height(line: &Line) -> f32 {
     match line {
         Line::Row(..) => ROW,
         Line::Latency => 28.0,
+        Line::Skin(item) => item.height(),
         // Room for two lines, which the hint takes in English at the panel's width.
         Line::Hint(..) => 48.0,
         Line::Button(..) => BUTTON + 8.0,
@@ -165,6 +171,7 @@ impl Ui {
         let title = match popup {
             Popup::Mixer => model.t("音量和同步", "Mixer & sync"),
             Popup::View => model.t("预览选项", "View options"),
+            Popup::Skins => skins::title(model),
         };
         let heading = Rect::new(card.x + 22.0, card.y, card.w - 80.0, HEAD);
         self.scene.label(heading, title, 17.0, c.text, 800, Align::Left);
@@ -186,6 +193,7 @@ impl Ui {
             let r = Rect::new(inner.x, y, inner.w, h - 4.0);
             match line {
                 Line::Row(setting, zh, en) => self.setting(model, setting, model.t(zh, en), r),
+                Line::Skin(item) => self.skin_item(model, item, r),
                 Line::Latency => {
                     let label = model.t("预计输出延迟", "Estimated output latency");
                     self.scene.label(r, label, 13.0, c.muted, 550, Align::Left);

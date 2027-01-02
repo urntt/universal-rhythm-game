@@ -21,7 +21,7 @@ use crate::{Language, Options};
 
 const SETTINGS: &str = "settings.json";
 const VERSION: u32 = 1;
-const LIMIT: u64 = 64 * 1024;
+pub(super) const LIMIT: u64 = 64 * 1024;
 const DEBOUNCE: Duration = Duration::from_millis(350);
 const WRITER_POLL: Duration = Duration::from_millis(50);
 

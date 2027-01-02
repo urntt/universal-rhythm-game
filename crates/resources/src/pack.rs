@@ -89,7 +89,7 @@ impl Asset {
 }
 
 /// A pack ready for bounded media decoding. The same file may provide multiple independent slots.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Pack {
     /// Original display and attribution data.
     pub metadata: Metadata,
@@ -98,7 +98,8 @@ pub struct Pack {
     /// Count of unsafe entry names and links ignored before detection.
     pub skipped: usize,
     entries: BTreeMap<Slot, Result<Asset, Problem>>,
-    files: BTreeMap<String, Vec<u8>>,
+    // Background compositions share the encoded media with the playing preview.
+    files: BTreeMap<String, std::sync::Arc<[u8]>>,
 }
 
 /// Failure to recognise or index a whole skin. Invalid individual parts are reported by [`Pack::asset`].
@@ -218,7 +219,7 @@ impl Pack {
             match read(i, MAX_ASSET_SIZE.min(remaining)) {
                 Ok(bytes) if !bytes.is_empty() => {
                     remaining -= bytes.len() as u64;
-                    pack.files.insert(path.to_owned(), bytes);
+                    pack.files.insert(path.to_owned(), bytes.into());
                 }
                 _ => {
                     failed.insert(path.to_owned());

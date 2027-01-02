@@ -98,6 +98,14 @@
 
 只想检查安装时，单独运行 `urg-player --self-check`。它在内存中检查官方谱面、音乐、曲绘、双视图和双向转换，成功时在终端输出一份 JSON，失败时给出错误并返回非零退出码。此选项单独使用，既不访问个人曲库，也不打开窗口或声卡。显示、声音和实际延迟还需要在设备上确认。
 
+### 桌面游玩皮肤
+
+打开一张谱面，在“预览选项 → 游玩皮肤”里边播边试。也可离开播放页进入“设置”，滚到“游玩皮肤”，这时播放器会暂停。关闭面板后回到设置页的原位置。
+
+选择“安装本地皮肤包”并打开一份 URG `.urs`、Phira 资源包 ZIP、MajdataPlay 皮肤 ZIP 或 AstroDX 皮肤 `.adx`。安装后选择替换范围、资源包，再点“应用所选素材”。列表较长时可用滚轮、上下键、Home、End 或翻页按钮。用“管理预设”选择应用范围，输入新名称后按 Enter 就能复制当前预设并应用。分层选择、恢复继承和《Unary》对照步骤与[网页游玩皮肤](#网页游玩皮肤)相同。
+
+“本地资源包”列出包内可识别的素材和署名。移除本地副本前需确认，原文件和预设会保留。日常使用的副本与预设在数据目录的 `play-skins/` 中。临时会话只在内存中使用，安全模式跳过皮肤。离线备份暂不包含皮肤和预设。已识别的声音尚未接入播放。
+
 ### 桌面音画校准
 
 在设置中选“音画校准”或按 `K`，也可用 `--calibrate` 启动。进入时会暂停歌曲，测试由你手动开始。使用当前音乐音量，可以先调低再试听。
@@ -706,6 +714,8 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 ## 混用皮肤与资源包
 
+> 本节描述目标行为。目前可操作的范围见[桌面游玩皮肤](#桌面游玩皮肤)和[网页游玩皮肤](#网页游玩皮肤)。
+
 可以整套应用一款皮肤，也可以按组件分别选用不同的资源包，例如音符和轨迹用一款皮肤，判定文字用另一款，打击音用音效包，再把这个组合保存为预设。可以为每种玩法和每张谱面分别指定预设。打开谱面时，URG 先用为这张谱面指定的预设，没有时用这种玩法的预设，再没有时用全局预设。
 
 谱面自带资源时，在设置中选择优先级：
@@ -1035,6 +1045,14 @@ The desktop player saves language, theme, sound, device adjustments, calibration
 `--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder.
 
 To check an installation, run `urg-player --self-check` on its own. It verifies the included charts, music, covers, both views and both conversion directions in memory. It writes JSON on success or reports an error and exits with a nonzero status on failure. It leaves your library untouched and opens no window or sound device. Check display, sound and actual latency on the device separately.
+
+### Desktop play skins
+
+Open a chart and use View options → Play skins to try changes during playback. Alternatively, open Settings and scroll to Play skins. This pauses the player. Closing the panel returns to the same position in Settings.
+
+Select Install local skin and open a URG `.urs`, Phira resource ZIP, MajdataPlay skin ZIP or AstroDX skin `.adx`. Choose what to replace and a pack, then press Apply selection. Use the wheel, arrow keys, Home, End or the paging buttons to navigate long lists. Open Presets, choose a scope, type a new name and press Enter to apply an independent copy. For inheritance, conflicts and the Unary comparison, see [browser play skins](#browser-play-skins).
+
+Local packs lists the recognized assets and credits. Removing a local copy requires confirmation and keeps the original file and preset selections. Copies and presets live in `play-skins/` in the data directory. Temporary sessions keep them in memory. Safe mode skips them. Offline backups do not yet include play skins or presets. Recognized sounds are not yet used for playback.
 
 ### Desktop AV calibration
 
@@ -1643,6 +1661,8 @@ If you often play with the same judgment settings, save them as a preset. A pres
 You can still combine judgment settings freely without a preset. Presets don't change the judgment rules that chart designers define in their charts.
 
 ## Mix skins and resource packs
+
+> This section describes the intended behavior. For current controls see [desktop play skins](#desktop-play-skins) and [browser play skins](#browser-play-skins).
 
 You can apply a whole skin or mix resource packs by component. For example, take the notes and tracks from one skin, the judgment text from another, and the hit sounds from a sound pack. Save the combination as a preset. You can assign presets to each play style and to individual charts. When you open a chart, URG uses the preset assigned to that chart, then the one for its play style, then your global preset.
 

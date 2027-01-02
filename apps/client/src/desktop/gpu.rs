@@ -499,6 +499,82 @@ mod tests {
     use clap::Parser;
 
     #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn a_multi_flick_skin_reaches_the_framebuffer_and_uninstall_restores_the_original() -> Result<()> {
+        use crate::model::Popup;
+        use crate::skins::Command;
+        use crate::skins::tests::{choose, finish, pack};
+        use urg_resources::conversion::Part;
+        use urg_resources::mix::{Scope, Slot};
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
+        let mut model = Model::new(&Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "pez",
+            "--at",
+            "26.66",
+            "--language",
+            "en",
+        ])?)?;
+        let mut ui = Ui::default();
+        let mut draw = |model: &mut Model| -> Result<RgbaImage> {
+            ui.render(model, [997.0, 641.0])?;
+            renderer.readback(&ui.scene, 997, 641)
+        };
+        let original = draw(&mut model)?;
+        let temp = tempfile::tempdir()?;
+        let input = temp.path().join("skin.zip");
+        let green = [12, 241, 6, 255];
+        pack(&input, green)?;
+        let panel = Action::Popup(Popup::Skins);
+        model.apply(panel, false, None)?;
+        model.skins.install(input);
+        finish(&mut model)?;
+        choose(&mut model, Scope::Variant(Slot::note(Part::Flick, true)))?;
+        model.apply(Action::Skin(Command::Apply), false, None)?;
+        finish(&mut model)?;
+        let settled = |model: &mut Model| {
+            model.origin -= std::time::Duration::from_millis(300);
+        };
+        draw(&mut model)?;
+        settled(&mut model);
+        let beside = draw(&mut model)?;
+        model.apply(panel, false, None)?;
+        draw(&mut model)?;
+        settled(&mut model);
+        let custom = draw(&mut model)?;
+        let count = |image: &RgbaImage| image.pixels().filter(|p| p.0 == green).count();
+        assert_eq!(count(&original), 0);
+        assert!(count(&custom) > 100);
+        assert!(
+            beside
+                .pixels()
+                .filter(|p| p.0[1] > 175 && p.0[0] < 20 && p.0[2] < 15)
+                .count()
+                > 50
+        );
+        model.apply(panel, false, None)?;
+        model.apply(Action::Skin(Command::Remove), false, None)?;
+        finish(&mut model)?;
+        model.apply(panel, false, None)?;
+        let restored = draw(&mut model)?;
+        assert_eq!(count(&restored), 0);
+        let changes = original
+            .pixels()
+            .zip(custom.pixels())
+            .zip(restored.pixels())
+            .filter(|((_, after), _)| after.0 == green)
+            .filter(|((before, _), end)| before != end)
+            .count();
+        assert_eq!(changes, 0);
+        renderer.watch.check()?;
+        Ok(())
+    }
+
+    #[test]
     fn graphics_memory_never_combines_partial_backend_counts_and_draw_storage() {
         use GraphicsMemory::{Allocated, Draw};
         for (buffers, textures) in [(0, 0), (4096, 0), (0, 4096), (-1, 4096)] {

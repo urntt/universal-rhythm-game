@@ -24,6 +24,7 @@ mod reading;
 mod scene;
 mod screen;
 mod self_check;
+mod skins;
 mod song;
 mod startup;
 #[cfg(test)]
@@ -172,6 +173,11 @@ fn run(mut options: Options) -> anyhow::Result<()> {
         model.backend = renderer.name().to_owned();
         if let Some(message) = model.graphics.fallback(model.settings.language) {
             eprintln!("{message}");
+        }
+        while model.skins.busy() {
+            if !model.poll_skins() {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
         }
         let mut ui = ui::Ui::default();
         ui.render(&mut model, size.map(|pixels| pixels as f32))?;

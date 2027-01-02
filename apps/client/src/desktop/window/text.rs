@@ -22,7 +22,9 @@ impl App {
     fn active_input(&self) -> Option<(&Editor, &str)> {
         let fields = &self.model.logs.fields;
         let browser = &self.model.library.browser;
-        if let Some(speed) = &self.model.speed_edit {
+        if let Some(editor) = &self.model.skins.editor {
+            Some((editor, &self.model.skins.name))
+        } else if let Some(speed) = &self.model.speed_edit {
             Some((&speed.editor, &speed.text))
         } else if let Some(field) = fields.active {
             Some((&fields.editor, fields.value(field)))
@@ -35,7 +37,9 @@ impl App {
     }
 
     pub(super) fn input_action(&self) -> Option<Action> {
-        if let Some(speed) = &self.model.speed_edit {
+        if self.model.skins.editor.is_some() {
+            Some(Action::Skin(crate::skins::Command::EditName))
+        } else if let Some(speed) = &self.model.speed_edit {
             Some(Action::EditSpeed(speed.which))
         } else if let Some(field) = self.model.logs.fields.active {
             Some(Action::Log(Log::Edit(field)))
@@ -101,7 +105,9 @@ impl App {
         }
         let fields = &mut self.model.logs.fields;
         let library = &mut self.model.library;
-        let change = if fields.active.is_some() {
+        let change = if let Some(editor) = &mut self.model.skins.editor {
+            editor.edit(&mut self.model.skins.name, edit, 48, false)
+        } else if fields.active.is_some() {
             fields.edit(edit)
         } else if library.browser.editing {
             let change = library.browser.edit(edit, &library.entries);
@@ -147,7 +153,9 @@ impl App {
         }
         let fields = &mut self.model.logs.fields;
         let browser = &mut self.model.library.browser;
-        let editor = if let Some(speed) = &mut self.model.speed_edit {
+        let editor = if let Some(editor) = &mut self.model.skins.editor {
+            editor
+        } else if let Some(speed) = &mut self.model.speed_edit {
             &mut speed.editor
         } else if fields.active.is_some() {
             &mut fields.editor
@@ -223,6 +231,9 @@ impl App {
                 Some(field) if !field.multiline() => self.dispatch(Action::Log(Log::Apply), false, None),
                 Some(_) if extend => self.edit_text(Edit::Insert("\n")),
                 Some(_) => self.blur_input(),
+                None if self.model.skins.editor.is_some() => {
+                    self.dispatch(Action::Skin(crate::skins::Command::Copy), false, None);
+                }
                 None if self.model.studio.width_editor.is_some() || self.model.speed_edit.is_some() => {
                     self.blur_input();
                 }

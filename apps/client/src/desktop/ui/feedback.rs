@@ -165,9 +165,18 @@ fn explain(model: &Model, action: Action) -> Option<String> {
         Action::Page(Page::Calibration) => t("音画校准 · 进入后暂停", "Timing calibration · Pauses playback"),
         Action::Page(Page::Backups) => t("离线备份 · B", "Offline backups · B"),
         Action::Page(Page::Diagnostics) => t("日志与诊断 · L", "Logs & diagnostics · L"),
-        Action::Popup(_) if model.popup.is_some() => t("关闭面板 · Esc", "Close panel · Esc"),
+        Action::Popup(popup) if model.popup == Some(popup) => t("关闭面板 · Esc", "Close panel · Esc"),
         Action::Popup(Popup::Mixer) => t("音量和同步 · M", "Mixer & sync · M"),
         Action::Popup(Popup::View) => t("预览选项", "View options"),
+        Action::Popup(Popup::Skins) => t("安装和混搭游玩皮肤", "Install and mix play skins"),
+        Action::Skin(crate::skins::Command::Install) => {
+            t("安装后再选择替换范围", "Install, then choose what to replace")
+        }
+        Action::Skin(crate::skins::Command::Follow) => t("只清除这一级的选择", "Clear this choice only"),
+        Action::Skin(crate::skins::Command::Copy) => {
+            t("为所选范围创建独立预设", "Make a separate preset for this scope")
+        }
+        Action::Skin(crate::skins::Command::Scale(_)) => t("相对素材原尺寸调整", "Relative to the original asset size"),
         Action::Shortcuts => t("快捷键", "Shortcuts"),
         Action::Start => t("回到开头 · Home", "Start · Home"),
         Action::End => t("跳到结尾 · End", "Go to end · End"),

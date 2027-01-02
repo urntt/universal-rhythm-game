@@ -25,11 +25,18 @@ impl Ui {
             .map(|name| text_width(name) + 48.0)
             .fold(anchor.w.max(120.0), f32::max)
             .min(size[0] - 2.0 * EDGE);
-        let count = names.len() as f32;
         let below = size[1] - anchor.bottom() - EDGE - 4.0;
         let above = anchor.y - EDGE - 4.0;
         let title = model.menu_title(menu.owner);
         let top = if title.is_empty() { 0.0 } else { TITLE };
+        // Keep long lists reachable by pointer, touch and keyboard, even on the minimum window.
+        let capacity = ((above.max(below) - 2.0 * PAD - top) / SMALLEST_ROW).floor().max(3.0) as usize;
+        let paged = names.len() > capacity;
+        let slots = names.len().min(capacity);
+        let visible = if paged { slots - 2 } else { slots };
+        let cursor = if menu.selected < names.len() { menu.selected } else { 0 };
+        let first = cursor.saturating_sub(visible / 2).min(names.len() - visible);
+        let count = slots as f32;
         let wanted = count * ROW + 2.0 * PAD + top;
         let (row, y) = if wanted <= below {
             (ROW, anchor.bottom() + 4.0)
@@ -71,10 +78,40 @@ impl Ui {
             let heading = Rect::new(card.x + 14.0, card.y + PAD, card.w - 28.0, TITLE);
             self.scene.label(heading, title, 11.0, c.muted, 600, Align::Left);
         }
-        for (i, name) in names.into_iter().enumerate() {
+        if paged {
+            let step = visible as isize;
+            for (offset, amount, enabled, icon) in [
+                (0, -step, first > 0, Icon::Left),
+                (slots - 1, step, first + visible < names.len(), Icon::Right),
+            ] {
+                let area = Rect::new(
+                    card.x + PAD,
+                    card.y + PAD + top + row * offset as f32,
+                    card.w - 2.0 * PAD,
+                    row,
+                );
+                let color = if enabled { c.accent } else { c.muted };
+                let label = if amount < 0 {
+                    model.t("上一页", "Previous")
+                } else {
+                    model.t("下一页", "Next")
+                };
+                self.scene.icon(icon, area.x + 12.0, area.cy(), 12.0, color);
+                self.scene
+                    .label(area.inset(24.0, 0.0), label, 11.0, color, 600, Align::Left);
+                if enabled {
+                    self.hits.push(Hit {
+                        area,
+                        action: Action::MenuPage(amount),
+                    });
+                }
+            }
+        }
+        for (i, name) in names.into_iter().enumerate().skip(first).take(visible) {
+            let row_index = i - first + usize::from(paged);
             let r = Rect::new(
                 card.x + PAD,
-                card.y + PAD + top + row * i as f32,
+                card.y + PAD + top + row * row_index as f32,
                 card.w - 2.0 * PAD,
                 row,
             );

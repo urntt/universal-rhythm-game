@@ -167,6 +167,7 @@ impl Model {
                 {
                     song.density = density;
                     self.plan = None;
+                    self.refresh_skin();
                     let at = self.audible();
                     if let Err(error) = self.sync(at, false, true) {
                         self.output_failure(at, error);
@@ -212,6 +213,7 @@ impl Model {
         if song.player.view().report().is_some() {
             self.logs.record(Event::Approximation);
         }
+        self.refresh_skin();
         // Never restart music or replace a newer seek, loop or mixer change.
         let at = self.audible();
         if let Err(error) = self.sync(at, false, true) {

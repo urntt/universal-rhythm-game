@@ -287,6 +287,7 @@ impl Ui {
             self.scene.drawn_visual = Some(sampled.visual);
         }
         let view = model.view_settings();
+        self.scene.stage.skin = model.skins.ready();
         self.scene.stage.grade_style = urg_client::grades::GradeStyle {
             hud: view.hud,
             ring_grade: view.ring_grade,

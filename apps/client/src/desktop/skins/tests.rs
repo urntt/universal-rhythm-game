@@ -1,0 +1,194 @@
+use std::fs;
+use std::io::{Cursor, Write};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result};
+use clap::Parser;
+use tempfile::tempdir;
+use urg_resources::conversion::Part;
+use urg_resources::mix::{Problem, Slot};
+use urg_urc::PlayfieldKind;
+
+use super::*;
+use crate::Options;
+use crate::model::Action;
+use crate::profile::Issue;
+
+fn open(path: &Path) -> Result<Model> {
+    let args = ["urg-player", "--demo", "pez", "--language", "en", "--data-dir"];
+    let options = Options::try_parse_from(args.map(std::ffi::OsString::from).into_iter().chain([path.into()]))?;
+    let mut model = Model::load(&options)?;
+    model.apply(Action::Popup(Popup::Skins), false, None)?;
+    finish(&mut model)?;
+    Ok(model)
+}
+
+pub(crate) fn pack(path: &Path, color: [u8; 4]) -> Result<Vec<u8>> {
+    let mut png = Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(40, 12, image::Rgba(color)).write_to(&mut png, image::ImageFormat::Png)?;
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let info = b"name: Rose\nhitFx: [1, 1]\nholdAtlas: [1, 1]\nholdAtlasMH: [1, 1]\n";
+    for (name, data) in [
+        ("info.yml", info.as_slice()),
+        ("flick.png", png.get_ref().as_slice()),
+        ("flick_mh.png", png.get_ref().as_slice()),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+        zip.write_all(data)?;
+    }
+    let bytes = zip.finish()?.into_inner();
+    fs::write(path, &bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn finish(model: &mut Model) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while model.skins.busy() {
+        model.poll_skins();
+        anyhow::ensure!(Instant::now() < deadline, "skin job timeout");
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
+pub(crate) fn choose(model: &mut Model, scope: Scope) -> Result<()> {
+    let index = model
+        .skins
+        .selections
+        .iter()
+        .position(|row| row.scope == scope)
+        .context("selection")?;
+    model.skin_action(Command::Scope, Some(index));
+    Ok(())
+}
+
+#[test]
+fn installed_skin_survives_restart_corrupt_copy_and_reinstall_without_changing_the_original() -> Result<()> {
+    let dir = tempdir()?;
+    let input = dir.path().join("user.zip");
+    let data = pack(&input, [20, 230, 70, 255])?;
+    let mut model = open(dir.path())?;
+    model.skins.install(input.clone());
+    assert!(model.skins.writing());
+    finish(&mut model)?;
+    let id = model.skins.last_install().context("installed")?.to_owned();
+    let slot = Slot::note(Part::Flick, true);
+    choose(&mut model, Scope::Variant(slot))?;
+    model.skin_action(Command::Apply, None);
+    finish(&mut model)?;
+    let texture = model.skins.ready().context("composed")?;
+    assert!(texture.sprite(slot).is_ok());
+    assert_eq!(texture.sprite(Slot::normal(Part::Flick)), Err(Problem::Missing));
+    drop(model);
+    let restored = open(dir.path())?;
+    assert_eq!(restored.skins.ready().context("restored")?.pixels(), texture.pixels());
+    drop(restored);
+    let local = dir.path().join("play-skins").join(format!("{id}.pack"));
+    fs::write(&local, b"corrupt")?;
+    let mut fallback = open(dir.path())?;
+    assert!(fallback.skins.has_missing());
+    assert_eq!(
+        fallback.skins.ready().context("fallback")?.sprite(slot),
+        Err(Problem::Uninstalled)
+    );
+    fallback.skins.install(input.clone());
+    finish(&mut fallback)?;
+    assert!(!fallback.skins.has_missing());
+    assert_eq!(fs::read(&local)?, data);
+    assert_eq!(fallback.skins.ready().context("repaired")?.pixels(), texture.pixels());
+    fallback.skin_action(Command::Remove, None);
+    finish(&mut fallback)?;
+    assert!(!local.exists());
+    assert_eq!(fs::read(input)?, data);
+    let again = open(dir.path())?;
+    assert_eq!(
+        again.skins.ready().context("removed")?.sprite(slot),
+        Err(Problem::Uninstalled)
+    );
+    Ok(())
+}
+
+#[test]
+fn stale_edit_and_damaged_index_preserve_prior_settings_and_never_open_external_paths() -> Result<()> {
+    let dir = tempdir()?;
+    let mut first = open(dir.path())?;
+    let mut stale = open(dir.path())?;
+    first.skins.name = "First".into();
+    first.skin_action(Command::Copy, None);
+    finish(&mut first)?;
+    stale.skins.name = "Other".into();
+    stale.skin_action(Command::Copy, None);
+    finish(&mut stale)?;
+    assert_eq!(stale.skins.error, Some(Failure::Storage(Issue::Conflict)));
+    assert_eq!(stale.skin_current(), "Global · Initial preset");
+    assert_eq!(stale.skins.name, "Other");
+    assert_eq!(open(dir.path())?.skin_current(), "Global · First");
+    let file = dir.path().join("play-skins/index.json");
+    let malicious = br#"{"version":1,"ids":["../chart"],"book":{}}"#;
+    fs::write(&file, malicious)?;
+    let mut protected = open(dir.path())?;
+    assert!(protected.skins.disabled());
+    protected.skin_action(Command::Copy, None);
+    assert_eq!(fs::read(file)?, malicious);
+    assert!(protected.skins.ready().is_none());
+    Ok(())
+}
+
+#[test]
+fn custom_multi_flick_has_three_conflict_choices_and_reaching_a_new_layout_does_not_apply_stale_pixels() -> Result<()> {
+    let dir = tempdir()?;
+    let mut model = open(dir.path())?;
+    let src = dir.path().join("color.zip");
+    pack(&src, [203, 120, 4, 255])?;
+    model.skins.install(src.clone());
+    finish(&mut model)?;
+    let slot = Slot::note(Part::Flick, true);
+    choose(&mut model, Scope::Variant(slot))?;
+    model.skin_action(Command::Apply, None);
+    finish(&mut model)?;
+    let old = model.skins.ready().context("original")?;
+    pack(&src, [5, 210, 220, 255])?;
+    model.skins.install(src);
+    finish(&mut model)?;
+    let id = model.skins.last_install().context("second")?.to_owned();
+    for decision in [Decision::Ask, Decision::Keep, Decision::Replace] {
+        choose(&mut model, Scope::Part(Part::Flick))?;
+        let order = &model.skins.row().context("part")?.available;
+        let i = order.iter().position(|key| *key == id).context("available")?;
+        model.skin_action(Command::Source, Some(i));
+        model.skin_action(Command::Apply, None);
+        let pending = model.skins.pending.as_ref().context("conflict")?;
+        assert_eq!(pending.conflict.affected, 46);
+        assert_eq!(pending.conflict.settings, [Scope::Variant(slot)]);
+        model.skin_action(Command::Resolve(decision), None);
+        finish(&mut model)?;
+        let now = model.skins.ready().context("still ready")?;
+        let pixel = |skin: &urg_client::skins::Skin| -> Result<[u8; 4]> {
+            let sprite = skin.sprite(slot).map_err(|_| anyhow::anyhow!("multi"))?;
+            Ok(skin
+                .pixels()
+                .context("texture")?
+                .get_pixel(sprite.region.x, sprite.region.y)
+                .0)
+        };
+        assert_eq!(pixel(&old)? == pixel(&now)?, decision != Decision::Replace);
+    }
+    model.skins.target = Some(Assignment::Playfield);
+    model.skins.name = "Falling".into();
+    model.skin_action(Command::Copy, None);
+    finish(&mut model)?;
+    choose(&mut model, Scope::Part(Part::Flick))?;
+    model.skin_action(Command::Follow, None);
+    // Even if the worker has already finished, the event loop has not yet published its result.
+    model.apply(Action::Switch(crate::Field::Ring), false, None)?;
+    model.wait_for_layout();
+    assert_eq!(
+        model.song.as_ref().context("song")?.player.view().field(),
+        PlayfieldKind::Ring
+    );
+    finish(&mut model)?;
+    assert_eq!(model.skin_current(), "Global · Initial preset");
+    assert!(model.skins.ready().context("ring preset")?.sprite(slot).is_ok());
+    Ok(())
+}

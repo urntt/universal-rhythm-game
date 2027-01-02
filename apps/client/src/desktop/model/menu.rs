@@ -50,6 +50,7 @@ impl Model {
                 self.settings.unit,
             )),
             Action::Adjust(key) => self.setting_choices(key),
+            Action::Skin(cmd) => self.skin_menu(cmd),
             Action::Convert(Command::Change(choice)) => self.conversion_choices(choice),
             Action::Browse(Browse::Filter) => {
                 let current = self.library.browser.filter;
@@ -211,6 +212,7 @@ impl Model {
     pub fn menu_title(&self, owner: Action) -> &'static str {
         match owner {
             Action::Difficulty => self.t("难度", "Difficulty"),
+            Action::Skin(cmd) => self.skin_menu_title(cmd),
             Action::Speed => self.t("播放速度", "Playback speed"),
             Action::Scroll => self.t("音符流速", "Note speed"),
             Action::Adjust(Setting::RingFlicks) => self.t("Flick → 圆环", "Flick → Ring"),

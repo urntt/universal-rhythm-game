@@ -184,6 +184,8 @@ pub enum Action {
     Shortcuts,
     /// Show or hide a panel of settings over the player, as the web player's buttons open them (D826).
     Popup(Popup),
+    Skin(crate::skins::Command),
+    MenuPage(isize),
 }
 
 /// A panel of settings over the player (D826), with the same rows in the same order as the web player's panel.
@@ -193,6 +195,8 @@ pub enum Popup {
     Mixer,
     /// View options: what the stage shows and how fast the notes move.
     View,
+    /// Install and compose local play skins over the active preview.
+    Skins,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -433,6 +437,7 @@ pub struct NoticeExpiry {
 
 pub struct Model {
     pub profile: Profile,
+    pub skins: crate::skins::Skins,
     pub session: crate::startup::Session,
     pub library: Library,
     pub backups: Backups,
@@ -525,6 +530,7 @@ impl Model {
         settings.renderer = options.renderer.unwrap_or(settings.renderer);
         let mut model = Self {
             library: Library::load(&profile)?,
+            skins: crate::skins::Skins::open(&profile),
             session: crate::startup::Session::default(),
             backups: Backups::default(),
             calibration: Calibration::default(),
@@ -1043,6 +1049,7 @@ impl Model {
         song.player.set_scroll_rate(view.scroll)?;
         song.player.set_ring_speeds([view.ring_speed, view.touch_speed])?;
         self.song = Some(song);
+        self.refresh_skin();
         // A converted preview can arrive from a worker using different options. Check its actual mapping,
         // even if this difficulty inherits every default and the previous difficulty had overrides.
         self.remap_layout();
@@ -1275,6 +1282,7 @@ impl Model {
 
     pub fn wake_on_completion(&mut self, wake: crate::worker::Wake) {
         self.library.wake = wake.clone();
+        self.skins.wake = wake.clone();
         self.layout.wake = wake;
     }
 
@@ -1293,6 +1301,7 @@ impl Model {
         }
         let update = self.poll_library();
         changed |= self.poll_layout();
+        changed |= self.poll_skins();
         if self
             .notice
             .as_ref()
@@ -1677,6 +1686,14 @@ impl Model {
         let picked = self.picked.take();
         match action {
             Action::Pick(index) => return self.pick(index),
+            Action::MenuPage(step) => {
+                self.move_menu(step);
+                return Ok(());
+            }
+            Action::Skin(cmd) => {
+                self.skin_action(cmd, picked);
+                return Ok(());
+            }
             Action::EditLayout => {
                 self.editing_layout = !self.editing_layout && self.page == Page::Player;
                 self.popup = None;
@@ -1698,6 +1715,23 @@ impl Model {
                 return Ok(());
             }
             Action::Popup(popup) => {
+                if popup == Popup::Skins && self.page == Page::Settings && self.song.is_some() {
+                    let scroll = self.settings_scroll;
+                    self.perform(Action::Page(Page::Player), false, None)?;
+                    self.skins.settings_return = Some(scroll);
+                } else if popup == Popup::Skins
+                    && self.popup == Some(popup)
+                    && let Some(scroll) = self.skins.settings_return.take()
+                {
+                    self.perform(Action::Page(Page::Settings), false, None)?;
+                    self.settings_scroll = scroll;
+                    return Ok(());
+                } else {
+                    self.skins.settings_return = None;
+                }
+                self.skins.pending = None;
+                self.skins.editor = None;
+                self.skins.tab = crate::skins::Tab::Mix;
                 self.popup = (self.popup != Some(popup) && self.page == Page::Player).then_some(popup);
                 self.popup_scroll = 0.0;
                 self.shortcuts = false;
@@ -1746,6 +1780,9 @@ impl Model {
             }
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
+                self.skins.settings_return = None;
+                self.skins.editor = None;
+                self.skins.pending = None;
                 self.editing_layout = false;
                 self.shortcuts = false;
                 self.popup = None;

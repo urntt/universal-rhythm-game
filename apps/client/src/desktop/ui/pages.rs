@@ -165,16 +165,30 @@ impl Ui {
         } else {
             1
         };
-        let rows = params.len().div_ceil(columns);
+        let controls = params.len() + usize::from(model.song.is_some());
+        let rows = controls.div_ceil(columns);
         let h = (available / rows as f32).clamp(if wide { 40.0 } else { 44.0 }, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
         let w = (width + 20.0) / columns as f32 - 20.0;
-        for (index, (setting, title)) in params.into_iter().enumerate() {
+        for index in 0..controls {
             let x = left + (index / rows) as f32 * (w + 20.0);
             let yy = top + (index % rows) as f32 * h - model.settings_scroll;
             let r = Rect::new(x, yy, w, (h - 6.0).max(36.0));
-            if r.y >= top - 0.1 && r.bottom() <= area.bottom() - 6.0 {
+            let visible = r.y >= top - 0.1 && r.bottom() <= area.bottom() - 6.0;
+            let Some(&(setting, title)) = params.get(index) else {
+                let action = Action::Popup(Popup::Skins);
+                if visible {
+                    self.scene.panel(r, 10.0, Paint::hex(c.raised));
+                    self.scene
+                        .label(r, model.t("游玩皮肤", "Play skins"), 14.0, c.text, 650, Align::Center);
+                    self.bind(r, action);
+                } else {
+                    self.offscreen(action, r, top, area.bottom() - 6.0);
+                }
+                continue;
+            };
+            if visible {
                 self.setting(model, setting, title, r);
             } else {
                 self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
