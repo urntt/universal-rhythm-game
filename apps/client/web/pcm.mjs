@@ -7,6 +7,8 @@ import { intactPages, vorbisCut, vorbisLayout } from "./vorbis.mjs";
 export const RATE = 48000;
 const HEADER = 44;
 const MAX_WAVE_CHUNKS = 64;
+// WebKit on macOS rejects a WAV data chunk of eight bytes or less, even with additional metadata.
+const MIN_WAVE_DATA_BYTES = 10;
 const LIMIT = options.previewAudioBytes;
 const CHUNK = 65536;
 const PCM_SCALE = 32768;
@@ -173,10 +175,16 @@ async function waveCut(blob, { channels, wave, frames }, [start, end], current) 
     const size = (end - start) * wave.stride;
     const data = blob.slice(from, from + size);
     if (data.size !== size) return;
+    // Pad the decoder input to whole frames. Never read a neighboring sample from the source.
+    // sectionSamples trims this synthetic tail before exposing the selection to playback.
+    const framesToDecode = Math.max(end - start, Math.ceil(MIN_WAVE_DATA_BYTES / wave.stride));
+    const payload = framesToDecode * wave.stride;
     const prefix = new Uint8Array(HEADER);
-    header(prefix, channels, HEADER + size);
-    const buffer = await new Blob([prefix, data]).arrayBuffer();
-    if (current()) return { buffer, base: start, frames: end - start };
+    header(prefix, channels, HEADER + payload);
+    const parts = [prefix, data];
+    if (payload > size) parts.push(new Uint8Array(payload - size));
+    const buffer = await new Blob(parts).arrayBuffer();
+    if (current()) return { buffer, base: start, frames: framesToDecode };
 }
 
 async function sectionSamples(blob, layout, range, current) {

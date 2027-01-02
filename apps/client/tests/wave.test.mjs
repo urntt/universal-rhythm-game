@@ -73,11 +73,12 @@ test("crop original stereo WAV data around metadata and keep the native decoder'
     assert.deepEqual(slice.mock.calls.map((call) => call.arguments), [[start, start + 8]]);
     assert.deepEqual(tracks.map((t) => [...t]), [[1, 2], [-1, -2]]);
     const clip = new Uint8Array(read.mock.calls[1].arguments[0]);
-    assert.equal(clip.length, 52);
-    assert.deepEqual(clip.slice(44), bytes.slice(start, start + 8));
+    assert.equal(clip.length, 56);
+    assert.deepEqual(clip.slice(44, 52), bytes.slice(start, start + 8));
+    assert.deepEqual(clip.slice(52), new Uint8Array(4));
     const view = new DataView(clip.buffer);
-    assert.equal(view.getUint32(4, true), 44);
-    assert.equal(view.getUint32(40, true), 8);
+    assert.equal(view.getUint32(4, true), 48);
+    assert.equal(view.getUint32(40, true), 12);
     assert.deepEqual(clip.slice(8, 36), bytes.slice(8, 36));
 });
 
@@ -88,10 +89,32 @@ test("one sample needs only its own bytes, a whole-track selection needs no new 
     const analysis = await waveform(bytes);
     const [track] = await loopSamples(blob, analysis, [0, 1], always);
     assert.deepEqual([...track], [1]);
-    assert.equal(read.mock.calls[1].arguments[0].byteLength, 46);
+    const padded = new Uint8Array(read.mock.calls[1].arguments[0]);
+    assert.equal(padded.length, 54);
+    assert.deepEqual(padded.slice(46), new Uint8Array(8));
     await loopSamples(blob, analysis, [0, 10], always);
     assert.deepEqual(new Uint8Array(read.mock.calls[2].arguments[0]), bytes);
     assert.equal(await loopSamples(blob, analysis, [9, 11], always), undefined);
+});
+
+test("tiny excerpts decode with silence outside the selected range without reading the rest of the song", async (t) => {
+    const read = decoder(t, 2);
+    const bytes = music(2);
+    const blob = new Blob([bytes]);
+    const slice = t.mock.method(blob, "slice");
+    const analysis = await waveform(bytes);
+    for (const [first, last] of [[0, 1], [9, 10], [7, 9], [4, 7]]) {
+        const size = (last - first) * 4;
+        const start = 44 + first * 4;
+        const tracks = await loopSamples(blob, analysis, [first, last], always);
+        assert.deepEqual(tracks.map((track) => track.length), [last - first, last - first]);
+        const segment = new Uint8Array(read.mock.calls.at(-1).arguments[0]);
+        assert.equal(segment.length, 56);
+        assert.deepEqual(segment.slice(44, 44 + size), bytes.slice(start, start + size));
+        assert.deepEqual(segment.slice(44 + size), new Uint8Array(12 - size));
+        assert.deepEqual(slice.mock.calls.at(-1).arguments, [start, start + size]);
+    }
+    assert.equal(slice.mock.callCount(), 4);
 });
 
 test("ambiguous music, bad RIFF boundaries and edits retain the complete WAV decode", async (test) => {
@@ -137,5 +160,5 @@ test("a short read or a decoder rejecting the local excerpt retries only with th
     const [two] = await loopSamples(new Blob([bytes]), analysis, [3, 5], always);
     assert.deepEqual([...two], [4, 5]);
     assert.equal(warn.mock.callCount(), 1);
-    assert.deepEqual(read.mock.calls.map((call) => call.arguments[0].byteLength), [64, 64, 48, 64]);
+    assert.deepEqual(read.mock.calls.map((call) => call.arguments[0].byteLength), [64, 64, 54, 64]);
 });

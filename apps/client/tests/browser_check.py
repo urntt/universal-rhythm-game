@@ -5118,37 +5118,40 @@ def video_seeks(page: Page, url: str, clip: Path):
 def original_wave_loop(page: Page):
     # Browser decoders do not all normalize positive 16-bit samples the same way.
     # Compare a cropped file with the original decoded in this same engine.
-    track = BytesIO()
-    with wave.open(track, "wb") as sound:
-        sound.setparams((2, 2, 48000, 257, "NONE", "not compressed"))
-        values = [(i * 919) % 65536 - 32768 for i in range(514)]
-        values[1] = 32767
-        sound.writeframes(b"".join(value.to_bytes(2, "little", signed=True) for value in values))
-    result = page.evaluate("""async input => {
-        const { waveform } = await import("./media.mjs");
-        const { loopSamples, RATE } = await import("./pcm.mjs");
-        const bytes = Uint8Array.from(input);
-        const blob = new Blob([bytes], { type: "audio/wav" });
-        const analysis = await waveform(bytes);
-        const original = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(bytes.buffer);
-        const reads = [];
-        const slice = blob.slice;
-        blob.slice = function(...args) {
-            reads.push(args);
-            return slice.apply(this, args);
-        };
-        for (const [a, b] of [[0, 1], [103, 257]]) {
-            const tracks = await loopSamples(blob, analysis, [a, b], () => true);
-            if (tracks?.length !== 2) return false;
-            for (const [channel, samples] of tracks.entries()) {
-                const source = original.getChannelData(channel);
-                if (samples.length !== b - a || !samples.every((v, i) => v === source[a + i])) return false;
+    for channels in (1, 2):
+        track = BytesIO()
+        with wave.open(track, "wb") as sound:
+            sound.setparams((channels, 2, 48000, 257, "NONE", "not compressed"))
+            values = [(i * 919) % 65536 - 32768 for i in range(257 * channels)]
+            values[1] = 32767
+            sound.writeframes(b"".join(value.to_bytes(2, "little", signed=True) for value in values))
+        ranges = [[0, 1], [1, 2], [255, 257], [91, 94], [8, 12], [0, 5], [103, 257]]
+        result = page.evaluate("""async ([input, channels, ranges]) => {
+            const { waveform } = await import("./media.mjs");
+            const { loopSamples, RATE } = await import("./pcm.mjs");
+            const bytes = Uint8Array.from(input);
+            const blob = new Blob([bytes], { type: "audio/wav" });
+            const analysis = await waveform(bytes);
+            const original = await new OfflineAudioContext(channels, 1, RATE).decodeAudioData(bytes.buffer);
+            const reads = [];
+            const slice = blob.slice;
+            blob.slice = function(...args) {
+                reads.push(args);
+                return slice.apply(this, args);
+            };
+            for (const [a, b] of ranges) {
+                const tracks = await loopSamples(blob, analysis, [a, b], () => true);
+                if (tracks?.length !== channels) return false;
+                for (const [channel, samples] of tracks.entries()) {
+                    const source = original.getChannelData(channel);
+                    if (samples.length !== b - a || !samples.every((v, i) => v === source[a + i])) return false;
+                }
             }
-        }
-        return reads;
-    }""", list(track.getvalue()))
-    assert result == [[44, 48], [456, 1072]], result
-    print("Verified original stereo WAV ranges and exact samples at both ends against full-rate decoding.")
+            return reads;
+        }""", [list(track.getvalue()), channels, ranges])
+        expected = [[44 + a * channels * 2, 44 + b * channels * 2] for a, b in ranges]
+        assert result == expected, (channels, result)
+    print("Verified exact PCM and reads for 14 mono and stereo WAV regions down to a single sample.")
 
 
 def video_loop(page: Page):
