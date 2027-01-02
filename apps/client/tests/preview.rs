@@ -2795,3 +2795,17 @@ fn ring_sensors_follow_the_current_contacts_only_even_with_effects_and_trails_di
     assert_eq!(stage.batch.data(), plain);
     Ok(())
 }
+
+#[test]
+fn unary_remaster_fan_lights_three_areas_without_adding_scores() -> Result {
+    let player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    let mut stage = Stage::default();
+    for (at, areas) in [(68.51, vec!["A4", "A5", "A6"]), (68.25, vec!["A1"])] {
+        stage.grade_style.feedback.sensor_map = None;
+        let score = stage.draw(&player, at, [1000.0; 2], Layers::default());
+        stage.grade_style.feedback.sensor_map = Some(true);
+        assert_eq!(stage.draw(&player, at, [1000.0; 2], Layers::default()), score);
+        assert_eq!(pressed_sensors(&stage), areas, "at {at}");
+    }
+    Ok(())
+}

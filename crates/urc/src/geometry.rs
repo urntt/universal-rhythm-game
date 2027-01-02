@@ -152,6 +152,38 @@ fn arc_points(start: Key, end: Key, clockwise: bool, radius: f64) -> Vec<Point> 
         .collect()
 }
 
+/// The contact paths of one Slide track, in the order the ring judges them.
+///
+/// A final Simai fan (`w`) needs three contacts, ending one key before the target, at the target
+/// and one key after it. Earlier fans follow only the center. Ordinary paths borrow the original
+/// segments to avoid copying large custom paths when opening a preview.
+pub fn slide_contact_lines(
+    segments: &[SlideSegment],
+) -> impl ExactSizeIterator<Item = std::borrow::Cow<'_, [SlideSegment]>> {
+    use std::borrow::Cow;
+
+    let final_fan = segments.last().is_some_and(|s| s.shape == SlideShape::Fan);
+    let has_fan = final_fan || segments.iter().any(|s| s.shape == SlideShape::Fan);
+    let offsets: &[i32] = if final_fan { &[-1, 0, 1] } else { &[0] };
+    offsets.iter().map(move |&steps| {
+        if !has_fan {
+            return Cow::Borrowed(segments);
+        }
+        let mut line = segments.to_vec();
+        for segment in &mut line {
+            if segment.shape == SlideShape::Fan {
+                segment.shape = SlideShape::Straight;
+            }
+        }
+        if steps != 0
+            && let Some(end) = line.last_mut()
+        {
+            end.end = end.end.rotate(steps);
+        }
+        Cow::Owned(line)
+    })
+}
+
 /// Builds the path of a slide that starts at `start` and follows `segments`.
 pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
     slide_path_with_sections(start, segments, |_| {})

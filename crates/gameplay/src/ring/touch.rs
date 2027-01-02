@@ -19,7 +19,7 @@ use urg_urc::Chart;
 use urg_urc::geometry::{self, Path, Point};
 use urg_urc::ring::{RingNoteKind, SlideHead, TouchArea};
 
-use super::keys::{AREA_COUNT, AUTO_GAP, AUTO_TAP_FRAMES, area_position, path_lines, touch_area_of_key};
+use super::keys::{AREA_COUNT, AUTO_GAP, AUTO_TAP_FRAMES, area_position, touch_area_of_key};
 use super::{ButtonScheme, FRAME, Judgment, KeyJudge, Rules, Schemes, Score, SlideScheme, TouchScheme};
 use crate::JudgeError;
 use crate::replay::{AutoTouches, MAX_AUTO_TOUCHES, Touch};
@@ -468,13 +468,13 @@ impl TouchJudge {
                     }
                     for track in tracks {
                         let (start, end) = timeline.slide_times(note.beat, track);
-                        let mut lines = path_lines(&track.segments);
-                        if schemes.slide == SlideScheme::HoldAnyKey {
+                        let lines = geometry::slide_contact_lines(&track.segments);
+                        let middle = lines.len() / 2;
+                        for (index, line) in lines.enumerate() {
                             // Holding anything is enough, so one finger along the middle line does.
-                            let middle = lines.swap_remove(lines.len() / 2);
-                            lines = vec![middle];
-                        }
-                        for line in lines {
+                            if schemes.slide == SlideScheme::HoldAnyKey && index != middle {
+                                continue;
+                            }
                             strokes.push(Stroke {
                                 finger: 0,
                                 start,

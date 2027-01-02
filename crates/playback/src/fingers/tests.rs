@@ -190,3 +190,41 @@ fn a_slide_path_stays_with_the_hand_of_its_head() {
     assert_eq!(hints[1].hand, hints[0].hand);
     assert!((hints[1].start - 0.5).abs() < 1e-9);
 }
+
+#[test]
+fn fan_contacts_keep_the_source_track_and_match_the_three_judged_lines() {
+    let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}5w1[4:2],,,,E\n"));
+    let head = fingers.at(0.0);
+    assert_eq!(head.len(), 1);
+    let end = fingers.at(1.5);
+    assert_eq!(end.len(), 3);
+    for (contact, target) in end.iter().zip([8, 1, 2]) {
+        assert_eq!(contact.note, head[0].note);
+        assert_eq!(contact.track, Some(0));
+        assert!(close(contact.point, key(target)));
+    }
+    assert_eq!(fingers.at(0.5).len(), 3);
+    assert_eq!(fingers.at(1.0).len(), 3);
+    assert!(fingers.at(1.51).is_empty());
+    assert_eq!(fingers.sustained(1.0).count(), 3);
+    assert_eq!(fingers.sustained(1.5).count(), 0);
+    assert_eq!(fingers.most(), 3);
+    let spans = fingers.crowded(2);
+    assert_eq!(spans.len(), 1);
+    assert_eq!((spans[0].start, spans[0].end), (0.5, 1.5));
+    assert_eq!(spans[0].notes, [head[0].note]);
+    assert_eq!(fingers.hands().len(), 4);
+}
+
+#[test]
+fn fan_contacts_split_only_at_a_final_fan_and_leave_other_tracks_alone() {
+    for (slide, expected) in [("1-3w7[4:2]", 3), ("1w5-7[4:2]", 1), ("1w5[4:2]*-4[4:2]", 4)] {
+        let fingers = AutoFingers::new(&chart(&format!("&first=0\n&inote_5=(120){{4}}{slide},,,,E\n")));
+        let contacts = fingers.at(1.5);
+        assert_eq!(contacts.len(), expected, "{slide}");
+        if expected == 4 {
+            assert_eq!(contacts[3].track, Some(1));
+            assert!(close(contacts[3].point, key(4)));
+        }
+    }
+}

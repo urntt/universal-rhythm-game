@@ -303,6 +303,18 @@ fn converting_and_repacking_a_newer_urc_keeps_the_unrecognized_fields() {
 }
 
 #[test]
+fn a_fan_warns_once_about_three_contacts_on_the_same_track() {
+    let chart = b"&first=0\n&inote_5=(120){4}1w5[4:1],,,E\n";
+    let result = json(&urg_with_stdin(&["validate", "--json", "--fingers", "2", "-"], chart));
+    assert_eq!(codes(&result), ["cli.fingers.crowded"]);
+    assert_eq!(
+        result["diagnostics"][0]["message"],
+        "chart `master` needs 3 fingers at once from 0.500 s to 1.000 s"
+    );
+    assert_eq!(result["diagnostics"][0]["location"]["text"]["section"], "inote_5");
+}
+
+#[test]
 fn validate_warns_about_stretches_that_need_more_fingers() {
     // A hold on key 1 for a whole note while three taps are hit together.
     let chart = b"&first=0\n&inote_5=(120){4}1h[1:1],2/3/4,,,,5/6,E\n";

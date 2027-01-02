@@ -6,7 +6,7 @@ use std::collections::BinaryHeap;
 use urg_core::{Rational, Span, TempoMap};
 use urg_playback::Timeline;
 use urg_urc::geometry;
-use urg_urc::ring::{Key, RingNoteKind, SlideHead, SlideSegment, SlideShape, SlideTrack, TouchArea, TouchGroup};
+use urg_urc::ring::{Key, RingNoteKind, SlideHead, SlideSegment, SlideTrack, TouchArea, TouchGroup};
 use urg_urc::{Chart, ObjectId};
 
 use super::{FRAME, Grade, Group, Kind, Score, Strictness, Timing};
@@ -1743,13 +1743,13 @@ fn trace_lanes(
     tempo: &TempoMap,
     by_area: bool,
 ) -> (Vec<Vec<usize>>, Vec<Vec<AreaExit>>, f64) {
-    let lines = path_lines(&track.segments);
+    let lines = geometry::slide_contact_lines(&track.segments);
     let mut lanes = Vec::with_capacity(lines.len());
     let mut leaves = Vec::with_capacity(lines.len());
     let mut judged: f64 = 0.0;
-    for line in &lines {
-        let timing = geometry::SlideTiming::new(start, line, track, head, tempo).unwrap_or_default();
-        let (keys, distances, enter) = line_lanes(start, line, by_area);
+    for line in lines {
+        let timing = geometry::SlideTiming::new(start, &line, track, head, tempo).unwrap_or_default();
+        let (keys, distances, enter) = line_lanes(start, &line, by_area);
         lanes.push(keys);
         leaves.push(
             distances
@@ -1763,34 +1763,6 @@ fn trace_lanes(
         judged = judged.max(timing.time_at(enter));
     }
     (lanes, leaves, judged.clamp(0.0, 1.0))
-}
-
-/// The lines a slide path is judged along: the path itself, or for a path that ends in a fan (Simai `w`) the three
-/// lines to the key before its end, its end and the key after. A fan earlier in the path is its middle line.
-pub(super) fn path_lines(segments: &[SlideSegment]) -> Vec<Vec<SlideSegment>> {
-    let middle: Vec<SlideSegment> = segments
-        .iter()
-        .map(|segment| match segment.shape {
-            SlideShape::Fan => SlideSegment {
-                shape: SlideShape::Straight,
-                ..segment.clone()
-            },
-            _ => segment.clone(),
-        })
-        .collect();
-    match segments.last() {
-        Some(last) if last.shape == SlideShape::Fan => [-1, 0, 1]
-            .into_iter()
-            .map(|steps| {
-                let mut line = middle.clone();
-                if let Some(end) = line.last_mut() {
-                    end.end = last.end.rotate(steps);
-                }
-                line
-            })
-            .collect(),
-        _ => vec![middle],
-    }
 }
 
 /// The lanes one line of a slide path needs, in order: the keys of its A and B areas, or with `by_area` its A, B

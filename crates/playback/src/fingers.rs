@@ -8,7 +8,7 @@
 
 use urg_core::TempoMap;
 use urg_urc::geometry::{self, Path, Point};
-use urg_urc::ring::{Key, RingNote, RingNoteKind, SlideHead, SlideTrack};
+use urg_urc::ring::{RingNote, RingNoteKind, SlideHead};
 use urg_urc::{Chart, ObjectId};
 
 use crate::Timeline;
@@ -51,7 +51,8 @@ impl Hand {
 pub struct HandHint {
     /// The note.
     pub note: ObjectId,
-    /// For a slide, the index of its path; `None` for every other note and for a slide's head.
+    /// For a slide, the source track index shared by all branches of a fan;
+    /// `None` for every other note and for a slide's head.
     pub track: Option<usize>,
     /// When the stroke starts, in song seconds.
     pub start: f64,
@@ -64,7 +65,8 @@ pub struct HandHint {
 pub struct Finger {
     /// The note the finger plays.
     pub note: ObjectId,
-    /// For a slide, the index of the path the finger follows; `None` for every other note and for a slide's head.
+    /// For a slide, the source track index shared by all branches of a fan;
+    /// `None` for every other note and for a slide's head.
     pub track: Option<usize>,
     /// Where the finger is on the ring, in the coordinates of [`urg_urc::geometry`].
     pub point: Point,
@@ -208,7 +210,8 @@ impl AutoFingers {
     ///
     /// A tap, slide head or touch needs a finger only at its time, and a hold, touch hold or moving slide path from
     /// its start to its end, both included; the moment a finger is shown resting on a tap does not count. Each slide
-    /// path is a finger of its own, apart from the head's. A stretch runs from the time the count first goes over
+    /// path gets a finger apart from the head's, or three fingers if it ends in a fan.
+    /// A stretch runs from the time the count first goes over
     /// `limit` to the time it is back at `limit` or below, which are the same for notes hit together.
     pub fn crowded(&self, limit: usize) -> Vec<Crowd> {
         let mut events: Vec<(f64, bool, usize)> = Vec::with_capacity(self.strokes.len() * 2);
@@ -397,25 +400,21 @@ fn push_strokes(note: &RingNote, timeline: &Timeline, tempo: &TempoMap, strokes:
                 strokes.push(press(geometry::key_position(*key), None));
             }
             for (index, track) in tracks.iter().enumerate() {
-                strokes.push(slide_stroke(note, *key, index, track, timeline));
+                let (start, _) = timeline.slide_times(note.beat, track);
+                for line in geometry::slide_contact_lines(&track.segments) {
+                    let paths = timeline.slide_paths(*key, &line, track, note.beat);
+                    strokes.push(Stroke {
+                        note: note.id,
+                        track: Some(index),
+                        start,
+                        end: paths.last().map_or(start, |(end, _)| *end),
+                        is_instant: false,
+                        motion: Motion::Along(paths),
+                    });
+                }
             }
         }
         RingNoteKind::Raw { .. } => {}
-    }
-}
-
-/// The finger that follows one slide path.
-fn slide_stroke(note: &RingNote, key: Key, index: usize, track: &SlideTrack, timeline: &Timeline) -> Stroke {
-    let (start, _) = timeline.slide_times(note.beat, track);
-    let paths = timeline.slide_paths(key, &track.segments, track, note.beat);
-    let end = paths.last().map_or(start, |(end, _)| *end);
-    Stroke {
-        note: note.id,
-        track: Some(index),
-        start,
-        end,
-        is_instant: false,
-        motion: Motion::Along(paths),
     }
 }
 
