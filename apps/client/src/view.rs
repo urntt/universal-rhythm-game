@@ -218,6 +218,7 @@ pub struct View {
     demo: Arc<Demo>,
     source_ring: Option<Arc<Demo>>,
     marks: crate::grades::RingMarks,
+    area_presses: std::sync::OnceLock<[Vec<f64>; urg_urc::ring::TouchArea::COUNT]>,
     pub(crate) skin_counts: crate::skins::Counts,
     pub(crate) touch_counts: crate::skins::TouchCounts,
     pub(crate) grade_counts: std::sync::OnceLock<crate::skins::GradeCounts>,
@@ -422,6 +423,7 @@ impl View {
         let mut view = Self {
             touch_counts: crate::skins::TouchCounts::default(),
             grade_counts: std::sync::OnceLock::new(),
+            area_presses: std::sync::OnceLock::new(),
             skin_counts: crate::skins::counts(
                 chart,
                 &scene,
@@ -646,6 +648,29 @@ impl View {
     /// this timeline. The active layout still owns its sound cues, judgments and contacts.
     pub(crate) fn source_readings(&self, seconds: f64) -> Option<State> {
         self.source_ring.as_ref().map(|demo| demo.at(seconds))
+    }
+
+    /// Each simulated switch goes down once until the last overlapping center leaves it.
+    /// Keep song times so that seeking, pausing or changing the renderer cannot retrigger a hold.
+    pub(crate) fn area_presses(&self, fingers: &AutoFingers) -> &[Vec<f64>; urg_urc::ring::TouchArea::COUNT] {
+        self.area_presses.get_or_init(|| {
+            let mut visits = std::array::from_fn(|_| Vec::new());
+            fingers.visit_areas(urg_gameplay::ring::touch::AUTO_STEP, |area, start, end| {
+                visits[area.ordinal()].push((start, end));
+            });
+            visits.map(|mut spans| {
+                spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                let mut released = f64::NEG_INFINITY;
+                let mut starts = Vec::new();
+                for (start, end) in spans {
+                    if start >= released && starts.last() != Some(&start) {
+                        starts.push(start);
+                    }
+                    released = released.max(end);
+                }
+                starts
+            })
+        })
     }
 
     /// Ring feedback for the current mapping, independent of the running score.

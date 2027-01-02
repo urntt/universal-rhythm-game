@@ -185,6 +185,9 @@ pub struct Preferences {
     /// Visibility as falling notes approach their onset.
     #[serde(default, rename = "lineFade", skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<urg_library::local::LineFade>,
+    /// Areas that pulse when a simulated finger enters.
+    #[serde(default, rename = "areaFeedback", skip_serializing_if = "Option::is_none")]
+    pub area_feedback: Option<urg_library::local::AreaFeedback>,
     /// Whether to draw the simulated contact radius and samples.
     #[serde(default, rename = "touchRadius", skip_serializing_if = "Option::is_none")]
     pub touch_radius: Option<urg_library::local::TouchRadius>,

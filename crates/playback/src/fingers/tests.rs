@@ -228,3 +228,21 @@ fn fan_contacts_split_only_at_a_final_fan_and_leave_other_tracks_alone() {
         }
     }
 }
+
+#[test]
+fn area_visits_follow_the_path_at_fixed_distances_and_keep_a_hold_in_one_interval() {
+    let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}1-5[4:2]/Ch[1:2],,,,E\n"));
+    let mut visits = Vec::new();
+    fingers.visit_areas(0.02, |area, start, end| visits.push((area.to_string(), start, end)));
+    assert_eq!(visits[0], (String::from("A1"), 0.0, PRESS_SECONDS));
+    assert_eq!(visits[1], (String::from("C"), 0.0, 4.0));
+    let slide = &visits[2..];
+    assert_eq!(
+        slide.iter().map(|(a, ..)| a.as_str()).collect::<Vec<_>>(),
+        ["A1", "B1", "C", "B5", "A5"]
+    );
+    assert_eq!(slide[0].1, 0.5);
+    assert_eq!(slide[4].2, 1.5);
+    assert!(slide.windows(2).all(|p| p[0].2 == p[1].1));
+    assert!((slide[2].1 - 0.875).abs() < 0.011);
+}

@@ -486,6 +486,7 @@ export class Player {
             breakFastLate: this.viewValue("breakFastLate"),
             lineFilter: this.viewValue("lineFilter"),
             lineFade: this.viewValue("lineFade"),
+            areaFeedback: this.viewValue("areaFeedback"),
             touchRadius: this.viewValue("touchRadius"),
             sensorStyle: this.viewValue("sensorStyle"),
             ringPrimary: this.viewValue("ringPrimary"),

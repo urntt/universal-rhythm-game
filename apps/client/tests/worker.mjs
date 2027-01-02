@@ -488,6 +488,7 @@ async function exchange(call, directory, original) {
     entries[0].view_overrides.remaster.break_label = "grade";
     entries[0].view_overrides.remaster.line_filter = "below_good";
     entries[0].view_overrides.remaster.line_fade = "fade_out";
+    entries[0].view_overrides.remaster.area_feedback = "all";
     entries[0].view_overrides.remaster.touch_radius = "all";
     entries[0].view_overrides.remaster.sensor_style = "brightness";
     entries[0].view_overrides.remaster.ring_primary = "from_base";

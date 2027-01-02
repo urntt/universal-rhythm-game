@@ -2915,3 +2915,50 @@ fn contact_radii_are_live_overlays_independent_of_trails_and_the_touch_map() -> 
     assert_eq!(render(&player, TouchRadius::Off), render(&player, TouchRadius::All));
     Ok(())
 }
+
+#[test]
+fn ring_entry_pulses_follow_one_switch_per_area_and_never_repeat_during_an_overlap() -> Result {
+    use urg_library::local::AreaFeedback::{All, Inner, Off, Outer};
+    use urg_renderer::batch::STRIDE;
+
+    let mut player = Player::read(b"&first=1\n&inote_5=(120){4}1h[4:2]/C/E4/B2/D3,A1,,1,,,E\n", None, None)?;
+    let mut stage = Stage::default();
+    assert_eq!(stage.grade_style.area_feedback, Outer);
+    let mut pulses = |player: &Player, at, mode, effects, strength| {
+        stage.grade_style.area_feedback = mode;
+        stage.grade_style.feedback.hit_strength = strength;
+        stage.draw(
+            player,
+            at,
+            [1000.0; 2],
+            Layers {
+                contacts: false,
+                effects,
+            },
+        );
+        stage
+            .batch
+            .data()
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .filter(|row| row[7] == -1.0 && row[8..11] == [105.0 / 255.0, 1.0, 220.0 / 255.0])
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    let first = pulses(&player, 1.0, Outer, true, None);
+    assert_eq!(first.len(), 1);
+    assert!(first[0][0] > 500.0 && first[0][1] < 500.0, "A1 is top right");
+    assert_eq!(pulses(&player, 1.0, Inner, true, None).len(), 3);
+    assert_eq!(pulses(&player, 1.0, All, true, None).len(), 4, "D3 is excluded");
+    assert!(pulses(&player, 1.0, Off, true, None).is_empty());
+    assert!(pulses(&player, 1.0, All, false, None).is_empty());
+    assert!(pulses(&player, 1.0, All, true, Some(0)).is_empty());
+    assert!(pulses(&player, 1.5, All, true, None).is_empty(), "A1 already down");
+    assert!(pulses(&player, 2.0, All, true, None).is_empty(), "release");
+    assert_eq!(pulses(&player, 2.5, All, true, None).len(), 1);
+    assert_eq!(pulses(&player, 1.0, Outer, true, None), first);
+    player.set_auto(false);
+    assert!(pulses(&player, 1.0, All, true, None).is_empty());
+    Ok(())
+}

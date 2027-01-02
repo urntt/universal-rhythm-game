@@ -197,6 +197,7 @@ const viewFields = {
     breakFastLate: "break_fast_late",
     lineFilter: "line_filter",
     lineFade: "line_fade",
+    areaFeedback: "area_feedback",
     touchRadius: "touch_radius",
     sensorStyle: "sensor_style",
     ringPrimary: "ring_primary",

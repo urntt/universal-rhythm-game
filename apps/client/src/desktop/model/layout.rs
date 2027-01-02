@@ -422,6 +422,7 @@ mod tests {
             Setting::BreakFastLate,
             Setting::LineFilter,
             Setting::LineFade,
+            Setting::AreaFeedback,
             Setting::TouchRadius,
             Setting::SensorStyle,
             Setting::RingPrimary,

@@ -227,6 +227,9 @@ impl Stage {
                 if sensors {
                     self.touch_highlights(space, &current);
                 }
+                if layers.effects && frame.demo.is_some() {
+                    self.area_feedback(space, player, fingers, seconds);
+                }
                 if let (Some(gestures), Some(scene)) = (gestures, player.view().gestures.lines.as_deref()) {
                     let (width, height) = scene.canvas_size();
                     let line_space = Space {

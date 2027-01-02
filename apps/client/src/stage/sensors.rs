@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use urg_gameplay::ring::touch::{FINGER_RADIUS, contact_samples};
-use urg_library::local::{Adjustment, SensorStyle, TouchRadius};
+use urg_library::local::{Adjustment, AreaFeedback, SensorStyle, TouchRadius};
 use urg_playback::Finger;
 use urg_urc::geometry::{Point as RingPoint, touch_area_at, touch_outline, touch_position};
-use urg_urc::ring::TouchArea;
+use urg_urc::ring::{TouchArea, TouchGroup};
 
 use super::{Paint, Point, Space, Stage};
 
@@ -62,6 +62,59 @@ impl Stage {
         for region in &PANEL.regions {
             self.batch
                 .circle(screen(space, region.center), (space.scale * 0.012).max(1.0), color);
+        }
+    }
+
+    pub(super) fn area_feedback(
+        &mut self,
+        space: Space,
+        player: &crate::Player,
+        fingers: &urg_playback::AutoFingers,
+        at: f64,
+    ) {
+        let mode = self.grade_style.area_feedback;
+        let strength = self.grade_style.feedback.factor(Adjustment::HitStrength);
+        if mode == AreaFeedback::Off || strength <= 0.0 || !at.is_finite() {
+            return;
+        }
+        let duration = 0.21 * player.transport().rate() * self.grade_style.feedback.factor(Adjustment::HitDuration);
+        let down = player.view().area_presses(fingers);
+        for area in TouchArea::all() {
+            let outer = area.group() == TouchGroup::A;
+            if area.group() == TouchGroup::D
+                || (mode == AreaFeedback::Outer && !outer)
+                || (mode == AreaFeedback::Inner && outer)
+            {
+                continue;
+            }
+            let events = &down[area.ordinal()];
+            let n = events.partition_point(|&t| t <= at);
+            if n == 0 || at - events[n - 1] >= duration {
+                continue;
+            }
+            let t = (at - events[n - 1]) / duration;
+            let opacity = strength * (1.0 - t).powi(2);
+            let pulse = Paint::hex(0x69ffdc).fade(opacity);
+            let r = space.scale;
+            let p = touch_position(area);
+            if outer {
+                let angle = (-p.y).atan2(p.x).to_degrees();
+                let spread = 9.0 + 11.0 * (1.0 - (1.0 - t).powi(3));
+                let center = space.center.turned(angle, r * 1.045, 0.0);
+                self.batch.circle(center, r * 0.20, pulse.fade(0.64).glow());
+                self.batch.arc(
+                    space.center,
+                    r * 1.078,
+                    [angle - spread, 2.0 * spread],
+                    r * 0.016,
+                    pulse,
+                );
+            } else {
+                let center = screen(space, p);
+                self.batch.circle(center, r * 0.22, pulse.fade(0.6).glow());
+                self.batch
+                    .circle(center, r * (0.095 + 0.085 * t), pulse.stroke((r * 0.01).max(1.0)));
+            }
         }
     }
 

@@ -296,6 +296,12 @@
         { "id": "base", "zh": "基础圆", "en": "Base circle" },
         { "id": "all", "zh": "全部采样点", "en": "All samples" }
     ],
+    "areaFeedback": [
+        { "id": "outer", "zh": "仅外圈", "en": "Outer only" },
+        { "id": "inner", "zh": "仅内圈", "en": "Inner only" },
+        { "id": "all", "zh": "全部", "en": "All" },
+        { "id": "off", "zh": "关闭", "en": "Off" }
+    ],
     "lineFade": [
         { "id": "off", "zh": "关闭", "en": "Off" },
         { "id": "fade_in", "zh": "渐显", "en": "Fade in" },

@@ -8,7 +8,7 @@
 
 use urg_core::TempoMap;
 use urg_urc::geometry::{self, Path, Point};
-use urg_urc::ring::{RingNote, RingNoteKind, SlideHead};
+use urg_urc::ring::{RingNote, RingNoteKind, SlideHead, TouchArea};
 use urg_urc::{Chart, ObjectId};
 
 use crate::Timeline;
@@ -198,6 +198,47 @@ impl AutoFingers {
         self.strokes[first..last]
             .iter()
             .filter(move |stroke| stroke.end >= seconds)
+    }
+
+    /// Visits the intervals when a simulated finger's center rests in a ring area.
+    ///
+    /// Calls `visit(area, start, end)` in stroke order, in song seconds. Intervals of separate
+    /// fingers can overlap. The probe step is in ring radii. Even a very long custom path gets
+    /// at most 1,024 steps per section, so neither tempo nor a long hold multiplies the work.
+    pub fn visit_areas(&self, step: f64, mut visit: impl FnMut(TouchArea, f64, f64)) {
+        const MAX_STEPS: u32 = 1024;
+        for stroke in &self.strokes {
+            let mut entered = stroke.start;
+            let mut area = geometry::touch_area_at(stroke.point(entered));
+            if let Motion::Along(paths) = &stroke.motion {
+                let mut start = stroke.start;
+                for (end, path) in paths {
+                    if *end <= start {
+                        continue;
+                    }
+                    let steps = if step.is_finite() && step > 0.0 {
+                        ((path.length() / step).ceil() as u32).clamp(1, MAX_STEPS)
+                    } else {
+                        MAX_STEPS
+                    };
+                    for (fraction, point) in path.samples(steps) {
+                        let next = geometry::touch_area_at(point);
+                        if area != next {
+                            let at = if fraction == 1.0 {
+                                *end
+                            } else {
+                                start + (*end - start) * fraction
+                            };
+                            visit(area, entered, at);
+                            area = next;
+                            entered = at;
+                        }
+                    }
+                    start = *end;
+                }
+            }
+            visit(area, entered, stroke.end);
+        }
     }
 
     /// When the last finger lifts, or `None` when there are no fingers.

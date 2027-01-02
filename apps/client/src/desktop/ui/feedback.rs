@@ -300,6 +300,10 @@ fn explain(model: &Model, action: Action) -> Option<String> {
             "显示演示触点的范围。绿色采样点与中心同区，黄色表示跨区。",
             "Green samples share the center area. Amber samples touch another area.",
         ),
+        Action::Adjust(Setting::AreaFeedback) => t(
+            "触点进入时短暂点亮。外圈为 A，内圈为 B、C、E。需打开打击特效。",
+            "Pulse on entry. Outer covers A, inner covers B, C and E. Requires hit effects.",
+        ),
         Action::Adjust(Setting::LineFade) => t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",

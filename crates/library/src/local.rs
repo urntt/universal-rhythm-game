@@ -393,6 +393,21 @@ pub enum TouchRadius {
     All,
 }
 
+/// Which ring areas show a brief press effect. D is excluded from every pulse mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AreaFeedback {
+    /// Only the eight outer A areas.
+    #[default]
+    Outer,
+    /// B, C and E areas.
+    Inner,
+    /// All eligible areas.
+    All,
+    /// No pulses.
+    Off,
+}
+
 /// Song-time visibility of falling notes, independent of scroll speed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -551,6 +566,9 @@ pub struct ViewOverrides {
     /// Visibility as falling notes approach their onset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_fade: Option<LineFade>,
+    /// Areas that pulse when a simulated finger enters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area_feedback: Option<AreaFeedback>,
     /// Whether to draw the simulated contact radius and samples.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_radius: Option<TouchRadius>,
@@ -638,6 +656,7 @@ impl ViewOverrides {
         self.break_fast_late = self.break_fast_late.or(other.break_fast_late);
         self.line_filter = self.line_filter.or(other.line_filter);
         self.line_fade = self.line_fade.or(other.line_fade);
+        self.area_feedback = self.area_feedback.or(other.area_feedback);
         self.touch_radius = self.touch_radius.or(other.touch_radius);
         self.sensor_style = self.sensor_style.or(other.sensor_style);
         self.ring_primary = self.ring_primary.or(other.ring_primary);

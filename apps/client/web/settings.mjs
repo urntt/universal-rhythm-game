@@ -55,6 +55,7 @@ const defaults = {
     breakFastLate: options.timingDefault,
     lineFilter: options.lineFilter[0].id,
     lineFade: options.lineFade[0].id,
+    areaFeedback: options.areaFeedback[0].id,
     touchRadius: options.touchRadius[0].id,
     sensorStyle: options.sensorStyle[0].id,
     ringPrimary: options.ringMeters[0].id,
@@ -407,6 +408,10 @@ export function panels(player, library, refresh, offline, backups) {
             "显示演示触点的范围。绿色采样点与中心同区，黄色表示跨区。",
             "Green samples share the center area. Amber samples touch another area.",
         );
+        if (key === "areaFeedback") line.dataset.help = t(
+            "触点进入时短暂点亮。外圈为 A，内圈为 B、C、E。需打开打击特效。",
+            "Pulse on entry. Outer covers A, inner covers B, C and E. Requires hit effects.",
+        );
         if (key === "lineFade") line.dataset.help = t(
             "命中前 440 到 220 毫秒渐变，长按按起点计算",
             "Fade 440 to 220 ms before each note starts, including Holds.",
@@ -551,7 +556,7 @@ export function panels(player, library, refresh, offline, backups) {
             return !statSwitches.includes(item.id) && item.section === section && (all || applicable);
         }).flatMap(key => {
             const row = adjustment(key, key === "lineFeedback.follow_ring" ? syncStats : undefined);
-            if (key === "ringFeedback.sensor_opacity") return [row, mapping("touchRadius")];
+            if (key === "ringFeedback.sensor_opacity") return [row, mapping("touchRadius"), mapping("areaFeedback")];
             return key === "ringFeedback.sensor_map" ? [row, mapping("sensorStyle")] : [row];
         });
         const groups = {
@@ -739,6 +744,7 @@ const previewChoices = {
     breakFastLate: ["Break 快慢", "Break Fast / Late"],
     lineFilter: ["下落筛选", "Falling grades"],
     lineFade: ["下落音符淡化", "Falling note fade"],
+    areaFeedback: ["圆环触区反馈", "Ring touch feedback"],
     touchRadius: ["圆环触点半径", "Ring contact radius"],
     sensorStyle: ["圆环触区样式", "Ring touch area style"],
     ringPrimary: ["圆环主项", "Primary ring stat"],
@@ -751,7 +757,8 @@ const previewChoices = {
 
 async function refreshMapping(player, key) {
     if (gradeKeys.includes(key) || lineVisuals.includes(key) || ringMeters.includes(key)
-        || key === "slideSpacing" || key === "touchRadius" || key === "sensorStyle") {
+        || key === "slideSpacing" || key === "touchRadius" || key === "sensorStyle"
+        || key === "areaFeedback") {
         player.invalidate();
         return;
     }

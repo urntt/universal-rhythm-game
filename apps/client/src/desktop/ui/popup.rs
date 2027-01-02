@@ -191,6 +191,7 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
                 rows.push(Row(Feedback { ring, key: option.id }, zh, en));
                 if option.id == urg_library::local::Adjustment::SensorOpacity {
                     rows.push(Row(TouchRadius, "圆环触点半径", "Ring contact radius"));
+                    rows.push(Row(AreaFeedback, "圆环触区反馈", "Ring touch feedback"));
                 }
                 if option.id == urg_library::local::Adjustment::SensorMap {
                     rows.push(Row(SensorStyle, "圆环触区样式", "Ring touch area style"));
