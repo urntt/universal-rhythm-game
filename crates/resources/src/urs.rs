@@ -437,50 +437,16 @@ pub enum PackError {
 /// [`PackError`] when the archive cannot be read, is larger than `limits` allow, or its `pack.json` is missing, too
 /// large or not a description.
 pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Contents, PackError> {
-    let mut archive = zip::ZipArchive::new(reader)?;
-    if archive.len() > limits.max_files {
-        return Err(PackError::TooLarge);
-    }
-    let mut files = BTreeSet::new();
-    let mut skipped = Vec::new();
-    let mut names: Vec<String> = Vec::new();
-    let mut total: u64 = 0;
-    let mut description = None;
-    for index in 0..archive.len() {
-        let mut file = archive.by_index(index)?;
-        if file.is_dir() || file.name().ends_with('\\') {
-            continue;
-        }
-        total = total.saturating_add(file.size());
-        if total > limits.max_total_size {
-            return Err(PackError::TooLarge);
-        }
-        // Read unmarked UTF-8 as written. Do not guess a legacy encoding for a packaged asset (D383).
-        let raw = std::str::from_utf8(file.name_raw()).ok();
-        let path = raw.and_then(|name| urg_archive::read_name(name).ok());
-        let Some(path) = path.filter(|_| !file.is_symlink()) else {
-            skipped.push(raw.unwrap_or(file.name()).to_owned());
-            continue;
-        };
-        let path = path.into_owned();
-        names.push(path.clone());
-        if path == DESCRIPTION_FILE {
-            let mut bytes = Vec::new();
-            (&mut file).take(MAX_DESCRIPTION_SIZE + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > MAX_DESCRIPTION_SIZE {
-                return Err(PackError::DescriptionSize);
-            }
-            description = Some(serde_json::from_slice(&bytes)?);
-        }
-        files.insert(path);
-    }
-    if let Some((first, second)) = urg_archive::first_conflict(names.iter().map(String::as_str)) {
-        return Err(PackError::ClashingFiles(first.to_owned(), second.to_owned()));
-    }
+    let (index, mut archive) = crate::bundle::open(reader, limits)?;
+    let entry = *index.files.get(DESCRIPTION_FILE).ok_or(PackError::NoDescription)?;
+    let bytes = crate::bundle::bytes(&mut archive, entry, MAX_DESCRIPTION_SIZE).map_err(|issue| match issue {
+        PackError::TooLarge => PackError::DescriptionSize,
+        other => other,
+    })?;
     Ok(Contents {
-        description: description.ok_or(PackError::NoDescription)?,
-        files,
-        skipped,
+        description: serde_json::from_slice(&bytes)?,
+        files: index.files.into_keys().collect(),
+        skipped: index.skipped,
     })
 }
 
