@@ -25,6 +25,14 @@ impl Model {
     /// The names of the choices `owner` steps through and which is current, or `None` when it has no list. A typed
     /// music speed between the listed ones has no current choice (D814).
     pub fn menu_choices(&self, owner: Action) -> Option<(Vec<String>, Option<usize>)> {
+        if owner == Action::ViewSection && self.popup == Some(Popup::View) {
+            let names = CHOICES
+                .view_sections
+                .iter()
+                .map(|item| self.t(&item.zh, &item.en).to_owned())
+                .collect();
+            return Some((names, None));
+        }
         if owner == Action::Speed {
             let names = CHOICES.rates.iter().map(|&rate| rate_label(rate)).collect();
             let index = CHOICES.rates.iter().position(|&rate| rate == self.settings.rate);
@@ -215,6 +223,7 @@ impl Model {
     /// What the list of `owner`'s choices sets, as its heading.
     pub fn menu_title(&self, owner: Action) -> &'static str {
         match owner {
+            Action::ViewSection => self.t("跳到分组", "Jump to section"),
             Action::Difficulty => self.t("难度", "Difficulty"),
             Action::Skin(cmd) => self.skin_menu_title(cmd),
             Action::Speed => self.t("播放速度", "Playback speed"),
@@ -313,6 +322,9 @@ impl Model {
         };
         let last = names.len().saturating_sub(1);
         let selected = match menu.selected {
+            // Home and End are absolute even when a command list has no current value.
+            NONE if step == isize::MIN => 0,
+            NONE if step == isize::MAX => last,
             NONE if step > 0 => 0,
             NONE => last,
             selected => selected.saturating_add_signed(step).min(last),

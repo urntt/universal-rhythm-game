@@ -4,6 +4,7 @@
 mod skins;
 
 use super::*;
+use urg_client::choices::{CHOICES, ViewSection};
 
 const EDGE: f32 = 18.0;
 const HEAD: f32 = 52.0;
@@ -19,6 +20,7 @@ const MIN_SCALE: f32 = 0.8;
 
 /// What a panel shows, top to bottom.
 enum Line {
+    Section(ViewSection, &'static str),
     Row(Setting, &'static str, &'static str),
     Latency,
     Skin(skins::Item),
@@ -59,72 +61,92 @@ fn lines(popup: Popup, model: &Model) -> Vec<Line> {
         }
         Popup::Skins => skins::rows(model),
         Popup::View => {
-            let mut rows = vec![
-                Button(Icon::Pulse, "游玩皮肤", "Play skins", Action::Popup(Popup::Skins)),
-                Row(Zoom, "缩放时间轴", "Zoom timeline"),
-                Row(Auto, "自动演示", "Auto play"),
-                Row(RingSpeed, "圆环流速", "Ring speed"),
-                Row(TouchSpeed, "Touch 速度", "Touch speed"),
-                Row(NoteSpeed, "下落流速", "Falling speed"),
-                Row(Hud, "判定和分数", "Judgment and score"),
-                Row(Trails, "触摸轨迹", "Touch trails"),
-                Row(Effects, "打击特效", "Hit effects"),
-                Row(ScreenEffects, "屏幕特效", "Screen effects"),
-                Row(Video, "背景视频", "Background video"),
-                Row(Brightness, "背景亮度", "Background"),
-                Row(Wave, "音乐波形", "Waveform"),
-                Row(Density, "音符密度", "Note density"),
-                Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
-                Row(RingFlicks, "Flick → 圆环", "Flick → Ring"),
-                Row(RingDrags, "Drag → 圆环", "Drag → Ring"),
-                Row(RingLanes, "圆环落点", "Ring keys"),
-                Row(RingRotation, "圆环旋转", "Ring rotation"),
-                Row(RingMirror, "圆环镜像", "Ring mirror"),
-                Row(AllBreak, "全 Break", "All Break"),
-                Row(AllEx, "全 EX", "All EX"),
-                Row(AllTouch, "全 Touch", "All Touch"),
-                Row(BreakFlick, "下落 Break 转 Flick", "Falling Break to Flick"),
-                Row(RingGrade, "圆环判定", "Ring judgments"),
-                Row(LineGrade, "下落判定", "Falling judgments"),
-                Row(PerfectLabel, "最高判定", "Top ring grade"),
-                Row(BreakLabel, "Break 判定", "Break judgment"),
-                Row(HoldLabel, "圆环长按判定", "Ring hold labels"),
-                Row(NoteFilter, "普通筛选", "Key grades"),
-                Row(TouchFilter, "Touch 筛选", "Touch grades"),
-                Row(SlideFilter, "Slide 筛选", "Slide grades"),
-                Row(BreakFilter, "Break 筛选", "Break grades"),
-                Row(FastLate, "普通快慢", "Fast / Late"),
-                Row(BreakFastLate, "Break 快慢", "Break Fast / Late"),
-                Row(LineFilter, "下落筛选", "Falling grades"),
-                Row(LineFade, "下落音符淡化", "Falling note fade"),
-                Row(LineMirror, "下落镜像", "Falling mirror"),
-                Row(OuterDistance, "外圈距离", "Key distance"),
-                Row(InnerDistance, "内圈距离", "Touch distance"),
-            ];
-            let ring = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
-            for option in &urg_client::choices::CHOICES.feedback {
-                let [zh, en] = if ring { &option.ring } else { &option.line };
-                rows.push(Row(Feedback { ring, key: option.id }, zh, en));
+            let mut rows = Vec::new();
+            for section in &CHOICES.view_sections {
+                rows.push(Section(section.id, model.t(&section.zh, &section.en)));
+                match section.id {
+                    ViewSection::Playback => rows.extend([
+                        Row(Zoom, "缩放时间轴", "Zoom timeline"),
+                        Button(Icon::Pulse, "游玩皮肤", "Play skins", Action::Popup(Popup::Skins)),
+                        Row(Auto, "自动演示", "Auto play"),
+                        Row(RingSpeed, "圆环流速", "Ring speed"),
+                        Row(TouchSpeed, "Touch 速度", "Touch speed"),
+                        Row(NoteSpeed, "下落流速", "Falling speed"),
+                    ]),
+                    ViewSection::Display => rows.extend([
+                        Row(Hud, "判定和分数", "Judgment and score"),
+                        Row(Trails, "触摸轨迹", "Touch trails"),
+                        Row(Effects, "打击特效", "Hit effects"),
+                        Row(ScreenEffects, "屏幕特效", "Screen effects"),
+                        Row(Video, "背景视频", "Background video"),
+                        Row(Brightness, "背景亮度", "Background"),
+                        Row(Wave, "音乐波形", "Waveform"),
+                        Row(Density, "音符密度", "Note density"),
+                        Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
+                    ]),
+                    ViewSection::Ring => rows.extend([
+                        Row(RingFlicks, "Flick → 圆环", "Flick → Ring"),
+                        Row(RingDrags, "Drag → 圆环", "Drag → Ring"),
+                        Row(RingLanes, "圆环落点", "Ring keys"),
+                        Row(RingMirror, "圆环镜像", "Ring mirror"),
+                        Row(RingRotation, "圆环旋转", "Ring rotation"),
+                    ]),
+                    ViewSection::Mods => rows.extend([
+                        Row(AllBreak, "全 Break", "All Break"),
+                        Row(AllEx, "全 EX", "All EX"),
+                        Row(AllTouch, "全 Touch", "All Touch"),
+                    ]),
+                    ViewSection::Grades => rows.extend([
+                        Row(RingGrade, "圆环判定", "Ring judgments"),
+                        Row(LineGrade, "下落判定", "Falling judgments"),
+                        Row(PerfectLabel, "最高判定", "Top ring grade"),
+                        Row(BreakLabel, "Break 判定", "Break judgment"),
+                        Row(HoldLabel, "圆环长按判定", "Ring hold labels"),
+                        Row(NoteFilter, "普通筛选", "Key grades"),
+                        Row(TouchFilter, "Touch 筛选", "Touch grades"),
+                        Row(SlideFilter, "Slide 筛选", "Slide grades"),
+                        Row(BreakFilter, "Break 筛选", "Break grades"),
+                        Row(FastLate, "普通快慢", "Fast / Late"),
+                        Row(BreakFastLate, "Break 快慢", "Break Fast / Late"),
+                        Row(LineFilter, "下落筛选", "Falling grades"),
+                        Row(OuterDistance, "外圈距离", "Key distance"),
+                        Row(InnerDistance, "内圈距离", "Touch distance"),
+                    ]),
+                    ViewSection::Feedback => {
+                        let ring = model.song.as_ref().is_some_and(|s| s.player.view().is_ring());
+                        for option in &urg_client::choices::CHOICES.feedback {
+                            let [zh, en] = if ring { &option.ring } else { &option.line };
+                            rows.push(Row(Feedback { ring, key: option.id }, zh, en));
+                        }
+                        rows.push(Hint(
+                            "贴图内的粒子无法单独关闭",
+                            "Particles painted into an image stay visible",
+                        ));
+                    }
+                    ViewSection::Falling => {
+                        rows.extend([
+                            Row(LineFade, "下落音符淡化", "Falling note fade"),
+                            Row(LineMirror, "下落镜像", "Falling mirror"),
+                            Row(BreakFlick, "下落 Break 转 Flick", "Falling Break to Flick"),
+                        ]);
+                        rows.push(Row(TouchLine, "Touch 落到判定线", "Touches on the line"));
+                        rows.push(Row(SlideStyle, "Slide → 下落", "Slide → Falling"));
+                        match model.slide_flick_setting() {
+                            Some(PathFlick) => rows.push(Row(PathFlick, "整条转 Flick", "Replace path")),
+                            Some(DragFlick) => rows.push(Row(DragFlick, "局部转 Flick", "Replace part")),
+                            _ => {}
+                        }
+                        rows.push(Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts));
+                    }
+                }
             }
-            rows.push(Hint(
-                "贴图内的粒子无法单独关闭",
-                "Particles painted into an image stay visible",
-            ));
-            rows.push(Row(TouchLine, "Touch 落到判定线", "Touches on the line"));
-            rows.push(Row(SlideStyle, "Slide → 下落", "Slide → Falling"));
-            match model.slide_flick_setting() {
-                Some(PathFlick) => rows.push(Row(PathFlick, "整条转 Flick", "Replace path")),
-                Some(DragFlick) => rows.push(Row(DragFlick, "局部转 Flick", "Replace part")),
-                _ => {}
-            }
-            rows.push(Button(Icon::Keys, "快捷键", "Shortcuts", Action::Shortcuts));
             rows
         }
     }
 }
-
 fn height(line: &Line) -> f32 {
     match line {
+        Line::Section(..) => 36.0,
         Line::Row(..) => ROW,
         Line::Latency => 28.0,
         Line::Skin(item) => item.height(),
@@ -144,7 +166,7 @@ pub(super) fn popup_left(model: &Model, size: [f32; 2]) -> Option<f32> {
 impl Ui {
     /// Draw the open panel over the player and return its card. A click outside the card, its close button or
     /// Esc closes it; the player keeps playing underneath.
-    pub(super) fn popup(&mut self, model: &Model, size: [f32; 2]) -> Option<Rect> {
+    pub(super) fn popup(&mut self, model: &mut Model, size: [f32; 2]) -> Option<Rect> {
         let popup = model.popup.filter(|_| model.page == Page::Player)?;
         let c = self.colors;
         let lines = lines(popup, model);
@@ -191,7 +213,18 @@ impl Ui {
             Popup::View => model.t("预览选项", "View options"),
             Popup::Skins => skins::title(model),
         };
-        let heading = Rect::new(card.x + 22.0, card.y, card.w - 80.0, HEAD);
+        let mut heading = Rect::new(card.x + 22.0, card.y, card.w - 80.0, HEAD);
+        if popup == Popup::View {
+            let field = Rect::new(card.right() - 142.0, card.y + 8.0, 86.0, 36.0);
+            heading.w = field.x - heading.x - 5.0;
+            self.scene.panel(field, 10.0, Paint::hex(c.surface));
+            let area = Rect::new(field.x, field.y, field.w - 17.0, field.h);
+            self.scene
+                .label(area, model.t("跳到", "Jump to"), 14.0, c.text, 650, Align::Center);
+            self.scene
+                .icon(Icon::Down, field.right() - 15.0, field.cy(), 14.0, c.muted);
+            self.bind(field, Action::ViewSection);
+        }
         self.scene.label(heading, title, 17.0, c.text, 800, Align::Left);
         let close = Rect::new(card.right() - 48.0, card.y + 8.0, 36.0, 36.0);
         self.symbol(close, Icon::Clear, c.text, Action::Popup(popup));
@@ -201,7 +234,18 @@ impl Ui {
         let viewport = Rect::new(card.x, card.y + HEAD + 2.0, card.w, card_h - HEAD - 6.0);
         let limit = (HEAD + 8.0 + content * scale - (viewport.bottom() - card.y)).max(0.0);
         self.scroll_limit = limit;
+        let jump = model.view_jump.take();
+        if let Some(section) = jump {
+            // Row heights depend on the window size, playfield and Slide mapping currently in use.
+            let distance: f32 = lines
+                .iter()
+                .take_while(|line| !matches!(line, Line::Section(id, _) if *id == section))
+                .map(height)
+                .sum();
+            model.popup_scroll = (distance * scale).min(limit);
+        }
         let offset = model.popup_scroll.clamp(0.0, limit);
+        let mut focus_at = None;
         let rows = self.hits.len();
         self.scene.clip(Some(viewport));
         let mut y = card.y + HEAD + 8.0 - offset;
@@ -210,6 +254,13 @@ impl Ui {
             let h = height(&line) * scale;
             let r = Rect::new(inner.x, y, inner.w, h - 4.0);
             match line {
+                Line::Section(id, title) => {
+                    if Some(id) == jump && self.focus.is_some() {
+                        focus_at = Some(self.stops.len());
+                    }
+                    let label = Rect::new(r.x + 8.0, r.y, r.w - 16.0, r.h);
+                    self.scene.label(label, title, 14.0, c.accent, 750, Align::Left);
+                }
                 Line::Row(setting, zh, en) => self.setting(model, setting, model.t(zh, en), r),
                 Line::Skin(item) => self.skin_item(model, item, r),
                 Line::Latency => {
@@ -241,6 +292,9 @@ impl Ui {
         }
         self.scene.clip(None);
         self.clip_rows(rows, viewport);
+        if let Some(index) = focus_at {
+            self.focus = self.stops.get(index).map(|&(action, _)| action);
+        }
         if limit > 0.0 {
             let total = viewport.h + limit;
             let h = (viewport.h * viewport.h / total).max(12.0);

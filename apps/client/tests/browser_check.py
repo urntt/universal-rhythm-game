@@ -1164,6 +1164,34 @@ def resume_preview(page: Page):
     print("Verified per-difficulty progress, an ordinary open at zero and one-tap resume.")
 
 
+def view_sections(page: Page):
+    """The header links remain reachable at either end of the list and leave the chart alone."""
+    at = page.locator("#seek").input_value()
+    page.locator("#display").tap()
+    panel = page.locator("#panel")
+    menu = panel.get_by_role("combobox", name="Jump to section")
+    expect(menu).to_be_visible()
+    labels = panel.get_by_role("heading", level=3)
+    expect(labels).to_have_text([
+        "Playback & speed", "Display & controls", "Ring mapping", "Note modifiers", "Judgments",
+        "Hit feedback", "Falling mapping",
+    ])
+    for key, label in [("falling", "Falling mapping"), ("feedback", "Hit feedback"), ("playback", "Playback & speed")]:
+        menu.select_option(key)
+        heading = panel.get_by_role("heading", name=label, exact=True)
+        expect(heading).to_be_focused()
+        expect(heading).to_be_in_viewport(ratio=0.95)
+        expect(menu).to_be_in_viewport(ratio=0.95)
+        expect(menu).to_have_value("")
+    assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    page.locator("#close").tap()
+    expect(page.locator("#seek")).to_have_value(at)
+    page.locator("#marks").tap()
+    expect(page.locator("#panelSections")).to_be_hidden()
+    page.locator("#close").tap()
+    print("Verified view section jumps, focus and other panels.")
+
+
 def chart_view_scopes(page: Page):
     chart = page.locator("#chart")
     content = page.locator("#panelContent")
@@ -4861,6 +4889,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             rapid_difficulties(page)
             leave_preview(page)
             resume_preview(page)
+            view_sections(page)
             chart_view_scopes(page)
             slide_preview_modes(page)
             grade_modes(page)

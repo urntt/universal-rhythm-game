@@ -197,6 +197,8 @@ pub enum Action {
     Shortcuts,
     /// Show or hide a panel of settings over the player, as the web player's buttons open them (D826).
     Popup(Popup),
+    /// Navigate to a group in the scrolling preview panel without changing a setting.
+    ViewSection,
     Skin(crate::skins::Command),
     MenuPage(isize),
 }
@@ -560,6 +562,8 @@ pub struct Model {
     pub settings_scroll: f32,
     /// How far the open panel over the player is scrolled, in pixels (D826).
     pub popup_scroll: f32,
+    /// A jump is resolved at layout time, when the row heights and viewport are known.
+    pub view_jump: Option<urg_client::choices::ViewSection>,
     output: Option<Output>,
     // Kept only while visiting the output settings for the current song.
     device_track: Option<Track>,
@@ -644,6 +648,7 @@ impl Model {
             active_sync: None,
             settings_scroll: 0.0,
             popup_scroll: 0.0,
+            view_jump: None,
             outputs: Outputs::default(),
             output: None,
             device_track: None,
@@ -1803,6 +1808,12 @@ impl Model {
                 self.popup = None;
                 return Ok(());
             }
+            Action::ViewSection => {
+                self.view_jump = picked
+                    .and_then(|index| CHOICES.view_sections.get(index))
+                    .map(|choice| choice.id);
+                return Ok(());
+            }
             Action::Popup(popup) => {
                 if popup == Popup::Skins && self.page == Page::Settings && self.song.is_some() {
                     let scroll = self.settings_scroll;
@@ -1826,6 +1837,7 @@ impl Model {
                     self.update_skin_rows();
                 }
                 self.popup_scroll = 0.0;
+                self.view_jump = None;
                 self.shortcuts = false;
                 self.menu = None;
                 return Ok(());

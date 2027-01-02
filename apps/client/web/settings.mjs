@@ -451,46 +451,70 @@ export function panels(player, library, refresh, offline, backups) {
             player.invalidate();
         });
     const display = () => chartPanel(player, t("预览选项", "View options"), showDisplay, true);
-    const showDisplay = (title, all = false) => panel(title, [
-        ...(player.info && !$("player").hidden ? [zoom()] : []),
-        ...(player.skins && !$("player").hidden ? [button(t("游玩皮肤", "Play skins"),
-            () => skinPanel(player, display))] : []),
-        check(t("自动演示", "Auto play"), "auto"),
-        ...SPEED_KEYS.map(speed),
-        check(t("判定和分数", "Judgment and score"), "hud"),
-        check(t("触摸轨迹", "Touch trails"), "contacts"),
-        check(t("打击特效", "Hit effects"), "effects",
-            t("命中闪光、长按反馈和烟花", "Bursts, hold feedback and fireworks")),
-        check(t("屏幕特效", "Screen effects"), "screenEffects",
-            t("谱面编排的屏幕着色器", "Screen shaders authored in the chart")),
-        ...(player.backend === "Canvas 2D" ? [el("p", t(
-            "兼容绘制保留打击特效，暂时不显示全屏着色器。",
-            "Canvas 2D keeps hit effects but skips full-screen shaders.",
-        ), "hint")] : []),
-        check(t("背景视频", "Background video"), "video"),
-        range(t("背景亮度", "Background"), "brightness"),
-        check(t("音乐波形", "Waveform"), "wave"),
-        check(t("音符密度", "Note density"), "density"),
-        check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
-            t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
-        ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation"].map(key => mapping(key)),
-        ...mappingSwitches.map(key => mapping(key)),
-        ...slideOptions(),
-        ...gradeKeys.map(key => mapping(key)),
-        ...gradeDistances.map(adjustment),
-        ...Object.keys(feedbackFields).filter(key => all ||
-            feedbackFields[key].field === (player.info?.field === "ring" ? "ring" : "line")).map(adjustment),
-        el("p", t("贴图内的粒子无法单独关闭。", "Particles painted into an image stay visible."), "hint"),
-        choice(t("近似映射策略", "Mapping"), [
-            ["best_effort", t("尽力转换", "Best effort")],
-            ["presentation", t("演出优先", "Presentation")],
-            ["gameplay", t("玩法优先", "Gameplay")],
-        ], prefs.strategy, async (strategy) => {
-            if (player.info?.mapping) await player.layout(player.info.field, strategy);
-            set("strategy", strategy);
-        }),
-        button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
-    ], true);
+    const showDisplay = (title, all = false) => {
+        const groups = {
+            playback: [
+                ...(player.info && !$("player").hidden ? [zoom()] : []),
+                ...(player.skins && !$("player").hidden ? [button(t("游玩皮肤", "Play skins"),
+                    () => skinPanel(player, display))] : []),
+                check(t("自动演示", "Auto play"), "auto"),
+                ...SPEED_KEYS.map(speed),
+            ],
+            display: [
+                check(t("判定和分数", "Judgment and score"), "hud"),
+                check(t("触摸轨迹", "Touch trails"), "contacts"),
+                check(t("打击特效", "Hit effects"), "effects",
+                    t("命中闪光、长按反馈和烟花", "Bursts, hold feedback and fireworks")),
+                check(t("屏幕特效", "Screen effects"), "screenEffects",
+                    t("谱面编排的屏幕着色器", "Screen shaders authored in the chart")),
+                ...(player.backend === "Canvas 2D" ? [el("p", t(
+                    "兼容绘制保留打击特效，暂时不显示全屏着色器。",
+                    "Canvas 2D keeps hit effects but skips full-screen shaders.",
+                ), "hint")] : []),
+                check(t("背景视频", "Background video"), "video"),
+                range(t("背景亮度", "Background"), "brightness"),
+                check(t("音乐波形", "Waveform"), "wave"),
+                check(t("音符密度", "Note density"), "density"),
+                check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
+                    t("播放中空闲 3 秒后隐藏，移动指针恢复", "Hide after 3 s idle. Move to reveal.")),
+            ],
+            ring: [
+                ...["ringFlicks", "ringDrags", "ringLanes", "ringMirror", "ringRotation"].map(key => mapping(key)),
+            ],
+            mods: [
+                ...mappingSwitches.filter(key => key.startsWith("all")).map(key => mapping(key)),
+            ],
+            grades: [
+                ...gradeKeys.map(key => mapping(key)),
+                ...gradeDistances.map(adjustment),
+            ],
+            feedback: [
+                ...Object.keys(feedbackFields).filter(key => all ||
+                    feedbackFields[key].field === (player.info?.field === "ring" ? "ring" : "line")).map(adjustment),
+                el("p", t("贴图内的粒子无法单独关闭。", "Particles painted into an image stay visible."), "hint"),
+            ],
+            falling: [
+                ...lineVisuals.map(key => mapping(key)),
+                ...mappingSwitches.filter(key => !key.startsWith("all")).map(key => mapping(key)),
+                ...slideOptions(),
+                choice(t("近似映射策略", "Mapping"), [
+                    ["best_effort", t("尽力转换", "Best effort")],
+                    ["presentation", t("演出优先", "Presentation")],
+                    ["gameplay", t("玩法优先", "Gameplay")],
+                ], prefs.strategy, async (strategy) => {
+                    if (player.info?.mapping) await player.layout(player.info.field, strategy);
+                    set("strategy", strategy);
+                }),
+                button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
+            ],
+        };
+        const sections = options.viewSections.map(({ id, zh, en }) => {
+            const heading = el("h3", t(zh, en), "view-section");
+            heading.tabIndex = -1;
+            return { id, heading, rows: groups[id] };
+        });
+        panel(title, sections.flatMap(({ heading, rows }) => [heading, ...rows]), true, sections);
+    };
     const shortcuts = () => panel(t("快捷键", "Shortcuts"), [
         [t("播放或暂停", "Play or pause"), "Space"],
         [t("回到开头", "Start"), "Home"],
@@ -587,9 +611,8 @@ export function panels(player, library, refresh, offline, backups) {
 const gradeKeys = [
     "ringGrade", "lineGrade", "perfectLabel", "breakLabel", "holdLabel",
     "noteFilter", "touchFilter", "slideFilter", "breakFilter", "fastLate", "breakFastLate", "lineFilter",
-    "lineFade",
-    "lineMirror",
 ];
+const lineVisuals = ["lineFade", "lineMirror"];
 const previewChoices = {
     ringFlicks: ["Flick → 圆环", "Flick → Ring"],
     ringDrags: ["Drag → 圆环", "Drag → Ring"],
@@ -616,7 +639,7 @@ const previewChoices = {
 };
 
 async function refreshMapping(player, key) {
-    if (gradeKeys.includes(key)) {
+    if (gradeKeys.includes(key) || lineVisuals.includes(key)) {
         player.invalidate();
         return;
     }

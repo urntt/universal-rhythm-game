@@ -25,7 +25,8 @@ class Element extends EventTarget {
 export const dialog = new Element("dialog");
 export const content = new Element("div");
 export const nodes = {
-    panel: dialog, panelContent: content, panelTitle: new Element("h2"), close: new Element("button"),
+    panel: dialog, panelContent: content, panelTitle: new Element("h2"), panelSections: new Element("select"),
+    close: new Element("button"),
 };
 dialog.append(content, nodes.close);
 globalThis.Option = class extends Element {

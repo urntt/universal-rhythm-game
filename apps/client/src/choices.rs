@@ -33,6 +33,26 @@ pub struct CalibrationTarget {
     pub en: String,
 }
 
+/// Groups that can be reached from the preview panel heading, in the order given by the shared catalog.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ViewSection {
+    /// Timeline, skins, demonstration and note speed.
+    Playback,
+    /// Visibility and background.
+    Display,
+    /// Layout and gesture choices for the ring.
+    Ring,
+    /// Modifiers applied to ring notes.
+    Mods,
+    /// Grade placement, text and timing filters.
+    Grades,
+    /// Per-playfield sizing, timing and particles.
+    Feedback,
+    /// Falling layout, Touch and Slide conversion.
+    Falling,
+}
+
 /// An option shared by the native and browser preview menus. The first item is the initial selection.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,6 +86,8 @@ pub struct FeedbackControl {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Choices {
+    /// Order and localized names of the preview panel sections.
+    pub view_sections: Vec<PreviewChoice<ViewSection>>,
     /// Music speed multipliers offered in the list.
     pub rates: Vec<f64>,
     /// The limits of a typed music speed, which can fall between the listed ones (D814).

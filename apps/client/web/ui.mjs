@@ -304,7 +304,33 @@ function besidePanel() {
 let watchingPanel = false;
 
 // `side` opens it on the right, where the player's own panels go so the chart stays in view (D829).
-export function panel(title, children, side = false) {
+// The jump list lives outside the scrolling region. Move keyboard focus with the viewport so the next Tab
+// reaches the chosen section, even if the last section is too short to align with the top of the panel.
+function sectionMenu(content, sections) {
+    const menu = $("panelSections");
+    menu.hidden = !sections.length;
+    menu.onchange = null;
+    menu.replaceChildren();
+    if (menu.hidden) return;
+    tip(menu, t("跳到分组", "Jump to section"));
+    const prompt = new Option(t("跳到", "Jump to"), "");
+    prompt.disabled = true;
+    menu.add(prompt);
+    for (const { id, heading } of sections) menu.add(new Option(heading.textContent, id));
+    menu.selectedIndex = 0;
+    menu.onchange = () => {
+        const target = sections.find(({ id }) => id === menu.value)?.heading;
+        menu.selectedIndex = 0;
+        if (!target) return;
+        target.focus({ preventScroll: true });
+        const top = target.getBoundingClientRect().top - content.getBoundingClientRect().top;
+        const reduced = document.documentElement.classList.contains("reduce-motion") ||
+            matchMedia("(prefers-reduced-motion: reduce)").matches;
+        content.scrollBy({ top: top - 10, behavior: reduced ? "instant" : "smooth" });
+    };
+}
+
+export function panel(title, children, side = false, sections = []) {
     const dialog = $("panel");
     if (!dialog.open) finishPanel();
     dialog.classList.toggle("side", side);
@@ -321,6 +347,7 @@ export function panel(title, children, side = false) {
     const content = $("panelContent");
     const entering = !dialog.open || $("panelTitle").textContent !== title;
     $("panelTitle").textContent = title;
+    sectionMenu(content, sections);
     content.replaceChildren(...children);
     dialog.setAttribute("aria-labelledby", "panelTitle");
     if (!dialog.open) dialog.showModal();

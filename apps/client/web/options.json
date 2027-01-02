@@ -192,6 +192,15 @@
     ],
     "timingDefault": "off",
     "gradeDistance": 100,
+    "viewSections": [
+        { "id": "playback", "zh": "播放与流速", "en": "Playback & speed" },
+        { "id": "display", "zh": "画面与控件", "en": "Display & controls" },
+        { "id": "ring", "zh": "圆环映射", "en": "Ring mapping" },
+        { "id": "mods", "zh": "音符修改", "en": "Note modifiers" },
+        { "id": "grades", "zh": "判定文字", "en": "Judgments" },
+        { "id": "feedback", "zh": "打击反馈", "en": "Hit feedback" },
+        { "id": "falling", "zh": "下落映射", "en": "Falling mapping" }
+    ],
     "feedback": [
         {
             "id": "grade_size", "range": [25, 200],
