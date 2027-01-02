@@ -104,19 +104,26 @@ fn view_lines(model: &Model, section: ViewSection, rows: &mut Vec<Line>) {
             Row(AppearRate, "圆环音符出现速度", "Ring note growth"),
             Row(SlideFadeMs, "Slide 淡入偏移", "Slide fade offset"),
         ]),
-        ViewSection::Display => rows.extend([
-            Row(Hud, "判定和分数", "Judgment and score"),
-            Row(Trails, "触摸轨迹", "Touch trails"),
-            Row(Effects, "打击特效", "Hit effects"),
-            Row(ScreenEffects, "屏幕特效", "Screen effects"),
-            Row(Video, "背景视频", "Background video"),
-            Row(Brightness, "背景亮度", "Background"),
-            Row(Wave, "音乐波形", "Waveform"),
-            Row(Density, "音符密度", "Note density"),
-            Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
-            Row(InputMarkers, "实际触点", "Input markers"),
-            Row(DoublePause, "双击暂停", "Double-tap to pause"),
-        ]),
+        ViewSection::Display => {
+            rows.extend([
+                Row(Hud, "判定和分数", "Judgment and score"),
+                Row(Trails, "触摸轨迹", "Touch trails"),
+                Row(Effects, "打击特效", "Hit effects"),
+                Row(ScreenEffects, "屏幕特效", "Screen effects"),
+                Row(Video, "背景视频", "Background video"),
+            ]);
+            if model.library.active().is_some() {
+                rows.push(Row(SkipVideo, "仅此谱面关闭视频", "Skip video for this chart"));
+            }
+            rows.extend([
+                Row(Brightness, "背景亮度", "Background"),
+                Row(Wave, "音乐波形", "Waveform"),
+                Row(Density, "音符密度", "Note density"),
+                Row(Hide, "播放时隐藏控件", "Hide controls during playback"),
+                Row(InputMarkers, "实际触点", "Input markers"),
+                Row(DoublePause, "双击暂停", "Double-tap to pause"),
+            ]);
+        }
         ViewSection::Ring => rows.extend([
             Row(RingFlicks, "Flick → 圆环", "Flick → Ring"),
             Row(RingDrags, "Drag → 圆环", "Drag → Ring"),

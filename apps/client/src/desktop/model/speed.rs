@@ -84,6 +84,8 @@ impl Model {
     pub fn view_settings(&self) -> Settings {
         let prefs = self.library.overrides();
         Settings {
+            brightness: prefs.brightness.unwrap_or(self.settings.brightness),
+            video: self.settings.video && !prefs.skip_video.unwrap_or(false),
             ring_speed: prefs.ring_speed.unwrap_or(self.settings.ring_speed),
             touch_speed: prefs.touch_speed.unwrap_or(self.settings.touch_speed),
             scroll: prefs.scroll.unwrap_or(self.settings.scroll),
@@ -141,6 +143,7 @@ impl Model {
             Setting::NoteSpeed => prefs.scroll.is_some(),
             Setting::AppearRate => prefs.appear_rate.is_some(),
             Setting::SlideFadeMs => prefs.slide_fade_ms.is_some(),
+            Setting::Brightness => prefs.brightness.is_some(),
             Setting::TouchLine => prefs.touch_line.is_some(),
             Setting::BreakFlick => prefs.break_flick.is_some(),
             Setting::AllBreak => prefs.all_break.is_some(),
@@ -214,6 +217,7 @@ impl Model {
             Setting::NoteSpeed => prefs.scroll = (!local).then_some(before.scroll),
             Setting::AppearRate => prefs.appear_rate = (!local).then_some(before.appear_rate),
             Setting::SlideFadeMs => prefs.slide_fade_ms = (!local).then_some(before.slide_fade_ms),
+            Setting::Brightness => prefs.brightness = (!local).then_some(before.brightness),
             Setting::TouchLine => prefs.touch_line = (!local).then_some(before.touch_line),
             Setting::BreakFlick => prefs.break_flick = (!local).then_some(before.break_flick),
             Setting::AllBreak => prefs.all_break = (!local).then_some(before.all_break),
@@ -261,6 +265,10 @@ impl Model {
             }
             _ => {}
         })?;
+        if key == Setting::Brightness {
+            self.release_disabled_videos();
+            return Ok(());
+        }
         if matches!(
             key,
             Setting::Feedback { .. } | Setting::AppearRate | Setting::SlideFadeMs

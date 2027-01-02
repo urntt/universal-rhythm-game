@@ -474,11 +474,17 @@ impl RingRotation {
 mod feedback;
 pub use feedback::{Adjustment, Feedback};
 
-/// Explicit preferences for one difficulty. Each field belongs to a single playfield.
+/// Explicit preferences for one difficulty, shared between views or specific to a playfield.
 /// Absence means inheritance, even when the current global value equals an explicit value.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ViewOverrides {
+    /// Artwork and movie brightness, in percent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<f64>,
+    /// Suppress all videos on this chart. A false value still respects the host's video switch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skip_video: Option<bool>,
     /// Ring tap and hold speed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring_speed: Option<f64>,
@@ -619,6 +625,7 @@ impl ViewOverrides {
             .into_iter()
             .flatten()
             .all(|speed| speed.is_finite() && speed > 0.0)
+            && self.brightness.is_none_or(|value| (0.0..=100.0).contains(&value))
             && self.outer_distance.is_none_or(|value| value <= 100)
             && self.inner_distance.is_none_or(|value| value <= 100)
             && self.ring_feedback.valid_for(true)
@@ -627,6 +634,8 @@ impl ViewOverrides {
 
     /// Fill gaps from a backup without overriding a value chosen on this device.
     pub fn fill_missing(&mut self, other: Self) {
+        self.brightness = self.brightness.or(other.brightness);
+        self.skip_video = self.skip_video.or(other.skip_video);
         self.ring_speed = self.ring_speed.or(other.ring_speed);
         self.touch_speed = self.touch_speed.or(other.touch_speed);
         self.appear_rate = self.appear_rate.or(other.appear_rate);
@@ -856,7 +865,7 @@ impl Entry {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ViewOverrides`] without changing the entry for a missing chart or invalid speed.
+    /// Returns [`Error::ViewOverrides`] without changing the entry for a missing chart or invalid value.
     pub fn edit_overrides(&mut self, edit: impl FnOnce(&mut ViewOverrides)) -> Result<(), Error> {
         let mut prefs = self.overrides();
         edit(&mut prefs);

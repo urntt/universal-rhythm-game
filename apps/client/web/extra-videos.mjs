@@ -54,8 +54,9 @@ export class ExtraVideos {
     }
 
     // Open the videos `paths`, by their place in the file, from their bytes `files`.
-    async load(paths = [], files = []) {
+    async load(paths = [], files = [], enabled = this.#enabled) {
         this.clear();
+        this.#enabled = enabled;
         const generation = this.#generation;
         for (const [index, path] of paths.entries()) {
             const bytes = files[index];

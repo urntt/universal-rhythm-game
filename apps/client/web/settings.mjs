@@ -303,6 +303,23 @@ export function panels(player, library, refresh, offline, backups) {
         set(key, yes);
     }, help);
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
+    const skipVideo = () => {
+        if (!player.viewOverrides) return [];
+        const session = player.chartSession;
+        const row = toggle(t("仅此谱面关闭视频", "Skip video for this chart"),
+            Boolean(player.viewOverrides.skipVideo), async yes => {
+                if (session !== player.chartSession || player.openingChart) return;
+                try {
+                    await player.setOverride("skipVideo", yes, session);
+                } finally {
+                    if (session === player.chartSession) {
+                        row.querySelector("input").checked = Boolean(player.viewOverrides?.skipVideo);
+                    }
+                }
+            }, t("只影响当前难度。取消后由本机视频开关控制。",
+                "Only affects this difficulty. The device video switch still applies."));
+        return [row];
+    };
     // The same slider and typed value as the player's speed button (D813).
     const speed = (key) => {
         const session = player.chartSession;
@@ -353,7 +370,7 @@ export function panels(player, library, refresh, offline, backups) {
         };
         const group = el("div", undefined, "scope-toggle");
         const option = feedbackFields[key];
-        const title = option ? t(...option.names) : distanceTitle(key);
+        const title = option ? t(...option.names) : percentageTitle(key);
         const editor = adjustmentEditor(player, option, title, player.viewValue(key), update);
         group.append(editor.root, scopeButton(player, key, sync));
         return group;
@@ -580,7 +597,8 @@ export function panels(player, library, refresh, offline, backups) {
                     "Canvas 2D keeps hit effects but skips full-screen shaders.",
                 ), "hint")] : []),
                 check(t("背景视频", "Background video"), "video"),
-                range(t("背景亮度", "Background"), "brightness"),
+                ...skipVideo(),
+                adjustment("brightness"),
                 check(t("音乐波形", "Waveform"), "wave"),
                 check(t("音符密度", "Note density"), "density"),
                 check(t("播放时隐藏控件", "Hide controls during playback"), "hide",
@@ -776,7 +794,10 @@ async function refreshMapping(player, key) {
     await player.refreshMapping(target, key === "ringMirror" || key === "ringRotation");
 }
 
-const distanceTitle = key => key === "outerDistance" ? t("外圈距离", "Key distance") : t("内圈距离", "Touch distance");
+function percentageTitle(key) {
+    if (key === "brightness") return t("背景亮度", "Background");
+    return key === "outerDistance" ? t("外圈距离", "Key distance") : t("内圈距离", "Touch distance");
+}
 
 function adjustmentEditor(player, option, title, value, update) {
     if (typeof option?.initial === "boolean") {
@@ -894,7 +915,7 @@ function scopeButton(player, key, sync) {
     const session = player.chartSession;
     const label = feedbackFields[key] ? t(...feedbackFields[key].names) :
         mappingSwitches.includes(key) ? t(...switchNames[key]) :
-        gradeDistances.includes(key) ? distanceTitle(key) :
+        gradeDistances.includes(key) || key === "brightness" ? percentageTitle(key) :
         previewChoices[key] ? t(...previewChoices[key]) : speedTitle(key);
     const update = () => {
         const local = isLocal(player, key);
@@ -914,7 +935,7 @@ function scopeButton(player, key, sync) {
             if (session !== player.chartSession) return;
             update();
             sync();
-            if (gradeDistances.includes(key) || feedbackFields[key]) player.invalidate();
+            if (gradeDistances.includes(key) || key === "brightness" || feedbackFields[key]) player.invalidate();
             else if (mappingSwitches.includes(key) || Object.hasOwn(previewChoices, key)) {
                 if (before !== player.viewValue(key)) await refreshMapping(player, key);
             } else await applySpeed(player, key);

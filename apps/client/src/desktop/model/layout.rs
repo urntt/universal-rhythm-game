@@ -345,6 +345,41 @@ mod tests {
     }
 
     #[test]
+    fn chart_background_is_shared_across_fields_but_never_across_difficulties() -> Result<()> {
+        use crate::model::{Action, Setting};
+
+        let options = Options::try_parse_from(["urg-player", "--temporary", "--demo", "adx"])?;
+        let mut model = Model::new(&options)?;
+        model.apply(Action::Adjust(Setting::Brightness), false, Some(0.34))?;
+        model.apply(Action::Scope(Setting::Brightness), false, None)?;
+        model.apply(Action::Adjust(Setting::Brightness), false, Some(0.0))?;
+        assert!(!model.view_settings().video_enabled());
+        assert_eq!(model.settings.brightness, 34.0);
+        model.apply(Action::Adjust(Setting::Brightness), false, Some(0.77))?;
+        assert!(model.view_settings().video_enabled());
+        model.apply(Action::Adjust(Setting::SkipVideo), false, None)?;
+        assert!(model.settings.video);
+        model.request_layout(Field::Lines);
+        model.wait_for_layout();
+        assert_eq!(model.view_settings().brightness, 77.0);
+        assert!(!model.view_settings().video_enabled());
+        model.apply(Action::Difficulty, false, None)?;
+        model.wait_for_difficulty()?;
+        assert!(model.view_settings().video_enabled());
+        assert_eq!(model.view_settings().brightness, 34.0);
+        model.apply(Action::Difficulty, true, None)?;
+        model.wait_for_difficulty()?;
+        assert!(!model.view_settings().video_enabled());
+        assert_eq!(model.view_settings().brightness, 77.0);
+        model.apply(Action::Adjust(Setting::Video), false, None)?;
+        model.apply(Action::Adjust(Setting::SkipVideo), false, None)?;
+        assert!(!model.view_settings().video_enabled());
+        model.apply(Action::Scope(Setting::Brightness), false, None)?;
+        assert_eq!(model.view_settings().brightness, 34.0);
+        Ok(())
+    }
+
+    #[test]
     fn typed_ring_motion_uses_signed_offsets_and_does_not_reopen_the_view() -> Result<()> {
         use crate::editor::Edit;
         use crate::model::{Action, Setting, Speed};

@@ -489,6 +489,15 @@ fn simai_video_uses_the_sampled_position_and_respects_host_settings() -> anyhow:
     model.apply(Action::Adjust(Setting::Brightness), false, Some(0.25))?;
     model.apply(Action::Adjust(Setting::Video), false, None)?;
     assert_eq!(check(&mut model, &mut ui)?, Some((numbered_pixel(31), 0.25)));
+    model.apply(Action::Scope(Setting::Brightness), false, None)?;
+    model.apply(Action::Adjust(Setting::Brightness), false, Some(0.75))?;
+    assert_eq!(check(&mut model, &mut ui)?, Some((numbered_pixel(31), 0.75)));
+    model.apply(Action::Adjust(Setting::SkipVideo), false, None)?;
+    assert!(model.song.as_ref().unwrap().movie.as_ref().unwrap().session.is_none());
+    assert_eq!(check(&mut model, &mut ui)?, None);
+    model.apply(Action::Adjust(Setting::SkipVideo), false, None)?;
+    model.apply(Action::Scope(Setting::Brightness), false, None)?;
+    assert_eq!(check(&mut model, &mut ui)?, Some((numbered_pixel(31), 0.25)));
     model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
     assert!(model.settings.video);
     assert_eq!(check(&mut model, &mut ui)?, None);

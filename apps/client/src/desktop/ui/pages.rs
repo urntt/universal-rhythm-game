@@ -422,7 +422,8 @@ impl Ui {
             Trails => layer(s.layers.contacts),
             Hud => toggle(s.hud),
             Video => layer(s.video),
-            Brightness => number((s.brightness / 100.0) as f32),
+            SkipVideo => toggle(model.library.overrides().skip_video.unwrap_or(false)),
+            Brightness => number((model.view_settings().brightness / 100.0) as f32),
             OuterDistance => number(f32::from(model.view_settings().outer_distance) / 100.0),
             InnerDistance => number(f32::from(model.view_settings().inner_distance) / 100.0),
             Feedback { ring, key } => {
@@ -490,6 +491,7 @@ impl Ui {
             Trails => Some(s.layers.contacts),
             Hud => Some(s.hud),
             Video => Some(s.video),
+            SkipVideo => Some(model.library.overrides().skip_video.unwrap_or(false)),
             Wave => Some(s.wave),
             Density => Some(s.density),
             TouchLine => Some(model.view_settings().touch_line),

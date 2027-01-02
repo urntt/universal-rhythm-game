@@ -97,6 +97,7 @@ pub enum Setting {
     Trails,
     Hud,
     Video,
+    SkipVideo,
     Brightness,
     Wave,
     Density,
@@ -1220,7 +1221,7 @@ impl Model {
         visual: f64,
         playing: bool,
     ) -> Vec<Option<(Arc<RgbaImage>, urg_client::videos::Clip)>> {
-        let enabled = self.settings.video_enabled();
+        let enabled = self.view_settings().video_enabled();
         let software = self.graphics.software_only;
         let Some(song) = self.song.as_mut() else {
             return Vec::new();
@@ -1271,10 +1272,26 @@ impl Model {
         frames
     }
 
+    // A full settings page may never draw a stage before the user opens another chart.
+    fn release_disabled_videos(&mut self) {
+        if !self.view_settings().video_enabled()
+            && let Some(song) = &mut self.song
+        {
+            for movie in song
+                .movie
+                .iter_mut()
+                .chain(song.extras.iter_mut().filter_map(|item| item.movie.as_mut()))
+            {
+                movie.reset();
+            }
+        }
+    }
+
     pub fn movie_frame(&mut self, visual: f64, playing: bool) -> Option<Arc<RgbaImage>> {
+        let enabled = self.view_settings().video_enabled();
         let song = self.song.as_mut()?;
         let movie = song.movie.as_mut()?;
-        if !self.settings.video_enabled() {
+        if !enabled {
             movie.reset();
             if song.issues.video.take().is_some()
                 && let Some((text, expiry)) = &mut self.notice
@@ -2229,7 +2246,7 @@ impl Model {
         if start
             && !self.scan_sync
             && self.page == Page::Player
-            && self.settings.video_enabled()
+            && self.view_settings().video_enabled()
             && let Some(song) = &self.song
             && song.movie.is_some()
         {
@@ -2397,8 +2414,17 @@ impl Model {
             Setting::Trails => s.layers.contacts = !s.layers.contacts,
             Setting::Hud => s.hud = !s.hud,
             Setting::Video => s.video = !s.video,
+            Setting::SkipVideo => self.edit_view(|prefs| {
+                prefs.skip_video = Some(!prefs.skip_video.unwrap_or(false));
+            })?,
             Setting::Brightness => {
-                s.brightness = (100.0 * f64::from(volume((s.brightness / 100.0) as f32))).round();
+                let local = self.library.overrides().brightness;
+                let value = (100.0 * f64::from(volume((local.unwrap_or(s.brightness) / 100.0) as f32))).round();
+                if local.is_some() {
+                    self.edit_view(|prefs| prefs.brightness = Some(value))?;
+                } else {
+                    s.brightness = value;
+                }
             }
             Setting::Wave => s.wave = !s.wave,
             Setting::Density => s.density = !s.density,
@@ -2497,10 +2523,11 @@ impl Model {
             Setting::AllEx => view_toggle!(all_ex),
             Setting::AllTouch => view_toggle!(all_touch),
         }
-        if !s.video_enabled()
-            && let Some(movie) = self.song.as_mut().and_then(|song| song.movie.as_mut())
-        {
-            movie.reset();
+        if matches!(
+            key,
+            Setting::Brightness | Setting::Video | Setting::SkipVideo | Setting::Compatibility
+        ) {
+            self.release_disabled_videos();
         }
         if key == Setting::Renderer && !self.profile.live_renderer() {
             self.tell(self.t("下次启动时尝试所选后端", "The selection applies on the next launch."));

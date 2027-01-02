@@ -288,8 +288,9 @@ impl Ui {
         let radius = if narrow { 12.0 } else { 18.0 };
         let ring = player.view().field() == PlayfieldKind::Ring;
         self.scene.panel(r, radius, Paint::hex(0x141526));
-        if settings.brightness > 0.0 {
-            let gain = (settings.brightness / 100.0) as f32;
+        let view = model.view_settings();
+        if view.brightness > 0.0 {
+            let gain = (view.brightness / 100.0) as f32;
             if let Some(frame) = &movie {
                 self.scene.movie_frame(frame, r, radius, gain);
             } else if let Some(cover) = &song.cover {
@@ -305,7 +306,6 @@ impl Ui {
         // layout.
         let layout = settings.hud_layout;
         let editing = model.editing_layout && compact.is_none();
-        let view = model.view_settings();
         let style = view.grade_style(ring);
         let mut feedback = style.feedback;
         if !ring && player.view().report().is_some() && feedback.follow_ring == Some(true) {

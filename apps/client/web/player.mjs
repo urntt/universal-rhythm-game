@@ -59,9 +59,21 @@ export class Player {
     info;
     source;
     chartOffsetMs;
-    viewOverrides;
+    #viewOverrides;
     skins;
     #chartSheet;
+
+    get viewOverrides() {
+        return this.#viewOverrides;
+    }
+
+    set viewOverrides(values) {
+        const before = this.#viewOverrides;
+        this.#viewOverrides = values;
+        // Apply pending edits immediately and roll back the media as well as the controls on a failed save.
+        if (!this.openingChart && (before?.brightness !== values?.brightness ||
+            before?.skipVideo !== values?.skipVideo)) this.appearance();
+    }
 
     viewValue(key) {
         if (key === "rate") return playbackRate(this.prefs);
@@ -88,7 +100,7 @@ export class Player {
             this.suspend().catch(report);
             notice(t("音频输出中断，已暂停。检查设备后按播放继续",
                 "Audio interrupted. Check the output, then press Play to resume."));
-        });
+        }, key => this.viewValue(key));
         this.mixer.addEventListener("sinkchange", () => this.syncReadings.finish());
         this.mixer.onReady = () => {
             if (this.#playing && !this.#motion) this.#readHead();
@@ -138,7 +150,7 @@ export class Player {
     }
 
     appearance() {
-        $("backdrop").style.setProperty("--brightness", this.prefs.brightness / 100);
+        $("backdrop").style.setProperty("--brightness", this.viewValue("brightness") / 100);
         $("stage").classList.toggle("no-hud", !this.prefs.hud);
         $("stage").classList.toggle("mark-input", Boolean(this.prefs.inputMarkers));
         this.#configureMonitor();
@@ -259,7 +271,10 @@ export class Player {
         this.#loopNotice?.();
         this.#loopNotice = undefined;
         this.timeline.set(info);
-        await this.#extras.load(info.videos, extras);
+        // Resolve this difficulty before assigning a source to any of its video elements.
+        await this.onopen?.();
+        if (generation !== this.#song) return;
+        await this.#extras.load(info.videos, extras, this.mixer.videoEnabled);
         if (generation !== this.#song) return;
         await this.mixer.hitsounds(info.hitsounds, hitsounds);
         if (generation !== this.#song) return;
@@ -273,7 +288,8 @@ export class Player {
             this.timeline.audio = peaks;
             this.invalidate();
         }, retained);
-        await this.onopen?.();
+        if (generation !== this.#song) return;
+        this.appearance();
         // Per-difficulty settings become available only after the library opens the visit.
         // The initial worker view is native or a default conversion from a preview link.
         const settings = this.mappingSettings();
@@ -1113,7 +1129,7 @@ export class Player {
             element.matches("img, video, canvas"));
         return {
             source: shown.at(-1) ?? null,
-            brightness: this.prefs.brightness / 100,
+            brightness: this.viewValue("brightness") / 100,
             shade: this.#shade(),
             box: [(box.left - graphics.left) * scale, (box.top - graphics.top) * scale,
                 box.width * scale, box.height * scale],

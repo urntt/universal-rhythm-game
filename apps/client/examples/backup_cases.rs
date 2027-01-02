@@ -92,6 +92,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.outer_distance = Some(0);
         prefs.appear_rate = Some(0.337);
         prefs.slide_fade_ms = Some(-149);
+        prefs.brightness = Some(31.5);
+        prefs.skip_video = Some(true);
     })?;
     entry.marks.insert(
         entry.selected.clone(),
@@ -154,6 +156,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         prefs.inner_distance = Some(37);
         prefs.appear_rate = Some(0.001);
         prefs.slide_fade_ms = Some(5000);
+        prefs.brightness = Some(0.0);
+        prefs.skip_video = Some(false);
         prefs.ring_feedback.hit_duration = Some(100);
         prefs.line_feedback.particles = Some(false);
         prefs.perfect_label = Some(urg_library::local::PerfectLabel::Critical);

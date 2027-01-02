@@ -247,11 +247,13 @@ export class Mixer extends EventTarget {
     #route = 0;
     #stopTrial;
     #onInterrupt;
+    #viewValue;
 
-    constructor(prefs, onInterrupt) {
+    constructor(prefs, onInterrupt, viewValue = key => prefs[key]) {
         super();
         this.prefs = prefs;
         this.#onInterrupt = onInterrupt;
+        this.#viewValue = viewValue;
         this.volume();
         music.onpause = () => {
             if (!this.#checkPause()) this.#usePreparedMusic();
@@ -1094,7 +1096,7 @@ export class Mixer extends EventTarget {
     }
 
     get videoEnabled() {
-        return this.prefs.video !== false && this.prefs.brightness !== 0;
+        return this.prefs.video !== false && !this.#viewValue("skipVideo") && this.#viewValue("brightness") !== 0;
     }
 
     #attachMovie() {

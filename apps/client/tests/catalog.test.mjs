@@ -28,6 +28,24 @@ test("feedback keeps per-field overrides isolated even at defaults and cleans up
     assert.equal(entry.view_overrides, undefined);
 });
 
+test("background choices stay on the selected chart and never turn the host video switch on", () => {
+    const entry = freshEntry(record());
+    changeOverride(entry, "hard", "brightness", 0);
+    changeOverride(entry, "hard", "skipVideo", false);
+    for (const value of [-1, 100.01, "80", null, NaN, Infinity]) {
+        assert.throws(() => changeOverride(entry, "hard", "brightness", value));
+    }
+    for (const value of [0, 1, "true", null]) {
+        assert.throws(() => changeOverride(entry, "hard", "skipVideo", value));
+    }
+    assert.throws(() => changeOverride(entry, "hard", "video", true));
+    assert.deepEqual(chartOverrides(entry, "hard"), { brightness: 0, skipVideo: false });
+    changeOverride(entry, "hard", "brightness", 31.5);
+    changeOverride(entry, "hard", "skipVideo", true);
+    assert.deepEqual(entry.view_overrides.hard, { brightness: 31.5, skip_video: true });
+    assert.deepEqual(chartOverrides(entry, "other"), {});
+});
+
 test("ring distances keep explicit zero and reject invalid percentages", () => {
     const entry = freshEntry(record());
     changeOverride(entry, "hard", "outerDistance", 0);

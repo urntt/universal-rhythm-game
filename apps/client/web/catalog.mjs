@@ -170,6 +170,8 @@ export function checkpoint(entry, id, visit, at) {
 
 // The on-disk names match the native library. A false value is distinct from inheritance.
 const viewFields = {
+    brightness: "brightness",
+    skipVideo: "skip_video",
     breakFlick: "break_flick",
     allBreak: "all_break",
     allEx: "all_ex",
@@ -270,8 +272,10 @@ export function viewChoices(key) {
 
 function validateViewField(key, value) {
     if (!Object.hasOwn(viewFields, key)) throw Error("Invalid chart setting");
-    if (mappingSwitches.includes(key)) {
+    if (mappingSwitches.includes(key) || key === "skipVideo") {
         if (typeof value === "boolean") return;
+    } else if (key === "brightness") {
+        if (Number.isFinite(value) && value >= 0 && value <= 100) return;
     } else if (gradeDistances.includes(key)) {
         if (Number.isInteger(value) && value >= 0 && value <= 100) return;
     } else if (Array.isArray(viewChoices(key))) {

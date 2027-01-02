@@ -438,6 +438,7 @@ export function sliderEditor(title, value, change, min = 0, max = 100, unit = "%
     return {
         root: label,
         update(next) {
+            input.step = Number.isInteger(next) ? "1" : "any";
             input.valueAsNumber = next;
             show();
         },

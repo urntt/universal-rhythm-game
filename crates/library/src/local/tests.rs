@@ -175,6 +175,31 @@ fn a_backup_fills_missing_ring_mappings_without_overwriting_the_local_choice() {
 }
 
 #[test]
+fn chart_backgrounds_validate_percentages_and_keep_explicit_video_choices_when_merging() {
+    let mut entry = opened();
+    entry.edit_overrides(|row| row.skip_video = Some(false)).unwrap();
+    for invalid in [f64::NAN, f64::INFINITY, -0.01, 100.01] {
+        assert!(entry.edit_overrides(|row| row.brightness = Some(invalid)).is_err());
+        assert_eq!(entry.overrides().brightness, None);
+    }
+    entry
+        .edit_overrides(|row| {
+            row.fill_missing(ViewOverrides {
+                brightness: Some(36.5),
+                skip_video: Some(true),
+                ..Default::default()
+            })
+        })
+        .unwrap();
+    let saved: Entry = serde_json::from_slice(&serde_json::to_vec(&entry).unwrap()).unwrap();
+    assert_eq!(saved.overrides().brightness, Some(36.5));
+    assert_eq!(saved.overrides().skip_video, Some(false));
+    for valid in [0.0, 100.0] {
+        entry.edit_overrides(|row| row.brightness = Some(valid)).unwrap();
+    }
+}
+
+#[test]
 fn overriding_a_view_keeps_explicit_defaults_and_clearing_the_last_field_restores_inheritance() {
     let mut entry = opened();
     let original = entry.selected.clone();

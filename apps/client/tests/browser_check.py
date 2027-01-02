@@ -4489,17 +4489,29 @@ def extra_video_controls(page: Page, url: str, clip: Path):
         archive.writestr("info.yml", "name: Video overlays\nchart: chart.json\n")
         archive.writestr("extra.json", json.dumps({"bpm": 60, "videos": [{"time": [0, 0, 1], "path": "note.webm"}]}))
         archive.writestr("note.webm", clip.read_bytes())
-    page.goto(url + "/player/")
-    page.locator("#library").wait_for()
-    page.locator("#files").set_input_files({
-        "name": "layer.pez", "mimeType": "application/zip", "buffer": data.getvalue(),
-    })
-    expect(page.locator("#song")).to_have_text("Video overlays")
-    wait_for_player(page)
-    page.locator("#seek").evaluate("""node => {
-        node.valueAsNumber = 1.5;
-        node.dispatchEvent(new Event("input", { bubbles: true }));
-    }""")
+    def open_chart():
+        page.goto(url + "/player/")
+        page.locator("#library").wait_for()
+        # Observe even a short-lived attachment before the library visit finishes.
+        page.evaluate("""() => {
+            window.videoStarts = 0;
+            const { set } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
+            Object.defineProperty(HTMLMediaElement.prototype, "src", { set(value) {
+                if (this instanceof HTMLVideoElement && value) window.videoStarts++;
+                set.call(this, value);
+            } });
+        }""")
+        page.locator("#files").set_input_files({
+            "name": "layer.pez", "mimeType": "application/zip", "buffer": data.getvalue(),
+        })
+        expect(page.locator("#song")).to_have_text("Video overlays")
+        wait_for_player(page)
+        page.locator("#seek").evaluate("""node => {
+            node.valueAsNumber = 1.5;
+            node.dispatchEvent(new Event("input", { bubbles: true }));
+        }""")
+
+    open_chart()
     ready = """() => {
         const video = document.querySelector("#extras video");
         return video?.readyState >= 2 && !video.seeking && video.paused && !video.parentElement.hidden
@@ -4517,7 +4529,31 @@ def extra_video_controls(page: Page, url: str, clip: Path):
     expect(page.locator("#extras video[src]")).to_have_count(0)
     brightness.press("ArrowRight")
     page.wait_for_function(ready)
-    print("Verified PEZ layers follow the video switch, zero brightness and the paused playhead.")
+    skip = page.get_by_role("switch", name="Skip video for this chart", exact=True)
+    scope = page.locator(".view-scope[data-key=brightness]")
+    skip.check()
+    expect(page.locator("#extras video[src]")).to_have_count(0)
+    scope.tap()
+    expect(scope).to_have_text("This chart")
+    assert page.evaluate("window.videoStarts") >= 3
+    open_chart()
+    expect(page.locator("#extras video")).to_have_count(1)
+    assert page.evaluate("window.videoStarts") == 0
+    page.locator("#display").tap()
+    expect(toggle).to_be_checked()
+    expect(skip).to_be_checked()
+    expect(scope).to_have_text("This chart")
+    brightness.press("End")
+    expect(page.locator("#backdrop")).to_have_css("--brightness", "1")
+    toggle.uncheck()
+    skip.uncheck()
+    scope.tap()
+    expect(scope).to_have_text("Global")
+    expect(brightness).to_have_value("1")
+    assert page.evaluate("window.videoStarts") == 0
+    toggle.check()
+    page.wait_for_function(ready)
+    print("Verified PEZ video settings across chart visits, device preferences and paused seeks.")
 
 
 def sparse_video_seeks(page: Page, url: str, clip: Path, *, delayed: bool = False):
